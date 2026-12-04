@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Парабола і ракети</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700&family=Manrope:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: шкільний урок, але як науково-популярне шоу — коротко, сміливо, з цифрами.
+   IDEA: нічний полігон-планетарій: 3D-сцена завжди позаду, слайди — скляні пульти поверх.
+   PICTURE: жива 3D-траєкторія ракети над сіткою координат, з вершиною і нулями параболи.
+   COLOUR and TYPE: глибока ніч #03050b, полум'я #ff7a1a, математичний блакитний #5ad1ff; Unbounded + Manrope.
+   LAYOUT: сцена на весь екран, картка слайду ліворуч (на телефоні — знизу), навігація внизу. */
+:root{color-scheme:light;--bg:#dfe8f2;--ink:#15223a;--dim:#5b6a82;--flame:#f2680c;--math:#0b6dbf;--glass:rgba(255,255,255,.86);--line:rgba(20,45,90,.12)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Manrope,system-ui,sans-serif;overflow:hidden}
+h1,h2,h3{font-family:Unbounded,Manrope,sans-serif;line-height:1.08;margin:0;text-wrap:balance;font-weight:700}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--math);outline-offset:3px}
+.m{font-family:"Cambria Math","STIX Two Math",Georgia,serif;font-style:italic;color:var(--math);white-space:nowrap}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#stage{position:fixed;inset:0}
+#stage canvas{display:block;width:100%;height:100%;touch-action:none}
+.labels{position:absolute;inset:0;pointer-events:none}
+.lbl{font:600 13px/1.2 Manrope,sans-serif;color:#15223a;background:rgba(255,255,255,.9);border:1px solid rgba(11,109,191,.35);box-shadow:0 2px 8px rgba(20,40,80,.15);padding:4px 8px;border-radius:8px;white-space:nowrap;transform:translateY(-18px)}
+.lbl.v{border-color:var(--flame);color:#9a3c00}
+.lbl.tick{background:none;border:0;color:#fff;font-size:13px;transform:translateY(14px);text-shadow:0 1px 3px rgba(0,0,0,.8)}
+.lbl.city{border-color:#e0a800;color:#5a4300}
+.lbl.miss{border-color:#e03b3b;color:#a31515;transform:translateY(10px)}
+.lbl.name{font-size:14px}
+.lbl.axis{color:var(--math);font-style:italic}
+.scrim{position:fixed;inset:0;pointer-events:none;background:linear-gradient(90deg,rgba(255,255,255,.35) 0,transparent 600px)}
+@media(max-width:759px){.scrim{background:none}}
+#load{position:fixed;right:20px;top:18px;font-size:13px;color:var(--ink)}
+</style>
+<div id="stage"></div>
+<div class="scrim"></div>
+<div id="load">Завантажую 3D-сцену…</div>
+
+<style>
+.top{position:fixed;left:24px;top:14px;display:flex;gap:12px;align-items:center;font-size:13px;color:var(--dim);pointer-events:none;background:var(--glass);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid var(--line);border-radius:999px;padding:7px 16px}
+.top b{color:var(--ink);font-weight:800}
+.card{position:fixed;left:24px;top:62px;bottom:92px;width:min(470px,calc(100% - 48px));overflow-y:auto;overscroll-behavior:contain;background:var(--glass);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:22px;padding:28px 28px 30px;box-shadow:0 12px 40px rgba(20,40,80,.18)}
+.card.hero{background:var(--glass);border:1px solid var(--line);display:flex;flex-direction:column;justify-content:center;width:min(560px,calc(100% - 48px))}
+.slide{display:none}
+.slide.on{display:block}
+.slide.on .card{animation:rise .45s cubic-bezier(.2,.8,.2,1)}
+@keyframes rise{from{opacity:0;transform:translateY(14px)}}
+.kick{font-size:13px;color:var(--flame);font-weight:800;margin:0 0 14px}
+.card h1{font-size:clamp(34px,5vw,52px);margin-bottom:18px}
+.card h2{font-size:clamp(23px,2.6vw,30px);margin-bottom:14px}
+.card h3{font-size:16px;margin:20px 0 8px;font-family:Manrope,sans-serif;font-weight:800}
+.card p{margin:0 0 12px}
+.card ul{margin:0 0 12px;padding-left:20px}
+.card li{margin:4px 0}
+.lead{font-size:17px}
+.big{font-size:clamp(19px,2.2vw,23px);padding:14px 16px;border-radius:14px;background:rgba(11,109,191,.07);border:1px solid rgba(11,109,191,.25);margin:6px 0 14px;overflow-x:auto}
+.hint{font-size:13px;color:var(--dim)}
+.cta{margin-top:10px;align-self:flex-start;background:var(--flame);color:#fff;border:0;border-radius:999px;padding:13px 24px;font-weight:800;font-size:16px;min-height:48px;box-shadow:0 6px 20px rgba(242,104,12,.35)}
+.src{font-size:13px;color:var(--dim);margin-top:14px}
+.facts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 14px;margin:0 0 12px;font-size:15px}
+.facts dt{color:var(--dim)}
+.facts dd{margin:0;font-weight:600}
+</style>
+
+<div class="top"><b>Алгебра · 9 клас</b><span>Квадратична функція</span><span id="cnt">1 / 7</span></div>
+
+<main id="deck">
+
+<section class="slide on" data-i="0"><div class="card hero">
+<p class="kick">Урок · використання функцій</p>
+<h1>Квадратична функція летить у космос</h1>
+<p class="lead">Політ балістичної ракети — це парабола, тобто графік квадратичної функції <span class="m">y = ax² + bx</span>.</p>
+<button class="cta" data-go="1">Почати урок →</button>
+<p class="hint" style="margin-top:16px">Крути сцену пальцем або мишкою. Стрілки ← → гортають слайди.</p>
+</div></section>
+
+<section class="slide" data-i="1"><div class="card">
+<p class="kick">1 · Ідея</p>
+<h2>Як летить балістична ракета</h2>
+<p>Двигун працює тільки на початку. Потім ракета летить сама — як кинутий м'яч.</p>
+<p>Її шлях — <b>парабола з гілками вниз</b>: спочатку вгору, потім униз до цілі.</p>
+<p class="hint">На сцені — Фау-2 (1944), перша балістична ракета: 320 км у довжину, 88 км у висоту.</p>
+</div></section>
+
+<section class="slide" data-i="2"><div class="card">
+<p class="kick">2 · Формула</p>
+<h2>Рівняння траєкторії</h2>
+<p><span class="m">R</span> — дальність, <span class="m">H</span> — найбільша висота.</p>
+<div class="big m">y = ax² + bx</div>
+<p><span class="m">a = −4H / R²</span>   <span class="m">b = 4H / R</span></p>
+<ul>
+<li><b>a &lt; 0</b> — гілки вниз.</li>
+<li><b>Нулі функції:</b> <span class="m">x = 0</span> (старт) і <span class="m">x = R</span> (ціль).</li>
+<li><b>Вершина</b> — посередині: <span class="m">x = R/2</span>, висота <span class="m">H</span>.</li>
+</ul>
+<p class="hint">На сцені — Іскандер-М: R = 500 км, H = 50 км ⇒ <span class="m">y = −0,0008x² + 0,4x</span>.</p>
+</div></section>
+
+<style>
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+.chip{border:1px solid var(--line);background:#f2f5f9;border-radius:999px;padding:8px 13px;min-height:40px;font-size:14px;font-weight:600;display:flex;gap:7px;align-items:center}
+.chip i{width:9px;height:9px;border-radius:50%;flex:none}
+.chip[aria-pressed=true]{background:#fff1e6;border-color:var(--flame);color:#8a3500}
+.mcard{border-radius:16px;background:#f5f7fa;border:1px solid var(--line);padding:14px 16px;margin-bottom:14px}
+.mcard h3{margin:0 0 2px;font-size:19px;font-family:Unbounded,sans-serif;font-weight:500}
+.tag{display:inline-block;font-size:13px;font-weight:800;color:#9a3c00;background:#ffe6d3;border-radius:6px;padding:1px 7px;margin-left:6px;vertical-align:middle}
+.range{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-weight:600}
+.range output{font-size:20px;color:var(--flame);font-weight:800;white-space:nowrap}
+input[type=range]{width:100%;height:44px;accent-color:var(--flame);margin:2px 0 8px}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.btn{border:1px solid var(--line);background:#f2f5f9;border-radius:12px;padding:11px 16px;min-height:44px;font-weight:700}
+.btn.go{background:var(--flame);border-color:var(--flame);color:#fff}
+.read{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.read div{background:#eef5fc;border:1px solid rgba(11,109,191,.18);border-radius:12px;padding:9px 12px}
+.read small{display:block;color:var(--dim);font-size:13px}
+.read b{font-size:17px;white-space:nowrap}
+.read .w{grid-column:1/-1}
+#phase{color:var(--flame)}
+.reach{font-weight:800;border-radius:12px;padding:10px 14px;margin:0 0 12px}
+.reach.ok{background:#e6f8ec;border:1px solid #8fd6a6;color:#17692f}
+.reach.no{background:#fdeaea;border:1px solid #f0a3a3;color:#a31515}
+.reach:empty{display:none}
+</style>
+<section class="slide" data-i="3"><div class="card">
+<p class="kick">3 · Лабораторія</p>
+<h2>Обери ракету і ціль</h2>
+<div class="chips" id="chips"></div>
+<div class="mcard">
+<h3 id="mName"></h3>
+<p class="hint" id="mMeta" style="margin:0 0 10px"></p>
+<dl class="facts"><dt>Дальність</dt><dd id="mR"></dd><dt>Висота</dt><dd id="mH"></dd><dt>Швидкість</dt><dd id="mV"></dd></dl>
+<p id="mNote" style="margin:0;font-size:15px"></p>
+</div>
+<p style="margin:0 0 8px;font-weight:600">Ціль — місто (відстань від Києва)</p>
+<div class="chips" id="cities"></div>
+<div class="range"><label for="dist">Або своя відстань</label><output id="dVal"></output></div>
+<input type="range" id="dist">
+<p class="hint" style="margin-top:-4px">…чи торкнись землі на сцені — там з'явиться ціль.</p>
+<p id="reach" class="reach"></p>
+<div class="row"><button class="btn go" id="fire">Пуск ▶</button><button class="btn" id="maxd">Макс. дальність</button></div>
+<div class="big m" id="eq" style="font-size:19px"></div>
+<div class="read">
+<div class="w"><small>Нулі функції (старт і ціль)</small><b>x₁ = 0; x₂ = <span id="x2"></span></b></div>
+<div class="w"><small>Вершина — найвища точка</small><b id="vx"></b></div>
+<div class="w"><small>Фаза польоту</small><b id="phase">на старті</b></div>
+</div>
+</div></section>
+
+<style>
+.leg{list-style:none;padding:0!important;margin:0 0 12px}
+.leg li{display:grid;grid-template-columns:12px minmax(0,1fr) auto;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line);font-size:15px}
+.leg i{width:12px;height:12px;border-radius:50%}
+.leg span:last-child{color:var(--dim);white-space:nowrap;font-size:14px;text-align:right}
+table{width:100%;border-collapse:collapse;font-size:15px;margin:0 0 12px}
+th,td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left}
+th{color:var(--dim);font-weight:600;font-size:13px}
+td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.ok{color:#17692f}.bad{color:#a31515}
+</style>
+<section class="slide" data-i="4"><div class="card">
+<p class="kick">4 · Порівняння</p>
+<h2>Усі ракети разом</h2>
+<p>Кожна дуга — своя парабола. Більша висота — крутіша дуга.</p>
+<ul class="leg" id="legend"></ul>
+</div></section>
+
+
+
+<style>
+.task{border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:10px;background:#f5f7fa}
+.task p{margin:0 0 8px}
+.ans{display:none;border-top:1px dashed var(--line);padding-top:8px;margin-top:8px;font-size:15px}
+.task.open .ans{display:block}
+.task .btn{min-height:40px;padding:8px 14px;font-size:14px}
+</style>
+<section class="slide" data-i="5"><div class="card">
+<p class="kick">5 · Розв'яжи сам</p>
+<h2>Задачі</h2>
+<p class="hint">Іскандер-М: <span class="m">y = −0,0008x² + 0,4x</span> (x і y — у км).</p>
+<div class="task"><p><b>1.</b> Знайди нулі функції. Що вони означають?</p><button class="btn">Показати відповідь</button>
+<div class="ans"><span class="m">x(−0,0008x + 0,4) = 0</span> ⇒ <span class="m">x = 0</span> або <span class="m">x = 500</span>.<br>Старт і ціль: ракета пролетить 500 км.</div></div>
+<div class="task"><p><b>2.</b> Яка найбільша висота польоту?</p><button class="btn">Показати відповідь</button>
+<div class="ans">Вершина: <span class="m">x = −b/(2a) = 0,4 / 0,0016 = 250</span>.<br><span class="m">y(250) = −0,0008·62 500 + 100 = 50</span> км.</div></div>
+<div class="task"><p><b>3.</b> Де висота дорівнює 30 км?</p><button class="btn">Показати відповідь</button>
+<div class="ans"><span class="m">x² − 500x + 37 500 = 0</span>, <span class="m">D = 100 000</span>.<br><span class="m">x ≈ 92</span> км (вгору) і <span class="m">x ≈ 408</span> км (вниз). Точки видно на сцені.</div></div>
+</div></section>
+
+<section class="slide" data-i="6"><div class="card">
+<p class="kick">6 · Висновки</p>
+<h2>Що ми дізнались</h2>
+<ul>
+<li>Політ ракети описує <b>квадратична функція</b>.</li>
+<li><b>Нулі</b> — це старт і ціль.</li>
+<li><b>Вершина</b> — найвища точка польоту.</li>
+<li>Знак <b>a</b> показує, куди напрямлені гілки.</li>
+</ul>
+<p class="lead"><b>Дякую за увагу!</b></p>
+<p class="src">Це спрощена модель. Характеристики ракет приблизні, з відкритих джерел. Відстані до міст — від Києва.</p>
+</div></section>
+
+</main>
+
+<style>
+.nav{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);display:flex;gap:10px;align-items:center;background:var(--glass);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid var(--line);border-radius:999px;padding:6px}
+.nav>button{width:44px;height:44px;border-radius:50%;border:0;background:#eef2f7;font-size:18px}
+.nav>button:disabled{opacity:.3;cursor:default}
+.dots{display:flex;gap:2px}
+.dots button{width:24px;height:44px;border:0;background:none;padding:0;display:grid;place-items:center}
+.dots button::after{content:"";width:8px;height:8px;border-radius:50%;background:#c2cbd8;transition:.25s}
+.dots button[aria-current=true]::after{background:var(--flame);width:18px;border-radius:5px}
+@media(max-width:759px){
+ .top{left:14px;top:12px}.top span:nth-child(2){display:none}
+ .card,.card.hero{left:10px;right:10px;width:auto;top:auto;bottom:74px;max-height:52vh;padding:18px 18px 20px;border-radius:18px}
+ .card.hero{max-height:none}
+ .card h1{font-size:32px}
+ .nav{bottom:10px}
+ .dots button{width:20px}
+ #load{right:14px;top:12px}
+}
+</style>
+<nav class="nav" aria-label="Слайди"><button id="prev" aria-label="Назад">←</button><div class="dots" id="dots"></div><button id="next" aria-label="Далі">→</button></nav>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const MS=[
+ {id:'v2',name:'Фау-2 (V-2)',country:'Німеччина, 1944',kind:'Перша балістична ракета',R:320,H:88,v:'≈ 1,6 км/с',note:'Перша в історії балістична ракета: з неї почалися і бойові ракети, і космонавтика.',color:'#ffd166'},
+ {id:'scud',name:'Р-17 «Скад»',country:'СРСР, 1960-ті',kind:'Оперативно-тактична',R:300,H:86,v:'≈ 1,5 км/с',note:'Нащадок Фау-2; її копії досі є в багатьох країнах.',color:'#f4a261'},
+ {id:'atacms',name:'ATACMS',country:'США',kind:'Оперативно-тактична',R:300,H:50,v:'≈ 1 км/с',note:'Запускається з установок HIMARS і M270.',color:'#90e0ef'},
+ {id:'isk',name:'Іскандер-М',country:'Росія',kind:'Оперативно-тактична',R:500,H:50,v:'≈ 2 км/с',note:'Квазібалістична: летить нижче й маневрує, тож парабола тут — грубе наближення.',color:'#ff6b6b'},
+ {id:'oresh',name:'Орєшнік',country:'Росія, 2024',kind:'Середньої дальності',R:5500,H:1000,v:'≈ 3 км/с (≈ 10 Мах, заява РФ)',note:'Несе шість бойових блоків. Дальність і висота — оцінки експертів.',color:'#ff8fab',nuke:'може нести ядерну'},
+ {id:'trident',name:'Трайдент II D5',country:'США / Велика Британія',kind:'Міжконтинентальна, з підводного човна',R:12000,H:1000,v:'≈ 6 км/с',note:'Стартує з-під води, з підводного човна.',color:'#4cc9f0',nuke:'ядерна'},
+ {id:'minute',name:'Мінітмен III',country:'США',kind:'Міжконтинентальна (МБР)',R:13000,H:1120,v:'≈ 7 км/с',note:'Стоїть у підземних шахтах з 1970 року.',color:'#a0c4ff',nuke:'ядерна'},
+ {id:'sarmat',name:'РС-28 «Сармат»',country:'Росія',kind:'Важка міжконтинентальна',R:18000,H:1500,v:'≈ 7 км/с',note:'Дальність заявлена виробником, висота — оцінка.',color:'#c77dff',nuke:'ядерна'},
+ {id:'hw',name:'Хвасон-19',country:'КНДР, тест 2024',kind:'МБР, «крута» тестова траєкторія',R:1000,H:7690,v:'≈ 7 км/с',note:'Пуск майже вертикально: ≈ 7 690 км угору і лише ≈ 1 000 км уперед.',color:'#80ffdb'}
+];
+const byId=Object.fromEntries(MS.map(m=>[m.id,m]));
+const KYIV=[50.4501,30.5234];
+const CITIES=[['msk','Москва',55.7558,37.6173],['spb','Санкт-Петербург',59.9343,30.3351],['krd','Краснодар',45.0355,38.9753],['vvo','Владивосток',43.1155,131.8855]].map(([id,name,la,lo])=>{
+ const r=Math.PI/180,p1=KYIV[0]*r,p2=la*r,dl=(lo-KYIV[1])*r;
+ const d=2*6371*Math.asin(Math.sqrt(Math.sin((p2-p1)/2)**2+Math.cos(p1)*Math.cos(p2)*Math.sin(dl/2)**2));
+ const br=Math.atan2(Math.sin(dl)*Math.cos(p2),Math.cos(p1)*Math.sin(p2)-Math.sin(p1)*Math.cos(p2)*Math.cos(dl));
+ return {id,name,d,phi:Math.PI/2-br};
+});
+const lab={id:'isk',d:500,phi:0,city:null};
+const flightD=()=>Math.min(lab.d,byId[lab.id].R);
+const SUP={'-':'⁻','0':'⁰','1':'¹','2':'²','3':'³','4':'⁴','5':'⁵','6':'⁶','7':'⁷','8':'⁸','9':'⁹'};
+const fmt=(n,d=2)=>n.toLocaleString('uk-UA',{maximumFractionDigits:d});
+const km=n=>Math.round(n).toLocaleString('uk-UA');
+function coef(a){const s=Math.abs(a);if(s>=0.01)return fmt(s,3);const d=Math.min(8,1-Math.floor(Math.log10(s)));return fmt(+s.toFixed(d),d)}
+const eq=(a,b)=>`y = −${coef(a)}x² + ${coef(b)}x`;
+const tSec=H=>2*Math.sqrt(2*H*1000/9.8);
+function fmtT(s){let m=Math.floor(s/60),r=Math.round(s%60);if(r===60){m++;r=0}return m?`${m} хв ${r} с`:`${r} с`}
+const A=window.APP={MS,byId,lab,CITIES,flightD,hooks:{},cur:0,ready:false,coef,km,fmt};
+
+/* slides */
+const slides=[...document.querySelectorAll('.slide')];
+$('#dots').innerHTML=slides.map((_,i)=>`<button aria-label="Слайд ${i+1}"></button>`).join('');
+const dots=[...document.querySelectorAll('#dots button')];
+function go(i){
+ i=Math.max(0,Math.min(slides.length-1,i));
+ slides[A.cur].classList.remove('on');A.cur=i;slides[i].classList.add('on');
+ $('#cnt').textContent=`${i+1} / ${slides.length}`;
+ dots.forEach((d,j)=>d.setAttribute('aria-current',j===i));
+ $('#prev').disabled=i===0;$('#next').disabled=i===slides.length-1;
+ A.hooks.slide&&A.hooks.slide(i);
+}
+A.go=go;
+dots.forEach((d,i)=>d.onclick=()=>go(i));
+$('#prev').onclick=()=>go(A.cur-1);$('#next').onclick=()=>go(A.cur+1);
+document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(+b.dataset.go));
+addEventListener('keydown',e=>{if(e.target.matches('input'))return;if(e.key==='ArrowRight'||e.key==='PageDown')go(A.cur+1);if(e.key==='ArrowLeft'||e.key==='PageUp')go(A.cur-1)});
+let sx=0,sy=0;
+document.getElementById('deck').addEventListener('touchstart',e=>{const t=e.touches[0];sx=t.clientX;sy=t.clientY},{passive:true});
+document.getElementById('deck').addEventListener('touchend',e=>{if(e.target.matches('input'))return;const t=e.changedTouches[0],dx=t.clientX-sx,dy=t.clientY-sy;if(Math.abs(dx)>70&&Math.abs(dx)>Math.abs(dy)*1.6)go(A.cur+(dx<0?1:-1))});
+
+/* lab */
+$('#chips').innerHTML=MS.map(m=>`<button class="chip" data-id="${m.id}" aria-pressed="false"><i style="background:${m.color}"></i>${m.name}</button>`).join('');
+const dist=$('#dist');
+$('#cities').innerHTML=CITIES.map(c=>`<button class="chip" data-city="${c.id}" aria-pressed="false">${c.name} · ${km(c.d)} км</button>`).join('');
+function renderLab(){
+ const m=byId[lab.id],f=flightD(),H=m.H*f/m.R,a=-4*H/f**2,b=4*H/f;
+ document.querySelectorAll('#chips .chip').forEach(c=>c.setAttribute('aria-pressed',c.dataset.id===lab.id));
+ document.querySelectorAll('#cities .chip').forEach(c=>c.setAttribute('aria-pressed',c.dataset.city===lab.city));
+ const rc=$('#reach'),city=CITIES.find(c=>c.id===lab.city);
+ if(city){if(m.R>=city.d){rc.className='reach ok';rc.textContent=`✔ Долетить до міста ${city.name}: ${km(city.d)} км ≤ ${km(m.R)} км`}
+  else{rc.className='reach no';rc.textContent=`✘ Не долетить до міста ${city.name}: бракує ${km(city.d-m.R)} км (дальність ${km(m.R)} км)`}}
+ else{rc.className='reach';rc.textContent=''}
+ $('#mName').innerHTML='';$('#mName').append(m.name);
+ if(m.nuke){const t=document.createElement('span');t.className='tag';t.textContent=m.nuke;$('#mName').append(t)}
+ $('#mMeta').textContent=`${m.country} · ${m.kind}`;
+ $('#mR').textContent=km(m.R)+' км';$('#mH').textContent='≈ '+km(m.H)+' км';$('#mV').textContent=m.v;$('#mNote').textContent=m.note;
+ $('#dVal').textContent=km(f)+' км';
+ $('#eq').textContent=eq(a,b);
+ $('#x2').textContent=km(f);
+ $('#vx').textContent=`(${fmt(f/2,1)}; ${fmt(H,1)})`;
+}
+function select(id){const m=byId[id];lab.id=id;const c=CITIES.find(c=>c.id===lab.city);if(c){lab.d=c.d;lab.phi=c.phi}else{lab.d=m.R;lab.phi=0}
+ dist.min=Math.round(m.R*.1);dist.max=m.R;dist.step=Math.max(1,Math.round(m.R/200));dist.value=Math.min(lab.d,m.R);renderLab()}
+A.syncLab=()=>{dist.value=Math.min(lab.d,byId[lab.id].R);renderLab()};
+const fireLab=w=>A.hooks.lab&&A.hooks.lab(w);
+document.querySelectorAll('#chips .chip').forEach(c=>c.onclick=()=>{select(c.dataset.id);fireLab('select')});
+document.querySelectorAll('#cities .chip').forEach(b=>b.onclick=()=>{const c=CITIES.find(x=>x.id===b.dataset.city);lab.city=c.id;lab.d=c.d;lab.phi=c.phi;A.syncLab();fireLab('select')});
+dist.oninput=()=>{lab.city=null;lab.d=+dist.value;renderLab();fireLab('aim')};
+dist.onchange=()=>fireLab('launch');
+$('#fire').onclick=()=>fireLab('launch');
+$('#maxd').onclick=()=>{lab.city=null;lab.d=byId[lab.id].R;A.syncLab();fireLab('launch')};
+select('isk');
+
+/* compare + time table */
+$('#legend').innerHTML=MS.map(m=>`<li><i style="background:${m.color}"></i><span>${m.name}</span><span>${km(m.R)} км / ${km(m.H)} км</span></li>`).join('');
+
+/* tasks */
+document.querySelectorAll('.task .btn').forEach(b=>b.onclick=()=>{const t=b.closest('.task');t.classList.toggle('open');b.textContent=t.classList.contains('open')?'Сховати':'Показати відповідь';if(t===document.querySelectorAll('.task')[2]&&A.hooks.level)A.hooks.level(t.classList.contains('open'))});
+
+go(0);
+setTimeout(()=>{if(!A.ready)$('#load').textContent='3D-сцена не завантажилась — слайди працюють і без неї.'},15000);
+}
+</script>
+
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
+import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
+import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
+import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
+import {CSS2DRenderer,CSS2DObject} from 'three/addons/renderers/CSS2DRenderer.js';
+import {Sky} from 'three/addons/objects/Sky.js';
+{
+const A=window.APP,{MS,byId,lab}=A;
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const stage=document.getElementById('stage');
+const R=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
+R.setPixelRatio(Math.min(devicePixelRatio,2));
+R.toneMapping=THREE.ACESFilmicToneMapping;R.toneMappingExposure=.78;
+stage.appendChild(R.domElement);
+const L=new CSS2DRenderer();L.domElement.className='labels';stage.appendChild(L.domElement);
+const scene=new THREE.Scene();scene.fog=new THREE.FogExp2(0xcbd9e8,0.0015);
+const cam=new THREE.PerspectiveCamera(42,1,0.1,30000);cam.position.set(60,40,160);
+const ctl=new OrbitControls(cam,R.domElement);
+ctl.enableDamping=true;ctl.dampingFactor=.07;ctl.maxPolarAngle=Math.PI*.49;ctl.minDistance=6;ctl.maxDistance=800;ctl.autoRotateSpeed=.4;
+let tween=false;const camGoal=new THREE.Vector3(),tgtGoal=new THREE.Vector3();
+ctl.addEventListener('start',()=>{tween=false;ctl.autoRotate=false});
+const composer=new EffectComposer(R);
+composer.addPass(new RenderPass(scene,cam));
+const bloom=new UnrealBloomPass(new THREE.Vector2(256,256),.6,.5,.92);composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+/* sky */
+const sky=new Sky();sky.scale.setScalar(16000);scene.add(sky);
+const su=sky.material.uniforms;su.turbidity.value=3;su.rayleigh.value=1.4;su.mieCoefficient.value=.006;su.mieDirectionalG.value=.86;
+const sunDir=new THREE.Vector3().setFromSphericalCoords(1,THREE.MathUtils.degToRad(62),THREE.MathUtils.degToRad(215));su.sunPosition.value.copy(sunDir);
+scene.add(new THREE.HemisphereLight(0xbfd6ff,0x4a3826,1.5));
+const sunL=new THREE.DirectionalLight(0xfff1de,3);sunL.position.copy(sunDir).multiplyScalar(300);scene.add(sunL);
+function radTex(stops){const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d');const gr=g.createRadialGradient(64,64,0,64,64,64);stops.forEach(([o,col])=>gr.addColorStop(o,col));g.fillStyle=gr;g.fillRect(0,0,128,128);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t}
+const glowT=radTex([[0,'rgba(255,255,255,1)'],[.18,'rgba(255,200,120,.95)'],[.45,'rgba(255,120,30,.4)'],[1,'rgba(255,80,0,0)']]);
+const smokeT=radTex([[0,'rgba(235,238,245,.75)'],[.55,'rgba(200,205,215,.28)'],[1,'rgba(180,185,200,0)']]);
+
+/* terrain */
+function hash(x,y){const s=Math.sin(x*127.1+y*311.7)*43758.5453;return s-Math.floor(s)}
+function vn(x,y){const xi=Math.floor(x),yi=Math.floor(y),xf=x-xi,yf=y-yi,u=xf*xf*(3-2*xf),v=yf*yf*(3-2*yf);const a=hash(xi,yi),b=hash(xi+1,yi),c=hash(xi,yi+1),d=hash(xi+1,yi+1);return a+(b-a)*u+(c-a)*v+(a-b-c+d)*u*v}
+function fbm(x,y){let s=0,a=.5,f=1;for(let i=0;i<5;i++){s+=a*vn(x*f,y*f);f*=2.03;a*=.5}return s}
+const SS=THREE.MathUtils.smoothstep;
+function hAt(x,z){const r=Math.hypot(x,z);return SS(r,330,900)*Math.pow(fbm(x*.005+11,z*.005+7),2)*300}
+{
+ const c=document.createElement('canvas');c.width=c.height=512;const g=c.getContext('2d');
+ g.fillStyle='#6d7f45';g.fillRect(0,0,512,512);
+ const cols=['#5f7a3a','#8a8f4a','#a39a55','#4f6b33','#76854a','#998c4c','#5a6f3c'];
+ for(let i=0;i<260;i++){g.save();g.translate(Math.random()*512,Math.random()*512);g.rotate((Math.random()<.5?0:Math.PI/2)+(Math.random()-.5)*.3);g.fillStyle=cols[i%cols.length];g.globalAlpha=.85;g.fillRect(0,0,20+Math.random()*70,14+Math.random()*40);g.restore()}
+ g.globalAlpha=.25;g.strokeStyle='#3d4f28';g.lineWidth=1.5;for(let i=0;i<40;i++){g.beginPath();g.moveTo(Math.random()*512,0);g.lineTo(Math.random()*512,512);g.stroke()}
+ var fieldT=new THREE.CanvasTexture(c);fieldT.colorSpace=THREE.SRGBColorSpace;fieldT.wrapS=fieldT.wrapT=THREE.RepeatWrapping;fieldT.repeat.set(90,90);fieldT.anisotropy=8;
+}
+const ground=(()=>{
+ const g=new THREE.PlaneGeometry(5000,5000,360,360);g.rotateX(-Math.PI/2);
+ const p=g.attributes.position,col=new Float32Array(p.count*3),c=new THREE.Color();
+ const lo=new THREE.Color(0xb9c28a),mid=new THREE.Color(0xd8cf9a),rock=new THREE.Color(0x8d8073),snow=new THREE.Color(0xffffff);
+ for(let i=0;i<p.count;i++){const x=p.getX(i),z=p.getZ(i),h=hAt(x,z);p.setY(i,h);
+  const n=fbm(x*.02,z*.02);c.copy(lo).lerp(mid,SS(n,.45,.7));
+  if(h>8)c.lerp(rock,SS(h,8,60)).multiplyScalar(1.6);
+  if(h>120)c.lerp(snow,SS(h,120,170));
+  col[i*3]=c.r;col[i*3+1]=c.g;col[i*3+2]=c.b}
+ g.setAttribute('color',new THREE.BufferAttribute(col,3));g.computeVertexNormals();
+ const m=new THREE.Mesh(g,new THREE.MeshStandardMaterial({map:fieldT,vertexColors:true,roughness:.95,metalness:0}));
+ scene.add(m);return m;
+})();
+/* clouds */
+const cloudT=(()=>{const c=document.createElement('canvas');c.width=256;c.height=128;const g=c.getContext('2d');
+ for(let i=0;i<26;i++){const x=40+Math.random()*176,y=58+Math.random()*30,r=16+Math.random()*30;const gr=g.createRadialGradient(x,y,0,x,y,r);gr.addColorStop(0,'rgba(255,248,240,.55)');gr.addColorStop(1,'rgba(255,240,230,0)');g.fillStyle=gr;g.beginPath();g.arc(x,y,r,0,7);g.fill()}
+ const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t})();
+const clouds=[];
+for(let i=0;i<70;i++){const s=new THREE.Sprite(new THREE.SpriteMaterial({map:cloudT,transparent:true,depthWrite:false,opacity:.9}));
+ const r=170+Math.random()*900,a=Math.random()*Math.PI*2,w=50+Math.random()*120;
+ s.position.set(Math.cos(a)*r,18+Math.random()*50,Math.sin(a)*r);s.scale.set(w,w*.5,1);s.userData.v=.6+Math.random();scene.add(s);clouds.push(s)}
+
+/* missile */
+const UP=new THREE.Vector3(0,1,0);
+const missile=new THREE.Group();
+{
+ const metal=new THREE.MeshStandardMaterial({color:0xe9edf5,metalness:.55,roughness:.3});
+ const dark=new THREE.MeshStandardMaterial({color:0x232a38,metalness:.6,roughness:.4});
+ const body=new THREE.Mesh(new THREE.CylinderGeometry(.34,.34,2.8,20),metal);body.position.y=1.4;missile.add(body);
+ const band=new THREE.Mesh(new THREE.CylinderGeometry(.35,.35,.35,20),dark);band.position.y=2.2;missile.add(band);
+ const nose=new THREE.Mesh(new THREE.ConeGeometry(.34,1.2,20),metal);nose.position.y=3.4;missile.add(nose);
+ for(let i=0;i<4;i++){const f=new THREE.Mesh(new THREE.BoxGeometry(.05,.75,.7),dark);f.position.set(Math.cos(i*Math.PI/2)*.42,.35,Math.sin(i*Math.PI/2)*.42);f.rotation.y=-i*Math.PI/2;missile.add(f)}
+}
+const flame=new THREE.Group();
+{
+ const cone=new THREE.Mesh(new THREE.ConeGeometry(.28,2.2,16,1,true),new THREE.MeshBasicMaterial({color:0xffa040,transparent:true,opacity:.9,blending:THREE.AdditiveBlending,depthWrite:false}));
+ cone.rotation.x=Math.PI;cone.position.y=-1.1;flame.add(cone);
+ const g=new THREE.Sprite(new THREE.SpriteMaterial({map:glowT,blending:THREE.AdditiveBlending,depthWrite:false,transparent:true}));g.scale.set(3.4,3.4,1);g.position.y=-.4;flame.add(g);
+}
+missile.add(flame);
+const heat=new THREE.Sprite(new THREE.SpriteMaterial({map:glowT,color:0xff5a8a,blending:THREE.AdditiveBlending,depthWrite:false,transparent:true}));heat.scale.set(2.4,2.4,1);heat.position.y=3.6;missile.add(heat);
+missile.visible=false;scene.add(missile);
+const engineLight=new THREE.PointLight(0xff8a3a,0,40,1.6);scene.add(engineLight);
+
+/* smoke + impact */
+const smoke=[];
+for(let i=0;i<180;i++){const s=new THREE.Sprite(new THREE.SpriteMaterial({map:smokeT,transparent:true,depthWrite:false,opacity:0}));s.visible=false;s.userData={life:0};scene.add(s);smoke.push(s)}
+let si=0;
+function puff(p){const s=smoke[si++%smoke.length];s.position.copy(p).add(new THREE.Vector3((Math.random()-.5)*.4,(Math.random()-.5)*.4,(Math.random()-.5)*.4));s.userData.life=1;s.visible=true;s.scale.setScalar(.8)}
+const ring=new THREE.Mesh(new THREE.RingGeometry(.8,1,64),new THREE.MeshBasicMaterial({color:0xffa060,transparent:true,opacity:0,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,depthWrite:false}));ring.rotation.x=-Math.PI/2;scene.add(ring);
+const flash=new THREE.Sprite(new THREE.SpriteMaterial({map:glowT,blending:THREE.AdditiveBlending,depthWrite:false,transparent:true,opacity:0}));scene.add(flash);
+const flashLight=new THREE.PointLight(0xff8a3a,0,80,1.4);scene.add(flashLight);
+let boom=0;
+function impact(p){ring.position.set(p.x,.05,p.z);flash.position.set(p.x,1.2,p.z);flashLight.position.set(p.x,4,p.z);boom=1}
+
+/* helpers */
+let k=1,viewG=null,gridG=null,targetM=null,loopTimer=0,fl=null,levelG=null,curSpec=null;
+function lbl(text,cls=''){const d=document.createElement('div');d.className='lbl '+cls;d.textContent=text;return new CSS2DObject(d)}
+function drop(g){if(!g)return;g.traverse(o=>{if(o.isCSS2DObject)o.element.remove();o.geometry&&o.geometry.dispose();if(o.material&&!o.material.keep)o.material.dispose()});g.parent&&g.parent.remove(g)}
+function nice(x){const e=10**Math.floor(Math.log10(x)),f=x/e;return (f<1.5?1:f<3.5?2:f<7.5?5:10)*e}
+function buildGrid(span,tickMax,yMax){
+ drop(gridG);gridG=new THREE.Group();
+ const step=nice(span/8),ext=Math.ceil(span*1.8/step)*step,pos=[];
+ for(let v=-ext;v<=ext+1e-6;v+=step)pos.push(v*k,.02,-ext*k,v*k,.02,ext*k,-ext*k,.02,v*k,ext*k,.02,v*k);
+ const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+ gridG.add(new THREE.LineSegments(g,new THREE.LineBasicMaterial({color:0xffffff,transparent:true,opacity:.28})));
+ const ax=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0,.05,0),new THREE.Vector3(tickMax*1.12*k,.05,0),new THREE.Vector3(0,.05,0),new THREE.Vector3(0,yMax*1.15*k,0)]);
+ gridG.add(new THREE.LineSegments(ax,new THREE.LineBasicMaterial({color:0x5ad1ff,transparent:true,opacity:.8})));
+ let n=0;for(let v=0;v<=tickMax+1e-6&&n<12;v+=step,n++){const o=lbl(A.km(v),'tick');o.position.set(v*k,0,0);gridG.add(o)}
+ const xl=lbl('x, км','axis');xl.position.set(tickMax*1.14*k,0,0);gridG.add(xl);
+ const yl=lbl('y, км','axis');yl.position.set(0,yMax*1.17*k,0);gridG.add(yl);
+ scene.add(gridG);
+}
+function arc(d,H,phi,n=400){
+ const a=-4*H/(d*d),b=4*H/d,dx=Math.cos(phi),dz=-Math.sin(phi),pts=[];
+ for(let i=0;i<=n;i++){const s=d*i/n,y=a*s*s+b*s;pts.push(new THREE.Vector3(s*dx*k,y*k,s*dz*k))}
+ return {pts,a,b,dx,dz};
+}
+const at=(s,o)=>new THREE.Vector3(s*o.dx*k,(o.a*s*s+o.b*s)*k,s*o.dz*k);
+let offX=0,offY=0,availW=1,availH=1;
+function layout(){
+ const W=innerWidth,H=innerHeight;R.setSize(W,H);composer.setSize(W,H);L.setSize(W,H);cam.aspect=W/H;
+ const card=document.querySelector('.slide.on .card');const r=card?card.getBoundingClientRect():{right:0,top:H};
+ if(W>=760){offX=-Math.min(r.right,W*.55)/2;offY=0;availW=W-Math.min(r.right,W*.55);availH=H-80}
+ else{offX=0;offY=Math.max(0,H-r.top)/2;availW=W;availH=Math.max(160,r.top-50)}
+ cam.setViewOffset(W,H,offX,offY,W,H);cam.updateProjectionMatrix();
+}
+function fit(center,w,h,dir){
+ const fov=cam.fov*Math.PI/180,asp=availW/availH,need=Math.max(h,w/asp)/(2*Math.tan(fov/2))*(innerHeight/availH)*1.18+6;
+ const side=new THREE.Vector3(-dir.z,0,dir.x).negate();
+ if(side.z<0)side.negate();
+ camGoal.copy(center).addScaledVector(side,need*.9).addScaledVector(dir,-need*.18).add(new THREE.Vector3(0,need*.26,0));
+ tgtGoal.copy(center);tween=true;
+}
+function dotAt(p,col){const m=new THREE.Mesh(new THREE.SphereGeometry(.5,20,12),new THREE.MeshBasicMaterial({color:col}));m.position.copy(p);return m}
+function dashed(points,col,op=.7){const g=new THREE.BufferGeometry().setFromPoints(points);const l=new THREE.Line(g,new THREE.LineDashedMaterial({color:col,dashSize:1.2,gapSize:.9,transparent:true,opacity:op}));l.computeLineDistances();return l}
+
+/* views */
+function single(sp){
+ clearTimeout(loopTimer);curSpec=sp;
+ const m=sp.m,d=sp.d,td=sp.td||sp.d,phi=sp.phi||0,H=m.H*d/m.R,span=Math.max(m.R,m.H,td);
+ k=90/span;
+ buildGrid(span,m.R,m.H);
+ drop(viewG);drop(levelG);levelG=null;viewG=new THREE.Group();
+ const o=arc(d,H,phi);
+ const curve=new THREE.CatmullRomCurve3(o.pts);
+ viewG.add(dashed(o.pts,0x5ad1ff,.55));
+ const trail=new THREE.Mesh(new THREE.TubeGeometry(curve,300,.2,8,false),new THREE.MeshBasicMaterial({color:sp.labels?0x2fb8ff:0xffffff,transparent:true,opacity:.92}));
+ viewG.add(trail);
+ const end=at(d,o);
+ targetM=new THREE.Group();
+ const tr=new THREE.Mesh(new THREE.RingGeometry(1.4,1.8,48),new THREE.MeshBasicMaterial({color:0xff4d4d,side:THREE.DoubleSide,transparent:true,opacity:.9}));tr.rotation.x=-Math.PI/2;targetM.add(tr);
+ const tc=new THREE.Mesh(new THREE.CircleGeometry(.45,24),new THREE.MeshBasicMaterial({color:0xff4d4d}));tc.rotation.x=-Math.PI/2;targetM.add(tc);
+ const tEnd=new THREE.Vector3(td*o.dx*k,0,td*o.dz*k);
+ targetM.position.set(tEnd.x,.08,tEnd.z);viewG.add(targetM);
+ if(td>d+1){viewG.add(dashed([new THREE.Vector3(end.x,.15,end.z),new THREE.Vector3(tEnd.x,.15,tEnd.z)],0xff4d4d,.95));
+  const lm=lbl('бракує '+A.km(td-d)+' км','miss');lm.position.set((end.x+tEnd.x)/2,0,(end.z+tEnd.z)/2);viewG.add(lm)}
+ if(sp.cities){
+  const kl=lbl('Київ — старт','city');kl.position.set(0,0,0);viewG.add(kl);
+  for(const c of A.CITIES){const x=c.d*Math.cos(c.phi)*k,z=-c.d*Math.sin(c.phi)*k,y=hAt(x,z);
+   const b=new THREE.Mesh(new THREE.CylinderGeometry(.18,.18,5,8),new THREE.MeshBasicMaterial({color:0xffe08a}));b.position.set(x,y+2.5,z);viewG.add(b);
+   const r=new THREE.Mesh(new THREE.RingGeometry(.8,1.1,32),new THREE.MeshBasicMaterial({color:0xffe08a,side:THREE.DoubleSide}));r.rotation.x=-Math.PI/2;r.position.set(x,y+.1,z);viewG.add(r);
+   const l=lbl(c.name+' · '+A.km(c.d)+' км','city');l.position.set(x,y+5,z);viewG.add(l)}
+ }
+ const pad=new THREE.Mesh(new THREE.CylinderGeometry(1.6,2,.4,24),new THREE.MeshStandardMaterial({color:0x2a3348,metalness:.4,roughness:.6}));pad.position.y=.2;viewG.add(pad);
+ const top=at(d/2,o);
+ if(sp.labels){
+  const l0=lbl('x₁ = 0');l0.position.set(0,0,0);viewG.add(l0);
+  const l1=lbl('x₂ = '+A.km(d)+' км');l1.position.copy(end);viewG.add(l1);
+  viewG.add(dotAt(top,0xffa040));
+  const lv=lbl(`Вершина (${A.fmt(d/2,1)}; ${A.fmt(H,1)})`,'v');lv.position.copy(top);viewG.add(lv);
+  const base=new THREE.Vector3(top.x,0,top.z);viewG.add(dashed([base,top],0xffa040,.8));
+  const ls=lbl('x = '+A.fmt(d/2,1));ls.position.copy(base);viewG.add(ls);
+ }
+ scene.add(viewG);
+ const lens=curve.getLengths(400);
+ fl={on:false,u:0,d,a:o.a,b:o.b,dx:o.dx,dz:o.dz,trail,lens,dur:4+Math.min(3,lens[400]/90),loop:!!sp.loop};
+ if(sp.launch||sp.loop)trail.geometry.setDrawRange(0,0);
+ if(sp.level)level(true);
+ const dir=new THREE.Vector3(o.dx,0,o.dz);
+ if(!sp.keepCam){const mid=td>d?new THREE.Vector3(td*o.dx*k/2,top.y*.5,td*o.dz*k/2):new THREE.Vector3(top.x,top.y*.5,top.z);fit(mid,Math.max(d,td)*k,H*k,dir)}
+ ctl.autoRotate=!!sp.rotate&&!RM;
+ missile.scale.setScalar(THREE.MathUtils.clamp(Math.max(d,H)*k/30,.2,1));
+ parkMissile();
+ if(sp.launch||sp.loop)loopTimer=setTimeout(launch,sp.keepCam?150:900);
+}
+function level(on){
+ drop(levelG);levelG=null;if(!on||!curSpec||curSpec.m.id!=='isk')return;
+ levelG=new THREE.Group();const o={a:-0.0008,b:.4,dx:1,dz:0};
+ const y=30*k;levelG.add(dashed([new THREE.Vector3(-20*k,y,0),new THREE.Vector3(540*k,y,0)],0x18a84a,.9));
+ const ly=lbl('y = 30','axis');ly.position.set(530*k,y,0);levelG.add(ly);
+ for(const x of [91.9,408.1]){const p=at(x,o);levelG.add(dotAt(p,0x18a84a));const l=lbl('x ≈ '+A.fmt(x,0));l.position.copy(p);levelG.add(l)}
+ scene.add(levelG);
+}
+A.hooks.level=on=>{if(A.cur===5)level(on)};
+function compare(){
+ clearTimeout(loopTimer);curSpec=null;fl=null;targetM=null;missile.visible=false;engineLight.intensity=0;
+ const span=Math.max(...MS.map(m=>Math.max(m.R,m.H)));k=90/span;
+ buildGrid(span,span,7690);
+ drop(viewG);drop(levelG);levelG=null;viewG=new THREE.Group();
+ MS.forEach((m,i)=>{
+  const phi=(i/(MS.length-1)-.5)*1.25,o=arc(m.R,m.H,phi);
+  const col=new THREE.Color(m.color);
+  viewG.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(o.pts),300,.32,8,false),new THREE.MeshBasicMaterial({color:col})));
+  if(m.R>=1000||m.H>=1000){const l=lbl(m.name,'name');l.position.copy(at(m.R/2,o));l.element.style.borderColor=m.color;viewG.add(l);
+   const e=at(m.R,o);const t=new THREE.Mesh(new THREE.CircleGeometry(.6,20),new THREE.MeshBasicMaterial({color:col}));t.rotation.x=-Math.PI/2;t.position.set(e.x,.1,e.z);viewG.add(t)}
+ });
+ const s=lbl('Фау-2 · Скад · ATACMS · Іскандер — біля старту','name');s.position.set(0,0,0);viewG.add(s);
+ scene.add(viewG);
+ fit(new THREE.Vector3(40,22,0),95,48,new THREE.Vector3(1,0,0));
+ ctl.autoRotate=!RM;
+}
+function parkMissile(){if(!fl)return;missile.visible=true;missile.position.set(0,.4,0);missile.quaternion.identity();flame.visible=false;heat.visible=false;engineLight.intensity=0;setPhase('на старті')}
+function launch(){if(!fl)return;fl.on=true;fl.u=0;fl.trail.geometry.setDrawRange(0,0);missile.visible=true}
+let lastPhase='';
+function setPhase(t){if(t===lastPhase)return;lastPhase=t;const e=document.getElementById('phase');if(e)e.textContent=t}
+const tan=new THREE.Vector3(),tail=new THREE.Vector3();
+function updateFlight(dt){
+ if(!fl||!fl.on)return;
+ fl.u+=dt/fl.dur;const u=Math.min(fl.u,1),s=u*fl.d,y=fl.a*s*s+fl.b*s;
+ missile.position.set(s*fl.dx*k,y*k+.1,s*fl.dz*k);
+ tan.set(fl.dx,2*fl.a*s+fl.b,fl.dz).normalize();missile.quaternion.setFromUnitVectors(UP,tan);
+ const idx=Math.round(u*400);fl.trail.geometry.setDrawRange(0,Math.floor(fl.lens[idx]/fl.lens[400]*300)*48);
+ const boost=u<.25,re=u>.8;
+ flame.visible=boost;heat.visible=re;
+ if(boost){flame.scale.set(1,.85+Math.random()*.35,1);tail.copy(missile.position).addScaledVector(tan,-1.2);puff(tail);if(Math.random()<.6)puff(tail);engineLight.position.copy(tail);engineLight.intensity=60}else engineLight.intensity*=.9;
+ if(re)heat.material.opacity=Math.min(1,(u-.8)*6);
+ setPhase(boost?'розгін — двигун працює':re?'спуск до цілі':u<.5?'вільний політ — підйом до вершини':'вільний політ — після вершини');
+ if(u>=1){fl.on=false;missile.visible=false;engineLight.intensity=0;impact(missile.position);setPhase('влучання в ціль');
+  if(fl.loop)loopTimer=setTimeout(()=>{parkMissile();loopTimer=setTimeout(launch,900)},2200)}
+}
+function updateFx(dt){
+ for(const s of smoke){if(!s.visible)continue;s.userData.life-=dt*.45;if(s.userData.life<=0){s.visible=false;continue}const l=s.userData.life;s.material.opacity=l*.55;s.scale.setScalar(.8+(1-l)*4.5);s.position.y+=dt*.15}
+ if(boom>0){boom-=dt*.7;const b=Math.max(boom,0),e=1-b;ring.scale.setScalar(1+e*9);ring.material.opacity=b*.9;flash.material.opacity=b;flash.scale.setScalar(4+e*8);flashLight.intensity=b*120}
+}
+
+/* events */
+const ray=new THREE.Raycaster(),ndc=new THREE.Vector2(),plane=new THREE.Plane(UP,0),hit=new THREE.Vector3();
+let px=0,py=0;
+R.domElement.addEventListener('pointerdown',e=>{px=e.clientX;py=e.clientY});
+R.domElement.addEventListener('pointerup',e=>{
+ if(A.cur!==3||Math.hypot(e.clientX-px,e.clientY-py)>6)return;
+ ndc.set(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight)*2+1);ray.setFromCamera(ndc,cam);
+ if(!ray.ray.intersectPlane(plane,hit))return;
+ const m=byId[lab.id],d=Math.hypot(hit.x,hit.z)/k;
+ lab.city=null;lab.d=Math.round(Math.max(m.R*.1,Math.min(m.R,d)));lab.phi=Math.atan2(-hit.z,hit.x);
+ A.syncLab();single({m,d:lab.d,phi:lab.phi,labels:true,launch:true,keepCam:true,cities:true});
+});
+const views=[
+ ()=>single({m:byId.minute,d:13000,phi:.15,loop:true,rotate:true}),
+ ()=>single({m:byId.v2,d:320,loop:true}),
+ ()=>single({m:byId.isk,d:500,labels:true,loop:true}),
+ ()=>single({m:byId[lab.id],d:A.flightD(),td:lab.d,phi:lab.phi,labels:true,launch:true,cities:true}),
+ compare,
+ ()=>single({m:byId.isk,d:500,loop:true,level:document.querySelectorAll('.task')[2].classList.contains('open')}),
+ ()=>single({m:byId.oresh,d:5500,phi:-.2,loop:true,rotate:true})
+];
+A.hooks.slide=i=>{layout();views[i]()};
+A.hooks.lab=w=>{if(A.cur!==3)return;const m=byId[lab.id];single({m,d:A.flightD(),td:lab.d,phi:lab.phi,labels:true,launch:w!=='aim',keepCam:w!=='select',cities:true})};
+addEventListener('resize',()=>{layout();bloom.resolution.set(innerWidth/2,innerHeight/2)});
+
+/* loop */
+const clock=new THREE.Clock();
+function frame(){
+ const dt=Math.min(clock.getDelta(),.05),t=clock.elapsedTime;
+ if(tween){cam.position.lerp(camGoal,.055);ctl.target.lerp(tgtGoal,.055);if(cam.position.distanceTo(camGoal)<.4)tween=false}
+ ctl.update();updateFlight(dt);updateFx(dt);
+ if(targetM)targetM.children[0].scale.setScalar(1+Math.sin(t*4)*.12);
+ if(!RM)for(const c of clouds){c.position.x+=dt*c.userData.v;if(c.position.x>1100)c.position.x=-1100}
+ composer.render();L.render(scene,cam);
+ requestAnimationFrame(frame);
+}
+layout();bloom.resolution.set(innerWidth/2,innerHeight/2);
+views[A.cur]();
+A.ready=true;document.getElementById('load').remove();
+frame();
+}
+</script>
+</body>
+</html>
