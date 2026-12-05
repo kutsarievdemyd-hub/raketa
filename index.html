@@ -30,11 +30,16 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--math);outline-o
 #stage{position:fixed;inset:0}
 #stage canvas{display:block;width:100%;height:100%;touch-action:none}
 .labels{position:absolute;inset:0;pointer-events:none}
-.lbl{font:600 13px/1.2 Manrope,sans-serif;color:#15223a;background:rgba(255,255,255,.9);border:1px solid rgba(11,109,191,.35);box-shadow:0 2px 8px rgba(20,40,80,.15);padding:4px 8px;border-radius:8px;white-space:nowrap;transform:translateY(-18px)}
+.lw{pointer-events:none}
+.lbl{font:600 13px/1.2 Manrope,sans-serif;color:#15223a;background:rgba(255,255,255,.9);border:1px solid rgba(11,109,191,.35);box-shadow:0 2px 8px rgba(20,40,80,.15);padding:4px 8px;border-radius:8px;white-space:nowrap;position:absolute;left:0;top:0}
+.lbl.up{transform:translate(-50%,calc(-100% - 14px))}
+.lbl.down{transform:translate(-50%,14px)}
+.lbl.left{transform:translate(calc(-100% - 14px),-50%)}
+.lbl.right{transform:translate(14px,-50%)}
 .lbl.v{border-color:var(--flame);color:#9a3c00}
-.lbl.tick{background:none;border:0;color:#fff;font-size:13px;transform:translateY(14px);text-shadow:0 1px 3px rgba(0,0,0,.8)}
+.lbl.tick{background:none;border:0;box-shadow:none;color:#fff;font-size:13px;text-shadow:0 1px 3px rgba(0,0,0,.8)}
 .lbl.city{border-color:#e0a800;color:#5a4300}
-.lbl.miss{border-color:#e03b3b;color:#a31515;transform:translateY(10px)}
+.lbl.miss{border-color:#e03b3b;color:#a31515}
 .lbl.name{font-size:14px}
 .lbl.axis{color:var(--math);font-style:italic}
 .scrim{position:fixed;inset:0;pointer-events:none;background:linear-gradient(90deg,rgba(255,255,255,.35) 0,transparent 600px)}
@@ -48,7 +53,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--math);outline-o
 <style>
 .top{position:fixed;left:24px;top:14px;display:flex;gap:12px;align-items:center;font-size:13px;color:var(--dim);pointer-events:none;background:var(--glass);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid var(--line);border-radius:999px;padding:7px 16px}
 .top b{color:var(--ink);font-weight:800}
-.card{position:fixed;left:24px;top:62px;bottom:92px;width:min(470px,calc(100% - 48px));overflow-y:auto;overscroll-behavior:contain;background:var(--glass);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:22px;padding:28px 28px 30px;box-shadow:0 12px 40px rgba(20,40,80,.18)}
+.card{position:fixed;left:24px;top:62px;bottom:92px;width:min(430px,calc(100% - 48px));overflow-y:auto;overscroll-behavior:contain;background:var(--glass);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:22px;padding:28px 28px 30px;box-shadow:0 12px 40px rgba(20,40,80,.18)}
 .card.hero{background:var(--glass);border:1px solid var(--line);display:flex;flex-direction:column;justify-content:center;width:min(560px,calc(100% - 48px))}
 .slide{display:none}
 .slide.on{display:block}
@@ -181,17 +186,43 @@ td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 .ans{display:none;border-top:1px dashed var(--line);padding-top:8px;margin-top:8px;font-size:15px}
 .task.open .ans{display:block}
 .task .btn{min-height:40px;padding:8px 14px;font-size:14px}
+.steps{margin:0 0 8px;padding-left:22px}
+.steps li{margin:6px 0}
+.ans .m{white-space:normal}
+.res{margin:8px 0 0!important;padding:8px 10px;border-radius:10px;background:#e6f8ec;color:#17692f}
 </style>
 <section class="slide" data-i="5"><div class="card">
 <p class="kick">5 · Розв'яжи сам</p>
 <h2>Задачі</h2>
 <p class="hint">Іскандер-М: <span class="m">y = −0,0008x² + 0,4x</span> (x і y — у км).</p>
 <div class="task"><p><b>1.</b> Знайди нулі функції. Що вони означають?</p><button class="btn">Показати відповідь</button>
-<div class="ans"><span class="m">x(−0,0008x + 0,4) = 0</span> ⇒ <span class="m">x = 0</span> або <span class="m">x = 500</span>.<br>Старт і ціль: ракета пролетить 500 км.</div></div>
+<div class="ans"><ol class="steps">
+<li>Нулі функції — це такі <span class="m">x</span>, де <span class="m">y = 0</span>, тобто ракета на землі.</li>
+<li>Прирівнюємо до нуля: <span class="m">−0,0008x² + 0,4x = 0</span>.</li>
+<li>Виносимо <span class="m">x</span> за дужки: <span class="m">x·(−0,0008x + 0,4) = 0</span>.</li>
+<li>Добуток дорівнює нулю, коли один із множників дорівнює нулю: <span class="m">x = 0</span> або <span class="m">−0,0008x + 0,4 = 0</span>.</li>
+<li>З другого: <span class="m">0,0008x = 0,4</span>, <span class="m">x = 0,4 : 0,0008 = 500</span>.</li>
+</ol>
+<p class="res"><b>Відповідь:</b> <span class="m">x = 0</span> і <span class="m">x = 500</span>. Це точка старту і точка падіння: ракета пролетить 500 км.</p></div></div>
 <div class="task"><p><b>2.</b> Яка найбільша висота польоту?</p><button class="btn">Показати відповідь</button>
-<div class="ans">Вершина: <span class="m">x = −b/(2a) = 0,4 / 0,0016 = 250</span>.<br><span class="m">y(250) = −0,0008·62 500 + 100 = 50</span> км.</div></div>
-<div class="task"><p><b>3.</b> Де висота дорівнює 30 км?</p><button class="btn">Показати відповідь</button>
-<div class="ans"><span class="m">x² − 500x + 37 500 = 0</span>, <span class="m">D = 100 000</span>.<br><span class="m">x ≈ 92</span> км (вгору) і <span class="m">x ≈ 408</span> км (вниз). Точки видно на сцені.</div></div>
+<div class="ans"><ol class="steps">
+<li>Найвища точка параболи з гілками вниз — її <b>вершина</b>.</li>
+<li>Абсциса вершини: <span class="m">x₀ = −b / (2a)</span>. Тут <span class="m">a = −0,0008</span>, <span class="m">b = 0,4</span>.</li>
+<li><span class="m">x₀ = −0,4 / (2·(−0,0008)) = 0,4 / 0,0016 = 250</span> км — рівно посередині між 0 і 500.</li>
+<li>Підставляємо в функцію: <span class="m">y(250) = −0,0008·250² + 0,4·250</span>.</li>
+<li><span class="m">250² = 62 500</span>, тому <span class="m">y = −50 + 100 = 50</span>.</li>
+</ol>
+<p class="res"><b>Відповідь:</b> 50 км. Вершина — точка (250; 50).</p></div></div>
+<div class="task"><p><b>3.</b> На якій відстані від старту висота дорівнює 30 км?</p><button class="btn">Показати відповідь</button>
+<div class="ans"><ol class="steps">
+<li>Шукаємо <span class="m">x</span>, де <span class="m">y = 30</span>: <span class="m">−0,0008x² + 0,4x = 30</span>.</li>
+<li>Переносимо 30 вліво: <span class="m">−0,0008x² + 0,4x − 30 = 0</span>.</li>
+<li>Ділимо все на <span class="m">−0,0008</span>, щоб позбутися дробу: <span class="m">x² − 500x + 37 500 = 0</span>.</li>
+<li>Дискримінант: <span class="m">D = b² − 4ac = 500² − 4·37 500 = 250 000 − 150 000 = 100 000</span>.</li>
+<li><span class="m">√D ≈ 316</span>. Корені: <span class="m">x = (500 ± 316) / 2</span>.</li>
+<li><span class="m">x₁ = 184 / 2 = 92</span>, <span class="m">x₂ = 816 / 2 = 408</span>.</li>
+</ol>
+<p class="res"><b>Відповідь:</b> ≈ 92 км і ≈ 408 км. Відповідей дві, бо на висоті 30 км ракета буває двічі: коли піднімається і коли падає. Ці точки позначені зеленим на сцені.</p></div></div>
 </div></section>
 
 <section class="slide" data-i="6"><div class="card">
@@ -213,6 +244,8 @@ td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 .nav{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);display:flex;gap:10px;align-items:center;background:var(--glass);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid var(--line);border-radius:999px;padding:6px}
 .nav>button{width:44px;height:44px;border-radius:50%;border:0;background:#eef2f7;font-size:18px}
 .nav>button:disabled{opacity:.3;cursor:default}
+.nav>button.txt{width:auto;border-radius:999px;padding:0 16px;font-size:14px;font-weight:700}
+body.notext .card,body.notext .scrim{display:none!important}
 .dots{display:flex;gap:2px}
 .dots button{width:24px;height:44px;border:0;background:none;padding:0;display:grid;place-items:center}
 .dots button::after{content:"";width:8px;height:8px;border-radius:50%;background:#c2cbd8;transition:.25s}
@@ -227,7 +260,7 @@ td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
  #load{right:14px;top:12px}
 }
 </style>
-<nav class="nav" aria-label="Слайди"><button id="prev" aria-label="Назад">←</button><div class="dots" id="dots"></div><button id="next" aria-label="Далі">→</button></nav>
+<nav class="nav" aria-label="Слайди"><button id="prev" aria-label="Назад">←</button><div class="dots" id="dots"></div><button id="next" aria-label="Далі">→</button><button id="hideTxt" class="txt">Сховати текст</button></nav>
 
 <script>
 {
@@ -276,7 +309,8 @@ function go(i){
 }
 A.go=go;
 dots.forEach((d,i)=>d.onclick=()=>go(i));
-$('#prev').onclick=()=>go(A.cur-1);$('#next').onclick=()=>go(A.cur+1);
+$('#prev').onclick=()=>go(A.cur-1);
+$('#hideTxt').onclick=()=>{const on=document.body.classList.toggle('notext');$('#hideTxt').textContent=on?'Показати текст':'Сховати текст';A.hooks.relayout&&A.hooks.relayout()};$('#next').onclick=()=>go(A.cur+1);
 document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(+b.dataset.go));
 addEventListener('keydown',e=>{if(e.target.matches('input'))return;if(e.key==='ArrowRight'||e.key==='PageDown')go(A.cur+1);if(e.key==='ArrowLeft'||e.key==='PageUp')go(A.cur-1)});
 let sx=0,sy=0;
@@ -323,10 +357,11 @@ $('#legend').innerHTML=MS.map(m=>`<li><i style="background:${m.color}"></i><span
 document.querySelectorAll('.task .btn').forEach(b=>b.onclick=()=>{const t=b.closest('.task');t.classList.toggle('open');b.textContent=t.classList.contains('open')?'Сховати':'Показати відповідь';if(t===document.querySelectorAll('.task')[2]&&A.hooks.level)A.hooks.level(t.classList.contains('open'))});
 
 go(0);
-setTimeout(()=>{if(!A.ready)$('#load').textContent='3D-сцена не завантажилась — слайди працюють і без неї.'},15000);
+setTimeout(()=>{if(!A.ready&&$('#load'))$('#load').textContent='3D-сцена не завантажилась (перевір інтернет або онови браузер). Слайди працюють і без неї.'},15000);
 }
 </script>
 
+<script async src="https://cdn.jsdelivr.net/npm/es-module-shims@1.8.0/dist/es-module-shims.js"></script>
 <script type="importmap">
 {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
 </script>
@@ -339,12 +374,12 @@ import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import {CSS2DRenderer,CSS2DObject} from 'three/addons/renderers/CSS2DRenderer.js';
 import {Sky} from 'three/addons/objects/Sky.js';
-{
+try{
 const A=window.APP,{MS,byId,lab}=A;
 const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const stage=document.getElementById('stage');
 const R=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
-R.setPixelRatio(Math.min(devicePixelRatio,2));
+R.setPixelRatio(Math.min(devicePixelRatio,1.5));
 R.toneMapping=THREE.ACESFilmicToneMapping;R.toneMappingExposure=.78;
 stage.appendChild(R.domElement);
 const L=new CSS2DRenderer();L.domElement.className='labels';stage.appendChild(L.domElement);
@@ -384,7 +419,7 @@ function hAt(x,z){const r=Math.hypot(x,z);return SS(r,330,900)*Math.pow(fbm(x*.0
  var fieldT=new THREE.CanvasTexture(c);fieldT.colorSpace=THREE.SRGBColorSpace;fieldT.wrapS=fieldT.wrapT=THREE.RepeatWrapping;fieldT.repeat.set(90,90);fieldT.anisotropy=8;
 }
 const ground=(()=>{
- const g=new THREE.PlaneGeometry(5000,5000,360,360);g.rotateX(-Math.PI/2);
+ const g=new THREE.PlaneGeometry(5000,5000,240,240);g.rotateX(-Math.PI/2);
  const p=g.attributes.position,col=new Float32Array(p.count*3),c=new THREE.Color();
  const lo=new THREE.Color(0xb9c28a),mid=new THREE.Color(0xd8cf9a),rock=new THREE.Color(0x8d8073),snow=new THREE.Color(0xffffff);
  for(let i=0;i<p.count;i++){const x=p.getX(i),z=p.getZ(i),h=hAt(x,z);p.setY(i,h);
@@ -440,7 +475,7 @@ function impact(p){ring.position.set(p.x,.05,p.z);flash.position.set(p.x,1.2,p.z
 
 /* helpers */
 let k=1,viewG=null,gridG=null,targetM=null,loopTimer=0,fl=null,levelG=null,curSpec=null;
-function lbl(text,cls=''){const d=document.createElement('div');d.className='lbl '+cls;d.textContent=text;return new CSS2DObject(d)}
+function lbl(text,cls='',pos='up'){const w=document.createElement('div');w.className='lw';const d=document.createElement('div');d.className='lbl '+cls+' '+pos;d.textContent=text;w.append(d);return new CSS2DObject(w)}
 function drop(g){if(!g)return;g.traverse(o=>{if(o.isCSS2DObject)o.element.remove();o.geometry&&o.geometry.dispose();if(o.material&&!o.material.keep)o.material.dispose()});g.parent&&g.parent.remove(g)}
 function nice(x){const e=10**Math.floor(Math.log10(x)),f=x/e;return (f<1.5?1:f<3.5?2:f<7.5?5:10)*e}
 function buildGrid(span,tickMax,yMax){
@@ -451,8 +486,8 @@ function buildGrid(span,tickMax,yMax){
  gridG.add(new THREE.LineSegments(g,new THREE.LineBasicMaterial({color:0xffffff,transparent:true,opacity:.28})));
  const ax=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0,.05,0),new THREE.Vector3(tickMax*1.12*k,.05,0),new THREE.Vector3(0,.05,0),new THREE.Vector3(0,yMax*1.15*k,0)]);
  gridG.add(new THREE.LineSegments(ax,new THREE.LineBasicMaterial({color:0x5ad1ff,transparent:true,opacity:.8})));
- let n=0;for(let v=0;v<=tickMax+1e-6&&n<12;v+=step,n++){const o=lbl(A.km(v),'tick');o.position.set(v*k,0,0);gridG.add(o)}
- const xl=lbl('x, км','axis');xl.position.set(tickMax*1.14*k,0,0);gridG.add(xl);
+ let n=0;for(let v=0;v<=tickMax+1e-6&&n<12;v+=step,n++){const o=lbl(A.km(v),'tick','down');o.position.set(v*k,0,0);gridG.add(o)}
+ const xl=lbl('x, км','axis','right');xl.position.set(tickMax*1.14*k,0,0);gridG.add(xl);
  const yl=lbl('y, км','axis');yl.position.set(0,yMax*1.17*k,0);gridG.add(yl);
  scene.add(gridG);
 }
@@ -465,7 +500,7 @@ const at=(s,o)=>new THREE.Vector3(s*o.dx*k,(o.a*s*s+o.b*s)*k,s*o.dz*k);
 let offX=0,offY=0,availW=1,availH=1;
 function layout(){
  const W=innerWidth,H=innerHeight;R.setSize(W,H);composer.setSize(W,H);L.setSize(W,H);cam.aspect=W/H;
- const card=document.querySelector('.slide.on .card');const r=card?card.getBoundingClientRect():{right:0,top:H};
+ const card=document.body.classList.contains('notext')?null:document.querySelector('.slide.on .card');const r=card?card.getBoundingClientRect():{right:0,top:H};
  if(W>=760){offX=-Math.min(r.right,W*.55)/2;offY=0;availW=W-Math.min(r.right,W*.55);availH=H-80}
  else{offX=0;offY=Math.max(0,H-r.top)/2;availW=W;availH=Math.max(160,r.top-50)}
  cam.setViewOffset(W,H,offX,offY,W,H);cam.updateProjectionMatrix();
@@ -499,9 +534,9 @@ function single(sp){
  const tEnd=new THREE.Vector3(td*o.dx*k,0,td*o.dz*k);
  targetM.position.set(tEnd.x,.08,tEnd.z);viewG.add(targetM);
  if(td>d+1){viewG.add(dashed([new THREE.Vector3(end.x,.15,end.z),new THREE.Vector3(tEnd.x,.15,tEnd.z)],0xff4d4d,.95));
-  const lm=lbl('бракує '+A.km(td-d)+' км','miss');lm.position.set((end.x+tEnd.x)/2,0,(end.z+tEnd.z)/2);viewG.add(lm)}
+  const lm=lbl('бракує '+A.km(td-d)+' км','miss','down');lm.position.set((end.x+tEnd.x)/2,0,(end.z+tEnd.z)/2);viewG.add(lm)}
  if(sp.cities){
-  const kl=lbl('Київ — старт','city');kl.position.set(0,0,0);viewG.add(kl);
+  const kl=lbl('Київ — старт','city','down');kl.position.set(0,0,0);viewG.add(kl);
   for(const c of A.CITIES){const x=c.d*Math.cos(c.phi)*k,z=-c.d*Math.sin(c.phi)*k,y=hAt(x,z);
    const b=new THREE.Mesh(new THREE.CylinderGeometry(.18,.18,5,8),new THREE.MeshBasicMaterial({color:0xffe08a}));b.position.set(x,y+2.5,z);viewG.add(b);
    const r=new THREE.Mesh(new THREE.RingGeometry(.8,1.1,32),new THREE.MeshBasicMaterial({color:0xffe08a,side:THREE.DoubleSide}));r.rotation.x=-Math.PI/2;r.position.set(x,y+.1,z);viewG.add(r);
@@ -510,12 +545,12 @@ function single(sp){
  const pad=new THREE.Mesh(new THREE.CylinderGeometry(1.6,2,.4,24),new THREE.MeshStandardMaterial({color:0x2a3348,metalness:.4,roughness:.6}));pad.position.y=.2;viewG.add(pad);
  const top=at(d/2,o);
  if(sp.labels){
-  const l0=lbl('x₁ = 0');l0.position.set(0,0,0);viewG.add(l0);
-  const l1=lbl('x₂ = '+A.km(d)+' км');l1.position.copy(end);viewG.add(l1);
+  const l0=lbl('x₁ = 0','','down');l0.position.set(0,0,0);viewG.add(l0);
+  const l1=lbl('x₂ = '+A.km(d)+' км','','down');l1.position.copy(end);viewG.add(l1);
   viewG.add(dotAt(top,0xffa040));
   const lv=lbl(`Вершина (${A.fmt(d/2,1)}; ${A.fmt(H,1)})`,'v');lv.position.copy(top);viewG.add(lv);
   const base=new THREE.Vector3(top.x,0,top.z);viewG.add(dashed([base,top],0xffa040,.8));
-  const ls=lbl('x = '+A.fmt(d/2,1));ls.position.copy(base);viewG.add(ls);
+  const ls=lbl('x = '+A.fmt(d/2,1),'','down');ls.position.copy(base);viewG.add(ls);
  }
  scene.add(viewG);
  const lens=curve.getLengths(400);
@@ -533,8 +568,8 @@ function level(on){
  drop(levelG);levelG=null;if(!on||!curSpec||curSpec.m.id!=='isk')return;
  levelG=new THREE.Group();const o={a:-0.0008,b:.4,dx:1,dz:0};
  const y=30*k;levelG.add(dashed([new THREE.Vector3(-20*k,y,0),new THREE.Vector3(540*k,y,0)],0x18a84a,.9));
- const ly=lbl('y = 30','axis');ly.position.set(530*k,y,0);levelG.add(ly);
- for(const x of [91.9,408.1]){const p=at(x,o);levelG.add(dotAt(p,0x18a84a));const l=lbl('x ≈ '+A.fmt(x,0));l.position.copy(p);levelG.add(l)}
+ const ly=lbl('y = 30','axis','right');ly.position.set(530*k,y,0);levelG.add(ly);
+ for(const x of [91.9,408.1]){const p=at(x,o);levelG.add(dotAt(p,0x18a84a));const l=lbl('x ≈ '+A.fmt(x,0),'',x<200?'left':'right');l.position.copy(p);levelG.add(l)}
  scene.add(levelG);
 }
 A.hooks.level=on=>{if(A.cur===5)level(on)};
@@ -547,10 +582,10 @@ function compare(){
   const phi=(i/(MS.length-1)-.5)*1.25,o=arc(m.R,m.H,phi);
   const col=new THREE.Color(m.color);
   viewG.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(o.pts),300,.32,8,false),new THREE.MeshBasicMaterial({color:col})));
-  if(m.R>=1000||m.H>=1000){const l=lbl(m.name,'name');l.position.copy(at(m.R/2,o));l.element.style.borderColor=m.color;viewG.add(l);
+  if(m.R>=1000||m.H>=1000){const l=lbl(m.name,'name');l.position.copy(at(m.R/2,o));l.element.firstChild.style.borderColor=m.color;viewG.add(l);
    const e=at(m.R,o);const t=new THREE.Mesh(new THREE.CircleGeometry(.6,20),new THREE.MeshBasicMaterial({color:col}));t.rotation.x=-Math.PI/2;t.position.set(e.x,.1,e.z);viewG.add(t)}
  });
- const s=lbl('Фау-2 · Скад · ATACMS · Іскандер — біля старту','name');s.position.set(0,0,0);viewG.add(s);
+ const s=lbl('Фау-2 · Скад · ATACMS · Іскандер — біля старту','name','down');s.position.set(0,0,0);viewG.add(s);
  scene.add(viewG);
  fit(new THREE.Vector3(40,22,0),95,48,new THREE.Vector3(1,0,0));
  ctl.autoRotate=!RM;
@@ -601,6 +636,7 @@ const views=[
  ()=>single({m:byId.oresh,d:5500,phi:-.2,loop:true,rotate:true})
 ];
 A.hooks.slide=i=>{layout();views[i]()};
+A.hooks.relayout=()=>{layout();views[A.cur]()};
 A.hooks.lab=w=>{if(A.cur!==3)return;const m=byId[lab.id];single({m,d:A.flightD(),td:lab.d,phi:lab.phi,labels:true,launch:w!=='aim',keepCam:w!=='select',cities:true})};
 addEventListener('resize',()=>{layout();bloom.resolution.set(innerWidth/2,innerHeight/2)});
 
@@ -619,7 +655,7 @@ layout();bloom.resolution.set(innerWidth/2,innerHeight/2);
 views[A.cur]();
 A.ready=true;document.getElementById('load').remove();
 frame();
-}
+}catch(e){const l=document.getElementById('load');if(l)l.textContent='3D не запустилось на цьому пристрої ('+e.message+'). Слайди працюють і без нього.'}
 </script>
 </body>
 </html>
