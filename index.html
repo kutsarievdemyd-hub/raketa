@@ -41,6 +41,33 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--math);outline-o
 @media(max-width:759px){.scrim{background:none}}
 #load{position:fixed;right:20px;top:18px;font-size:13px;color:var(--ink)}
 </style>
+<style>
+#gate{position:fixed;inset:0;z-index:100;display:grid;place-items:center;background:linear-gradient(160deg,#dfe8f2,#f7efe6);padding:20px}
+#gate form{background:#fff;border:1px solid var(--line);border-radius:22px;box-shadow:0 12px 40px rgba(20,40,80,.18);padding:28px;width:min(380px,100%)}
+#gate h2{font-size:26px;margin:0 0 6px}
+#gate p{margin:0 0 16px;color:var(--dim)}
+#gate input{width:100%;font:16px Manrope,sans-serif;padding:12px 14px;border:1px solid #c9d2df;border-radius:12px;min-height:48px;margin-bottom:12px}
+#gate button{width:100%;background:var(--flame);color:#fff;border:0;border-radius:12px;min-height:48px;font-weight:800;font-size:16px}
+#gate .err{color:#a31515;font-weight:700;margin:10px 0 0;min-height:1em}
+body.locked .top,body.locked #deck,body.locked .nav{visibility:hidden}
+</style>
+<div id="gate"><form id="gateForm"><h2>Вхід</h2><p>Введи пароль, щоб відкрити презентацію.</p>
+<input id="gatePw" type="password" autocomplete="current-password" aria-label="Пароль" placeholder="Пароль" required>
+<button type="submit">Відкрити</button><p class="err" id="gateErr" aria-live="polite"></p></form></div>
+<script>
+{
+const H='87ca8e8f800f209bc3d573ef1835ee850152abb58e975f706e81fc0cf8653cfc',g=document.getElementById('gate');
+let ok=false;try{ok=localStorage.getItem('pgate')===H}catch(e){}
+if(ok)g.remove();else document.body.classList.add('locked');
+async function sha(t){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+document.getElementById('gateForm').addEventListener('submit',async e=>{
+ e.preventDefault();
+ const v=document.getElementById('gatePw').value.trim();
+ if(await sha(v)===H){try{localStorage.setItem('pgate',H)}catch(e){}document.body.classList.remove('locked');g.remove();dispatchEvent(new Event('resize'))}
+ else document.getElementById('gateErr').textContent='Неправильний пароль';
+});
+}
+</script>
 <div id="stage"></div>
 <div class="scrim"></div>
 <div id="load">Завантажую 3D-сцену…</div>
