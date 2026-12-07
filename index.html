@@ -191,7 +191,7 @@ td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 <p>Тут усі траєкторії в одному масштабі. Кожна дуга — графік своєї функції <span class="m">y = ax² + bx</span>.</p>
 <ul>
 <li><b>Далекі ракети</b> (Мінітмен, Сармат) — широкі, пологі параболи: |a| дуже мале.</li>
-<li><b>Близькі ракети</b> (Фау-2, Іскандер) — маленькі дуги біля старту.</li>
+<li><b>Близькі ракети</b> (Фау-2, Точка-У, FP-7, Сапсан, Іскандер, FP-9) — маленькі дуги біля старту.</li>
 <li><b>Хвасон-19</b> злетів майже вертикально: висота в 7,7 раза більша за дальність, тому його парабола вузька й висока — |a| велике.</li>
 </ul>
 <p>Висновок: <b>чим більше |a|, тим вужча парабола.</b></p>
@@ -291,6 +291,10 @@ const $=s=>document.querySelector(s);
 const MS=[
  {id:'v2',name:'Фау-2 (V-2)',country:'Німеччина, 1944',kind:'Перша балістична ракета',R:320,H:88,v:'≈ 1,6 км/с',note:'Перша в історії балістична ракета: з неї почалися і бойові ракети, і космонавтика.',color:'#ffd166'},
  {id:'scud',name:'Р-17 «Скад»',country:'СРСР, 1960-ті',kind:'Оперативно-тактична',R:300,H:86,v:'≈ 1,5 км/с',note:'Нащадок Фау-2; її копії досі є в багатьох країнах.',color:'#f4a261'},
+ {id:'tochka',name:'Точка-У',country:'Україна (радянська розробка)',kind:'Тактична',R:120,H:26,v:'≈ 1,1 км/с',note:'Довго була основною балістичною ракетою ЗСУ.',color:'#7fb3ff'},
+ {id:'fp7',name:'FP-7',country:'Україна, Fire Point',kind:'Тактична',R:200,H:50,v:'—',note:'Нова українська ракета, схожа за ідеєю на ATACMS. Висота — оцінка.',color:'#ffd84d'},
+ {id:'sapsan',name:'Сапсан (Грім-2)',country:'Україна',kind:'Оперативно-тактична',R:500,H:60,v:'—',note:'Українська розробка; заявлена дальність до 500 км. Висота — оцінка.',color:'#3d8bff'},
+ {id:'fp9',name:'FP-9',country:'Україна, Fire Point',kind:'Середньої дальності',R:855,H:70,v:'≈ 2,2 км/с',note:'Заявлена дальність до 855 км і висота польоту до 70 км.',color:'#ffc400'},
  {id:'atacms',name:'ATACMS',country:'США',kind:'Оперативно-тактична',R:300,H:50,v:'≈ 1 км/с',note:'Запускається з установок HIMARS і M270.',color:'#90e0ef'},
  {id:'isk',name:'Іскандер-М',country:'Росія',kind:'Оперативно-тактична',R:500,H:50,v:'≈ 2 км/с',note:'Квазібалістична: летить нижче й маневрує, тож парабола тут — грубе наближення.',color:'#ff6b6b'},
  {id:'oresh',name:'Орєшнік',country:'Росія, 2024',kind:'Середньої дальності',R:5500,H:1000,v:'≈ 3 км/с (≈ 10 Мах, заява РФ)',note:'Несе шість бойових блоків. Дальність і висота — оцінки експертів.',color:'#ff8fab',nuke:'може нести ядерну'},
@@ -608,7 +612,7 @@ function compare(){
   if(m.R>=1000||m.H>=1000){const l=lbl(m.name,'name');l.position.copy(at(m.R/2,o));l.element.firstChild.style.borderColor=m.color;viewG.add(l);
    const e=at(m.R,o);const t=new THREE.Mesh(new THREE.CircleGeometry(.6,20),new THREE.MeshBasicMaterial({color:col}));t.rotation.x=-Math.PI/2;t.position.set(e.x,.1,e.z);viewG.add(t)}
  });
- const s=lbl('Фау-2 · Скад · ATACMS · Іскандер — біля старту','name','down');s.position.set(0,0,0);viewG.add(s);
+ const s=lbl('Фау-2 · Скад · Точка-У · FP-7 · ATACMS · Сапсан · Іскандер · FP-9 — біля старту','name','down');s.position.set(0,0,0);viewG.add(s);
  scene.add(viewG);
  fit(new THREE.Vector3(40,22,0),95,48,new THREE.Vector3(1,0,0));
  ctl.autoRotate=!RM;
