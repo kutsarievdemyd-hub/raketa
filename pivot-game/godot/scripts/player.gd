@@ -373,6 +373,15 @@ func slip() -> void:
 	world.sfx.play("slip", -2.0)
 
 
+## Hit by something heavy: knocked back, dizzy for a moment.
+func bonk(push: Vector3, seconds: float) -> void:
+	release(false)
+	stun_left = maxf(stun_left, seconds)
+	stunned = true
+	velocity = push + Vector3(0, 3.0, 0)
+	shake = maxf(shake, 0.6)
+
+
 func sneeze() -> void:
 	stun_left = maxf(stun_left, 0.35)
 	shake = maxf(shake, 0.3)

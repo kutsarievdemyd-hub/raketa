@@ -155,7 +155,7 @@ func _environment() -> void:
 	env.glow_bloom = 0.08
 	env.fog_enabled = true
 	env.fog_light_color = Color("#D9E2F0")
-	env.fog_density = 0.0022
+	env.fog_density = 0.0016
 	env.fog_aerial_perspective = 0.45
 	env.fog_sky_affect = 0.12
 	env.adjustment_enabled = true
@@ -258,7 +258,10 @@ func _build_level() -> void:
 		var s: Array = junk[j]
 		var it = ItemScript.new()
 		var size: Vector3 = s[4]
-		it.setup(self, items.size(), s[0], s[1], s[2], 0.0, 0.3, size * 0.5)
+		# junk breaks too (it's just not our problem): some of it very easily
+		var frag: float = {"pizza_boxes": 1.2, "side_table_phone": 2.5, "umbrella_stand": 1.5, "wet_floor": 0.8,
+			"parcels": 1.0, "knitting_basket": 0.6, "trash_can": 0.4, "cone": 0.15, "extinguisher": 0.15}.get(s[1], 0.5)
+		it.setup(self, items.size(), s[0], s[1], s[2], 0.0, frag, size * 0.5)
 		it.junk = true
 		Art.shape_box(it, s[3], size)
 		it.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
@@ -528,6 +531,7 @@ func _do_throw(item_id: int, dir: Vector3, by: int) -> void:
 	var strength := clampf(60.0 / it.mass, 0.6, 9.0)
 	it.apply_central_impulse(dir.normalized() * strength * it.mass + Vector3.UP * it.mass * 0.8)
 	it.last_holder = by
+	it.set_meta("thrown_at", time)
 	_stats_for(by)["throws"] += 1
 
 
@@ -633,6 +637,9 @@ func _s_event(ev: String, args: Array) -> void:
 		"sneeze":
 			if me != null:
 				me.sneeze()
+		"bonk":
+			if me != null:
+				me.bonk(args[0], args[1])
 		"force_release":
 			if me != null:
 				me.force_release(args[0])
@@ -934,7 +941,7 @@ func shake_amount() -> float:
 func _stats_for(id: int) -> Dictionary:
 	var per: Dictionary = stats["per"]
 	if not per.has(id):
-		per[id] = {"damage": 0.0, "shouts": 0, "slips": 0, "grips_lost": 0, "throws": 0}
+		per[id] = {"damage": 0.0, "shouts": 0, "slips": 0, "grips_lost": 0, "throws": 0, "bonks": 0}
 	return per[id]
 
 
@@ -979,6 +986,16 @@ func on_slip(p) -> void:
 	_stats_for(p.peer_id)["slips"] += 1
 	_event_to(p.peer_id, "slip", [])
 	_broadcast_say("player", p.peer_id, ["WHOA—BANANA!", "WHO LEFT A BANANA HERE?!", "MY BACK!"].pick_random(), "slip")
+
+
+func on_player_hit(p, it, speed: float) -> void:
+	var dir: Vector3 = it.linear_velocity
+	dir.y = 0.0
+	dir = dir.normalized() * minf(7.0, speed * 0.7)
+	_stats_for(p.peer_id)["bonks"] += 1
+	_event_to(p.peer_id, "bonk", [dir, minf(2.2, 0.6 + speed * 0.12)])
+	_event_all("sfx", ["bonk", p.global_position + Vector3(0, 1.2, 0), 0.0, randf_range(0.6, 0.8), 0.0])
+	_broadcast_say("player", p.peer_id, ["OOF!", "MY SPINE!", "WHO THREW THE %s?!" % it.item_name.to_upper(), "I SEE STARS", "OW OW OW"].pick_random(), "babble")
 
 
 func on_karen_left() -> void:
@@ -1139,6 +1156,7 @@ func _awards() -> Array:
 		["slips", "Banana Victim", "slipped %d times"],
 		["grips_lost", "Butterfingers", "dropped things %d times"],
 		["throws", "Pro Yeeter", "threw things %d times"],
+		["bonks", "Human Crash Mat", "got flattened by furniture %d times"],
 	]
 	var total_damage := 0.0
 	for v in per.values():

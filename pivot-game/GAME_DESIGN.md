@@ -205,6 +205,10 @@ Co-op · Physics · Funny · Party Game · Local Co-Op · Online Co-Op · Casual
 - [x] Open city: street grid, shops, park, suburb; pickup at 1 Maple Ln, drop-off at 9 Higgins St
 - [x] Drivable truck: top-heavy (tips over in fast turns), cargo shifts and breaks, speed bumps, flip it back with E
 - [x] Rounded edges on all generated geometry
+- [x] Living city: traffic loops with honking, pedestrians who wait for you (and get bowled over), pigeons
+- [x] Breakage you can see: shards, dust, stuffing; vase shatters, boxes burst, pot plants smash
+- [x] Truck wear: bent bumper, lost mirror, dead headlight, duct tape, cracked windshield, skid marks
+- [x] Heavy flying furniture knocks movers flat ("Human Crash Mat" award); hydrants burst into geysers
 - [ ] Generate logo / key art
 - [ ] 60-second trailer script
 - [ ] Animated characters (walk cycle, ragdoll on banana slip)

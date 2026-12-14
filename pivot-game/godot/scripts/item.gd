@@ -110,6 +110,9 @@ func apply_hold(holder_vel: Vector3, local_point: Vector3, target: Vector3, play
 	return err.length()
 
 
+var _last_bonk: float = -10.0
+
+
 func _physics_process(_delta: float) -> void:
 	if not multiplayer.is_server():
 		return
@@ -120,12 +123,22 @@ func _physics_process(_delta: float) -> void:
 		linear_velocity = v
 	# damage comes from losing speed in an impact, not from being shoved from rest
 	var dv := minf((v - _prev_vel).length(), _prev_vel.length() * 1.6)
+	var pre_speed := maxf(_prev_vel.length(), v.length())
 	_prev_vel = v
 	if world == null or not world.is_playing() or world.time < 1.5:
 		return
 	if global_position.y < -8.0:
 		_fell()
 		return
+	# a heavy thing flying into a mover knocks them flat
+	if mass >= 1.5 and pre_speed > 5.5 and world.time - _last_bonk > 1.0:
+		var holders: Array = world.holders_of(self)
+		for b in get_colliding_bodies():
+			if b.is_in_group("players") and not holders.has(b.peer_id) and b.seat < 0 \
+					and not (b.peer_id == last_holder and world.time - float(get_meta("thrown_at", -10.0)) < 0.6):
+				_last_bonk = world.time
+				world.on_player_hit(b, self, pre_speed)
+				break
 	if dv > HIT_SPEED and world.time - _last_hit > 0.25:
 		# a shove from a walking mover is not an impact
 		var hit_world := false
@@ -225,6 +238,15 @@ func _shatter() -> void:
 			Fx.dust(parent, c, 2.0)
 			model.scale = Vector3(1.0, 0.86, 1.0)
 			model.rotation.z += 0.06  # it sags now
+		"pizza_boxes":
+			# pizza everywhere
+			Fx.shards(parent, c + Vector3(0, 0.2, 0), [Color("#F6C85F"), Color("#E63946"), Color("#F4E1B5")], 10, 0.14, 3.0, true)
+			Fx.shards(parent, c, _colors, 6, 0.12, 2.0, true)
+			model.scale = Vector3(1.0, 0.5, 1.0)
+		"parcels":
+			Fx.shards(parent, c + Vector3(0, 0.2, 0), [Color("#FFD23F"), Color("#FF6B9A"), Color("#4D96FF"), Color("#FFFFFF")], 8, 0.15, 2.4)
+			Fx.fluff(parent, c, 12, Color("#F3E3C3"))
+			model.scale = Vector3(1.1, 0.6, 1.1)
 		_:
 			Fx.shards(parent, c, _colors, 12, clampf(minf(half_extents.x, half_extents.z) * 0.4, 0.04, 0.12), 3.0)
 			Fx.dust(parent, c, 1.2)

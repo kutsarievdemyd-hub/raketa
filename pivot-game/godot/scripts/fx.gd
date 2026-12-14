@@ -143,9 +143,11 @@ static func dust(parent: Node, pos: Vector3, strength: float = 1.0, col: Color =
 	p.global_position = pos
 	p.emitting = true
 	var t := p.get_tree().create_timer(2.0)
+	var wp: WeakRef = weakref(p)
 	t.timeout.connect(func() -> void:
-		if is_instance_valid(p):
-			p.queue_free())
+		var n = wp.get_ref()
+		if n != null:
+			n.queue_free())
 
 
 static func _track(b: Node3D, life: float) -> void:
@@ -155,16 +157,155 @@ static func _track(b: Node3D, life: float) -> void:
 		if is_instance_valid(old):
 			old.queue_free()
 	var t := b.get_tree().create_timer(life)
+	var wb: WeakRef = weakref(b)
 	t.timeout.connect(func() -> void:
-		if is_instance_valid(b):
+		var b2: Node3D = wb.get_ref()
+		if b2 != null:
 			# shrink the mesh away instead of popping (bodies themselves can't be scaled)
 			var mesh_node: Node3D = null
-			for ch in b.get_children():
+			for ch in b2.get_children():
 				if ch is MeshInstance3D:
 					mesh_node = ch
 			if mesh_node == null:
-				b.queue_free()
+				b2.queue_free()
 				return
-			var tw := b.create_tween()
+			var tw := b2.create_tween()
 			tw.tween_property(mesh_node, "scale", Vector3.ONE * 0.01, 0.6)
-			tw.tween_callback(b.queue_free))
+			tw.tween_callback(b2.queue_free))
+
+
+static var _water_mat: StandardMaterial3D = null
+
+## A burst hydrant: a column of water for a while, with a puddle, that lifts light things up.
+static func geyser(parent: Node, pos: Vector3, seconds: float = 30.0) -> void:
+	if parent == null or not parent.is_inside_tree():
+		return
+	var root := Node3D.new()
+	root.name = "Geyser"
+	parent.add_child(root)
+	root.global_position = pos
+	if _water_mat == null:
+		_water_mat = StandardMaterial3D.new()
+		_water_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_water_mat.vertex_color_use_as_albedo = true
+		_water_mat.roughness = 0.05
+		_water_mat.metallic_specular = 0.9
+	var g := Gradient.new()
+	g.set_color(0, Color(0.85, 0.95, 1.0, 0.85))
+	g.set_color(1, Color(0.6, 0.8, 1.0, 0.0))
+	var sm := SphereMesh.new()
+	sm.radius = 0.09
+	sm.height = 0.18
+	sm.radial_segments = 6
+	sm.rings = 3
+	# the column
+	var p := CPUParticles3D.new()
+	p.amount = 140
+	p.lifetime = 1.6
+	p.direction = Vector3.UP
+	p.spread = 7.0
+	p.initial_velocity_min = 8.5
+	p.initial_velocity_max = 10.5
+	p.gravity = Vector3(0, -9.8, 0)
+	p.scale_amount_min = 0.7
+	p.scale_amount_max = 1.8
+	p.mesh = sm
+	p.material_override = _water_mat
+	p.color_ramp = g
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	p.emission_sphere_radius = 0.12
+	p.position = Vector3(0, 0.3, 0)
+	root.add_child(p)
+	# spray at the bottom
+	var s := CPUParticles3D.new()
+	s.amount = 50
+	s.lifetime = 0.7
+	s.direction = Vector3.UP
+	s.spread = 75.0
+	s.initial_velocity_min = 1.5
+	s.initial_velocity_max = 3.5
+	s.gravity = Vector3(0, -9.8, 0)
+	s.mesh = sm
+	s.material_override = _water_mat
+	s.color_ramp = g
+	s.position = Vector3(0, 0.2, 0)
+	root.add_child(s)
+	# a puddle that spreads
+	var puddle := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 1.0
+	cm.bottom_radius = 1.0
+	cm.height = 0.01
+	cm.radial_segments = 24
+	puddle.mesh = cm
+	var pmat := StandardMaterial3D.new()
+	pmat.albedo_color = Color(0.35, 0.45, 0.55, 0.55)
+	pmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	pmat.roughness = 0.02
+	pmat.metallic_specular = 1.0
+	puddle.material_override = pmat
+	puddle.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	puddle.position = Vector3(0, 0.03, 0)
+	puddle.scale = Vector3(0.2, 1, 0.2)
+	root.add_child(puddle)
+	# the water pushes up whatever lands on it
+	var a := Area3D.new()
+	a.collision_layer = 0
+	a.collision_mask = 1 | 16
+	a.gravity_space_override = Area3D.SPACE_OVERRIDE_REPLACE
+	a.gravity_direction = Vector3.UP
+	a.gravity = 6.0
+	var cs := CollisionShape3D.new()
+	var cyl := CylinderShape3D.new()
+	cyl.radius = 0.55
+	cyl.height = 4.0
+	cs.shape = cyl
+	cs.position = Vector3(0, 2.2, 0)
+	a.add_child(cs)
+	root.add_child(a)
+	var tw := root.create_tween()
+	tw.tween_property(puddle, "scale", Vector3(3.2, 1, 3.2), seconds * 0.6)
+	tw.parallel().tween_interval(seconds)
+	tw.tween_callback(func():
+		p.emitting = false
+		s.emitting = false
+		a.monitoring = false
+		a.gravity_space_override = Area3D.SPACE_OVERRIDE_DISABLED)
+	tw.tween_property(puddle, "scale", Vector3(0.01, 1, 0.01), 12.0)
+	tw.tween_callback(root.queue_free)
+
+
+## A gentle ever-running water jet (park fountains), arcing in direction `dir`.
+static func jet(parent: Node, pos: Vector3, dir: Vector3, speed: float = 3.0, amount: int = 40) -> CPUParticles3D:
+	if _water_mat == null:
+		_water_mat = StandardMaterial3D.new()
+		_water_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_water_mat.vertex_color_use_as_albedo = true
+		_water_mat.roughness = 0.05
+		_water_mat.metallic_specular = 0.9
+	var p := CPUParticles3D.new()
+	p.amount = amount
+	p.lifetime = 0.9
+	p.direction = dir.normalized()
+	p.spread = 4.0
+	p.initial_velocity_min = speed * 0.92
+	p.initial_velocity_max = speed
+	p.gravity = Vector3(0, -9.8, 0)
+	p.scale_amount_min = 0.6
+	p.scale_amount_max = 1.1
+	var sm := SphereMesh.new()
+	sm.radius = 0.05
+	sm.height = 0.1
+	sm.radial_segments = 6
+	sm.rings = 3
+	p.mesh = sm
+	p.material_override = _water_mat
+	var g := Gradient.new()
+	g.set_color(0, Color(0.85, 0.95, 1.0, 0.8))
+	g.set_color(1, Color(0.7, 0.85, 1.0, 0.3))
+	p.color_ramp = g
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	p.visibility_range_end = 70.0
+	parent.add_child(p)
+	p.position = pos
+	return p

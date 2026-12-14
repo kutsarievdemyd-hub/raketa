@@ -7,6 +7,8 @@ extends RefCounted
 const Art = preload("res://scripts/art.gd")
 const Traffic = preload("res://scripts/traffic.gd")
 const People = preload("res://scripts/people.gd")
+const Fx = preload("res://scripts/fx.gd")
+const Birds = preload("res://scripts/birds.gd")
 
 const ROAD_X := [-166.0, -102.0, -38.0, 26.0, 90.0]  # centres of the roads that run along z
 const ROAD_Z := [-118.7, -54.7, 9.3, 73.3, 137.3]  # centres of the roads that run along x
@@ -82,6 +84,7 @@ static func build(root: Node3D) -> Dictionary:
 			Rect2(-34.0, -2.0, 54.0, 20.0),  # the Higgins front (level.gd dresses it)
 		],
 		"shop_i": 0,
+		"shop_windows": [],
 		"markers": [],
 	}
 	_ground(c)
@@ -94,6 +97,7 @@ static func build(root: Node3D) -> Dictionary:
 	_pickup(c)
 	_markers(c)
 	_flush(c)
+	_lod_pass(root)
 	# traffic around most blocks (not the pickup's or the Higgins block: the truck parks there)
 	var tr := Traffic.new()
 	tr.name = "Traffic"
@@ -104,6 +108,11 @@ static func build(root: Node3D) -> Dictionary:
 			if (i == 0 and j == 3) or (i == 2 and j == 1) or (i == 2 and j == 2):
 				continue
 			tr.add_loop(_block_rect(i, j), 1 + (rng.randi() % 2), rng)
+	# birds circling over the park, the pickup and downtown
+	var birds := Birds.new()
+	birds.name = "Birds"
+	root.add_child(birds)
+	birds.setup([Vector3(-58.0, 0, 105.0), Vector3(-134.0, 0, 92.0), Vector3(-6.0, 0, -20.0), Vector3(60.0, 0, 40.0)], rng)
 	# people on every block's sidewalk
 	var ppl := People.new()
 	ppl.name = "People"
@@ -111,7 +120,7 @@ static func build(root: Node3D) -> Dictionary:
 	for i in 4:
 		for j in 4:
 			ppl.add_loop(_block_rect(i, j), 2 + (rng.randi() % 2), rng)
-	return {"markers": c["markers"], "traffic": tr, "people": ppl}
+	return {"markers": c["markers"], "traffic": tr, "people": ppl, "shops": c["shop_windows"]}
 
 
 # ------------------------------------------------------------------ helpers
@@ -142,6 +151,37 @@ static func _free_spot(c: Dictionary, p: Vector3) -> bool:
 
 
 ## Fades `node`'s meshes out beyond `dist` metres (keeps the far city cheap).
+## Small things don't need to be drawn (or cast shadows) from across town: this cuts the
+## draw calls a lot. Runs once over everything the city just built.
+static func _lod_pass(root: Node) -> void:
+	for g in root.find_children("*", "MeshInstance3D", true, false):
+		var mi := g as MeshInstance3D
+		if mi.mesh == null:
+			continue
+		var sc := Vector3.ONE
+		var n: Node = mi
+		while n != null and n != root:
+			if n is Node3D:
+				sc *= (n as Node3D).scale.abs()
+			n = n.get_parent()
+		var size := mi.get_aabb().size * sc
+		var longest := maxf(size.x, maxf(size.y, size.z))
+		var cur := mi.visibility_range_end if mi.visibility_range_end > 0.0 else INF
+		var want := INF
+		if longest < 0.35:
+			want = 40.0
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		elif longest < 1.2:
+			want = 70.0
+		elif longest < 3.0:
+			want = 120.0
+		elif longest < 8.0:
+			want = 180.0
+		if want < cur:
+			mi.visibility_range_end = want
+			mi.visibility_range_end_margin = 4.0
+
+
 static func _fade(node: Node, dist: float) -> void:
 	for g in node.find_children("*", "GeometryInstance3D", true, false):
 		g.visibility_range_end = dist
@@ -155,7 +195,7 @@ static func _fade(node: Node, dist: float) -> void:
 ## just for fun and don't change the score, so they aren't synced.
 const KNOCKABLE := {
 	"trash_can": 9.0, "mailbox_blue": 35.0, "news_box": 20.0, "bench": 30.0, "bicycle": 12.0,
-	"cone": 2.0, "barrier": 10.0, "trash_bags": 6.0, "hydrant": 0.0,
+	"cone": 2.0, "barrier": 10.0, "trash_bags": 6.0, "hydrant": 90.0, "plant": 7.0,
 }
 
 
@@ -226,14 +266,36 @@ static func _knockable(c: Dictionary, model_name: String, pos: Vector3, yaw: flo
 	b.max_contacts_reported = 2
 	b.set_meta("snd", "clang" if model_name in ["mailbox_blue", "news_box", "barrier", "trash_can", "bicycle"] else "bonk")
 	b.body_entered.connect(_on_knock.bind(b))
+	b.set_meta("base", pos)
 	c["root"].add_child(b)
 	b.sleeping = true
 	_fade(m, fade)
 	return m
 
 
-static func _on_knock(_other: Node, b: RigidBody3D) -> void:
+static func _on_knock(other: Node, b: RigidBody3D) -> void:
 	var v := b.linear_velocity.length() + b.angular_velocity.length() * 0.3
+	# pots break when they hit the floor (or a couch hits them)
+	if b.name.begins_with("Knock_plant") and not b.has_meta("burst") and v > 3.2 and b.is_inside_tree():
+		b.set_meta("burst", true)
+		var model: Node3D = b.get_child(b.get_child_count() - 1)
+		Fx.shards(b.get_parent(), b.global_position + Vector3(0, 0.3, 0), [Color("#C8643C"), Color("#B5552F"), Color("#3E8E4E"), Color("#5A3A22")], 16, 0.07, 3.0)
+		Fx.dust(b.get_parent(), b.global_position + Vector3(0, 0.2, 0), 1.4, Color(0.45, 0.32, 0.2))
+		var snd = b.get_tree().get_first_node_in_group("sfx")
+		if snd != null:
+			snd.play_at("shatter", b.global_position, -2.0, 0.9)
+		# what's left: the plant lying in a heap of soil
+		model.scale = Vector3(1.1, 0.35, 1.1)
+		model.rotation.z = 1.3
+		return
+	# a hydrant knocked off its base by the truck: water everywhere
+	if b.name.begins_with("Knock_hydrant") and not b.has_meta("burst") and other is PhysicsBody3D \
+			and (other.collision_layer & 2) != 0 and v > 1.0:
+		b.set_meta("burst", true)
+		Fx.geyser(b.get_parent(), b.get_meta("base"), 28.0)
+		var s = b.get_tree().get_first_node_in_group("sfx")
+		if s != null:
+			s.play_at("shatter", b.global_position, 0.0, 0.5)
 	if v < 1.5 or not b.is_inside_tree():
 		return
 	var last: float = b.get_meta("last_snd", -10.0)
@@ -669,7 +731,8 @@ static func _shop(c: Dictionary, base: Vector3, t: Vector3, n: Vector3, width: f
 	var ww := minf(width - 2.4, 8.0)
 	# shop window, glowing a bit, with a dark door next to it
 	Art.mesh_box(root, base + Vector3(0, 1.45, 0) + n * 0.03 - t * 0.6, Vector3(ww - 1.0, 2.2, 0.06), c["dark"], b)
-	Art.mesh_box(root, base + Vector3(0, 1.45, 0) + n * 0.07 - t * 0.6, Vector3(ww - 1.3, 1.95, 0.04), Art.glow(Color("#FFE7BF"), 0.55), b)
+	var glass := Art.mesh_box(root, base + Vector3(0, 1.45, 0) + n * 0.07 - t * 0.6, Vector3(ww - 1.3, 1.95, 0.04), Art.glow(Color("#FFE7BF"), 0.55), b)
+	c["shop_windows"].append({"node": glass, "pos": glass.position, "n": n, "t": t, "w": ww - 1.3, "name": spec[0]})
 	# a mullion and a sale sticker
 	Art.mesh_box(root, base + Vector3(0, 1.45, 0) + n * 0.1 - t * 0.6, Vector3(0.08, 1.95, 0.04), c["dark"], b)
 	Art.mesh_box(root, base + Vector3(0, 1.15, 0) + n * 0.05 + t * (ww * 0.5 - 0.2), Vector3(1.1, 2.3, 0.08), Art.flat(Color("#3B2A1E"), 0.6), b)
@@ -695,6 +758,41 @@ static func _shop(c: Dictionary, base: Vector3, t: Vector3, n: Vector3, width: f
 	l2.outline_size = 6
 	_fade(l, 120.0)
 	_fade(l2, 60.0)
+
+
+const SHOPKEEPER_LINES := ["MY WINDOW!!", "WE'RE CLOSED NOW. FOREVER.", "WHO TAUGHT YOU TO DRIVE?!", "I'M TELLING YELP!", "THAT WAS LOAD-BEARING GLASS!"]
+
+## The truck crashed at `pos`: smash the nearest shop window if it's right there.
+## Runs on every peer (crash count is synced), so it's purely cosmetic and needs no messages.
+static func smash_shop(world: Node, shops: Array, pos: Vector3) -> bool:
+	for sh in shops:
+		if sh.get("broken", false):
+			continue
+		var d: Vector3 = pos - sh["pos"]
+		var along := absf(d.dot(sh["t"]))
+		var out := d.dot(sh["n"])
+		if along < sh["w"] * 0.5 + 1.0 and out > -0.5 and out < 3.2 and absf(d.y) < 2.5:
+			sh["broken"] = true
+			var glass: MeshInstance3D = sh["node"]
+			glass.material_override = Art.flat(Color("#2A2F3A"), 0.3, 0.2)
+			var parent := glass.get_parent()
+			Fx.shards(parent, sh["pos"] + sh["n"] * 0.4, [Color("#DDF2FF"), Color("#BFE3F5"), Color("#FFFFFF")], 34, 0.09, 4.5, true)
+			Fx.dust(parent, sh["pos"] + sh["n"] * 0.5 - Vector3(0, 0.8, 0), 1.2, Color(0.9, 0.95, 1.0))
+			# jagged leftovers in the frame
+			var rng := RandomNumberGenerator.new()
+			var b := glass.basis
+			for i in 6:
+				var x: float = rng.randf_range(-0.5, 0.5) * sh["w"]
+				var top := rng.randf() < 0.5
+				var shard := Art.mesh_box(parent, glass.position + sh["t"] * x + Vector3(0, 0.85 if top else -0.85, 0),
+					Vector3(rng.randf_range(0.2, 0.5), rng.randf_range(0.15, 0.45), 0.02), Art.flat(Color(0.85, 0.95, 1.0, 0.7), 0.05), b * Basis(Vector3.BACK, rng.randf_range(-0.6, 0.6)))
+				shard.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			if world.sfx != null:
+				world.sfx.play_at("shatter", sh["pos"], 4.0, 0.8)
+			if world.has_method("_bubble_at"):
+				world._bubble_at(sh["pos"] + sh["n"] * 1.0 + Vector3(0, 1.2, 0), SHOPKEEPER_LINES.pick_random(), Color("#FF7A7A"))
+			return true
+	return false
 
 
 static func _entrance(c: Dictionary, base: Vector3, t: Vector3, n: Vector3, width: float) -> void:
@@ -770,6 +868,12 @@ static func _park(c: Dictionary, r: Rect2, big: bool) -> void:
 	_flat(c, Rect2(ctr.x - 1.6, inner.position.y, 3.2, inner.size.y), 0.022, c["paving"])
 	if big:
 		_prop(c, "fountain", _v(ctr), 0.0, Vector3.ZERO, 200.0)
+		# the fish spits, and four little jets ring the basin
+		Fx.jet(c["root"], _v(ctr, 2.3) + Vector3(0, 0, -0.75), Vector3(0, 0.9, -1), 3.4, 60)
+		for k in 4:
+			var a := TAU * k / 4.0 + PI / 4.0
+			var d := Vector3(sin(a), 0, cos(a))
+			Fx.jet(c["root"], _v(ctr, 0.62) + d * 2.4, Vector3(0, 2.0, 0) - d * 0.5, 3.6, 30)
 		var fb := StaticBody3D.new()
 		var cs := CollisionShape3D.new()
 		var cyl := CylinderShape3D.new()

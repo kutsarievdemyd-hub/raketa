@@ -70,11 +70,28 @@ func _place(w: Dictionary, t: float, delta: float) -> void:
 	m.rotation.z = sin(ph) * 0.07
 
 
+var _item_prev: Dictionary = {}
+const THROWN_LINES := ["WHO THREW THAT?!", "I'M CALLING THE COPS!", "WAS THAT A LAMP?!", "MY HIP!", "UNBELIEVABLE.", "THIS CITY, I SWEAR"]
+
+
 func _physics_process(delta: float) -> void:
 	if world == null:
 		return
 	var cam := get_viewport().get_camera_3d()
 	var t: float = world.time
+	# things flying through the air (velocity from positions, so clients see the same)
+	var flying: Array = []
+	if _item_prev.size() > 4 * maxi(1, world.items.size()):
+		_item_prev.clear()  # a restart replaced the items
+	for it in world.items:
+		if not is_instance_valid(it):
+			continue
+		var pos: Vector3 = it.global_position
+		var prev: Vector3 = _item_prev.get(it, pos)
+		_item_prev[it] = pos
+		var v := (pos - prev) / maxf(delta, 0.001)
+		if v.length() > 4.0 and v.length() < 40.0:
+			flying.append([pos, v])
 	for w in walkers:
 		var node: Node3D = w["node"]
 		var m: Node3D = w["model"]
@@ -97,6 +114,20 @@ func _physics_process(delta: float) -> void:
 			if k > 3.4:
 				m.rotation.x = 0.0
 				w["down"] = -1.0
+			continue
+		var hit_by := Vector3.ZERO
+		for f in flying:
+			var d: Vector3 = f[0] - node.global_position
+			if d.y > -0.3 and d.y < 2.0 and Vector2(d.x, d.z).length() < 0.8:
+				hit_by = f[1]
+				break
+		if hit_by != Vector3.ZERO:
+			w["down"] = 0.0
+			w["fly"] = Vector3(hit_by.x, 0, hit_by.z).limit_length(4.0) * 0.5
+			if world.has_method("_bubble"):
+				world._bubble(node, THROWN_LINES.pick_random(), Color("#FFB3B3"), 2.4)
+			if world.sfx != null:
+				world.sfx.play_at("bonk", node.global_position + Vector3(0, 1.0, 0), -2.0, randf_range(1.0, 1.3))
 			continue
 		var blocked := _obstacle(node.global_position, -node.global_basis.z)
 		if blocked == 1:

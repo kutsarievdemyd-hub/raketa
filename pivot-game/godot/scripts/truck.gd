@@ -5,6 +5,7 @@
 extends RigidBody3D
 
 const Art = preload("res://scripts/art.gd")
+const City = preload("res://scripts/city.gd")
 const Fx = preload("res://scripts/fx.gd")
 
 const W := 2.3
@@ -57,6 +58,19 @@ var _prev_xform: Transform3D
 var net_xform: Transform3D
 var _wheel_nodes: Array = []   # [node, base transform, is_front]
 var _spin := 0.0
+# dashboard toys that swing with the truck's motion: [node, angle (x,z), angular vel, stiffness, damping, length]
+var _toys: Array = []
+var _toy_prev_vel := Vector3.ZERO
+var _toy_last_pos := Vector3.ZERO
+# skid marks: one multimesh in the world, used as a ring buffer
+const SKID_MAX := 600
+var _skid_mm: MultiMesh
+var _skid_next := 0
+var _skid_last: Array = [Vector3.INF, Vector3.INF]
+var _skid_prev_pos := Vector3.ZERO
+var _skid_prev_speed := 0.0
+var _skid_prev_v := Vector3.ZERO
+var _skid_lat_acc := 0.0
 var _grounded := 0
 var _parked_time := 0.0
 var _prev_vel := Vector3.ZERO
@@ -122,6 +136,8 @@ func setup(w: Node, host: bool) -> void:
 		Art.shape_box(body, Vector3(0, 0.52, -0.6), Vector3(2.0, 0.34, 6.2))
 	_tailgate = Art.shape_box(self, Vector3(0, FLOOR_Y + 1.2, L / 2 + 0.05), Vector3(W, 2.4, 0.08))
 	_tailgate_proxy = Art.shape_box(_proxy, Vector3(0, FLOOR_Y + 1.2, L / 2 + 0.05), Vector3(W, 2.4, 0.08))
+
+	_add_toys()
 
 	# the ramp / tailgate panel (visual), hinged at the cargo floor edge
 	_ramp_pivot = Node3D.new()
@@ -194,6 +210,8 @@ func local_cargo_point(p: Vector3) -> bool:
 # ---------------------------------------------------------------- physics (host)
 
 func _physics_process(delta: float) -> void:
+	_skids(delta)
+	_swing_toys(delta)
 	if not is_host:
 		global_transform = global_transform.interpolate_with(net_xform, 0.4)
 	frame_delta = global_transform * _prev_xform.affine_inverse()
@@ -286,10 +304,171 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 
 # ---------------------------------------------------------------- visuals
 
+## A pine-tree air freshener under the roof and a bobblehead mover on the dashboard.
+func _add_toys() -> void:
+	# air freshener: pivot at the roof, hangs down
+	var hang := Node3D.new()
+	hang.position = Vector3(0.05, 2.28, -3.8)
+	model.add_child(hang)
+	var string_m := Art.flat(Color("#F4F1EA"), 0.9)
+	Art.mesh_box(hang, Vector3(0, -0.09, 0), Vector3(0.006, 0.18, 0.006), string_m)
+	var tree := MeshInstance3D.new()
+	var pm := PrismMesh.new()
+	pm.size = Vector3(0.09, 0.14, 0.008)
+	tree.mesh = pm
+	tree.material_override = Art.flat(Color("#2FA35B"), 0.8)
+	tree.position = Vector3(0, -0.25, 0)
+	hang.add_child(tree)
+	Art.mesh_box(hang, Vector3(0, -0.335, 0), Vector3(0.018, 0.03, 0.008), Art.flat(Color("#7A4A2B"), 0.8))
+	_toys.append([hang, Vector2.ZERO, Vector2.ZERO, 30.0, 0.6, 0.25])
+	# bobblehead: a little mover with a big head on a spring
+	var base := Node3D.new()
+	base.position = Vector3(0.38, 1.5, -3.72)
+	model.add_child(base)
+	var body := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.022
+	cm.bottom_radius = 0.03
+	cm.height = 0.07
+	body.mesh = cm
+	body.material_override = Art.flat(Color("#FF8A3D"), 0.6)
+	body.position = Vector3(0, 0.035, 0)
+	base.add_child(body)
+	var neck := Node3D.new()
+	neck.position = Vector3(0, 0.075, 0)
+	base.add_child(neck)
+	var head := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.04
+	sm.height = 0.08
+	head.mesh = sm
+	head.material_override = Art.flat(Color("#F2C9A0"), 0.6)
+	head.position = Vector3(0, 0.04, 0)
+	neck.add_child(head)
+	var cap := MeshInstance3D.new()
+	var cap_m := SphereMesh.new()
+	cap_m.radius = 0.042
+	cap_m.height = 0.042
+	cap_m.is_hemisphere = true
+	cap.mesh = cap_m
+	cap.material_override = Art.flat(Color("#2E6BFF"), 0.6)
+	cap.position = Vector3(0, 0.055, 0)
+	neck.add_child(cap)
+	for sx in [-1, 1]:
+		Art.mesh_box(head, Vector3(sx * 0.014, 0.008, -0.037), Vector3(0.008, 0.012, 0.004), Art.flat(Color("#1B1F2A"), 0.5))
+	# inverted: a stiff spring holding the head up
+	_toys.append([neck, Vector2.ZERO, Vector2.ZERO, 140.0, 0.25, -0.08])
+
+
+func _swing_toys(delta: float) -> void:
+	if delta <= 0.0:
+		return
+	var v := linear_velocity if is_host else Vector3.ZERO
+	if not is_host:
+		v = (global_position - _toy_last_pos) / delta
+		_toy_last_pos = global_position
+	var acc := (v - _toy_prev_vel) / delta
+	_toy_prev_vel = v
+	acc = acc.limit_length(40.0)
+	# felt acceleration in the truck's frame (gravity included, so tipping shows too)
+	var local := global_basis.inverse() * (acc + Vector3(0, 9.8, 0))
+	for t in _toys:
+		var ang: Vector2 = t[1]
+		var av: Vector2 = t[2]
+		var k: float = t[3]
+		var damp: float = t[4]
+		var length: float = t[5]
+		# x = pitch (forward/back), y = roll (left/right)
+		var push := Vector2(local.z, -local.x) / 9.8 * signf(length) * (1.0 if length > 0.0 else 1.6)
+		av += (-(ang - push) * k - av * damp * sqrt(k) * 2.0) * delta
+		ang += av * delta
+		ang = ang.clamp(Vector2(-0.9, -0.9), Vector2(0.9, 0.9))
+		t[1] = ang
+		t[2] = av
+		var n: Node3D = t[0]
+		n.rotation = Vector3(ang.x, 0, ang.y)
+
+
+func _skids(delta: float) -> void:
+	if delta <= 0.0 or not is_inside_tree():
+		return
+	var v := (global_position - _skid_prev_pos) / delta
+	_skid_prev_pos = global_position
+	if v.length() > 30.0:
+		# teleported (placed / respawned): start over
+		_skid_prev_v = Vector3.ZERO
+		_skid_lat_acc = 0.0
+		_skid_prev_speed = 0.0
+		_skid_last = [Vector3.INF, Vector3.INF]
+		return
+	var fwd_speed := v.dot(-global_basis.z)
+	var lat := absf(v.dot(global_basis.x))
+	var decel := (absf(_skid_prev_speed) - absf(fwd_speed)) / delta
+	_skid_prev_speed = fwd_speed
+	var acc := ((v - _skid_prev_v) / delta).limit_length(30.0)
+	_skid_prev_v = v
+	_skid_lat_acc = lerpf(_skid_lat_acc, absf(acc.dot(global_basis.x)), minf(1.0, delta * 8.0))
+	var on_ground := _grounded >= 2 if is_host else global_basis.y.y > 0.8
+	var skidding := global_basis.y.y > 0.6 and on_ground and v.length() > 3.0 and v.length() < 30.0 \
+			and (lat > 1.8 or decel > 6.0 or _skid_lat_acc > 5.0)
+	if not skidding:
+		_skid_last = [Vector3.INF, Vector3.INF]
+		return
+	if _skid_mm == null:
+		var mmi := MultiMeshInstance3D.new()
+		mmi.name = "SkidMarks"
+		_skid_mm = MultiMesh.new()
+		_skid_mm.transform_format = MultiMesh.TRANSFORM_3D
+		_skid_mm.use_colors = true
+		var qm := QuadMesh.new()
+		qm.size = Vector2(0.32, 1.0)
+		qm.orientation = PlaneMesh.FACE_Y
+		_skid_mm.mesh = qm
+		_skid_mm.instance_count = SKID_MAX
+		_skid_mm.visible_instance_count = 0
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color(0.08, 0.08, 0.09, 0.55)
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.vertex_color_use_as_albedo = true
+		m.roughness = 0.95
+		mmi.multimesh = _skid_mm
+		mmi.material_override = m
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		get_parent().add_child(mmi)
+		mmi.global_transform = Transform3D.IDENTITY
+	for side in 2:
+		var local := Vector3(-0.85 if side == 0 else 0.85, 0.0, 1.3)
+		var p := global_transform * local
+		p.y = 0.018 + side * 0.001
+		var last: Vector3 = _skid_last[side]
+		if last == Vector3.INF:
+			_skid_last[side] = p
+			continue
+		var d := p - last
+		d.y = 0.0
+		if d.length() < 0.25:
+			continue
+		var dir := d.normalized()
+		var b := Basis(dir.cross(Vector3.UP).normalized(), Vector3.UP, -dir).orthonormalized()
+		b = b.scaled(Vector3(1, 1, d.length() + 0.05))
+		var mid := (p + last) * 0.5
+		mid.y = p.y
+		_skid_mm.set_instance_transform(_skid_next, Transform3D(b, mid))
+		_skid_mm.set_instance_color(_skid_next, Color(1, 1, 1, clampf(maxf(maxf(lat / 4.0, decel / 12.0), _skid_lat_acc / 9.0), 0.35, 1.0)))
+		_skid_next = (_skid_next + 1) % SKID_MAX
+		_skid_mm.visible_instance_count = maxi(_skid_mm.visible_instance_count, _skid_next if _skid_mm.visible_instance_count < SKID_MAX else SKID_MAX)
+		_skid_last[side] = p
+
+
 func _process(delta: float) -> void:
 	if crashes > _damage_shown:
 		_damage_shown += 1
 		_show_damage(_damage_shown)
+		var tr = world.anchors.get("traffic") if world != null else null
+		if tr != null:
+			tr.on_truck_crash(global_position)
+		if world != null and world.anchors.has("shops"):
+			City.smash_shop(world, world.anchors["shops"], global_transform * Vector3(0, 1.2, -4.4))
 	_spin += speed * delta / WHEEL_R
 	for e in _wheel_nodes:
 		var n: Node3D = e[0]
@@ -341,6 +520,8 @@ func _show_damage(level: int) -> void:
 	var front := global_transform * Vector3(0, 0.9, -4.3)
 	Fx.shards(get_parent(), front, [Color("#2E5AAC"), Color("#C9CED6"), Color("#FFF6D8")], 6 + mini(level, 4) * 2, 0.07, 3.0)
 	Fx.dust(get_parent(), front - Vector3(0, 0.6, 0), 1.3)
+	if level == 2 or level == 5 or level == 7:
+		_crack_windshield(level)
 	match level:
 		1:
 			_bend("Bumper", Vector3(0.0, 0.0, 0.12))
@@ -361,6 +542,40 @@ func _show_damage(level: int) -> void:
 				h.material_override = Art.flat(Color("#3A3D44"), 0.3)
 		_:
 			model.rotation.z = clampf(model.rotation.z + randf_range(-0.01, 0.01), -0.03, 0.03)  # the frame is bent now
+
+
+## A spider-web crack in the windshield, seen from the driver's seat.
+func _crack_windshield(level: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = level * 7919
+	var m := Art.flat(Color(1, 1, 1, 0.85), 0.2)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var hit := Vector3(rng.randf_range(-0.7, 0.7), rng.randf_range(1.65, 2.05), -4.06)
+	var root := Node3D.new()
+	root.position = hit
+	model.add_child(root)
+	var n := 7 + level
+	for i in n:
+		var a := TAU * i / n + rng.randf_range(-0.25, 0.25)
+		var length := rng.randf_range(0.12, 0.38)
+		var seg := Art.mesh_box(root, Vector3(cos(a), sin(a), 0) * length * 0.5, Vector3(length, 0.006, 0.004), m, Basis(Vector3.BACK, a))
+		seg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# a kink halfway
+		var b := a + rng.randf_range(-0.6, 0.6)
+		var l2 := length * rng.randf_range(0.4, 0.8)
+		var tip := Vector3(cos(a), sin(a), 0) * length
+		var seg2 := Art.mesh_box(root, tip + Vector3(cos(b), sin(b), 0) * l2 * 0.5, Vector3(l2, 0.005, 0.004), m, Basis(Vector3.BACK, b))
+		seg2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# rings of the web
+	for r in [0.06, 0.15]:
+		for i in 10:
+			var a := TAU * (i + 0.5) / 10.0
+			var seg := Art.mesh_box(root, Vector3(cos(a), sin(a), 0) * r, Vector3(r * 0.6, 0.004, 0.004), m, Basis(Vector3.BACK, a + PI / 2))
+			seg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var sfx = get_tree().get_first_node_in_group("sfx")
+	if sfx != null:
+		sfx.play_at("shatter", global_transform * hit, -6.0, 1.4)
 
 
 func _bend(node_prefix: String, rot: Vector3) -> void:

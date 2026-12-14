@@ -273,6 +273,9 @@ func _solo() -> void:
 	p.test_drive = Vector3.ZERO
 	print("  hard turn: speed %.1f m/s, max roll %.2f, lat %.1f, flipped %s" % [vmax, roll_max, lat_max, str(truck.flipped)])
 	_check("a hard turn at speed tips the truck", roll_max > 0.5, "roll %.2f at %.1f m/s" % [roll_max, vmax])
+	var skids: Array = world.level_root.find_children("SkidMarks", "MultiMeshInstance3D", true, false)
+	_check("sliding tyres leave skid marks", not skids.is_empty() and skids[0].multimesh.visible_instance_count > 4,
+		"%d marks" % (skids[0].multimesh.visible_instance_count if not skids.is_empty() else 0))
 	p.test_drive = Vector3.ZERO
 	await _secs(0.3)
 
@@ -372,6 +375,51 @@ func _solo() -> void:
 	world.restart()
 	await _secs(0.5)
 	_check("restart resets the level", world.state == world.State.PLAYING and world.items[0].condition == 100.0 and world.results.is_empty())
+	await _secs(1.4)
+	couch = world.items[0]
+	truck = world.truck
+	# a couch flying into a mover knocks them flat
+	p.stun_left = 0.0
+	await _secs(0.3)
+	var fwd: Vector3 = -p.global_basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized()
+	couch.global_position = p.global_position + fwd * 2.2 + Vector3(0, 1.0, 0)
+	couch.linear_velocity = -fwd * 9.0
+	couch.angular_velocity = Vector3.ZERO
+	var stunned_seen := false
+	for i in 60:
+		await get_tree().physics_frame
+		stunned_seen = stunned_seen or p.stunned
+	_check("a flying couch flattens a mover", stunned_seen and world._stats_for(p.peer_id)["bonks"] >= 1, "bonks %d" % world._stats_for(p.peer_id)["bonks"])
+
+	# the truck snaps a hydrant: water everywhere
+	var hyd: RigidBody3D = null
+	for n in world.level_root.find_children("Knock_hydrant*", "RigidBody3D", true, false):
+		hyd = n
+		break
+	if hyd != null:
+		hyd.sleeping = false
+		hyd.linear_velocity = Vector3(4, 1, 0)
+		City._on_knock(truck, hyd)
+		await _secs(0.5)
+		_check("a hydrant hit by the truck becomes a geyser", not world.level_root.find_children("Geyser", "", true, false).is_empty())
+	else:
+		_check("a hydrant hit by the truck becomes a geyser", false, "no hydrant found")
+
+	# a pot plant knocked over hard breaks
+	var plant: RigidBody3D = null
+	for n in world.level_root.find_children("Knock_plant*", "RigidBody3D", true, false):
+		plant = n
+		break
+	if plant != null:
+		plant.sleeping = false
+		plant.linear_velocity = Vector3(5, 0, 0)
+		City._on_knock(couch, plant)
+		_check("a pot plant hit hard smashes", plant.has_meta("burst"))
+	else:
+		_check("a pot plant hit hard smashes", false, "no plant found")
+
 	_done()
 
 

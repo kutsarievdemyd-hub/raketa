@@ -33,7 +33,7 @@ func add_loop(block: Rect2, count: int, rng: RandomNumberGenerator) -> void:
 		body.add_child(m)
 		add_child(body)
 		cars.append({
-			"body": body, "path": path, "cum": cum, "len": total,
+			"body": body, "model": m, "path": path, "cum": cum, "len": total,
 			"s0": total * (k + rng.randf_range(0.1, 0.6)) / count, "lag": 0.0, "wait": 0.0, "honk_cd": 0.0,
 			"speed": SPEED * rng.randf_range(0.85, 1.1),
 		})
@@ -119,7 +119,37 @@ func _physics_process(delta: float) -> void:
 				car["lag"] -= car["speed"] * delta * 0.4
 		else:
 			car["wait"] = 0.0
+		if car.get("alarm", 0.0) > 0.0:
+			car["alarm"] -= delta
+			car["beep"] = car.get("beep", 0.0) - delta
+			if car["beep"] <= 0.0 and world.sfx != null:
+				car["beep"] = 0.4
+				car["hi"] = not car.get("hi", false)
+				world.sfx.play_at("honk", body.global_position + Vector3(0, 1, 0), -8.0, 1.9 if car["hi"] else 1.5)
+			# the car rocks on its springs while it whines
+			car["model"].rotation.z = sin(car["alarm"] * 22.0) * 0.025 * minf(1.0, car["alarm"])
+		elif car["model"].rotation.z != 0.0:
+			car["model"].rotation.z = 0.0
 		_place(car, t)
+
+
+const CRASH_LINES := ["MY CAR!!", "I JUST GOT IT DETAILED!", "ARE YOU KIDDING ME?!", "INSURANCE! INSURANCE!", "THAT'S A LEASE!"]
+
+## The truck just crashed near here: the nearest car's alarm goes off and its driver yells.
+func on_truck_crash(pos: Vector3) -> void:
+	var best: Dictionary = {}
+	var best_d := 7.0
+	for car in cars:
+		var d: float = car["body"].global_position.distance_to(pos)
+		if d < best_d:
+			best_d = d
+			best = car
+	if best.is_empty():
+		return
+	best["alarm"] = 6.0
+	best["lag"] += 2.0
+	if world.has_method("_bubble"):
+		world._bubble(best["body"], CRASH_LINES.pick_random(), Color("#FF5A5A"), 3.0)
 
 
 func _blocked(car: Dictionary, pos: Vector3, fwd: Vector3) -> bool:

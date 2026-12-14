@@ -61,6 +61,7 @@ static func build(root: Node3D) -> Dictionary:
 		"markers": city["markers"],
 		"traffic": city["traffic"],
 		"people": city["people"],
+		"shops": city["shops"],
 		"drill_pos": Vector3(-4.8, 1.2, -4.0),
 		"client_pos": Vector3(-11.0, FLOOR2, -8.8),
 		"karen_pos": Vector3(-2.4, FLOOR2 + 0.05, -6.6),
@@ -182,8 +183,8 @@ static func _lobby(root: Node3D, m: Dictionary) -> void:
 	d.rotation.y = -PI / 2
 	root.add_child(d)
 	Art.label(root, Vector3(-4.9, 2.35, -4.0), "1B", 32, Color("#FFFFFF"), false).rotation.y = PI / 2
-	_prop(root, "plant", Vector3(-4.4, 0, -0.9), 0.0)
-	_prop(root, "plant", Vector3(4.4, 0, -0.9), 1.0)
+	City._knockable({"root": root}, "plant", Vector3(-4.4, 0, -0.9), 0.0, Vector3(0.42, 0.85, 0.42), 60.0)
+	City._knockable({"root": root}, "plant", Vector3(4.4, 0, -0.9), 1.0, Vector3(0.42, 0.85, 0.42), 60.0)
 	_prop(root, "radiator", Vector3(-3.2, 0, -0.45), 0.0)
 	var p := Art.model("painting")
 	p.position = Vector3(1.8, 1.7, -8.46)
@@ -293,8 +294,8 @@ static func _apartment(root: Node3D, m: Dictionary) -> void:
 	# furniture already there
 	_prop(root, "tv_stand", Vector3(-11.6, y, -4.9), -PI / 2, Vector3(0.45, 0.5, 1.4))
 	_prop(root, "lamp", Vector3(-11.5, y, -1.0), 0.0)
-	_prop(root, "plant", Vector3(-5.8, y, -9.4), 0.0)
-	_prop(root, "plant", Vector3(-5.8, y, -0.9), 2.0)
+	City._knockable({"root": root}, "plant", Vector3(-5.8, y, -9.4), 0.0, Vector3(0.42, 0.85, 0.42), 60.0)
+	City._knockable({"root": root}, "plant", Vector3(-5.8, y, -0.9), 2.0, Vector3(0.42, 0.85, 0.42), 60.0)
 	_prop(root, "radiator", Vector3(-8.5, y, -0.45), 0.0)
 	var p := Art.model("painting")
 	p.position = Vector3(-8.5, y + 1.8, -9.97)
@@ -475,7 +476,7 @@ static func _details(root: Node3D, m: Dictionary) -> void:
 	_poster(root, Vector3(-1.6, y + 1.55, -4.44), PI, Vector2(0.42, 0.34), "NO SOLICITORS\nNO MOVERS\nNO FUN", Color("#FFFDF4"), Color("#C1272D"), 20, 0.0)
 	_d(root, "shoes", Vector3(-0.5, y, -4.75), PI)
 	_d(root, "doormat_higgins", Vector3(-4.45, y + 0.002, -6.5), -PI / 2)
-	_d(root, "plant", Vector3(2.2, y, -8.1), 1.3)
+	City._knockable({"root": root}, "plant", Vector3(2.2, y, -8.1), 1.3, Vector3(0.42, 0.85, 0.42), 60.0)
 	_d(root, "light_switch", Vector3(-4.97, y + 1.2, -5.5), -PI / 2)
 	_d(root, "extinguisher", Vector3(2.45, y, -6.0), PI / 2)
 
