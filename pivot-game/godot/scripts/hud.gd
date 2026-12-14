@@ -1,24 +1,29 @@
-## On-screen interface: crosshair, grab prompts, money/time/rage, messages,
-## the pause menu and the results screen.
+## On-screen interface: crosshair, grab prompts, the job ticket (time, money, items),
+## Mrs. Higgins' rage card, messages, the pause menu and the results screen.
+## Everything is drawn as chunky, slightly tilted "sticker" cards.
 extends Control
+
+const UI = preload("res://scripts/ui.gd")
+const INK := UI.INK
+const CREAM := UI.CREAM
 
 var world: Node
 var paused: bool = false
 
-const INK := Color(0.08, 0.1, 0.15)
-const ORANGE := Color("#FF7A1A")
-const YELLOW := Color("#FFD23F")
-const GREEN := Color("#57CC99")
-const RED := Color("#E63946")
-const PANEL := Color(0.08, 0.1, 0.15, 0.72)
-
 var _menu: PanelContainer
 var _help_until: float = 0.0
+var _last_line: String = ""
+var _line_pop: float = 0.0
+var _last_msg: String = ""
+var _msg_pop: float = 0.0
+var _shown_rage: float = 0.0
+var _shown_money: float = 0.0
 
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	theme = UI.theme()
 	_help_until = Time.get_ticks_msec() / 1000.0 + 14.0
 	_build_menu()
 
@@ -26,23 +31,26 @@ func _ready() -> void:
 func _build_menu() -> void:
 	_menu = PanelContainer.new()
 	_menu.set_anchors_preset(Control.PRESET_CENTER)
-	_menu.custom_minimum_size = Vector2(420, 0)
-	_menu.position = Vector2(-210, -200)
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.08, 0.1, 0.15, 0.94)
-	sb.set_corner_radius_all(14)
-	sb.set_content_margin_all(24)
-	_menu.add_theme_stylebox_override("panel", sb)
+	_menu.custom_minimum_size = Vector2(440, 0)
+	_menu.position = Vector2(-220, -250)
 	add_child(_menu)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 12)
 	_menu.add_child(v)
 	var t := Label.new()
-	t.text = "PAUSED"
-	t.add_theme_font_size_override("font_size", 40)
-	t.add_theme_color_override("font_color", ORANGE)
+	t.text = "COFFEE BREAK"
+	t.add_theme_font_override("font", UI.title())
+	t.add_theme_font_size_override("font_size", 46)
+	t.add_theme_color_override("font_color", UI.YELLOW)
+	t.add_theme_constant_override("outline_size", 12)
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(t)
+	var sub := Label.new()
+	sub.text = "(unpaid, as always)"
+	sub.add_theme_font_size_override("font_size", 16)
+	sub.add_theme_color_override("font_color", UI.PINK)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(sub)
 	var info := Label.new()
 	info.name = "Info"
 	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -51,6 +59,7 @@ func _build_menu() -> void:
 	v.add_child(info)
 	var sl := Label.new()
 	sl.text = "Mouse sensitivity"
+	sl.add_theme_font_size_override("font_size", 17)
 	v.add_child(sl)
 	var slider := HSlider.new()
 	slider.min_value = 0.0006
@@ -59,11 +68,10 @@ func _build_menu() -> void:
 	slider.value = Net.mouse_sensitivity
 	slider.value_changed.connect(func(x): Net.mouse_sensitivity = x)
 	v.add_child(slider)
-	for spec in [["Resume", _resume], ["Restart level (host)", _restart], ["Leave to menu", _leave], ["Quit game", func(): get_tree().quit()]]:
+	for spec in [["Back to work", _resume], ["Restart job (host)", _restart], ["Leave to menu", _leave], ["Quit game", func(): get_tree().quit()]]:
 		var b := Button.new()
 		b.text = spec[0]
-		b.custom_minimum_size = Vector2(0, 44)
-		b.add_theme_font_size_override("font_size", 20)
+		b.custom_minimum_size = Vector2(0, 50)
 		b.pressed.connect(spec[1])
 		v.add_child(b)
 	_menu.visible = false
@@ -106,50 +114,150 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _session_info() -> String:
 	if not Net.is_online():
-		return "Solo game."
+		return "Solo job. Nobody to blame but yourself."
 	if multiplayer.is_server():
 		var ips: Array = []
 		for a in IP.get_local_addresses():
 			if a.count(".") == 3 and not a.begins_with("127.") and not a.begins_with("169.254"):
 				ips.append(a)
-		return "Hosting on port %d.\nFriends join with your IP: %s\n(%d players)" % [Net.PORT, ", ".join(ips) if not ips.is_empty() else "?", Net.roster.size()]
-	return "Connected. %d players." % Net.roster.size()
+		return "Hosting on port %d.\nFriends join with your IP: %s\n(%d movers)" % [Net.PORT, ", ".join(ips) if not ips.is_empty() else "?", Net.roster.size()]
+	return "Connected. %d movers on the job." % Net.roster.size()
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	if world != null:
+		_shown_rage = lerpf(_shown_rage, world.rage, minf(1.0, delta * 6.0))
+		var est := 0.0
+		for it in world.items:
+			if it.junk:
+				continue
+			est += it.value * it.condition / 100.0
+		_shown_money = lerpf(_shown_money, est, minf(1.0, delta * 5.0))
+		if world.client_line != _last_line:
+			_last_line = world.client_line
+			_line_pop = 1.0
+		if world.center_msg != _last_msg:
+			_last_msg = world.center_msg
+			_msg_pop = 1.0
+	_line_pop = maxf(0.0, _line_pop - delta * 4.0)
+	_msg_pop = maxf(0.0, _msg_pop - delta * 4.0)
 	queue_redraw()
 
 
-func _font() -> Font:
-	return ThemeDB.fallback_font
+# ---------------------------------------------------------------- drawing helpers
 
-
-func _text(pos: Vector2, s: String, size: int, color: Color = Color.WHITE, align: int = HORIZONTAL_ALIGNMENT_LEFT, width: float = -1.0, outline: int = 0) -> void:
-	var f := _font()
+func _t(font: Font, pos: Vector2, s: String, size: int, color: Color, align: int = HORIZONTAL_ALIGNMENT_LEFT, width: float = -1.0, outline: int = 0) -> void:
 	if outline > 0:
-		draw_string_outline(f, pos, s, align, width, size, outline, INK)
-	draw_string(f, pos, s, align, width, size, color)
+		draw_string_outline(font, pos, s, align, width, size, outline, INK)
+	draw_string(font, pos, s, align, width, size, color)
 
 
-func _multi(pos: Vector2, s: String, size: int, color: Color, width: float, align: int = HORIZONTAL_ALIGNMENT_CENTER, outline: int = 0) -> void:
-	var f := _font()
+func _multi(font: Font, pos: Vector2, s: String, size: int, color: Color, width: float, align: int = HORIZONTAL_ALIGNMENT_CENTER, outline: int = 0) -> void:
 	if outline > 0:
-		draw_multiline_string_outline(f, pos, s, align, width, size, -1, outline, INK)
-	draw_multiline_string(f, pos, s, align, width, size, -1, color)
+		draw_multiline_string_outline(font, pos, s, align, width, size, -1, outline, INK)
+	draw_multiline_string(font, pos, s, align, width, size, -1, color)
 
 
-func _bar(rect: Rect2, frac: float, fill: Color, label: String) -> void:
-	draw_rect(rect.grow(2), INK)
-	draw_rect(rect, Color(0.25, 0.27, 0.32))
-	var r := rect
-	r.size.x *= clampf(frac, 0.0, 1.0)
-	draw_rect(r, fill)
-	_text(rect.position + Vector2(8, rect.size.y - 6), label, 15, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT, -1, 4)
+func _card(rect: Rect2, fill: Color, radius: int = 18, border: int = 4, shadow: int = 6) -> void:
+	draw_style_box(UI.card(fill, radius, border, shadow), rect)
 
 
-func _cond(c: float) -> Color:
-	return RED.lerp(GREEN, clampf(c / 100.0, 0.0, 1.0))
+## Rotates everything drawn until _untilt() around `pivot`.
+func _tilt(pivot: Vector2, deg: float, s: float = 1.0) -> void:
+	draw_set_transform(pivot, deg_to_rad(deg), Vector2(s, s))
 
+
+func _untilt() -> void:
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+func _key(pos: Vector2, label: String, size: int = 15) -> float:
+	var f := UI.bold()
+	var w := f.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + 14.0
+	var r := Rect2(pos.x, pos.y - size - 3, w, size + 10)
+	_card(r, CREAM, 6, 2, 3)
+	_t(f, Vector2(pos.x + 7, pos.y + 1), label, size, INK)
+	return w
+
+
+func _cond_col(c: float) -> Color:
+	if c > 66.0:
+		return UI.GREEN
+	if c > 33.0:
+		return UI.YELLOW
+	return UI.RED
+
+
+## A chunky bar with tick marks and a highlight stripe.
+func _bar(rect: Rect2, frac: float, fill: Color, segments: int = 10) -> void:
+	_card(rect, Color("#14172E"), 8, 3, 0)
+	var inner := rect.grow(-5)
+	var w := inner.size.x * clampf(frac, 0.0, 1.0)
+	if w > 2.0:
+		draw_style_box(UI.card(fill, 5, 0, 0), Rect2(inner.position, Vector2(w, inner.size.y)))
+		draw_rect(Rect2(inner.position + Vector2(4, 3), Vector2(maxf(0.0, w - 8), 3)), Color(1, 1, 1, 0.45))
+	for i in range(1, segments):
+		var x := inner.position.x + inner.size.x * i / float(segments)
+		draw_line(Vector2(x, inner.position.y + 2), Vector2(x, inner.end.y - 2), Color(INK, 0.35), 2.0)
+
+
+func _clock(c: Vector2, r: float, t: float) -> void:
+	draw_circle(c, r + 2.5, INK)
+	draw_circle(c, r, CREAM)
+	var a := t / 60.0 * TAU
+	draw_line(c, c + Vector2(sin(a), -cos(a)) * (r - 3), UI.RED, 2.5)
+	draw_line(c, c + Vector2(sin(a / 12.0), -cos(a / 12.0)) * (r - 6), INK, 3.0)
+	draw_circle(c, 2.5, INK)
+
+
+## Mrs. Higgins: a little drawn portrait that gets redder and shakier with rage.
+func _portrait(c: Vector2, r: float, rage: float) -> void:
+	var shake := Vector2(randf_range(-1, 1), randf_range(-1, 1)) * maxf(0.0, rage - 60.0) * 0.04
+	c += shake
+	draw_circle(c, r + 4, INK)
+	draw_circle(c, r, Color("#C9B8FF"))
+	# bun + hair
+	draw_circle(c + Vector2(0, -r * 0.78), r * 0.32 + 3, INK)
+	draw_circle(c + Vector2(0, -r * 0.78), r * 0.32, Color("#EDEDF2"))
+	var skin := Color("#FFD2B8").lerp(Color("#FF5A5A"), clampf(rage / 100.0, 0.0, 1.0) * 0.8)
+	draw_circle(c + Vector2(0, r * 0.08), r * 0.62 + 3, INK)
+	draw_circle(c + Vector2(0, r * 0.08), r * 0.62, skin)
+	draw_arc(c + Vector2(0, -r * 0.2), r * 0.6, PI + 0.3, TAU - 0.3, 16, Color("#EDEDF2"), r * 0.22)
+	# glasses
+	for s in [-1.0, 1.0]:
+		var e := c + Vector2(s * r * 0.26, r * 0.02)
+		draw_arc(e, r * 0.17, 0, TAU, 16, INK, 2.5)
+		draw_circle(e, r * 0.06, INK)
+		# angry brows
+		var tilt := clampf(rage / 100.0, 0.0, 1.0) * 0.5
+		draw_line(e + Vector2(-s * r * 0.2, -r * 0.24 - tilt * r * 0.12 * -1.0), e + Vector2(s * r * 0.15, -r * 0.24 + tilt * r * 0.2), INK, 3.0)
+	draw_line(c + Vector2(-r * 0.09, r * 0.02), c + Vector2(r * 0.09, r * 0.02), INK, 2.0)
+	# mouth: smile -> flat -> yelling
+	var m := c + Vector2(0, r * 0.38)
+	if rage < 30.0:
+		draw_arc(m + Vector2(0, -r * 0.1), r * 0.18, 0.3, PI - 0.3, 10, INK, 3.0)
+	elif rage < 65.0:
+		draw_line(m + Vector2(-r * 0.15, 0), m + Vector2(r * 0.15, 0), INK, 3.0)
+	else:
+		draw_circle(m, r * 0.13 + 2, INK)
+		draw_circle(m, r * 0.13, Color("#7A1F2B"))
+
+
+func _mood(rage: float) -> String:
+	if rage < 15.0:
+		return "Delighted"
+	if rage < 35.0:
+		return "Tutting"
+	if rage < 55.0:
+		return "Clutching pearls"
+	if rage < 75.0:
+		return "Fuming"
+	if rage < 90.0:
+		return "Dialing nephew"
+	return "NEPHEW IS A LAWYER"
+
+
+# ---------------------------------------------------------------- the HUD
 
 func _draw() -> void:
 	if world == null or world.items.is_empty():
@@ -157,62 +265,151 @@ func _draw() -> void:
 	var sz := get_viewport_rect().size
 	var c := sz * 0.5
 	var me = world.local_player()
+	var now := Time.get_ticks_msec() / 1000.0
+	var title := UI.title()
+	var bold := UI.bold()
+	var body := UI.body()
 
-	# --- top-left: the job ---
-	draw_rect(Rect2(16, 16, 300, 74), PANEL)
-	_text(Vector2(30, 48), "PIVOT!", 26, ORANGE, HORIZONTAL_ALIGNMENT_LEFT, -1, 6)
+	# --- top-left: the job ticket ---
+	_tilt(Vector2(22, 18), -1.5)
+	_card(Rect2(0, 0, 340, 150), CREAM)
+	draw_style_box(UI.card(UI.ORANGE, 18, 4, 0), Rect2(0, 0, 340, 50))
+	draw_rect(Rect2(4, 40, 332, 10), UI.ORANGE)
+	draw_line(Vector2(4, 50), Vector2(336, 50), INK, 4.0)
+	_t(title, Vector2(16, 38), "PIVOT!", 32, CREAM, HORIZONTAL_ALIGNMENT_LEFT, -1, 8)
+	_t(bold, Vector2(130, 24), "FRAGILE MOVERS INC.", 13, INK)
+	for i in 5:
+		_star(Vector2(138 + i * 14, 36), 5, UI.YELLOW if i == 0 else Color(INK, 0.25))
+	_t(bold, Vector2(214, 41), "1.2 on Yelp", 13, INK)
+	# perforation dots
+	for i in 14:
+		draw_circle(Vector2(14 + i * 24, 58), 2.0, Color(INK, 0.25))
 	var t: float = world.time
-	_text(Vector2(128, 46), "%d:%02d" % [int(t) / 60, int(t) % 60], 22, Color.WHITE)
-	var est := 0.0
-	for it in world.items:
-		est += it.value * it.condition / 100.0
-	_text(Vector2(210, 46), "$%d" % int(est), 22, YELLOW)
+	_clock(Vector2(30, 88), 14, t)
+	var late: bool = t > world.PAR_TIME
+	_t(title, Vector2(52, 98), "%d:%02d" % [int(t) / 60, int(t) % 60], 28, UI.RED if late else INK)
+	# cash pill
+	var cash := "$%d" % int(_shown_money)
+	var cw := title.get_string_size(cash, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x + 26
+	_card(Rect2(326 - cw, 70, cw, 36), UI.GREEN, 18, 3, 3)
+	_t(title, Vector2(339 - cw, 98), cash, 26, CREAM, HORIZONTAL_ALIGNMENT_LEFT, -1, 6)
+	# couch condition + every item as a little chip
 	var couch = world.items[0]
-	_bar(Rect2(30, 60, 272, 20), couch.condition / 100.0, _cond(couch.condition), "Couch  %d%%" % int(couch.condition))
+	_t(bold, Vector2(14, 128), "COUCH", 14, INK)
+	_bar(Rect2(70, 113, 140, 22), couch.condition / 100.0, _cond_col(couch.condition), 5)
+	var x := 220.0
+	for i in range(1, world.items.size()):
+		var it = world.items[i]
+		if it.junk:
+			continue
+		var rc := Rect2(x, 113, 18, 22)
+		_card(rc, _cond_col(it.condition) if not it.is_broken() else Color("#5B5F78"), 5, 2, 2)
+		if it.is_broken():
+			draw_line(rc.position + Vector2(4, 5), rc.end - Vector2(4, 5), INK, 2.5)
+			draw_line(Vector2(rc.end.x - 4, rc.position.y + 5), Vector2(rc.position.x + 4, rc.end.y - 5), INK, 2.5)
+		x += 23.0
+	_untilt()
 
-	# --- top-right: the client ---
-	var px := sz.x - 16 - 330
-	draw_rect(Rect2(px, 16, 330, 104), PANEL)
-	_text(Vector2(px + 14, 42), "Mrs. Higgins  ·  Apt \"9\"", 18, Color("#E2D6FF"))
-	_bar(Rect2(px + 14, 52, 302, 22), world.rage / 100.0, GREEN.lerp(RED, world.rage / 100.0), "RAGE  %d%%" % int(world.rage))
+	# --- top-right: Mrs. Higgins ---
+	var px := sz.x - 368.0
+	_tilt(Vector2(px, 20), 1.2)
+	_card(Rect2(0, 0, 350, 132), UI.PURPLE)
+	_portrait(Vector2(56, 64), 38, _shown_rage)
+	_t(title, Vector2(108, 34), "MRS. HIGGINS", 26, CREAM, HORIZONTAL_ALIGNMENT_LEFT, -1, 7)
+	_t(bold, Vector2(108, 54), "Apt \"9\"  ·  owns a cane  ·  has a nephew", 13, Color("#EDE6FF"))
+	var rage: float = _shown_rage
+	var rc2 := Color("#3DDC84").lerp(UI.YELLOW, clampf(rage / 50.0, 0.0, 1.0)).lerp(UI.RED, clampf((rage - 50.0) / 50.0, 0.0, 1.0))
+	_bar(Rect2(108, 64, 226, 28), rage / 100.0, rc2, 10)
+	_t(title, Vector2(116, 86), "RAGE", 18, CREAM, HORIZONTAL_ALIGNMENT_LEFT, -1, 5)
+	_t(title, Vector2(108, 86), "%d%%" % int(rage), 18, CREAM, HORIZONTAL_ALIGNMENT_RIGHT, 220, 5)
+	var mood := _mood(rage)
+	var mw := bold.get_string_size(mood, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 20
+	_card(Rect2(108, 98, mw, 24), INK if rage < 90.0 else UI.RED, 12, 0, 0)
+	_t(bold, Vector2(118, 116), mood, 15, UI.YELLOW if rage < 90.0 else CREAM)
+	_untilt()
+	# her speech bubble hangs below the card
 	if world.client_line != "" and world.time - world.client_line_time < 5.0:
-		_multi(Vector2(px + 14, 96), "\"" + world.client_line + "\"", 15, Color.WHITE, 302, HORIZONTAL_ALIGNMENT_LEFT)
+		var s := 1.0 + _line_pop * 0.12
+		_tilt(Vector2(px + 10, 162), -0.8, s)
+		var txt: String = "\"" + world.client_line + "\""
+		var lines: int = maxi(1, int(ceil(body.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x / 300.0)))
+		var h := 22.0 + lines * 24.0
+		draw_colored_polygon(PackedVector2Array([Vector2(36, -16), Vector2(64, 4), Vector2(30, 4)]), INK)
+		draw_colored_polygon(PackedVector2Array([Vector2(39, -9), Vector2(58, 6), Vector2(34, 6)]), CREAM)
+		_card(Rect2(0, 0, 340, h), CREAM, 16, 4, 5)
+		_multi(body, Vector2(16, 30), txt, 18, INK, 310, HORIZONTAL_ALIGNMENT_LEFT)
+		_untilt()
 
 	# --- crosshair + grab prompt ---
 	if me != null and world.results.is_empty():
 		var hover = me.hover_item()
 		var holding: bool = me.grab_item >= 0
-		var col := Color(1, 1, 1, 0.85)
-		if hover != null or holding:
-			col = YELLOW
-		draw_circle(c, 3.5 if not holding else 6.0, INK)
-		draw_circle(c, 2.5 if not holding else 5.0, col)
-		if hover != null and not holding:
-			_text(Vector2(0, c.y + 44), "[LMB] grab  " + hover.grab_label(), 20, YELLOW, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 5)
-			_bar(Rect2(c.x - 70, c.y + 56, 140, 14), hover.condition / 100.0, _cond(hover.condition), "")
-		elif holding:
-			var it = world.item_by_id(me.grab_item)
-			if it != null:
-				_text(Vector2(0, c.y + 44), it.item_name + "  %d%%" % int(it.condition), 20, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 5)
-				_text(Vector2(0, c.y + 68), "[Wheel] closer / farther   [RMB] throw", 15, Color(0.85, 0.88, 0.92), HORIZONTAL_ALIGNMENT_CENTER, sz.x, 4)
+		if holding:
+			draw_arc(c, 11, 0, TAU, 24, INK, 5.0)
+			draw_arc(c, 11, 0, TAU, 24, UI.YELLOW, 2.5)
+		elif hover != null:
+			var p := 9.0 + sin(now * 8.0) * 1.5
+			draw_arc(c, p, 0, TAU, 24, INK, 5.0)
+			draw_arc(c, p, 0, TAU, 24, UI.YELLOW, 2.5)
+		draw_circle(c, 4.0, INK)
+		draw_circle(c, 2.6, UI.YELLOW if (hover != null or holding) else CREAM)
+		var it = hover if not holding else world.item_by_id(me.grab_item)
+		if it != null:
+			var label: String = it.item_name
+			var lw := bold.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x
+			var w := maxf(lw + 40.0, 230.0)
+			var r := Rect2(c.x - w * 0.5, c.y + 70, w, 78)
+			_card(r, CREAM, 14, 4, 5)
+			_t(bold, Vector2(r.position.x, r.position.y + 28), label, 20, INK, HORIZONTAL_ALIGNMENT_CENTER, w)
+			if it.heavy:
+				_card(Rect2(r.end.x - 62, r.position.y - 14, 70, 24), UI.RED, 12, 3, 2)
+				_t(title, Vector2(r.end.x - 62, r.position.y + 4), "HEAVY", 15, CREAM, HORIZONTAL_ALIGNMENT_CENTER, 70)
+			if it.junk:
+				_t(body, Vector2(r.position.x, r.position.y + 56), "not ours · throw freely", 16, Color(INK, 0.6), HORIZONTAL_ALIGNMENT_CENTER, w)
+			else:
+				_bar(Rect2(r.position.x + 14, r.position.y + 38, w - 28, 16), it.condition / 100.0, _cond_col(it.condition), 5)
+			var ky := r.position.y + 100
+			var kx := c.x - 150
+			if not holding:
+				kx = c.x - 60
+				kx += _key(Vector2(kx, ky), "LMB") + 6
+				_t(bold, Vector2(kx, ky), "hold to grab", 15, CREAM, HORIZONTAL_ALIGNMENT_LEFT, -1, 4)
+			else:
+				kx += _key(Vector2(kx, ky), "WHEEL") + 6
+				_t(bold, Vector2(kx, ky), "closer/farther", 15, CREAM, HORIZONTAL_ALIGNMENT_LEFT, -1, 4)
+				kx += 120
+				kx += _key(Vector2(kx, ky), "RMB") + 6
+				_t(bold, Vector2(kx, ky), "YEET", 15, CREAM, HORIZONTAL_ALIGNMENT_LEFT, -1, 4)
 
-	# --- messages ---
-	var now := Time.get_ticks_msec() / 1000.0
+	# --- big centre messages pop in ---
 	if world.center_msg != "" and now < world.center_msg_until:
-		_multi(Vector2(0, sz.y * 0.28), world.center_msg, 34, YELLOW, sz.x, HORIZONTAL_ALIGNMENT_CENTER, 9)
+		var s := 1.0 + _msg_pop * 0.35
+		_tilt(Vector2(c.x, sz.y * 0.26), -2.0, s)
+		_multi(title, Vector2(-sz.x * 0.4, 0), world.center_msg, 44, UI.YELLOW, sz.x * 0.8, HORIZONTAL_ALIGNMENT_CENTER, 14)
+		_untilt()
 	if world.hint != "":
-		_text(Vector2(0, sz.y - 90), world.hint, 26, Color("#C8FFB0"), HORIZONTAL_ALIGNMENT_CENTER, sz.x, 7)
+		var hw := bold.get_string_size(world.hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x + 40
+		var hr := Rect2(c.x - hw * 0.5, sz.y - 128, hw, 46)
+		_card(hr, UI.TEAL, 23, 4, 5)
+		_t(bold, Vector2(hr.position.x, hr.position.y + 32), world.hint, 24, CREAM, HORIZONTAL_ALIGNMENT_CENTER, hw, 6)
 
 	# --- controls help for the first seconds ---
 	if now < _help_until and world.results.is_empty():
 		var a := clampf(_help_until - now, 0.0, 1.0)
-		var lines := [
-			"Get the COUCH up to Mrs. Higgins and drop it on her rug. The elevator is broken.",
-			"WASD move · Mouse look · Shift sprint · Space jump · LMB (hold) grab · Wheel distance · RMB throw · Q shout · Esc menu",
-		]
-		draw_rect(Rect2(0, sz.y - 70, sz.x, 62), Color(0.08, 0.1, 0.15, 0.6 * a))
-		_text(Vector2(0, sz.y - 44), lines[0], 19, Color(1, 1, 1, a), HORIZONTAL_ALIGNMENT_CENTER, sz.x)
-		_text(Vector2(0, sz.y - 18), lines[1], 16, Color(0.85, 0.88, 0.92, a), HORIZONTAL_ALIGNMENT_CENTER, sz.x)
+		var y := sz.y - 24.0 + (1.0 - a) * 80.0
+		var goal := "Get the COUCH up to Mrs. Higgins and drop it on her rug. The elevator is broken. Obviously."
+		var gw := bold.get_string_size(goal, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x + 40
+		_card(Rect2(c.x - gw * 0.5, y - 92, gw, 40), UI.ORANGE, 20, 4, 5)
+		_t(bold, Vector2(c.x - gw * 0.5, y - 65), goal, 19, CREAM, HORIZONTAL_ALIGNMENT_CENTER, gw, 5)
+		var keys := [["WASD", "move"], ["SHIFT", "sprint"], ["SPACE", "jump"], ["LMB", "grab"], ["RMB", "throw"], ["Q", "shout"], ["ESC", "menu"]]
+		var total := 0.0
+		for k in keys:
+			total += bold.get_string_size(k[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 14 + 6 + bold.get_string_size(k[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 22
+		var kx2 := c.x - total * 0.5
+		for k in keys:
+			kx2 += _key(Vector2(kx2, y - 12), k[0]) + 6
+			_t(bold, Vector2(kx2, y - 11), k[1], 16, CREAM, HORIZONTAL_ALIGNMENT_LEFT, -1, 5)
+			kx2 += bold.get_string_size(k[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 22
 
 	if not world.results.is_empty():
 		_draw_results(sz)
@@ -220,39 +417,84 @@ func _draw() -> void:
 
 func _draw_results(sz: Vector2) -> void:
 	var r: Dictionary = world.results
-	draw_rect(Rect2(Vector2.ZERO, sz), Color(0.08, 0.1, 0.15, 0.88))
+	var title := UI.title()
+	var bold := UI.bold()
+	var body := UI.body()
+	draw_rect(Rect2(Vector2.ZERO, sz), Color(INK, 0.72))
+	var won: bool = r["state"] == world.State.WON
+	var w := 860.0
+	var x0 := sz.x * 0.5 - w * 0.5
+	var card := Rect2(x0, 40, w, sz.y - 120)
+	_tilt(card.get_center(), -0.6)
+	_card(Rect2(-card.size * 0.5, card.size), CREAM, 26, 5, 12)
+	_untilt()
 	var cx := sz.x * 0.5
 	var y := 70.0
-	var won: bool = r["state"] == world.State.WON
-	_text(Vector2(0, y + 40), "DELIVERED!" if won else "FIRED.", 70, GREEN if won else RED, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 12)
-	y += 70
+	# stamp
+	_tilt(Vector2(cx, y + 40), -4.0)
+	var stamp := "DELIVERED!" if won else "FIRED."
+	var sw := title.get_string_size(stamp, HORIZONTAL_ALIGNMENT_LEFT, -1, 72).x + 60
+	_card(Rect2(-sw * 0.5, -48, sw, 96), UI.GREEN if won else UI.RED, 20, 5, 8)
+	_t(title, Vector2(-sw * 0.5, 26), stamp, 72, CREAM, HORIZONTAL_ALIGNMENT_CENTER, sw, 14)
+	_untilt()
+	y += 120
 	if won:
-		var stars := ""
 		for i in 5:
-			stars += "★" if i < r["stars"] else "☆"
-		_text(Vector2(0, y + 40), stars, 46, YELLOW, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 8)
-		y += 60
+			var sc := Vector2(cx - 120 + i * 60, y)
+			var on: bool = i < r["stars"]
+			_star(sc, 26, UI.YELLOW if on else Color("#D8D2C4"))
+		y += 44
 		for l in r["lines"]:
-			var s: String = "%s (%d%%):  %s" % [l[0], l[1], ("$%d" % l[3]) if l[2] else "not delivered"]
-			_text(Vector2(0, y + 22), s, 19, Color.WHITE if l[2] else Color(0.6, 0.62, 0.66), HORIZONTAL_ALIGNMENT_CENTER, sz.x)
-			y += 24
-		_text(Vector2(0, y + 24), "Time bonus:  $%d" % r["time_bonus"], 19, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, sz.x)
-		y += 30
-		_text(Vector2(0, y + 34), "TOTAL:  $%d" % r["total"], 32, YELLOW, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 6)
-		y += 50
+			var nm: String = "%s  (%d%%)" % [l[0], l[1]]
+			_t(bold, Vector2(x0 + 140, y), nm, 19, INK if l[2] else Color(INK, 0.45))
+			_t(bold, Vector2(x0 + 140, y), ("$%d" % l[3]) if l[2] else "not delivered", 19, UI.TEAL if l[2] else Color(INK, 0.45), HORIZONTAL_ALIGNMENT_RIGHT, w - 280)
+			draw_line(Vector2(x0 + 140, y + 7), Vector2(x0 + w - 140, y + 7), Color(INK, 0.12), 2.0)
+			y += 27
+		_t(bold, Vector2(x0 + 140, y), "Time bonus", 19, INK)
+		_t(bold, Vector2(x0 + 140, y), "$%d" % r["time_bonus"], 19, UI.TEAL, HORIZONTAL_ALIGNMENT_RIGHT, w - 280)
+		y += 44
+		var tot := "TOTAL  $%d" % r["total"]
+		var tw := title.get_string_size(tot, HORIZONTAL_ALIGNMENT_LEFT, -1, 36).x + 44
+		_card(Rect2(cx - tw * 0.5, y - 36, tw, 52), UI.GREEN, 26, 4, 5)
+		_t(title, Vector2(cx - tw * 0.5, y + 2), tot, 36, CREAM, HORIZONTAL_ALIGNMENT_CENTER, tw, 8)
+		y += 40
 	else:
-		_multi(Vector2(cx - 400, y + 30), r.get("reason", ""), 30, Color.WHITE, 800)
-		y += 90
-	_multi(Vector2(cx - 450, y + 24), "Mrs. Higgins wrote:  " + r["review"], 20, Color("#E2D6FF"), 900)
-	y += 56
-	_multi(Vector2(cx - 450, y + 24), "Commentator:  " + r["commentary"], 18, ORANGE, 900)
-	y += 60
+		_multi(bold, Vector2(x0 + 60, y), r.get("reason", ""), 28, INK, w - 120)
+		y += 80
+	# review + commentary as two little cards
+	_card(Rect2(x0 + 40, y, w - 80, 64), Color("#EDE6FF"), 14, 3, 3)
+	_t(title, Vector2(x0 + 58, y + 24), "MRS. HIGGINS WROTE:", 16, UI.PURPLE)
+	_multi(body, Vector2(x0 + 58, y + 48), r["review"], 18, INK, w - 120, HORIZONTAL_ALIGNMENT_LEFT)
+	y += 74
+	_card(Rect2(x0 + 40, y, w - 80, 84), Color("#FFE7D1"), 14, 3, 3)
+	_t(title, Vector2(x0 + 58, y + 24), "LIVE COMMENTARY:", 16, UI.ORANGE)
+	_multi(body, Vector2(x0 + 58, y + 48), r["commentary"], 17, INK, w - 120, HORIZONTAL_ALIGNMENT_LEFT)
+	y += 98
 	var aw: Array = r["awards"]
 	if not aw.is_empty():
-		_text(Vector2(0, y + 20), "AWARDS", 20, Color("#C8FFB0"), HORIZONTAL_ALIGNMENT_CENTER, sz.x)
-		y += 26
-		for a in aw:
-			_text(Vector2(0, y + 20), "🏆 %s: %s (%s)" % [a[0], a[1], a[2]], 18, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, sz.x)
-			y += 24
-	var foot := "Press ENTER to play again · Esc for menu" if multiplayer.is_server() else "Waiting for the host to restart... · Esc for menu"
-	_text(Vector2(0, sz.y - 30), foot, 20, Color(0.8, 0.85, 0.9), HORIZONTAL_ALIGNMENT_CENTER, sz.x)
+		var cols := [UI.PINK, UI.BLUE, UI.YELLOW, UI.TEAL, UI.ORANGE]
+		var bw := (w - 80 - 10 * (aw.size() - 1)) / float(aw.size())
+		for i in aw.size():
+			var a: Array = aw[i]
+			var br := Rect2(x0 + 40 + i * (bw + 10), y, bw, 74)
+			_card(br, cols[i % cols.size()], 14, 3, 4)
+			_t(title, Vector2(br.position.x, br.position.y + 24), a[0], 17, CREAM, HORIZONTAL_ALIGNMENT_CENTER, bw, 5)
+			_t(bold, Vector2(br.position.x, br.position.y + 46), a[1], 17, INK, HORIZONTAL_ALIGNMENT_CENTER, bw)
+			_t(body, Vector2(br.position.x, br.position.y + 65), a[2], 13, INK, HORIZONTAL_ALIGNMENT_CENTER, bw)
+	var foot := "ENTER  play again   ·   ESC  menu" if multiplayer.is_server() else "Waiting for the host to restart...   ·   ESC  menu"
+	_t(bold, Vector2(0, sz.y - 34), foot, 20, CREAM, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 6)
+
+
+func _star(c: Vector2, r: float, col: Color) -> void:
+	var pts := PackedVector2Array()
+	for i in 10:
+		var a := -PI / 2 + i * PI / 5
+		var rr := r if i % 2 == 0 else r * 0.45
+		pts.append(c + Vector2(cos(a), sin(a)) * rr)
+	var outline := PackedVector2Array()
+	for i in 10:
+		var a := -PI / 2 + i * PI / 5
+		var rr := (r + 2.5) if i % 2 == 0 else (r * 0.45 + 2.0)
+		outline.append(c + Vector2(cos(a), sin(a)) * rr)
+	draw_colored_polygon(outline, INK)
+	draw_colored_polygon(pts, col)

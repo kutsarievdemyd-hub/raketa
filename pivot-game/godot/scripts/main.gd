@@ -128,12 +128,9 @@ func _build_menu_ui(message: String) -> void:
 	_ui = Control.new()
 	_ui.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(_ui)
+	_ui.theme = load("res://scripts/ui.gd").theme()
 	var panel := PanelContainer.new()
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.08, 0.1, 0.15, 0.86)
-	sb.set_corner_radius_all(18)
-	sb.set_content_margin_all(28)
-	panel.add_theme_stylebox_override("panel", sb)
+	panel.rotation_degrees = -1.2
 	panel.position = Vector2(60, 60)
 	panel.custom_minimum_size = Vector2(460, 0)
 	_ui.add_child(panel)
@@ -143,13 +140,14 @@ func _build_menu_ui(message: String) -> void:
 
 	var title := Label.new()
 	title.text = "PIVOT!"
-	title.add_theme_font_size_override("font_size", 96)
+	title.add_theme_font_override("font", load("res://scripts/ui.gd").title())
+	title.add_theme_font_size_override("font_size", 110)
 	title.add_theme_color_override("font_color", Color("#FF7A1A"))
 	title.add_theme_color_override("font_outline_color", Color("#1E2A3A"))
-	title.add_theme_constant_override("outline_size", 18)
+	title.add_theme_constant_override("outline_size", 26)
 	v.add_child(title)
 	var sub := Label.new()
-	sub.text = "A Fragile Movers Inc. game  ·  ★☆☆☆☆ 1.2 on Yelp"
+	sub.text = "A Fragile Movers Inc. game  ·  rated 1.2 on Yelp"
 	sub.add_theme_color_override("font_color", Color("#FFD23F"))
 	sub.add_theme_font_size_override("font_size", 18)
 	v.add_child(sub)

@@ -406,5 +406,5 @@ func _update_hands(delta: float) -> void:
 			var y_axis := d / length
 			var x_axis := y_axis.cross(Vector3.FORWARD if absf(y_axis.z) < 0.95 else Vector3.RIGHT).normalized()
 			var z_axis := x_axis.cross(y_axis)
-			var thick := 0.55 if is_local else 1.0
+			var thick := 0.4 if is_local else 1.0
 			arm.global_transform = Transform3D(Basis(x_axis * thick, y_axis * length, z_axis * thick), sh + d * 0.5)

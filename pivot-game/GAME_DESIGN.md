@@ -196,8 +196,13 @@ Co-op · Physics · Funny · Party Game · Local Co-Op · Online Co-Op · Casual
 ## 16. Next Steps
 
 - [x] Engine: **Godot 4.8** (free, open source, no engine logo on startup). Unity was dropped.
-- [x] Playable prototype of level 1 "The Walk-Up" in `godot/` (see `README.md`)
+- [x] v1: top-down prototype (dropped: players wanted first person and real 3D)
+- [x] v2: **first-person 3D**, level 1 "The Walk-Up", Blender models, PBR textures, Forward+ lighting
+- [x] Physics grab like R.E.P.O. (grab point + spring), heavy items need teammates online
+- [x] Online co-op up to 4 (ENet, host-authoritative physics), solo mode
+- [x] Sticker-style HUD (Lilita One + Fredoka), Mrs. Higgins portrait that gets angrier
+- [x] Set dressing: 30+ small props, throwable junk (cones, signs, trash can, pizza, parcels)
 - [ ] Generate logo / key art
 - [ ] 60-second trailer script
-- [ ] Real character and furniture models (Blender)
-- [ ] More levels, online co-op, instant replay
+- [ ] Animated characters (walk cycle, ragdoll on banana slip)
+- [ ] More levels (piano, flat-pack wardrobe boss), instant replay, Steam lobbies

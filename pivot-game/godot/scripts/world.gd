@@ -120,6 +120,8 @@ func _environment() -> void:
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_energy = 0.55
+	env.ambient_light_color = Color("#FFE2C4")
+	env.ambient_light_sky_contribution = 0.55
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
 	env.tonemap_exposure = 1.1
 	env.ssao_enabled = true
@@ -200,6 +202,38 @@ func _build_level() -> void:
 		items.append(it)
 	# the lamp's origin is at its base: shift so the "closest point" box is centered
 	items[2].half_extents = Vector3(0.25, 0.85, 0.25)
+
+	# junk: grab it, throw it, nobody pays for it (and nobody gets angry about it)
+	var junk := [
+		# name, model, kg, collider center, collider size, position, yaw
+		["Traffic Cone", "cone", 2.0, Vector3(0, 0.36, 0), Vector3(0.36, 0.72, 0.36), Vector3(0.3, 0.02, 4.4), 0.0],
+		["Traffic Cone", "cone", 2.0, Vector3(0, 0.36, 0), Vector3(0.36, 0.72, 0.36), Vector3(3.8, 0.02, 4.5), 0.4],
+		["Traffic Cone", "cone", 2.0, Vector3(0, 0.36, 0), Vector3(0.36, 0.72, 0.36), Vector3(-2.6, 0.02, 2.2), 1.0],
+		["Somebody's Pizza", "pizza_boxes", 1.0, Vector3(0, 0.1, 0), Vector3(0.44, 0.2, 0.44), Vector3(-10.9, 0.5, 0.75), 0.2],
+		["Trash Can", "trash_can", 8.0, Vector3(0, 0.48, 0), Vector3(0.6, 0.96, 0.6), Vector3(-4.8, 0.02, 0.55), 0.0],
+		["Wet Floor Sign (it's dry)", "wet_floor", 3.0, Vector3(0, 0.31, 0), Vector3(0.45, 0.62, 0.32), Vector3(1.3, 0.02, -2.2), PI],
+		["Umbrella Stand", "umbrella_stand", 3.0, Vector3(0, 0.6, 0), Vector3(0.32, 1.2, 0.32), Vector3(-1.1, 0.02, -0.8), 0.0],
+		["Parcels for 4B", "parcels", 5.0, Vector3(0.2, 0.38, 0), Vector3(0.9, 0.76, 0.46), Vector3(4.2, 0.02, -4.6), PI / 2],
+		["Fire Extinguisher", "extinguisher", 4.0, Vector3(0, 0.34, 0), Vector3(0.2, 0.68, 0.2), Vector3(-4.7, 0.02, -7.9), 0.0],
+		["More Parcels for 4B", "parcels", 5.0, Vector3(0.2, 0.38, 0), Vector3(0.9, 0.76, 0.46), Vector3(-3.4, 3.22, -4.85), PI],
+		["Knitting Basket", "knitting_basket", 1.5, Vector3(0, 0.15, 0), Vector3(0.44, 0.3, 0.44), Vector3(-10.2, 3.22, -1.3), 0.0],
+		["Rotary Phone Table", "side_table_phone", 4.0, Vector3(0, 0.4, 0), Vector3(0.5, 0.8, 0.5), Vector3(-11.5, 3.22, -7.6), 0.0],
+	]
+	for j in junk.size():
+		var s: Array = junk[j]
+		var it = ItemScript.new()
+		var size: Vector3 = s[4]
+		it.setup(self, items.size(), s[0], s[1], s[2], 0.0, 0.3, size * 0.5)
+		it.junk = true
+		Art.shape_box(it, s[3], size)
+		it.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
+		it.center_of_mass = s[3] * 0.8
+		it.position = s[5]
+		it.rotation.y = s[6]
+		level_root.add_child(it)
+		it.spawn = it.transform
+		it.setup_network_role(host)
+		items.append(it)
 
 	karen = _npc("karen", anchors["karen_pos"])
 	karen.door = anchors["karen_door"]
@@ -735,6 +769,9 @@ func _stats_for(id: int) -> Dictionary:
 
 
 func on_item_hit(it, dmg: float, speed: float) -> void:
+	if it.junk:
+		_event_all("sfx", ["bonk", it.global_position, clampf(-16.0 + speed * 1.5, -16.0, -2.0), randf_range(1.1, 1.5), 0.0])
+		return
 	if test_mode:
 		print("  hit %s dmg %.1f speed %.1f t %.1f rage %.0f" % [it.item_name, dmg, speed, time, rage])
 	stats["hits"] += 1
@@ -802,6 +839,7 @@ func _bubble(node: Node3D, text: String, color: Color, seconds: float) -> void:
 	var label: Label3D = e.get("label")
 	if label == null or not is_instance_valid(label):
 		label = Label3D.new()
+		label.font = load("res://scripts/ui.gd").bold()
 		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		label.no_depth_test = true
 		label.render_priority = 10
@@ -843,6 +881,8 @@ func _finish(won: bool) -> void:
 	var total := 0.0
 	var couch = items[0]
 	for it in items:
+		if it.junk:
+			continue
 		var delivered: bool = _in_apartment(it) if it != couch else won
 		var pay: float = it.value * it.condition / 100.0 if delivered else 0.0
 		if won:

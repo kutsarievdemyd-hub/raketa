@@ -12,6 +12,7 @@ var condition: float = 100.0
 var fragility: float = 1.0
 var half_extents: Vector3 = Vector3(0.3, 0.3, 0.3)
 var heavy: bool = false
+var junk: bool = false  # set dressing you can throw around; not paid, not counted
 var spawn: Transform3D
 var biggest_hit: float = 0.0
 var last_holder: int = 0
@@ -136,6 +137,8 @@ func _fell() -> void:
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
 	_prev_vel = Vector3.ZERO
+	if junk:
+		return
 	condition = maxf(0.0, condition - 30.0)
 	world.on_item_lost(self)
 

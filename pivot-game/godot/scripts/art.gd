@@ -101,6 +101,7 @@ static func block(parent: Node, a: Vector3, b: Vector3, m: Material) -> StaticBo
 static func label(parent: Node, pos: Vector3, text: String, font_size: int = 48, c: Color = Color.WHITE, billboard: bool = true) -> Label3D:
 	var l := Label3D.new()
 	l.text = text
+	l.font = load("res://scripts/ui.gd").bold()
 	l.font_size = font_size
 	l.outline_size = int(font_size / 4.0)
 	l.modulate = c

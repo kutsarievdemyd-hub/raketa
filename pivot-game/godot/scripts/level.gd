@@ -46,6 +46,7 @@ static func build(root: Node3D) -> Dictionary:
 	_corridor(root, m)
 	_apartment(root, m)
 	_truck(root)
+	_details(root, m)
 	_lights(root)
 	return {
 		"spawns": [Vector3(-0.8, 0.1, 3.6), Vector3(0.8, 0.1, 3.6), Vector3(-0.8, 0.1, 2.4), Vector3(0.8, 0.1, 2.4)],
@@ -92,9 +93,6 @@ static func _street(root: Node3D, m: Dictionary) -> void:
 		var pole := Art.solid(root, Vector3(x, 2.2, 3.0), Vector3(0.14, 4.4, 0.14), m["dark"])
 		Art.mesh_box(root, Vector3(x, 4.45, 3.35), Vector3(0.2, 0.1, 0.8), m["dark"])
 		Art.mesh_box(root, Vector3(x, 4.36, 3.6), Vector3(0.3, 0.08, 0.3), Art.glow(Color("#FFE6B0"), 3.0))
-	# a fire hydrant, because every street needs one
-	var hyd := Art.solid(root, Vector3(-4.0, 0.35, 2.6), Vector3(0.28, 0.7, 0.28), Art.flat(Color("#D62828"), 0.5))
-	Art.mesh_box(root, Vector3(-4.0, 0.75, 2.6), Vector3(0.36, 0.1, 0.36), Art.flat(Color("#D62828"), 0.5))
 
 
 static func _neighbor(root: Node3D, a: Vector3, b: Vector3, mat: Material, m: Dictionary, faces_south: bool = false) -> void:
@@ -203,8 +201,6 @@ static func _lobby(root: Node3D, m: Dictionary) -> void:
 	root.add_child(p)
 	_ceiling_lamp(root, Vector3(-1.0, 3.0, -4.0))
 	_ceiling_lamp(root, Vector3(3.6, 3.0, -6.5))
-	# welcome mat
-	Art.mesh_box(root, Vector3(0, 0.008, -1.0), Vector3(1.4, 0.016, 0.9), Art.flat(Color("#7A3B2E"), 0.95))
 
 
 static func _stairs(root: Node3D, m: Dictionary) -> void:
@@ -376,3 +372,133 @@ static func _lights(root: Node3D) -> void:
 		l.shadow_enabled = s[3]
 		l.omni_attenuation = 1.2
 		root.add_child(l)
+
+
+# ------------------------------------------------------------------ small details
+
+## A static decoration. `collider` is the size in the model's own axes (x width,
+## y height, z depth), standing on `pos`.
+static func _d(root: Node3D, model_name: String, pos: Vector3, yaw: float, collider: Vector3 = Vector3.ZERO, rot_x: float = 0.0) -> Node3D:
+	var p := Art.model(model_name)
+	p.position = pos
+	p.rotation = Vector3(rot_x, yaw, 0)
+	root.add_child(p)
+	if collider != Vector3.ZERO:
+		var b := Basis(Vector3.UP, yaw)
+		Art.solid(root, pos + Vector3(0, collider.y * 0.5, 0), collider, null, b, false)
+	return p
+
+
+## A paper notice / poster with text, glued to a wall. `yaw` = direction it faces.
+static func _poster(root: Node3D, pos: Vector3, yaw: float, size: Vector2, text: String, paper: Color, ink: Color, font_size: int = 22, tilt: float = 0.0) -> void:
+	var holder := Node3D.new()
+	holder.position = pos
+	holder.rotation = Vector3(0, yaw, tilt)
+	root.add_child(holder)
+	Art.mesh_box(holder, Vector3.ZERO, Vector3(size.x, size.y, 0.01), Art.flat(paper, 0.9))
+	var l := Art.label(holder, Vector3(0, 0, 0.008), text, font_size, ink, false)
+	l.outline_size = 0
+	l.pixel_size = 0.004
+	l.width = size.x / l.pixel_size * 0.9
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.rotation.y = 0.0
+
+
+static func _details(root: Node3D, m: Dictionary) -> void:
+	var y := FLOOR2
+	# ---- street ----
+	for spec in [[Vector3(-6.8, 0, 1.9), 0.3], [Vector3(7.4, 0, 1.9), 1.2], [Vector3(-12.2, 0, 2.0), 2.0]]:
+		_d(root, "tree", spec[0], spec[1], Vector3(1.1, 0.3, 1.1))
+		Art.solid(root, spec[0] + Vector3(0, 1.4, 0), Vector3(0.3, 2.8, 0.3), null, Basis(), false)
+	_d(root, "bench", Vector3(-10.3, 0, 0.8), PI, Vector3(1.7, 0.48, 0.55))
+	_d(root, "trash_bags", Vector3(-5.9, 0, 0.45), 0.4, Vector3(0.9, 0.5, 0.8))
+	var car := _d(root, "car", Vector3(-8.2, 0, 6.9), -PI / 2, Vector3(1.7, 1.55, 3.6))
+	var car2 := _d(root, "car", Vector3(10.6, 0, 13.0), PI / 2, Vector3(1.7, 1.55, 3.6))
+	Art.recolor(car2, "CarPaint", Color("#FF8FB1"))
+	car.rotation.y = -PI / 2 + 0.06
+	_d(root, "bicycle", Vector3(9.35, 0, 3.7), 0.0, Vector3(0.2, 1.0, 1.4))
+	_d(root, "news_box", Vector3(-1.7, 0, 0.45), PI, Vector3(0.55, 1.0, 0.45))
+	_d(root, "hydrant", Vector3(-4.0, 0, 2.6), 0.5, Vector3(0.32, 0.76, 0.32))
+	# manholes + puddles
+	for p in [Vector3(-3.0, 0.004, 12.0), Vector3(6.5, 0.004, 21.0)]:
+		var mh := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.45
+		cm.bottom_radius = 0.45
+		cm.height = 0.01
+		mh.mesh = cm
+		mh.material_override = Art.flat(Color("#3A3D44"), 0.5, 0.6)
+		mh.position = p
+		root.add_child(mh)
+	for p in [Vector3(-2.0, 0.003, 6.8), Vector3(5.2, 0.003, 15.0), Vector3(-9.0, 0.003, 11.0)]:
+		var pd := MeshInstance3D.new()
+		var cm2 := CylinderMesh.new()
+		cm2.top_radius = 0.8
+		cm2.bottom_radius = 0.8
+		cm2.height = 0.004
+		pd.mesh = cm2
+		pd.scale = Vector3(1.0, 1.0, 0.55)
+		pd.rotation.y = p.x
+		pd.material_override = Art.flat(Color(0.25, 0.3, 0.38), 0.02, 0.3)
+		pd.position = p
+		root.add_child(pd)
+	# crosswalk
+	for i in 7:
+		Art.mesh_box(root, Vector3(-3.0 + 0.0, 0.006, 4.4 + i * 1.0), Vector3(2.6, 0.01, 0.5), Art.flat(Color("#F2EEE3"), 0.6))
+	# posters on the building and the neighbours
+	_poster(root, Vector3(-9.0, 1.7, 0.02), 0.0, Vector2(0.8, 1.0), "MOVERS WANTED!\nNo experience needed.\n(Obviously.)\nCall Fragile Movers Inc.", Color("#FFD23F"), Color("#1B1F3B"), 26, 0.04)
+	_poster(root, Vector3(-8.0, 1.5, 0.02), 0.0, Vector2(0.6, 0.6), "LOST:\nMy will to carry things", Color("#FFFDF4"), Color("#C1272D"), 24, -0.06)
+	_poster(root, Vector3(-11.3, 1.4, 0.02), 0.0, Vector2(0.55, 0.75), "BAND\nTONIGHT\nThe Pivots\n(we only know one song)", Color("#FF8FC7"), Color("#1B1F3B"), 22, 0.05)
+	_poster(root, Vector3(3.9, 1.6, 0.02), 0.0, Vector2(0.7, 0.5), "NO PARKING\n(except trucks)\n(except YOUR truck)", Color("#FFFFFF"), Color("#C1272D"), 22, 0.0)
+	var graffiti := Art.label(root, Vector3(-20.0, 2.0, 0.05), "PIVOT!!", 160, Color("#FF7A1A"), false)
+	graffiti.rotation.z = 0.08
+	# flower boxes under the lit windows
+	for x in [-10.0, -7.0]:
+		Art.mesh_box(root, Vector3(x, 4.15, 0.25), Vector3(1.3, 0.2, 0.3), Art.flat(Color("#8C5A3C"), 0.7))
+		for k in 5:
+			var fl := MeshInstance3D.new()
+			var sm := SphereMesh.new()
+			sm.radius = 0.09
+			sm.height = 0.18
+			fl.mesh = sm
+			fl.material_override = Art.flat([Color("#FF6B9A"), Color("#FFD23F"), Color("#FF7A1A"), Color("#B388FF")][k % 4], 0.6)
+			fl.position = Vector3(x - 0.5 + k * 0.25, 4.32, 0.25)
+			root.add_child(fl)
+
+	# ---- lobby ----
+	_d(root, "doormat_lobby", Vector3(0, 0.0, -1.0), PI)
+	_d(root, "notice_board", Vector3(4.97, 1.55, -5.6), PI / 2)
+	_d(root, "wall_clock", Vector3(-0.6, 2.45, -8.48), PI)
+	Art.label(root, Vector3(-0.6, 2.12, -8.46), "(stopped in 1997)", 14, Color("#555555"), false).outline_size = 0
+	_d(root, "shoes", Vector3(-4.4, 0, -2.5), 0.3)
+	_d(root, "photo_frames", Vector3(-4.97, 1.6, -6.2), -PI / 2)
+	for p in [[Vector3(-0.95, 1.2, -0.33), 0.0], [Vector3(-4.97, 1.2, -4.4), -PI / 2], [Vector3(4.97, 1.2, -1.6), PI / 2]]:
+		_d(root, "light_switch", p[0], p[1])
+	_poster(root, Vector3(2.6, 1.5, -8.47), 0.0, Vector2(0.5, 0.4), "PLEASE do not\nmove furniture\non the stairs\n- Management", Color("#FFFFFF"), Color("#1B1F3B"), 18, 0.03)
+
+	# ---- stairs ----
+	_poster(root, Vector3(4.97, 1.9, -11.0), -PI / 2, Vector2(0.5, 0.35), "Only 2 more\nfloors!\n(lie)", Color("#BFE3FF"), Color("#1B1F3B"), 20, -0.05)
+	_d(root, "plant", Vector3(0.45, 1.6, -14.6), 0.5)
+
+	# ---- corridor ----
+	_d(root, "doormat_karen", Vector3(-1.6, y + 0.002, -5.0), PI)
+	_poster(root, Vector3(-1.6, y + 1.55, -4.44), PI, Vector2(0.42, 0.34), "NO SOLICITORS\nNO MOVERS\nNO FUN", Color("#FFFDF4"), Color("#C1272D"), 20, 0.0)
+	_d(root, "shoes", Vector3(-0.5, y, -4.75), PI)
+	_d(root, "doormat_higgins", Vector3(-4.45, y + 0.002, -6.5), -PI / 2)
+	_d(root, "plant", Vector3(2.2, y, -8.1), 1.3)
+	_d(root, "light_switch", Vector3(-4.97, y + 1.2, -5.5), -PI / 2)
+	_d(root, "extinguisher", Vector3(2.45, y, -6.0), PI / 2)
+
+	# ---- Mrs. Higgins' flat ----
+	_d(root, "armchair", Vector3(-10.7, y, -2.0), PI / 2 + 0.3, Vector3(0.9, 0.9, 0.85))
+	_d(root, "bookshelf", Vector3(-7.1, y, -9.82), PI, Vector3(1.1, 1.95, 0.34))
+	_d(root, "grandfather_clock", Vector3(-9.8, y, -9.82), PI, Vector3(0.5, 2.1, 0.3))
+	_d(root, "coffee_table", Vector3(-8.4, y, -1.4), 0.0, Vector3(1.0, 0.47, 0.55))
+	_d(root, "coat_rack", Vector3(-5.6, y, -8.2), 0.0, Vector3(0.35, 1.8, 0.35))
+	_d(root, "cat_tree", Vector3(-5.8, y, -2.4), 0.4, Vector3(0.6, 1.1, 0.6))
+	for x in [-10.0, -7.0]:
+		_d(root, "curtains", Vector3(x, y, -0.42), 0.0)
+	_d(root, "photo_frames", Vector3(-11.97, y + 1.6, -2.4), -PI / 2)
+	_d(root, "photo_frames", Vector3(-11.97, y + 1.7, -7.6), -PI / 2)
+	_d(root, "light_switch", Vector3(-5.33, y + 1.2, -7.6), PI / 2)
+	Art.label(root, Vector3(-5.5, y + 2.3, -6.5), "HOME SWEET HOME\n(shoes off!)", 22, Color("#FF8FC7"), false).rotation.y = -PI / 2

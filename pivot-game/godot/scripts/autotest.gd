@@ -111,10 +111,10 @@ func _solo() -> void:
 	await _secs(1.5)
 
 	# solo player can lift the couch (heavy items need 2 only in co-op)
-	couch.global_position = Vector3(-5.0, 0.5, 4.5)
+	couch.global_position = Vector3(-4.0, 0.5, 13.0)
 	couch.global_basis = Basis()
 	couch.linear_velocity = Vector3.ZERO
-	_put(p, Vector3(-5.0, 0.1, 6.0), couch.global_position)
+	_put(p, Vector3(-4.0, 0.1, 14.5), couch.global_position)
 	await _secs(0.6)
 	p.test_grab = true
 	await _secs(0.3)
@@ -126,7 +126,7 @@ func _solo() -> void:
 	p.test_move = Vector2(-1, 0)
 	await _secs(1.0)
 	p.test_move = Vector2.ZERO
-	_check("carries the couch sideways", couch.global_position.x < -6.5, "couch x %.2f, player x %.2f, grab %d" % [couch.global_position.x, p.global_position.x, p.grab_item])
+	_check("carries the couch sideways", couch.global_position.x < -5.5, "couch x %.2f, player x %.2f, grab %d" % [couch.global_position.x, p.global_position.x, p.grab_item])
 	p.test_grab = false
 	await _secs(1.5)
 	print("  rage before the vase test: %.1f" % world.rage)
@@ -268,6 +268,13 @@ func _shots() -> void:
 	world._spawn_player(99, "Kevin", 1, Vector3(2.0, 0.82, 10.4), 0.0)
 	Net.roster[99] = {"name": "Kevin", "color": 1}
 	var bot = world.players[99]
+
+	# 0: the street and the building (set dressing)
+	_put(p, Vector3(-4.5, 0.1, 9.5), Vector3(-6.5, 1.8, 0.0))
+	bot.net_pos = Vector3(-3.0, 0.1, 4.0)
+	bot.net_yaw = 0.3
+	await _secs(1.2)
+	await _shot("00_street.png")
 
 	# 1: arriving at the truck
 	_put(p, Vector3(-0.4, 0.1, 2.6), Vector3(2.0, 1.4, 8.0))
