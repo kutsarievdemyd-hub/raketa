@@ -169,7 +169,9 @@ func _environment() -> void:
 	sun.light_color = Color("#FFE0B8")
 	sun.light_energy = 2.0
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 80.0
+	sun.directional_shadow_max_distance = 70.0
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_split_1 = 0.25
 	add_child(sun)
 
 

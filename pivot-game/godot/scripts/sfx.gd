@@ -56,6 +56,15 @@ func _build() -> void:
 		return v * minf(1.0, t * 40.0) * minf(1.0, (0.6 - t) * 20.0))
 	_sounds["crunch"] = _make(0.8, func(t: float) -> float:
 		return (randf_range(-1.0, 1.0) * 0.7 + sin(TAU * 90.0 * t) * 0.4) * exp(-t * 6.0))
+	# a loop: rushing water (low-passed noise with a slow swell)
+	var lp := [0.0, 0.0]
+	var water := _make(2.0, func(t: float) -> float:
+		lp[0] = lerpf(lp[0], randf_range(-1.0, 1.0), 0.18)
+		lp[1] = lerpf(lp[1], randf_range(-1.0, 1.0), 0.6)
+		return (lp[0] * 1.4 + lp[1] * 0.25) * (0.8 + 0.2 * sin(TAU * 1.5 * t)))
+	water.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	water.loop_end = int(2.0 * RATE)
+	_sounds["water"] = water
 	_sounds["clang"] = _make(0.7, func(t: float) -> float:
 		return (sin(TAU * 523.0 * t) * 0.4 + sin(TAU * 1347.0 * t) * 0.25 + sin(TAU * 2213.0 * t) * 0.15 + randf_range(-0.2, 0.2) * exp(-t * 40.0)) * exp(-t * 6.0))
 	_sounds["shatter"] = _make(1.1, func(t: float) -> float:
@@ -128,6 +137,10 @@ func _make(seconds: float, gen: Callable) -> AudioStreamWAV:
 	w.stereo = false
 	w.data = data
 	return w
+
+
+func stream(id: String) -> AudioStream:
+	return _sounds.get(id)
 
 
 func play(id: String, volume_db: float = 0.0, pitch: float = 1.0) -> void:

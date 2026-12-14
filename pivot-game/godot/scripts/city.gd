@@ -98,6 +98,7 @@ static func build(root: Node3D) -> Dictionary:
 	_markers(c)
 	_flush(c)
 	_lod_pass(root)
+	_instance_pass(root)
 	# traffic around most blocks (not the pickup's or the Higgins block: the truck parks there)
 	var tr := Traffic.new()
 	tr.name = "Traffic"
@@ -151,6 +152,120 @@ static func _free_spot(c: Dictionary, p: Vector3) -> bool:
 
 
 ## Fades `node`'s meshes out beyond `dist` metres (keeps the far city cheap).
+## Thousands of identical boxes and props (same mesh, same material) become one MultiMesh per
+## chunk (10-48 m, by how far the thing is visible): far fewer draw calls, no extra vertex memory. Only plain static geometry is
+## touched: nothing with a script, a group, a physics body that moves, or a "keep" tag.
+static func _instance_pass(root: Node) -> void:
+	var groups := {}
+	for g in root.find_children("*", "MeshInstance3D", true, false):
+		var mi := g as MeshInstance3D
+		if mi.mesh == null or not mi.visible or mi.get_child_count() > 0 or mi.has_meta("keep") \
+				or not mi.get_groups().is_empty() or mi.get_script() != null:
+			continue
+		var ok := true
+		var xf := mi.transform
+		var n: Node = mi.get_parent()
+		while n != root:
+			if n == null or n.get_script() != null or not n.get_groups().is_empty() \
+					or not (n.get_class() == "Node3D" or n.get_class() == "StaticBody3D") or not (n as Node3D).visible:
+				ok = false
+				break
+			xf = (n as Node3D).transform * xf
+			n = n.get_parent()
+		if not ok:
+			continue
+		var has_surface_override := false
+		for k in mi.get_surface_override_material_count():
+			if mi.get_surface_override_material(k) != null:
+				has_surface_override = true
+		if has_surface_override:
+			continue
+		# small, short-range things get small chunks so they don't pop in and out as a block
+		var csize := 48.0 if mi.visibility_range_end <= 0.0 else clampf(mi.visibility_range_end * 0.35, 10.0, 48.0)
+		var cx := int(floor(xf.origin.x / csize))
+		var cz := int(floor(xf.origin.z / csize))
+		var mat_id := mi.material_override.get_instance_id() if mi.material_override != null else 0
+		var key := "%d|%d|%d|%d|%d|%d" % [mi.mesh.get_instance_id(), mat_id, cx, cz, mi.cast_shadow, int(mi.visibility_range_end)]
+		if not groups.has(key):
+			groups[key] = []
+		groups[key].append([mi, xf])
+	var merged := 0
+	var leftovers: Array = []
+	for key in groups:
+		var list: Array = groups[key]
+		if list.size() < 3:
+			leftovers.append_array(list)
+			continue
+		var first: MeshInstance3D = list[0][0]
+		var center := Vector3.ZERO
+		for e in list:
+			center += (e[1] as Transform3D).origin
+		center /= list.size()
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = first.mesh
+		mm.instance_count = list.size()
+		var off := Transform3D(Basis(), center)
+		var inv := off.affine_inverse()
+		for i in list.size():
+			mm.set_instance_transform(i, inv * (list[i][1] as Transform3D))
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		mmi.material_override = first.material_override
+		mmi.cast_shadow = first.cast_shadow
+		mmi.visibility_range_end = first.visibility_range_end
+		mmi.visibility_range_end_margin = first.visibility_range_end_margin
+		mmi.transform = off
+		root.add_child(mmi)
+		for e in list:
+			(e[0] as Node).free()
+		merged += list.size()
+	# the rest are mostly one-of-a-kind boxes (each building has its own sizes): bake them
+	# together per material and chunk. Their vertices existed once anyway, so memory stays put.
+	var bakes := {}
+	for e in leftovers:
+		var mi: MeshInstance3D = e[0]
+		if mi.mesh.get_surface_count() != 1:
+			continue
+		var mat: Material = mi.material_override if mi.material_override != null else mi.mesh.surface_get_material(0)
+		if mat == null:
+			continue
+		var xf: Transform3D = e[1]
+		var cx := int(floor(xf.origin.x / 48.0))
+		var cz := int(floor(xf.origin.z / 48.0))
+		var key := "%d|%d|%d|%d|%d" % [mat.get_instance_id(), cx, cz, mi.cast_shadow, int(mi.visibility_range_end)]
+		if not bakes.has(key):
+			bakes[key] = []
+		bakes[key].append(e)
+	var baked := 0
+	for key in bakes:
+		var list: Array = bakes[key]
+		if list.size() < 2:
+			continue
+		var first: MeshInstance3D = list[0][0]
+		var center := Vector3.ZERO
+		for e in list:
+			center += (e[1] as Transform3D).origin
+		center /= list.size()
+		var inv := Transform3D(Basis(), center).affine_inverse()
+		var st := SurfaceTool.new()
+		for e in list:
+			st.append_from((e[0] as MeshInstance3D).mesh, 0, inv * (e[1] as Transform3D))
+		var mi2 := MeshInstance3D.new()
+		mi2.mesh = st.commit()
+		mi2.material_override = first.material_override if first.material_override != null else first.mesh.surface_get_material(0)
+		mi2.cast_shadow = first.cast_shadow
+		mi2.visibility_range_end = first.visibility_range_end
+		mi2.visibility_range_end_margin = first.visibility_range_end_margin
+		mi2.position = center
+		root.add_child(mi2)
+		for e in list:
+			(e[0] as Node).free()
+		baked += list.size()
+	if OS.has_environment("PIVOT_DEBUG_LOD"):
+		print("instance pass: %d meshes -> multimeshes, %d baked into %d" % [merged, baked, bakes.size()])
+
+
 ## Small things don't need to be drawn (or cast shadows) from across town: this cuts the
 ## draw calls a lot. Runs once over everything the city just built.
 static func _lod_pass(root: Node) -> void:
@@ -169,14 +284,16 @@ static func _lod_pass(root: Node) -> void:
 		var cur := mi.visibility_range_end if mi.visibility_range_end > 0.0 else INF
 		var want := INF
 		if longest < 0.35:
-			want = 40.0
+			want = 35.0
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		elif longest < 1.2:
-			want = 70.0
+			want = 60.0
+			if longest < 0.6:
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		elif longest < 3.0:
-			want = 120.0
+			want = 100.0
 		elif longest < 8.0:
-			want = 180.0
+			want = 150.0
 		if want < cur:
 			mi.visibility_range_end = want
 			mi.visibility_range_end_margin = 4.0
@@ -732,6 +849,7 @@ static func _shop(c: Dictionary, base: Vector3, t: Vector3, n: Vector3, width: f
 	# shop window, glowing a bit, with a dark door next to it
 	Art.mesh_box(root, base + Vector3(0, 1.45, 0) + n * 0.03 - t * 0.6, Vector3(ww - 1.0, 2.2, 0.06), c["dark"], b)
 	var glass := Art.mesh_box(root, base + Vector3(0, 1.45, 0) + n * 0.07 - t * 0.6, Vector3(ww - 1.3, 1.95, 0.04), Art.glow(Color("#FFE7BF"), 0.55), b)
+	glass.set_meta("keep", true)
 	c["shop_windows"].append({"node": glass, "pos": glass.position, "n": n, "t": t, "w": ww - 1.3, "name": spec[0]})
 	# a mullion and a sale sticker
 	Art.mesh_box(root, base + Vector3(0, 1.45, 0) + n * 0.1 - t * 0.6, Vector3(0.08, 1.95, 0.04), c["dark"], b)

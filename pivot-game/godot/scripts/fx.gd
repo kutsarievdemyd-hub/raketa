@@ -263,6 +263,16 @@ static func geyser(parent: Node, pos: Vector3, seconds: float = 30.0) -> void:
 	cs.position = Vector3(0, 2.2, 0)
 	a.add_child(cs)
 	root.add_child(a)
+	var sfx = parent.get_tree().get_first_node_in_group("sfx")
+	var snd := AudioStreamPlayer3D.new()
+	if sfx != null and sfx.has_method("stream"):
+		snd.stream = sfx.stream("water")
+		snd.unit_size = 5.0
+		snd.max_distance = 45.0
+		snd.volume_db = -2.0
+		snd.position = Vector3(0, 1.0, 0)
+		root.add_child(snd)
+		snd.play()
 	var tw := root.create_tween()
 	tw.tween_property(puddle, "scale", Vector3(3.2, 1, 3.2), seconds * 0.6)
 	tw.parallel().tween_interval(seconds)
@@ -270,7 +280,8 @@ static func geyser(parent: Node, pos: Vector3, seconds: float = 30.0) -> void:
 		p.emitting = false
 		s.emitting = false
 		a.monitoring = false
-		a.gravity_space_override = Area3D.SPACE_OVERRIDE_DISABLED)
+		a.gravity_space_override = Area3D.SPACE_OVERRIDE_DISABLED
+		snd.stop())
 	tw.tween_property(puddle, "scale", Vector3(0.01, 1, 0.01), 12.0)
 	tw.tween_callback(root.queue_free)
 

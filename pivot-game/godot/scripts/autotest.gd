@@ -631,6 +631,19 @@ func _shots() -> void:
 	truck.unflip()
 	truck.place(Vector3(2.0, 0.02, 11.0), -PI / 2)
 
+	# 6b: a bad day for Higgins St retail: a smashed shop window and a burst hydrant
+	var shops: Array = world.anchors["shops"]
+	var sh: Dictionary = shops[3 % shops.size()]
+	var sp: Vector3 = sh["pos"]
+	var sn: Vector3 = sh["n"]
+	var st: Vector3 = sh["t"]
+	City.smash_shop(world, shops, sp + sn * 1.0)
+	preload("res://scripts/fx.gd").geyser(world.level_root, Vector3(sp.x, 0.0, sp.z) + sn * 4.2 + st * 3.0, 30.0)
+	_put(p, Vector3(sp.x, 0.1, sp.z) + sn * 10.5 - st * 3.0, Vector3(sp.x, 1.6, sp.z) + sn * 2.5 + st * 1.0)
+	bot.net_pos = Vector3(sp.x, 0.1, sp.z) + sn * 5.5 - st * 1.5
+	await _secs(1.6)
+	await _shot("06b_chaos.png")
+
 	# 7: made it to 9 Higgins St
 	_put(p, Vector3(-4.5, 0.1, 9.5), Vector3(-6.5, 1.8, 0.0))
 	bot.net_pos = Vector3(-3.0, 0.1, 4.0)
