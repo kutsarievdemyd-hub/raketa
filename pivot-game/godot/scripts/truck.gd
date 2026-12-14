@@ -515,6 +515,7 @@ func _process(delta: float) -> void:
 		var tr = world.anchors.get("traffic") if world != null else null
 		if tr != null:
 			tr.on_truck_crash(global_position)
+		get_tree().call_group("flocks", "scare_from", global_position)
 		if world != null and world.anchors.has("shops"):
 			City.smash_shop(world, world.anchors["shops"], global_transform * Vector3(0, 1.2, -4.4))
 			City.bend_pole(world, world.anchors["bendables"], global_transform * Vector3(0, 0, -4.3), -global_basis.z)

@@ -9,6 +9,7 @@ const Traffic = preload("res://scripts/traffic.gd")
 const People = preload("res://scripts/people.gd")
 const Fx = preload("res://scripts/fx.gd")
 const Birds = preload("res://scripts/birds.gd")
+const Litter = preload("res://scripts/litter.gd")
 
 const ROAD_X := [-166.0, -102.0, -38.0, 26.0, 90.0]  # centres of the roads that run along z
 const ROAD_Z := [-118.7, -54.7, 9.3, 73.3, 137.3]  # centres of the roads that run along x
@@ -110,6 +111,20 @@ static func build(root: Node3D) -> Dictionary:
 			if (i == 0 and j == 3) or (i == 2 and j == 1) or (i == 2 and j == 2):
 				continue
 			tr.add_loop(_block_rect(i, j), 1 + (rng.randi() % 2), rng)
+	# newspapers blowing down the sidewalks
+	var lit := Litter.new()
+	lit.name = "Litter"
+	root.add_child(lit)
+	var lrng := RandomNumberGenerator.new()
+	lrng.seed = 77
+	var lspots: Array = []
+	for i in 4:
+		for j in 4:
+			var br := _block_rect(i, j)
+			for k in 2:
+				var z := br.position.y + SW * 0.5 if k == 0 else br.end.y - SW * 0.5
+				lspots.append(Vector3(br.position.x + lrng.randf_range(1.0, maxf(2.0, br.size.x - 28.0)), 0, z + lrng.randf_range(-0.6, 0.6)))
+	lit.setup(lspots, lrng)
 	# birds circling over the park, the pickup and downtown
 	var birds := Birds.new()
 	birds.name = "Birds"
@@ -621,6 +636,32 @@ static func _roads(c: Dictionary) -> void:
 					# across the road that runs along z
 					zebra.append(Transform3D(Basis(), Vector3(xr + k, 0.006, zr + s * (HW + 2.2))))
 					k += 1.1
+	# manholes in the middle of each block-long stretch; some of them steam
+	# (own random stream, so the rest of the city keeps its layout)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 9001
+	var mh_mesh := CylinderMesh.new()
+	mh_mesh.top_radius = 0.42
+	mh_mesh.bottom_radius = 0.42
+	mh_mesh.height = 0.012
+	mh_mesh.radial_segments = 16
+	var mh_mat := Art.flat(Color("#3A3D44"), 0.5, 0.6)
+	var spots: Array = []
+	for zr in ROAD_Z:
+		for a in 4:
+			spots.append(Vector3((ROAD_X[a] + ROAD_X[a + 1]) * 0.5 + rng.randf_range(-8, 8), 0.007, zr + rng.randf_range(-2.5, 2.5)))
+	for xr in ROAD_X:
+		for b in 4:
+			spots.append(Vector3(xr + rng.randf_range(-2.5, 2.5), 0.007, (ROAD_Z[b] + ROAD_Z[b + 1]) * 0.5 + rng.randf_range(-8, 8)))
+	for sp in spots:
+		var mh := MeshInstance3D.new()
+		mh.mesh = mh_mesh
+		mh.material_override = mh_mat
+		mh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mh.position = sp
+		c["root"].add_child(mh)
+		if rng.randf() < 0.3:
+			Fx.steam(c["root"], sp + Vector3(0, 0.05, 0))
 	# traffic lights and street-name signs at the intersections
 	for a in 5:
 		for b in 5:
@@ -1471,20 +1512,34 @@ class Flock extends Node3D:
 	var _t := 0.0
 	var _dirs: Array = []
 
+	var _scared := false
+
+	func _ready() -> void:
+		add_to_group("flocks")
+
+	## A honk (or a crash) nearby sends them flapping.
+	func scare_from(pos: Vector3) -> void:
+		if fly < 0.0 and global_position.distance_to(pos) < 22.0:
+			_scared = true
+
 	func _process(delta: float) -> void:
 		var cam := get_viewport().get_camera_3d()
 		if cam == null:
 			return
 		var dist := cam.global_position.distance_to(global_position)
-		if dist > 45.0 and fly < 0.0:
+		if dist > 45.0 and fly < 0.0 and not _scared:
 			return
 		_t += delta
 		if fly < 0.0:
 			for i in birds.size():
 				var b: Node3D = birds[i]
 				b.rotation.x = maxf(0.0, sin(_t * 3.0 + i * 1.7)) * 0.5  # pecking
-			if dist < 4.0:
+			if dist < 4.0 or _scared:
+				_scared = false
 				fly = 0.0
+				var sfx = get_tree().get_first_node_in_group("sfx")
+				if sfx != null:
+					sfx.play_at("whoosh", global_position + Vector3(0, 0.5, 0), -4.0, 1.6)
 				_dirs.clear()
 				for i in birds.size():
 					_dirs.append(Vector3(randf_range(-1, 1), randf_range(1.2, 2.0), randf_range(-1, 1)).normalized())

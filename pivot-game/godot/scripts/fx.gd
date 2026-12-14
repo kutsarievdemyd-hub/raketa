@@ -345,3 +345,44 @@ static func jet(parent: Node, pos: Vector3, dir: Vector3, speed: float = 3.0, am
 	parent.add_child(p)
 	p.position = pos
 	return p
+
+
+## A lazy plume of steam from a manhole (always on, only drawn up close).
+static func steam(parent: Node, pos: Vector3) -> void:
+	var p := CPUParticles3D.new()
+	p.amount = 14
+	p.lifetime = 3.0
+	p.direction = Vector3.UP
+	p.spread = 12.0
+	p.initial_velocity_min = 0.4
+	p.initial_velocity_max = 0.8
+	p.gravity = Vector3(0.15, 0.25, 0.05)
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	p.emission_sphere_radius = 0.3
+	p.scale_amount_min = 1.0
+	p.scale_amount_max = 2.0
+	var curve := Curve.new()
+	curve.add_point(Vector2(0, 0.3))
+	curve.add_point(Vector2(1, 1.8))
+	p.scale_amount_curve = curve
+	var sm := SphereMesh.new()
+	sm.radius = 0.25
+	sm.height = 0.5
+	sm.radial_segments = 8
+	sm.rings = 4
+	p.mesh = sm
+	if _dust_mat == null:
+		_dust_mat = StandardMaterial3D.new()
+		_dust_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_dust_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_dust_mat.vertex_color_use_as_albedo = true
+	p.material_override = _dust_mat
+	var g := Gradient.new()
+	g.set_color(0, Color(1, 1, 1, 0.0))
+	g.add_point(0.2, Color(0.95, 0.96, 0.98, 0.35))
+	g.set_color(g.get_point_count() - 1, Color(1, 1, 1, 0.0))
+	p.color_ramp = g
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	p.visibility_range_end = 70.0
+	parent.add_child(p)
+	p.position = pos

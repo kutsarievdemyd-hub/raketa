@@ -661,6 +661,7 @@ func _s_event(ev: String, args: Array) -> void:
 			sfx.play_at(args[0], args[1], args[2], args[3])
 			if args[0] == "honk" and anchors.has("people") and anchors["people"] != null:
 				anchors["people"].on_honk(args[1])
+				get_tree().call_group("flocks", "scare_from", args[1])
 			_shake = maxf(_shake, args[4])
 		"drill":
 			sfx.play_at("drill", anchors["drill_pos"], 2.0)
