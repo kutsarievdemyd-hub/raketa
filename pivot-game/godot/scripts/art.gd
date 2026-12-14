@@ -59,11 +59,82 @@ static func glow(c: Color, energy: float = 2.0) -> StandardMaterial3D:
 	return m
 
 
+static var _round_cache: Dictionary = {}
+
+
+## A box with softly rounded edges and corners (radius `r`), so nothing looks like a raw cube.
+static func rounded_box(size: Vector3, r: float, seg: int = 3) -> Mesh:
+	var key := "%.3f_%.3f_%.3f_%.3f_%d" % [size.x, size.y, size.z, r, seg]
+	if _round_cache.has(key):
+		return _round_cache[key]
+	var h := size * 0.5
+	r = minf(r, minf(h.x, minf(h.y, h.z)) * 0.95)
+	var lists: Array = []
+	for a in 3:
+		var l: Array = [-h[a]]
+		for k in range(1, seg + 1):
+			l.append(-h[a] + r * k / float(seg))
+		for k in range(seg, -1, -1):
+			l.append(h[a] - r * k / float(seg))
+		lists.append(l)
+	var inner := h - Vector3(r, r, r)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var base := 0
+	for n in 3:
+		var ua := (n + 1) % 3
+		var va := (n + 2) % 3
+		for sgn in [-1.0, 1.0]:
+			var fn := Vector3.ZERO
+			fn[n] = sgn
+			var lu: Array = lists[ua]
+			var lv: Array = lists[va]
+			for j in lv.size():
+				for i in lu.size():
+					var v := Vector3.ZERO
+					v[n] = sgn * h[n]
+					v[ua] = lu[i]
+					v[va] = lv[j]
+					var c := v.clamp(-inner, inner)
+					var d := v - c
+					var nrm := fn
+					var pos := v
+					if d.length() > 0.00001:
+						nrm = d.normalized()
+						pos = c + nrm * r
+					st.set_normal(nrm)
+					st.set_uv(Vector2(lu[i], lv[j]))
+					st.add_vertex(pos)
+			var w: int = lu.size()
+			for j in lv.size() - 1:
+				for i in w - 1:
+					var a0 := base + j * w + i
+					var a1 := a0 + 1
+					var b0 := a0 + w
+					var b1 := b0 + 1
+					# Godot front faces are clockwise as seen from outside
+					if sgn > 0:
+						st.add_index(a0); st.add_index(b0); st.add_index(a1)
+						st.add_index(a1); st.add_index(b0); st.add_index(b1)
+					else:
+						st.add_index(a0); st.add_index(a1); st.add_index(b0)
+						st.add_index(a1); st.add_index(b1); st.add_index(b0)
+			base += lu.size() * lv.size()
+	st.generate_tangents()
+	var mesh := st.commit()
+	_round_cache[key] = mesh
+	return mesh
+
+
 static func mesh_box(parent: Node, pos: Vector3, size: Vector3, m: Material, b: Basis = Basis()) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = size
-	mi.mesh = bm
+	var smallest := minf(size.x, minf(size.y, size.z))
+	if smallest >= 0.04:
+		mi.mesh = rounded_box(size, clampf(smallest * 0.3, 0.015, 0.09))
+	else:
+		var bm := BoxMesh.new()
+		bm.size = size
+		mi.mesh = bm
 	mi.material_override = m
 	mi.transform = Transform3D(b, pos)
 	parent.add_child(mi)

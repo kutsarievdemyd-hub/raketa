@@ -5,6 +5,8 @@
 ##   --join IP --net-test  network check, client side
 extends Node
 
+const City = preload("res://scripts/city.gd")
+
 var world: Node
 var _failed := false
 
@@ -65,6 +67,7 @@ func _solo() -> void:
 
 	# walk
 	var start: Vector3 = p.global_position
+	p.yaw = 0.0  # face the street (the furniture is in the way the other way)
 	p.test_move = Vector2(0, -1)
 	await _secs(1.0)
 	p.test_move = Vector2.ZERO
@@ -81,12 +84,13 @@ func _solo() -> void:
 	_check("jumps", top > y0 + 0.6, "%.2f m" % (top - y0))
 
 	# walk up the truck ramp
-	_put(p, Vector3(2.0, 0.1, 3.4), null)
-	p.yaw = PI
+	var tr = world.truck
+	_put(p, tr.global_transform * Vector3(0, 0.1, 5.6), null)
+	p.yaw = tr.global_rotation.y
 	p.test_move = Vector2(0, -1)
 	await _secs(1.4)
 	p.test_move = Vector2.ZERO
-	_check("walks up the truck ramp", p.global_position.y > 0.7, "y %.2f z %.2f" % [p.global_position.y, p.global_position.z])
+	_check("walks up the truck ramp", p.global_position.y > 0.7, "y %.2f pos %s" % [p.global_position.y, p.global_position])
 
 	# grab a box (moved onto the street) and lift it
 	box.global_position = Vector3(-2.0, 0.4, 4.0)
@@ -173,7 +177,161 @@ func _solo() -> void:
 	await _secs(0.2)
 	_check("Karen leaves after 3 shouts", world.karen.leaving, "shouted %d" % world.karen.shouted_at)
 
+	# ---- the truck ----
+	world.rage = 0.0
+	var truck = world.truck
+	couch.global_transform = truck.global_transform * Transform3D(Basis(), Vector3(0, 1.3, 0.3))
+	couch.linear_velocity = Vector3.ZERO
+	couch.angular_velocity = Vector3.ZERO
+	var c_before: float = couch.condition
+	_put(p, truck.door_position(0) + Vector3(0, 0.1, 0), null)
+	await _secs(0.5)
+	p.test_interact = true
+	await _secs(0.3)
+	_check("gets into the driver seat", truck.driver() == p.peer_id, "seats %s" % str(truck.seats))
+	await _secs(1.0)
+	_check("tailgate closes when driving", not truck.ramp_open)
+	var t0: Vector3 = truck.global_position
+	p.test_drive = Vector3(1, 0, 0)
+	await _secs(2.0)
+	var v_top: float = truck.speed
+	p.test_drive = Vector3(-1, 0, 0)
+	for i in 180:
+		await get_tree().physics_frame
+		if truck.speed < 0.5:
+			break
+	p.test_drive = Vector3.ZERO
+	await _secs(0.8)
+	_check("drives forward", truck.global_position.distance_to(t0) > 8.0, "%.1f m, top %.1f m/s" % [truck.global_position.distance_to(t0), v_top])
+	_check("brakes to a stop", absf(truck.speed) < 1.0, "speed %.2f" % truck.speed)
+	_check("careful driving keeps the couch safe", couch.condition > c_before - 12.0 and truck.local_cargo_point(couch.global_position), "%.0f -> %.0f" % [c_before, couch.condition])
+	var yaw0: float = truck.global_rotation.y
+	p.test_drive = Vector3(0.6, 1.0, 0)
+	await _secs(1.8)
+	p.test_drive = Vector3(-1, 0, 0)
+	for i in 180:
+		await get_tree().physics_frame
+		if truck.speed < 0.5:
+			break
+	p.test_drive = Vector3.ZERO
+	await _secs(0.5)
+	_check("steers", absf(angle_difference(truck.global_rotation.y, yaw0)) > 0.3, "turned %.2f rad" % angle_difference(truck.global_rotation.y, yaw0))
+	_check("player rides in the cab", p.global_position.distance_to(truck.seat_transform(0).origin) < 2.0)
+	p.test_interact = true
+	await _secs(0.4)
+	_check("gets out of the truck", truck.driver() == 0 and p.seat < 0, "pos %s" % str(p.global_position.snapped(Vector3.ONE * 0.1)))
+	await _secs(1.2)
+	_check("ramp opens when parked", truck.ramp_open, "speed %.2f" % truck.speed)
+	# tip it over on purpose
+	truck.global_transform = Transform3D(Basis(Vector3.FORWARD, 1.7) * truck.global_basis, truck.global_position + Vector3(0, 1.5, 0))
+	await _secs(2.5)
+	_check("truck can tip over", truck.flipped, "up.y %.2f" % truck.global_basis.y.y)
+	_put(p, truck.global_position + Vector3(3.0, 0.2, 0), null)
+	await _secs(0.3)
+	p.test_interact = true
+	await _secs(1.5)
+	_check("E flips it back", truck.is_upright() and not truck.flipped)
+
+	# a slow full-lock turn is fine...
+	truck.place(Vector3(-150.0, 0.3, 140.0), -PI / 2)
+	await _secs(0.6)
+	_put(p, truck.door_position(0) + Vector3(0, 0.1, 0), null)
+	await _secs(0.3)
+	p.test_interact = true
+	await _secs(1.2)
+	p.test_drive = Vector3(1, 0, 0)
+	for i in 300:
+		await get_tree().physics_frame
+		if truck.speed > 6.5:
+			break
+	p.test_drive = Vector3(0, -1, 0)
+	var roll_slow := 0.0
+	for i in 120:
+		await get_tree().physics_frame
+		roll_slow = maxf(roll_slow, absf(truck.global_basis.x.y))
+	_check("a slow sharp turn stays upright", roll_slow < 0.35 and not truck.flipped, "roll %.2f" % roll_slow)
+	# ...but speeding into a hard turn rolls it (that's the whole point of driving carefully)
+	p.test_drive = Vector3.ZERO
+	truck.place(Vector3(-150.0, 0.3, 140.0), -PI / 2)
+	await _secs(0.8)
+	p.test_drive = Vector3(1, 0, 0)
+	var vmax := 0.0
+	for i in 300:
+		await get_tree().physics_frame
+		vmax = maxf(vmax, truck.speed)
+		if truck.speed > 16.0:
+			break
+	p.test_drive = Vector3(1, -1, 0)
+	var roll_max := 0.0
+	var lat_max := 0.0
+	for i in 150:
+		await get_tree().physics_frame
+		roll_max = maxf(roll_max, absf(truck.global_basis.x.y))
+		lat_max = maxf(lat_max, absf(truck.angular_velocity.y * truck.speed))
+		if OS.has_environment("PIVOT_DEBUG_TURN") and i % 10 == 0:
+			print("   t%d v %.1f vel %.1f yawrate %.2f roll %.2f steer %.2f g %d" % [i, truck.speed, truck.linear_velocity.length(), truck.angular_velocity.y, truck.global_basis.x.y, truck.steer, truck._grounded])
+	p.test_drive = Vector3.ZERO
+	print("  hard turn: speed %.1f m/s, max roll %.2f, lat %.1f, flipped %s" % [vmax, roll_max, lat_max, str(truck.flipped)])
+	_check("a hard turn at speed tips the truck", roll_max > 0.5, "roll %.2f at %.1f m/s" % [roll_max, vmax])
+	p.test_drive = Vector3.ZERO
+	await _secs(0.3)
+
+	# the whole trip: load up at Maple Ln, drive to Higgins St on an autopilot that drives like a
+	# careful mover (slows for corners and speed bumps), and the cargo should arrive in one piece
+	truck.place(world.anchors["truck_pos"], world.anchors["truck_yaw"])
+	await _secs(0.8)
+	var cargo := [[couch, Vector3(0, 1.3, 0.6)], [vase, Vector3(-0.6, 1.2, -1.3)], [box, Vector3(0.6, 1.1, -1.3)]]
+	for e in cargo:
+		e[0].global_transform = truck.global_transform * Transform3D(Basis(), e[1])
+		e[0].linear_velocity = Vector3.ZERO
+		e[0].angular_velocity = Vector3.ZERO
+	await _secs(1.0)
+	if truck.driver() != p.peer_id:
+		_put(p, truck.door_position(0) + Vector3(0, 0.1, 0), null)
+		await _secs(0.3)
+		p.test_interact = true
+		await _secs(1.2)
+	var cond0 := [couch.condition, vase.condition, box.condition]
+	var route: Array = City.ROUTE
+	var wp := 0
+	var t_trip := 0.0
+	while wp < route.size() and t_trip < 90.0:
+		await get_tree().physics_frame
+		t_trip += 1.0 / 60.0
+		var target: Vector3 = route[wp]
+		var lp: Vector3 = truck.global_transform.affine_inverse() * target
+		if Vector2(lp.x, lp.z).length() < 4.5:
+			wp += 1
+			continue
+		var ang := atan2(lp.x, -lp.z)
+		var v_want := 8.0
+		if absf(ang) > 0.2 or Vector2(lp.x, lp.z).length() < 12.0:
+			v_want = 4.5
+		for b in City.BUMPS:
+			if truck.global_position.distance_to(b[0]) < 12.0:
+				v_want = 2.5
+		p.test_drive = Vector3(clampf((v_want - truck.speed) * 0.6, -1.0, 1.0), clampf(ang * 2.5, -1.0, 1.0), 0)
+	p.test_drive = Vector3(-1, 0, 0)
+	for i in 120:
+		await get_tree().physics_frame
+		if truck.speed < 0.3:
+			break
+	p.test_drive = Vector3.ZERO
+	await _secs(0.5)
+	var arrived: bool = truck.global_position.distance_to(route[route.size() - 1]) < 9.0
+	_check("drives the route to Higgins St", arrived and truck.is_upright(), "%.0f s, at %s, waypoint %d/%d" % [t_trip, str(truck.global_position.snapped(Vector3.ONE)), wp, route.size()])
+	var all_in: bool = true
+	for e in cargo:
+		all_in = all_in and truck.local_cargo_point(e[0].global_position)
+	_check("careful trip: cargo stays in the truck and intact", all_in and couch.condition > cond0[0] - 15.0 and not vase.is_broken(),
+		"couch %.0f->%.0f vase %.0f->%.0f box %.0f->%.0f" % [cond0[0], couch.condition, cond0[1], vase.condition, cond0[2], box.condition])
+	p.test_interact = true
+	await _secs(0.5)
+	truck.place(world.anchors["truck_pos"], world.anchors["truck_yaw"])
+	await _secs(0.5)
+
 	# delivery
+	world.rage = 0.0
 	world.rage = minf(world.rage, 30.0)
 	couch.global_position = Vector3(-8.5, 3.8, -4.9)
 	couch.global_basis = Basis()
@@ -185,10 +343,26 @@ func _solo() -> void:
 		print("RESULT total=$%d stars=%d review=%s" % [world.results["total"], world.results["stars"], world.results["review"]])
 		print("RESULT awards=%s" % str(world.results["awards"]))
 
+	# breaking things should look like breaking things
+	var debris_before := _count_debris()
+	vase.condition = 0.0
+	items[3].condition = 0.0
+	await _secs(0.3)
+	_check("a broken vase shatters (model gone, shards flying)", not vase.model.visible and _count_debris() > debris_before + 20, "debris %d -> %d" % [debris_before, _count_debris()])
+	_check("a broken box bursts flat", items[3].model.scale.y < 0.8)
+
 	world.restart()
 	await _secs(0.5)
 	_check("restart resets the level", world.state == world.State.PLAYING and world.items[0].condition == 100.0 and world.results.is_empty())
 	_done()
+
+
+func _count_debris() -> int:
+	var n := 0
+	for ch in world.level_root.get_children():
+		if ch is RigidBody3D and ch.collision_layer == 0:
+			n += 1
+	return n
 
 
 # ---------------------------------------------------------------- network
@@ -200,7 +374,7 @@ func _net_host() -> void:
 		t += 0.5
 	_check("host sees the client join", world.players.size() == 2, "%d players" % world.players.size())
 	var couch = world.items[0]
-	var z0: float = couch.global_position.z
+	var c0: Vector3 = couch.global_position
 	var grabbed := false
 	var shouted := false
 	t = 0.0
@@ -215,8 +389,22 @@ func _net_host() -> void:
 			if world._stats_for(id)["shouts"] > 0:
 				shouted = true
 	_check("host sees the client grab the couch", grabbed)
-	_check("host simulates the drag", couch.global_position.z < z0 - 0.8, "z %.2f -> %.2f" % [z0, couch.global_position.z])
+	_check("host simulates the drag", couch.global_position.distance_to(c0) > 0.8, "moved %.2f m" % couch.global_position.distance_to(c0))
 	_check("host hears the client shout", shouted)
+	# the client takes the wheel
+	var truck = world.truck
+	t = 0.0
+	while truck.driver() == 0 and t < 15.0:
+		await _secs(0.2)
+		t += 0.2
+	_check("client gets into the driver seat", truck.driver() != 0 and truck.driver() != 1, "seats %s" % str(truck.seats))
+	var tp: Vector3 = truck.global_position
+	t = 0.0
+	while truck.global_position.distance_to(tp) < 4.0 and t < 15.0:
+		await _secs(0.2)
+		t += 0.2
+	_check("host simulates the client driving", truck.global_position.distance_to(tp) >= 4.0, "moved %.1f m" % truck.global_position.distance_to(tp))
+	await _secs(3.0)
 	_done()
 
 
@@ -232,20 +420,36 @@ func _net_client() -> void:
 		return
 	var couch = world.items[0]
 	await _secs(1.0)
-	_put(p, Vector3(2.0, 0.82, 7.3), couch.global_position)
+	_put(p, couch.global_position + Vector3(0, -0.35, 1.5), couch.global_position)
 	await _secs(0.5)
 	p.test_grab = true
 	await _secs(0.5)
 	_check("client grabs the couch", p.grab_item == couch.item_id)
-	var z0: float = couch.global_position.z
+	var c0: Vector3 = couch.global_position
 	p.test_look_at = null
-	p.test_move = Vector2(0, 1)  # back out of the truck, dragging it
+	p.test_move = Vector2(0, 1)  # back away, dragging it
 	await _secs(2.0)
 	p.test_move = Vector2.ZERO
-	_check("client sees the couch dragged", couch.global_position.z < z0 - 0.8, "z %.2f -> %.2f" % [z0, couch.global_position.z])
+	_check("client sees the couch dragged", couch.global_position.distance_to(c0) > 0.8, "moved %.2f m" % couch.global_position.distance_to(c0))
 	p.test_grab = false
 	world.request_shout()
-	await _secs(3.0)
+	await _secs(1.5)
+	# drive the truck (the host simulates it, we just send the pedals)
+	var truck = world.truck
+	_put(p, truck.door_position(0) + Vector3(0, 0.1, 0), null)
+	await _secs(0.5)
+	p.test_interact = true
+	await _secs(1.0)
+	_check("client sits in the driver seat", p.seat == 0, "seat %d" % p.seat)
+	var tp: Vector3 = truck.global_position
+	p.test_drive = Vector3(1, 0, 0)
+	await _secs(2.5)
+	p.test_drive = Vector3(-1, 0, 0)
+	await _secs(1.5)
+	p.test_drive = Vector3.ZERO
+	_check("client sees the truck move", truck.global_position.distance_to(tp) > 4.0, "moved %.1f m" % truck.global_position.distance_to(tp))
+	_check("client camera rides along", p.global_position.distance_to(truck.seat_transform(0).origin) < 2.0)
+	await _secs(1.0)
 	_done()
 
 
@@ -269,37 +473,100 @@ func _shots() -> void:
 	Net.roster[99] = {"name": "Kevin", "color": 1}
 	var bot = world.players[99]
 
-	# 0: the street and the building (set dressing)
-	_put(p, Vector3(-4.5, 0.1, 9.5), Vector3(-6.5, 1.8, 0.0))
-	bot.net_pos = Vector3(-3.0, 0.1, 4.0)
-	bot.net_yaw = 0.3
-	await _secs(1.2)
-	await _shot("00_street.png")
+	var pk: Vector3 = world.anchors["pickup"]
+	var truck = world.truck
 
-	# 1: arriving at the truck
-	_put(p, Vector3(-0.4, 0.1, 2.6), Vector3(2.0, 1.4, 8.0))
+	# 0: moving day at 1 Maple Ln
+	_put(p, pk + Vector3(-6.5, 0.1, -12.5), pk + Vector3(0.5, 1.2, -3.0))
+	bot.net_pos = pk + Vector3(0.8, 0.1, -7.5)
+	bot.net_yaw = PI * 0.9
 	await _secs(1.5)
-	await _shot("01_truck.png")
+	await _shot("00_pickup.png")
 
-	# 2: lifting the couch together
-	_put(p, Vector3(2.0, 0.82, 7.4), couch.global_position + Vector3(0.0, 0.1, 0))
-	bot.net_pos = Vector3(2.0, 0.82, 10.3)
-	bot.net_yaw = 0.0
+	# 1: lifting the couch together on the lawn, the truck waiting at the curb
+	_put(p, couch.global_position + Vector3(0.3, -0.37, 1.6), couch.global_position + Vector3(0, 0.1, 0))
+	bot.net_pos = couch.global_position + Vector3(0.0, -0.37, -1.5)
+	bot.net_yaw = PI
 	await _secs(0.4)
 	p.test_grab = true
 	await _secs(0.2)
 	bot.grab_item = couch.item_id
 	bot.grab_local = Vector3(0.0, 0.3, -0.4)
-	bot.grab_target = couch.global_position + Vector3(0, 0.9, 0.8)
-	p.test_look_at = couch.global_position + Vector3(0, 0.9, 0)
+	bot.grab_target = couch.global_position + Vector3(0, 0.9, -0.8)
+	p.test_look_at = couch.global_position + Vector3(0, 0.9, -1.5)
 	world.request_shout()
 	await _secs(1.2)
 	world._broadcast_say("player", 99, "Lift with your legs!", "babble")
 	world.client_says("CAREFUL! That couch belonged to my late husband!")
 	await _secs(0.6)
-	await _shot("02_lift.png")
+	await _shot("01_lift.png")
 	p.test_grab = false
 	bot.grab_item = -1
+	p.test_look_at = null
+
+	# 2: driving down Maple Ln
+	couch.global_transform = truck.global_transform * Transform3D(Basis(), Vector3(0, 1.3, 0.6))
+	truck.place(Vector3(-96.0, 0.3, 75.0), -PI / 2)
+	await _secs(0.5)
+	_put(p, truck.door_position(0) + Vector3(0, 0.1, 0), null)
+	await _secs(0.3)
+	p.test_interact = true
+	await _secs(1.0)
+	p.yaw = truck.global_rotation.y
+	p.test_drive = Vector3(1, 0, 0)
+	await _secs(2.6)
+	p.test_drive = Vector3(0.3, 0, 0)
+	world.client_says("Are you driving with my vase in there?!")
+	await _secs(0.3)
+	await _shot("02_drive.png")
+	p.test_drive = Vector3(-1, 0, 0)
+	await _secs(2.0)
+	p.test_drive = Vector3.ZERO
+	p.test_interact = true
+	await _secs(0.6)
+
+	# 3: the city from above (a free camera)
+	var cam := Camera3D.new()
+	cam.fov = 60.0
+	world.add_child(cam)
+	cam.global_position = Vector3(-112.0, 60.0, 140.0)
+	cam.look_at(Vector3(-38.0, 0.0, 20.0))
+	cam.make_current()
+	world.hud.visible = false
+	await _secs(1.5)
+	await _shot("03_city.png")
+	# 4: a shopping street
+	cam.global_position = Vector3(-30.5, 1.7, 64.0)
+	cam.look_at(Vector3(-36.0, 3.0, 20.0))
+	await _secs(1.2)
+	await _shot("04_shops.png")
+	# 5: the park
+	cam.global_position = Vector3(-21.0, 2.0, 124.0)
+	cam.look_at(Vector3(-6.0, 1.5, 105.0))
+	await _secs(1.2)
+	await _shot("05_park.png")
+	world.hud.visible = true
+	p.camera.make_current()
+	cam.queue_free()
+
+	# 6: oops
+	truck.place(Vector3(-36.3, 0.3, 30.0), PI)
+	await _secs(0.3)
+	truck.global_transform = Transform3D(Basis(Vector3.FORWARD, 1.62) * truck.global_basis, truck.global_position + Vector3(0, 1.2, 0))
+	await _secs(2.0)
+	_put(p, truck.global_position + Vector3(4.5, 0.1, 6.0), truck.global_position + Vector3(0, 0.8, 0))
+	bot.net_pos = Vector3(truck.global_position.x + 2.5, 0.1, truck.global_position.z + 2.5)
+	await _secs(0.8)
+	await _shot("06_tipped.png")
+	truck.unflip()
+	truck.place(Vector3(2.0, 0.02, 11.0), -PI / 2)
+
+	# 7: made it to 9 Higgins St
+	_put(p, Vector3(-4.5, 0.1, 9.5), Vector3(-6.5, 1.8, 0.0))
+	bot.net_pos = Vector3(-3.0, 0.1, 4.0)
+	bot.net_yaw = 0.3
+	await _secs(1.2)
+	await _shot("07_street.png")
 
 	# 3: the lobby: cat, banana, broken elevator
 	_put(p, Vector3(0.4, 0.1, -0.8), Vector3(0.0, 1.0, -8.0))
@@ -308,14 +575,14 @@ func _shots() -> void:
 	await _secs(0.8)
 	world.npc_say(world.cat, "*judges you*")
 	await _secs(0.4)
-	await _shot("03_lobby.png")
+	await _shot("08_lobby.png")
 
 	# 4: the stairs
 	_put(p, Vector3(3.8, 0.1, -6.6), Vector3(3.8, 1.6, -13.0))
 	bot.net_pos = Vector3(3.8, 0.9, -10.6)
 	bot.net_yaw = PI
 	await _secs(1.0)
-	await _shot("04_stairs.png")
+	await _shot("09_stairs.png")
 
 	# 5: the corridor with Karen
 	_put(p, Vector3(1.2, 3.3, -7.6), world.karen.global_position + Vector3(0, 1.4, 0))
@@ -323,7 +590,7 @@ func _shots() -> void:
 	await _secs(1.0)
 	world.npc_say(world.karen, "Do you have a PERMIT for that couch?")
 	await _secs(0.5)
-	await _shot("05_karen.png")
+	await _shot("10_karen.png")
 
 	# 6: the apartment, couch on the rug
 	couch.global_position = Vector3(-8.5, 3.8, -4.9)
@@ -333,7 +600,7 @@ func _shots() -> void:
 	bot.net_pos = Vector3(-7.0, 3.3, -8.2)
 	world.client_says("Oh! It's lovely, dears!")
 	await _secs(0.4)
-	await _shot("06_apartment.png")
+	await _shot("11_apartment.png")
 	await _secs(2.5)
-	await _shot("07_results.png")
+	await _shot("12_results.png")
 	get_tree().quit()

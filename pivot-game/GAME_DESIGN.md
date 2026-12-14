@@ -202,6 +202,9 @@ Co-op · Physics · Funny · Party Game · Local Co-Op · Online Co-Op · Casual
 - [x] Online co-op up to 4 (ENet, host-authoritative physics), solo mode
 - [x] Sticker-style HUD (Lilita One + Fredoka), Mrs. Higgins portrait that gets angrier
 - [x] Set dressing: 30+ small props, throwable junk (cones, signs, trash can, pizza, parcels)
+- [x] Open city: street grid, shops, park, suburb; pickup at 1 Maple Ln, drop-off at 9 Higgins St
+- [x] Drivable truck: top-heavy (tips over in fast turns), cargo shifts and breaks, speed bumps, flip it back with E
+- [x] Rounded edges on all generated geometry
 - [ ] Generate logo / key art
 - [ ] 60-second trailer script
 - [ ] Animated characters (walk cycle, ragdoll on banana slip)

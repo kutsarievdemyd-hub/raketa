@@ -4,6 +4,7 @@
 extends RefCounted
 
 const Art = preload("res://scripts/art.gd")
+const City = preload("res://scripts/city.gd")
 
 const FLOOR2 := 3.2
 const STEP_RISE := 0.16
@@ -39,18 +40,25 @@ static func build(root: Node3D) -> Dictionary:
 		"metal": Art.flat(Color("#B8BEC6"), 0.35, 0.7),
 		"dark": Art.flat(Color("#2B2F36"), 0.6),
 	}
+	var city := City.build(root)
 	_street(root, m)
 	_facade(root, m)
 	_lobby(root, m)
 	_stairs(root, m)
 	_corridor(root, m)
 	_apartment(root, m)
-	_truck(root)
 	_details(root, m)
 	_lights(root)
+	var pk := City.PICKUP
 	return {
-		"spawns": [Vector3(-0.8, 0.1, 3.6), Vector3(0.8, 0.1, 3.6), Vector3(-0.8, 0.1, 2.4), Vector3(0.8, 0.1, 2.4)],
-		"spawn_yaw": PI,  # facing the truck (+z)
+		# the crew starts on Maple Ln, between the furniture on the lawn and the truck
+		"spawns": [pk + Vector3(-2.0, 0.1, -9.6), pk + Vector3(-0.6, 0.1, -9.6), pk + Vector3(0.8, 0.1, -9.6), pk + Vector3(2.2, 0.1, -9.6)],
+		"spawn_yaw": PI,  # facing the house (+z)
+		"truck_pos": City.TRUCK_POS,
+		"truck_yaw": City.TRUCK_YAW,
+		"pickup": pk,
+		"dropoff": City.DROPOFF,
+		"markers": city["markers"],
 		"drill_pos": Vector3(-4.8, 1.2, -4.0),
 		"client_pos": Vector3(-11.0, FLOOR2, -8.8),
 		"karen_pos": Vector3(-2.4, FLOOR2 + 0.05, -6.6),
@@ -65,29 +73,9 @@ static func build(root: Node3D) -> Dictionary:
 # ------------------------------------------------------------------ street
 
 static func _street(root: Node3D, m: Dictionary) -> void:
-	# ground: street in front, plain ground elsewhere (no overlapping tops, so no z-fighting)
-	Art.block(root, Vector3(-40, -1, 0), Vector3(40, 0, 45), m["asphalt"])
-	Art.block(root, Vector3(-40, -1, -40), Vector3(-12.3, 0, 0), m["concrete"])
-	Art.block(root, Vector3(5.3, -1, -40), Vector3(40, 0, 0), m["concrete"])
-	Art.block(root, Vector3(-12.3, -1, -40), Vector3(5.3, 0, -15.3), m["concrete"])
-	# sidewalk + curb (visual, flush with the road)
-	Art.mesh_box(root, Vector3(-3.5, 0.006, 1.6), Vector3(60, 0.012, 3.2), m["sidewalk"])
-	Art.mesh_box(root, Vector3(-3.5, 0.03, 3.25), Vector3(60, 0.06, 0.18), m["trim"])
-	# lane markings
-	for i in 10:
-		Art.mesh_box(root, Vector3(-30.0 + i * 6.5, 0.008, 18.0), Vector3(3.0, 0.01, 0.18), Art.flat(Color("#E9E4D4"), 0.6))
-	# invisible walls so nobody wanders off
-	for spec in [[Vector3(-14, 0, 0), Vector3(-13.8, 6, 30)], [Vector3(13.8, 0, 0), Vector3(14, 6, 30)], [Vector3(-14, 0, 29.8), Vector3(14, 6, 30)]]:
-		var sb := Art.block(root, spec[0], spec[1], null)
-		for c in sb.get_children():
-			if c is MeshInstance3D:
-				c.queue_free()
-	# neighboring buildings so the street feels like a street
-	_neighbor(root, Vector3(-30, 0, -14), Vector3(-12.3, 11, 0), m["neighbor_a"], m)
-	_neighbor(root, Vector3(5.3, 0, -14), Vector3(26, 13, 0), m["neighbor_b"], m)
-	_neighbor(root, Vector3(-30, 0, 30), Vector3(-6, 10, 40), m["neighbor_c"], m, true)
-	_neighbor(root, Vector3(-6, 0, 30), Vector3(14, 14, 40), m["neighbor_a"], m, true)
-	_neighbor(root, Vector3(14, 0, 30), Vector3(30, 9, 40), m["neighbor_b"], m, true)
+	# the ground, roads and sidewalks come from city.gd; this is just the Higgins block's front
+	_neighbor(root, Vector3(-28.8, 0, -14), Vector3(-12.3, 11, 0), m["neighbor_a"], m)
+	_neighbor(root, Vector3(5.3, 0, -14), Vector3(16.8, 13, 0), m["neighbor_b"], m)
 	# street lamps
 	for x in [-9.0, 9.0]:
 		var pole := Art.solid(root, Vector3(x, 2.2, 3.0), Vector3(0.14, 4.4, 0.14), m["dark"])
@@ -412,15 +400,15 @@ static func _details(root: Node3D, m: Dictionary) -> void:
 		Art.solid(root, spec[0] + Vector3(0, 1.4, 0), Vector3(0.3, 2.8, 0.3), null, Basis(), false)
 	_d(root, "bench", Vector3(-10.3, 0, 0.8), PI, Vector3(1.7, 0.48, 0.55))
 	_d(root, "trash_bags", Vector3(-5.9, 0, 0.45), 0.4, Vector3(0.9, 0.5, 0.8))
-	var car := _d(root, "car", Vector3(-8.2, 0, 6.9), -PI / 2, Vector3(1.7, 1.55, 3.6))
-	var car2 := _d(root, "car", Vector3(10.6, 0, 13.0), PI / 2, Vector3(1.7, 1.55, 3.6))
+	var car := _d(root, "car", Vector3(-8.2, 0, 4.5), -PI / 2, Vector3(1.7, 1.55, 3.6))
+	var car2 := _d(root, "car", Vector3(12.6, 0, 14.1), PI / 2, Vector3(1.7, 1.55, 3.6))
 	Art.recolor(car2, "CarPaint", Color("#FF8FB1"))
 	car.rotation.y = -PI / 2 + 0.06
 	_d(root, "bicycle", Vector3(9.35, 0, 3.7), 0.0, Vector3(0.2, 1.0, 1.4))
 	_d(root, "news_box", Vector3(-1.7, 0, 0.45), PI, Vector3(0.55, 1.0, 0.45))
 	_d(root, "hydrant", Vector3(-4.0, 0, 2.6), 0.5, Vector3(0.32, 0.76, 0.32))
 	# manholes + puddles
-	for p in [Vector3(-3.0, 0.004, 12.0), Vector3(6.5, 0.004, 21.0)]:
+	for p in [Vector3(-3.0, 0.004, 12.0), Vector3(6.5, 0.004, 11.5)]:
 		var mh := MeshInstance3D.new()
 		var cm := CylinderMesh.new()
 		cm.top_radius = 0.45
@@ -443,8 +431,8 @@ static func _details(root: Node3D, m: Dictionary) -> void:
 		pd.position = p
 		root.add_child(pd)
 	# crosswalk
-	for i in 7:
-		Art.mesh_box(root, Vector3(-3.0 + 0.0, 0.006, 4.4 + i * 1.0), Vector3(2.6, 0.01, 0.5), Art.flat(Color("#F2EEE3"), 0.6))
+	for i in 11:
+		Art.mesh_box(root, Vector3(-3.0, 0.006, 4.0 + i * 1.05), Vector3(2.6, 0.01, 0.5), Art.flat(Color("#F2EEE3"), 0.6))
 	# posters on the building and the neighbours
 	_poster(root, Vector3(-9.0, 1.7, 0.02), 0.0, Vector2(0.8, 1.0), "MOVERS WANTED!\nNo experience needed.\n(Obviously.)\nCall Fragile Movers Inc.", Color("#FFD23F"), Color("#1B1F3B"), 26, 0.04)
 	_poster(root, Vector3(-8.0, 1.5, 0.02), 0.0, Vector2(0.6, 0.6), "LOST:\nMy will to carry things", Color("#FFFDF4"), Color("#C1272D"), 24, -0.06)

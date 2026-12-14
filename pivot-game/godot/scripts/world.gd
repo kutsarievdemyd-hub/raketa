@@ -11,10 +11,11 @@ const ItemScript = preload("res://scripts/item.gd")
 const NpcScript = preload("res://scripts/npc.gd")
 const SfxScript = preload("res://scripts/sfx.gd")
 const HudScript = preload("res://scripts/hud.gd")
+const TruckScript = preload("res://scripts/truck.gd")
 
 enum State { PLAYING, WON, LOST }
 
-const PAR_TIME := 300.0
+const PAR_TIME := 540.0
 
 signal leave_requested
 
@@ -29,6 +30,7 @@ var npcs: Array = []
 var karen
 var cat
 var banana
+var truck
 var client_model: Node3D
 var anchors: Dictionary
 var sfx: Node
@@ -56,6 +58,8 @@ var _client_cd: float = 0.0
 var _grip_strain: Dictionary = {}
 var _grip_block: Dictionary = {}
 var _client_wobble: float = 0.0
+var _was_flipped := false
+var _crash_cd := 0.0
 
 const CLIENT_HIT_LINES := [
 	"That couch belonged to my late husband!",
@@ -116,6 +120,24 @@ func _environment() -> void:
 	psm.ground_horizon_color = Color("#F6C89F")
 	psm.ground_bottom_color = Color("#5A4A42")
 	psm.sun_angle_max = 20.0
+	# soft clouds: a stretched noise texture as sky cover
+	var noise := FastNoiseLite.new()
+	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise.frequency = 0.006
+	noise.fractal_octaves = 5
+	noise.seed = 7
+	var nt := NoiseTexture2D.new()
+	nt.width = 1024
+	nt.height = 512
+	nt.seamless = true
+	nt.noise = noise
+	var ramp := Gradient.new()
+	ramp.set_color(0, Color(0, 0, 0, 1))
+	ramp.add_point(0.55, Color(0, 0, 0, 1))
+	ramp.set_color(ramp.get_point_count() - 1, Color(1, 1, 1, 1))
+	nt.color_ramp = ramp
+	psm.sky_cover = nt
+	psm.sky_cover_modulate = Color(1.0, 0.98, 0.95, 0.85)
 	sky.sky_material = psm
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
@@ -132,8 +154,9 @@ func _environment() -> void:
 	env.glow_intensity = 0.6
 	env.glow_bloom = 0.08
 	env.fog_enabled = true
-	env.fog_light_color = Color("#F3D2B0")
-	env.fog_density = 0.004
+	env.fog_light_color = Color("#D9E2F0")
+	env.fog_density = 0.0022
+	env.fog_aerial_perspective = 0.45
 	env.fog_sky_affect = 0.12
 	env.adjustment_enabled = true
 	env.adjustment_saturation = 1.28
@@ -146,7 +169,7 @@ func _environment() -> void:
 	sun.light_color = Color("#FFE0B8")
 	sun.light_energy = 2.0
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 60.0
+	sun.directional_shadow_max_distance = 80.0
 	add_child(sun)
 
 
@@ -161,16 +184,21 @@ func _build_level() -> void:
 	add_child(level_root)
 	anchors = Level.build(level_root)
 	var host: bool = multiplayer.is_server()
+	truck = TruckScript.new()
+	truck.setup(self, host)
+	level_root.add_child(truck)
+	truck.place(anchors["truck_pos"], anchors["truck_yaw"])
 
-	# things to deliver, loaded in the truck (cargo floor top is y=0.81)
+	# things to deliver: waiting on the lawn of Mrs. Higgins' old house on Maple Ln
+	var pk: Vector3 = anchors["pickup"]
 	var specs := [
 		# name, model, kg, $, fragility, half extents, position, yaw
-		["Couch", "couch", 30.0, 400.0, 1.0, Vector3(1.0, 0.41, 0.45), Vector3(2.0, 1.25, 8.9), 0.0],
-		["Grandma's Vase", "vase", 2.0, 150.0, 5.0, Vector3(0.22, 0.3, 0.22), Vector3(2.75, 1.12, 7.0), 0.0],
-		["Floor Lamp", "lamp", 4.0, 80.0, 2.0, Vector3(0.25, 0.85, 0.25), Vector3(1.25, 0.82, 7.0), 0.0],
-		["Box: Books", "box", 6.0, 40.0, 0.4, Vector3(0.275, 0.21, 0.2), Vector3(1.4, 1.02, 10.2), 0.0],
-		["Box: Kitchen", "box", 4.0, 60.0, 1.5, Vector3(0.275, 0.21, 0.2), Vector3(2.6, 1.02, 10.2), 0.3],
-		["Box: ???", "box", 3.0, 30.0, 0.8, Vector3(0.275, 0.21, 0.2), Vector3(2.0, 1.45, 10.2), -0.2],
+		["Couch", "couch", 30.0, 400.0, 1.0, Vector3(1.0, 0.41, 0.45), pk + Vector3(-1.5, 0.47, -5.8), 0.0],
+		["Grandma's Vase", "vase", 2.0, 150.0, 5.0, Vector3(0.22, 0.3, 0.22), pk + Vector3(2.4, 0.34, -5.0), 0.0],
+		["Floor Lamp", "lamp", 4.0, 80.0, 2.0, Vector3(0.25, 0.85, 0.25), pk + Vector3(3.2, 0.05, -6.0), 0.0],
+		["Box: Books", "box", 6.0, 40.0, 0.4, Vector3(0.275, 0.21, 0.2), pk + Vector3(0.9, 0.24, -3.6), 0.0],
+		["Box: Kitchen", "box", 4.0, 60.0, 1.5, Vector3(0.275, 0.21, 0.2), pk + Vector3(1.6, 0.24, -3.6), 0.3],
+		["Box: ???", "box", 3.0, 30.0, 0.8, Vector3(0.275, 0.21, 0.2), pk + Vector3(1.25, 0.67, -3.6), -0.2],
 	]
 	for i in specs.size():
 		var s: Array = specs[i]
@@ -218,6 +246,9 @@ func _build_level() -> void:
 		["More Parcels for 4B", "parcels", 5.0, Vector3(0.2, 0.38, 0), Vector3(0.9, 0.76, 0.46), Vector3(-3.4, 3.22, -4.85), PI],
 		["Knitting Basket", "knitting_basket", 1.5, Vector3(0, 0.15, 0), Vector3(0.44, 0.3, 0.44), Vector3(-10.2, 3.22, -1.3), 0.0],
 		["Rotary Phone Table", "side_table_phone", 4.0, Vector3(0, 0.4, 0), Vector3(0.5, 0.8, 0.5), Vector3(-11.5, 3.22, -7.6), 0.0],
+		["Yard Sale Pizza (cold)", "pizza_boxes", 1.0, Vector3(0, 0.1, 0), Vector3(0.44, 0.2, 0.44), pk + Vector3(-4.8, 0.45, -4.6), 0.4],
+		["Unsold Parcels", "parcels", 5.0, Vector3(0.2, 0.38, 0), Vector3(0.9, 0.76, 0.46), pk + Vector3(-5.6, 0.02, -6.6), 0.5],
+		["Traffic Cone", "cone", 2.0, Vector3(0, 0.36, 0), Vector3(0.36, 0.72, 0.36), anchors["truck_pos"] + Vector3(6.5, 0.0, 0.4), 0.0],
 	]
 	for j in junk.size():
 		var s: Array = junk[j]
@@ -260,7 +291,8 @@ func _build_level() -> void:
 	_next_sneeze = randf_range(40.0, 60.0)
 	_grip_strain.clear()
 	_grip_block.clear()
-	stats = {"hits": 0, "drills": 0, "sneezes": 0, "fell": 0, "per": {}}
+	stats = {"hits": 0, "drills": 0, "sneezes": 0, "fell": 0, "crashes": 0, "flips": 0, "top_speed": 0.0, "per": {}}
+	_was_flipped = false
 
 
 func _npc(kind: String, pos: Vector3):
@@ -369,6 +401,107 @@ func _c_state(pos: Vector3, y: float, pt: float, gi: int, gl: Vector3, gt: Vecto
 	p.grab_local = gl
 	p.grab_target = gt
 	p.stunned = st
+
+
+# ---------------------------------------------------------------- the truck
+
+## Local player pressed E: get in / out of the truck, or flip it back over.
+func request_interact() -> void:
+	if multiplayer.is_server():
+		_do_interact(multiplayer.get_unique_id())
+	else:
+		_c_interact.rpc_id(1)
+
+
+@rpc("any_peer", "reliable")
+func _c_interact() -> void:
+	_do_interact(multiplayer.get_remote_sender_id())
+
+
+func _do_interact(id: int) -> void:
+	if not players.has(id) or truck == null:
+		return
+	var p = players[id]
+	var seat: int = truck.seat_of(id)
+	if seat >= 0:
+		# get out next to the door (or on top if it's lying on its side)
+		truck.seats[seat] = 0
+		if seat == 0:
+			truck.throttle = 0.0
+			truck.steer_input = 0.0
+			truck.handbrake = false
+		var out: Vector3 = truck.door_position(seat) + Vector3(0, 0.3, 0)
+		if not truck.is_upright():
+			out = truck.global_position + Vector3(0, 3.2, 0)
+		_event_all("seat", [id, -1])
+		_event_to(id, "teleport", [out, p.yaw])
+		_event_all("sfx", ["door", out, -6.0, 1.0, 0.0])
+		return
+	if truck.flipped and p.global_position.distance_to(truck.global_position) < 6.0:
+		truck.unflip()
+		_event_all("center", ["Truck flipped back. Nobody saw that.", 2.0])
+		client_says(["Did you just FLIP my furniture?!", "I heard a CRUNCH on the phone!", "Is that my wardrobe in the street?!"].pick_random())
+		return
+	for i in 2:
+		if truck.seats[i] == 0 and p.global_position.distance_to(truck.door_position(i)) < 2.6 and truck.is_upright():
+			p.release(false)
+			truck.seats[i] = id
+			_event_all("seat", [id, i])
+			_event_all("sfx", ["door", truck.door_position(i), -6.0, 1.0, 0.0])
+			if i == 0 and stats.get("drove_once", false) == false:
+				stats["drove_once"] = true
+				_broadcast_say("player", id, ["I have a license! Probably.", "Seatbelts are for quitters.", "Who taught me to drive? Nobody!"].pick_random(), "babble")
+			return
+
+
+## The driver sends steering input every frame.
+func send_drive(throttle: float, steer: float, handbrake: bool) -> void:
+	if multiplayer.is_server():
+		_apply_drive(multiplayer.get_unique_id(), throttle, steer, handbrake)
+	else:
+		_c_drive.rpc_id(1, throttle, steer, handbrake)
+
+
+@rpc("any_peer", "unreliable_ordered")
+func _c_drive(throttle: float, steer: float, handbrake: bool) -> void:
+	_apply_drive(multiplayer.get_remote_sender_id(), throttle, steer, handbrake)
+
+
+func _apply_drive(id: int, throttle: float, steer: float, handbrake: bool) -> void:
+	if truck == null or truck.driver() != id:
+		return
+	truck.throttle = clampf(throttle, -1.0, 1.0)
+	truck.steer_input = clampf(steer, -1.0, 1.0)
+	truck.handbrake = handbrake
+
+
+func request_honk() -> void:
+	if multiplayer.is_server():
+		_do_honk(multiplayer.get_unique_id())
+	else:
+		_c_honk.rpc_id(1)
+
+
+@rpc("any_peer", "reliable")
+func _c_honk() -> void:
+	_do_honk(multiplayer.get_remote_sender_id())
+
+
+func _do_honk(id: int) -> void:
+	if truck == null or truck.seat_of(id) < 0:
+		return
+	_event_all("sfx", ["honk", truck.global_position + Vector3(0, 1.0, 0), 0.0, 1.0, 0.0])
+	if karen != null and not karen.gone and truck.global_position.distance_to(karen.global_position) < 15.0:
+		npc_say(karen, "Was that a HORN? At THIS hour?!")
+
+
+## Host: the truck hit something hard.
+func on_truck_crash(dv: float) -> void:
+	stats["crashes"] += 1
+	_event_all("sfx", ["crunch", truck.global_position, clampf(-14.0 + dv * 1.5, -14.0, 3.0), randf_range(0.8, 1.1), minf(0.5, dv * 0.05)])
+	if dv > 7.0 and _crash_cd <= 0.0:
+		_crash_cd = 4.0
+		_event_all("center", [["CRUNCH!", "That's coming out of your pay.", "Insurance won't cover THAT.", "WHO PUT A WALL THERE?!"].pick_random(), 1.8])
 
 
 func request_throw(item_id: int, dir: Vector3) -> void:
@@ -515,6 +648,13 @@ func _s_event(ev: String, args: Array) -> void:
 				me.yaw = args[1]
 				me.velocity = Vector3.ZERO
 				me.release(false)
+		"seat":
+			if truck != null and int(args[1]) >= 0:
+				truck.seats[int(args[1])] = int(args[0])
+			elif truck != null:
+				var k: int = truck.seats.find(int(args[0]))
+				if k >= 0:
+					truck.seats[k] = 0
 		"restart":
 			_build_level()
 			_shake = 0.0
@@ -546,7 +686,7 @@ func _send_snapshot() -> void:
 	var ns: Array = []
 	for n in npcs:
 		ns.append([n.global_position, n.global_basis.get_rotation_quaternion()])
-	var g := [state, time, rage]
+	var g := [state, time, rage, truck.snapshot()]
 	for peer in _ready_peers:
 		_s_snapshot.rpc_id(peer, ps, its, ns, g)
 
@@ -576,6 +716,8 @@ func _s_snapshot(ps: Array, its: Array, ns: Array, g: Array) -> void:
 		state = g[0]
 	time = g[1]
 	rage = g[2]
+	if truck != null:
+		truck.apply_snapshot(g[3])
 
 
 # ---------------------------------------------------------------- main loop
@@ -633,7 +775,18 @@ func holders_of(it) -> Array:
 func _rules(delta: float) -> void:
 	_client_cd -= delta
 	_voice_cd -= delta
+	_crash_cd -= delta
 	var couch = items[0]
+
+	# the truck: speed record, tipping over
+	if truck != null:
+		stats["top_speed"] = maxf(stats["top_speed"], absf(truck.speed))
+		if truck.flipped and not _was_flipped:
+			stats["flips"] += 1
+			rage = minf(100.0, rage + 6.0)
+			_event_all("center", ["THE TRUCK TIPPED OVER!\nStand next to it and press E to flip it back.", 3.5])
+			client_says(["What was that noise?! Is my furniture alright?!", "My neighbour says you're ON YOUR SIDE?!", "I'm calling my nephew."].pick_random())
+		_was_flipped = truck.flipped
 
 	if time > PAR_TIME:
 		rage = minf(100.0, rage + delta * 0.5)
@@ -780,7 +933,8 @@ func on_item_hit(it, dmg: float, speed: float) -> void:
 	if fragile and it.is_broken():
 		snd = "crash"
 	_event_all("sfx", [snd, it.global_position, clampf(-12.0 + speed * 1.5, -12.0, 2.0), randf_range(0.85, 1.15), minf(0.35, speed * 0.03)])
-	rage = minf(100.0, rage + dmg * 0.4 * (1.4 if fragile else 1.0))
+	var near: bool = it.global_position.distance_to(anchors["client_pos"]) < 45.0
+	rage = minf(100.0, rage + dmg * 0.4 * (1.4 if fragile else 1.0) * (1.0 if near else 0.5))
 	var blame: Array = holders_of(it)
 	if blame.is_empty() and it.last_holder != 0:
 		blame = [it.last_holder]

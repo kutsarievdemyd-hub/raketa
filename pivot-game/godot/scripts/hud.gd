@@ -139,6 +139,13 @@ func _process(delta: float) -> void:
 		if world.center_msg != _last_msg:
 			_last_msg = world.center_msg
 			_msg_pop = 1.0
+		# the floating PICKUP / DROP-OFF labels hide when you're right there
+		var cam := get_viewport().get_camera_3d()
+		if cam != null and world.anchors.has("markers"):
+			for l in world.anchors["markers"]:
+				if is_instance_valid(l):
+					var flat := Vector2(cam.global_position.x - l.global_position.x, cam.global_position.z - l.global_position.z)
+					l.visible = flat.length() > 26.0
 	_line_pop = maxf(0.0, _line_pop - delta * 4.0)
 	_msg_pop = maxf(0.0, _msg_pop - delta * 4.0)
 	queue_redraw()
@@ -310,6 +317,9 @@ func _draw() -> void:
 		x += 23.0
 	_untilt()
 
+	_draw_objective(me)
+	_draw_truck(sz, c, me, now)
+
 	# --- top-right: Mrs. Higgins ---
 	var px := sz.x - 368.0
 	_tilt(Vector2(px, 20), 1.2)
@@ -397,11 +407,11 @@ func _draw() -> void:
 	if now < _help_until and world.results.is_empty():
 		var a := clampf(_help_until - now, 0.0, 1.0)
 		var y := sz.y - 24.0 + (1.0 - a) * 80.0
-		var goal := "Get the COUCH up to Mrs. Higgins and drop it on her rug. The elevator is broken. Obviously."
+		var goal := "Load the truck at 1 Maple Ln, drive (GENTLY) to 9 Higgins St, get the COUCH onto Mrs. Higgins' rug."
 		var gw := bold.get_string_size(goal, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x + 40
 		_card(Rect2(c.x - gw * 0.5, y - 92, gw, 40), UI.ORANGE, 20, 4, 5)
 		_t(bold, Vector2(c.x - gw * 0.5, y - 65), goal, 19, CREAM, HORIZONTAL_ALIGNMENT_CENTER, gw, 5)
-		var keys := [["WASD", "move"], ["SHIFT", "sprint"], ["SPACE", "jump"], ["LMB", "grab"], ["RMB", "throw"], ["Q", "shout"], ["ESC", "menu"]]
+		var keys := [["WASD", "move"], ["SHIFT", "sprint"], ["SPACE", "jump"], ["LMB", "grab"], ["RMB", "throw"], ["E", "truck"], ["H", "honk"], ["Q", "shout"], ["ESC", "menu"]]
 		var total := 0.0
 		for k in keys:
 			total += bold.get_string_size(k[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 14 + 6 + bold.get_string_size(k[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 22
@@ -413,6 +423,126 @@ func _draw() -> void:
 
 	if not world.results.is_empty():
 		_draw_results(sz)
+
+
+## What to do next, with a distance and an arrow that points the way.
+func _objective(me) -> Array:
+	var truck = world.truck
+	if truck == null or not world.anchors.has("dropoff"):
+		return []
+	var drop: Vector3 = world.anchors["dropoff"]
+	var real: Array = []
+	var loaded := 0
+	for it in world.items:
+		if it.junk or it.is_broken():
+			continue
+		real.append(it)
+		if truck.local_cargo_point(it.global_position):
+			loaded += 1
+	if truck.global_position.distance_to(drop) > 35.0:
+		var waiting := false
+		for it in real:
+			if not truck.local_cargo_point(it.global_position) and it.global_position.distance_to(truck.global_position) < 40.0:
+				waiting = true
+		if waiting:
+			return ["Load the truck  %d/%d" % [loaded, real.size()], truck.global_transform * Vector3(0, 1.0, 3.6), UI.YELLOW]
+		if me != null and me.seat == 0:
+			return ["Drive to 9 Higgins St. Gently.", drop, UI.GREEN]
+		if loaded < real.size():
+			return ["Find the rest of the stuff  %d/%d" % [loaded, real.size()], world.anchors["pickup"], UI.YELLOW]
+		return ["Hop in! Next stop: 9 Higgins St", truck.door_position(0), UI.GREEN]
+	return ["Up to Apt 9 · couch on the rug", drop, UI.PURPLE]
+
+
+func _draw_objective(me) -> void:
+	var o := _objective(me)
+	if o.is_empty() or not world.results.is_empty():
+		return
+	var cam := get_viewport().get_camera_3d()
+	var target: Vector3 = o[1]
+	var dist := 0.0
+	var ang := 0.0
+	if cam != null:
+		dist = cam.global_position.distance_to(target)
+		var lp: Vector3 = cam.global_transform.affine_inverse() * target
+		ang = atan2(lp.x, -lp.z)
+	var bold := UI.bold()
+	var title := UI.title()
+	var txt: String = o[0]
+	var dtxt := "%d m" % int(dist)
+	var w := bold.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x + title.get_string_size(dtxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + 92
+	_tilt(Vector2(26, 186), -1.0)
+	_card(Rect2(0, 0, w, 44), o[2], 22, 4, 5)
+	# arrow in a little circle
+	var ac := Vector2(24, 22)
+	draw_circle(ac, 15, INK)
+	var pts := PackedVector2Array([Vector2(0, -10), Vector2(7, 6), Vector2(0, 2), Vector2(-7, 6)])
+	var rot := Transform2D(ang, ac)
+	draw_colored_polygon(rot * pts, CREAM)
+	_t(bold, Vector2(46, 29), txt, 19, INK)
+	_t(title, Vector2(w - 14 - title.get_string_size(dtxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x, 30), dtxt, 20, CREAM, HORIZONTAL_ALIGNMENT_LEFT, -1, 5)
+	_untilt()
+
+
+## Truck prompts (get in / flip it back) and, while driving, a speedometer sticker.
+func _draw_truck(sz: Vector2, c: Vector2, me, now: float) -> void:
+	if me == null or world.truck == null or not world.results.is_empty():
+		return
+	var truck = world.truck
+	var bold := UI.bold()
+	var title := UI.title()
+	var pr: String = me.near_truck_prompt()
+	var labels := {"enter_driver": "drive the truck", "enter_passenger": "ride shotgun", "flip": "flip the truck back"}
+	if labels.has(pr):
+		var txt: String = labels[pr]
+		var w := bold.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + 70
+		var r := Rect2(c.x - w * 0.5, c.y + 190, w, 44)
+		_card(r, UI.TEAL if pr != "flip" else UI.ORANGE, 22, 4, 5)
+		_key(Vector2(r.position.x + 14, r.position.y + 29), "E", 17)
+		_t(bold, Vector2(r.position.x + 46, r.position.y + 29), txt, 20, CREAM, HORIZONTAL_ALIGNMENT_LEFT, -1, 5)
+	if me.seat < 0:
+		return
+	# speedometer
+	var mph := absf(truck.speed) * 2.237
+	var p := Vector2(c.x, sz.y - 70)
+	_tilt(p, 1.2)
+	var r2 := Rect2(-170, -70, 340, 104)
+	_card(r2, CREAM, 20, 4, 6)
+	draw_style_box(UI.card(INK, 16, 0, 0), Rect2(-160, -60, 120, 84))
+	_t(title, Vector2(-160, 2), "%d" % int(mph), 46, UI.YELLOW if mph < 30 else UI.RED, HORIZONTAL_ALIGNMENT_CENTER, 120)
+	_t(bold, Vector2(-160, 18), "MPH", 13, CREAM, HORIZONTAL_ALIGNMENT_CENTER, 120)
+	var loaded := 0
+	var total := 0
+	for it in world.items:
+		if it.junk or it.is_broken():
+			continue
+		total += 1
+		if truck.local_cargo_point(it.global_position):
+			loaded += 1
+	_t(bold, Vector2(-26, -36), "CARGO  %d/%d" % [loaded, total], 18, INK)
+	var lat := absf(truck.angular_velocity.y * truck.speed)
+	var roll := absf(truck.global_basis.x.y)
+	var warn := ""
+	if roll > 0.22:
+		warn = "TIPPING!!"
+	elif lat > 6.0:
+		warn = "EASY ON THE CORNERS!"
+	elif mph > 35:
+		warn = "THE VASE IS SCREAMING"
+	if warn != "" and fmod(now, 0.5) < 0.32:
+		_t(title, Vector2(-26, -6), warn, 18, UI.RED)
+	elif me.seat == 0:
+		_t(bold, Vector2(-26, -6), "WASD drive · SPACE brake", 15, Color(INK, 0.7))
+	else:
+		_t(bold, Vector2(-26, -6), "You're the passenger. Judge them.", 15, Color(INK, 0.7))
+	var kx := -26.0
+	kx += _key(Vector2(kx, 24), "E", 14) + 5
+	_t(bold, Vector2(kx, 24), "get out", 15, INK)
+	kx += 70
+	if me.seat == 0:
+		kx += _key(Vector2(kx, 24), "H", 14) + 5
+		_t(bold, Vector2(kx, 24), "honk", 15, INK)
+	_untilt()
 
 
 func _draw_results(sz: Vector2) -> void:

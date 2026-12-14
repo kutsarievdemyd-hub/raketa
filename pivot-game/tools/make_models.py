@@ -511,22 +511,47 @@ def truck():
                  rot=(math.radians(90), 0, math.radians(90 if sx > 0 else -90)), name="Logo")
         text("1.2 stars on Yelp", (sx * (W / 2 + 0.07), 0, z0 + 1.25), 0.16, INK,
              rot=(math.radians(90), 0, math.radians(90 if sx > 0 else -90)), name="Rating")
-    # cab
-    box((W, 1.8, 1.9), (0, L / 2 + 1.0, 0.45 + 0.95), blue, bevel=0.12, name="Cab")
-    box((W - 0.3, 0.05, 0.8), (0, L / 2 + 1.91, 1.85), glass, bevel=0.02, name="Windshield")
+    # cab: hollow, so the driver sees a real cabin from inside
+    cy0, cy1 = L / 2 + 0.1, L / 2 + 1.9  # cab spans y 2.3 .. 4.1
+    cyc = (cy0 + cy1) / 2
+    glass = mat("Windshield", "#BFE3F5", 0.05, 0.3)
+    glass.blend_method = "BLEND"
+    glass.node_tree.nodes["Principled BSDF"].inputs["Alpha"].default_value = 0.22
+    dash = mat("Dashboard", "#2B2F36", 0.6)
+    seat = mat("SeatFabric", "#8C3B2E", 0.9)
+    box((W, 1.8, 0.1), (0, cyc, 0.5), blue, bevel=0.03, name="CabFloor")
+    box((W, 0.55, 1.0), (0, cy1 - 0.27, 0.95), blue, bevel=0.12, segments=4, name="Hood")
     for sx in (-1, 1):
-        box((0.05, 1.0, 0.7), (sx * (W / 2 + 0.01), L / 2 + 1.1, 1.85), glass, bevel=0.02, name="SideWindow")
-        cyl(0.12, 0.05, (sx * 0.85, L / 2 + 1.93, 0.95), mat("Headlight", "#FFF6D8", 0.1, emit="#FFF2C0"),
+        box((0.07, 1.8, 0.95), (sx * (W / 2 - 0.035), cyc, 0.95), blue, bevel=0.03, name="Door")
+        box((0.03, 1.2, 0.75), (sx * (W / 2 - 0.02), cyc - 0.1, 1.82), glass, bevel=0.01, name="SideWindow")
+        box((0.1, 0.1, 0.95), (sx * (W / 2 - 0.05), cy1 - 0.05, 1.85), blue, bevel=0.03, name="APillar")
+        box((0.1, 0.1, 0.95), (sx * (W / 2 - 0.05), cy0 + 0.05, 1.85), blue, bevel=0.03, name="BPillar")
+        cyl(0.13, 0.05, (sx * 0.8, cy1 + 0.01, 1.0), mat("Headlight", "#FFF6D8", 0.1, emit="#FFF2C0"),
             rot=(math.radians(90), 0, 0), name="Headlight")
-    # wheels
+        box((0.06, 0.25, 0.18), (sx * (W / 2 + 0.08), cy1 - 0.2, 2.0), INK, bevel=0.02, name="Mirror")
+    box((W + 0.04, 1.9, 0.12), (0, cyc, 2.36), blue, bevel=0.06, name="CabRoof")
+    box((W, 0.08, 1.0), (0, cy0 + 0.04, 1.85), blue, bevel=0.02, name="CabBack")
+    box((W - 0.2, 0.03, 0.85), (0, cy1 - 0.02, 1.86), glass, bevel=0.01, name="Windshield")
+    # inside: bench seat, dashboard, steering wheel, a fuzzy die and a coffee cup
+    box((W - 0.25, 0.55, 0.22), (0, cy0 + 0.45, 0.75), seat, bevel=0.06, name="Seat")
+    box((W - 0.25, 0.15, 0.7), (0, cy0 + 0.17, 1.15), seat, bevel=0.06, name="SeatBack")
+    box((W - 0.15, 0.45, 0.2), (0, cy1 - 0.4, 1.4), dash, bevel=0.05, name="Dash")
+    torus(0.19, 0.025, (-0.5, cy1 - 0.75, 1.5), INK, rot=(math.radians(-55), 0, 0), name="SteeringWheel")
+    cyl(0.025, 0.35, (-0.5, cy1 - 0.6, 1.4), INK, rot=(math.radians(-55), 0, 0), name="Column")
+    sphere(0.05, (0.2, cy1 - 0.3, 2.05), PINK if "PINK" in globals() else mat("Fuzzy", "#FF8FC7", 0.95), name="FuzzyDie")
+    cyl(0.04, 0.1, (0.5, cy1 - 0.45, 1.55), mat("Cup", "#F4F1EA", 0.3), name="Cup")
+    box((W, 0.12, 0.3), (0, cy1 + 0.02, 0.6), mat("Grille", "#C9CED6", 0.3, 0.8), bevel=0.04, name="Bumper")
+    # wheels: one object per wheel (tyre + hub) with its origin at the wheel center, so the game can spin them
+    names = {-1.3: "R", 1.1: "M", L / 2 + 1.0: "F"}
     for wy in (-1.3, 1.1, L / 2 + 1.0):
         for sx in (-1, 1):
-            cyl(0.45, 0.32, (sx * (W / 2 - 0.1), wy, 0.45), RUBBER, rot=(0, math.radians(90), 0), name="Wheel")
-            cyl(0.22, 0.34, (sx * (W / 2 - 0.1), wy, 0.45), METAL, rot=(0, math.radians(90), 0), name="Hub")
-    # loading ramp at the back
-    box((1.6, 2.16, 0.06), (0, -L / 2 - 1.0, 0.41), METAL, bevel=0.01, name="Ramp",
-        rot=(math.radians(22), 0, 0))
-    box((W, 0.1, 0.25), (0, -L / 2 - 0.02, 0.6), yellow, bevel=0.02, name="Bumper")
+            t = cyl(0.45, 0.32, (sx * (W / 2 - 0.1), wy, 0.45), RUBBER, rot=(0, math.radians(90), 0))
+            h = cyl(0.22, 0.34, (sx * (W / 2 - 0.1), wy, 0.45), METAL, rot=(0, math.radians(90), 0))
+            bolt = box((0.06, 0.06, 0.36), (sx * (W / 2 - 0.1), wy, 0.6), METAL, bevel=0.0, rot=(0, math.radians(90), 0))
+            w = join([t, h, bolt], "Wheel%s_%s" % (names[wy], "L" if sx < 0 else "R"))
+            bpy.context.scene.cursor.location = (sx * (W / 2 - 0.1), wy, 0.45)
+            bpy.ops.object.origin_set(type="ORIGIN_CURSOR")
+    box((W, 0.1, 0.25), (0, -L / 2 - 0.02, 0.6), yellow, bevel=0.02, name="RearBumper")
     export("truck.glb")
 
 

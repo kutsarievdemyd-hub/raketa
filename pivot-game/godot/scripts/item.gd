@@ -3,6 +3,7 @@
 extends RigidBody3D
 
 const Art = preload("res://scripts/art.gd")
+const Fx = preload("res://scripts/fx.gd")
 
 var world: Node
 var item_id: int = 0
@@ -17,6 +18,12 @@ var spawn: Transform3D
 var biggest_hit: float = 0.0
 var last_holder: int = 0
 var model: Node3D
+var kind: String = ""
+
+# damage you can see (every peer does this itself, from the synced condition)
+var _shown_cond := 100.0
+var _broken_shown := false
+var _colors: Array = []
 
 # client-side interpolation targets
 var net_pos: Vector3
@@ -40,6 +47,7 @@ func setup(w: Node, id: int, nm: String, model_name: String, kg: float, worth: f
 	heavy = kg >= 15.0
 	contact_monitor = true
 	max_contacts_reported = 6
+	collision_mask = 1 | 2 | 8
 	can_sleep = true
 	continuous_cd = true
 	linear_damp = 0.3
@@ -48,8 +56,10 @@ func setup(w: Node, id: int, nm: String, model_name: String, kg: float, worth: f
 	pm.friction = 0.8
 	pm.bounce = 0.05
 	physics_material_override = pm
+	kind = model_name
 	model = Art.model(model_name)
 	add_child(model)
+	_colors = Fx.colors_of(model)
 	add_to_group("items")
 
 
@@ -144,9 +154,75 @@ func _fell() -> void:
 
 
 func _process(delta: float) -> void:
+	_damage_fx()
 	if multiplayer.is_server():
 		return
 	var k := minf(1.0, delta * 18.0)
 	global_position = global_position.lerp(net_pos, k)
 	var q := global_basis.get_rotation_quaternion().slerp(net_rot, k)
 	global_basis = Basis(q)
+
+
+# ---------------------------------------------------------------- visible damage
+
+func _damage_fx() -> void:
+	if condition < _shown_cond - 5.0:
+		var drop := _shown_cond - condition
+		_shown_cond = condition
+		var parent := get_parent()
+		var chip := clampf(minf(half_extents.x, half_extents.z) * 0.25, 0.03, 0.09)
+		Fx.dust(parent, global_position - Vector3(0, half_extents.y * 0.7, 0), clampf(drop / 14.0, 0.6, 2.2))
+		Fx.shards(parent, global_position + Vector3(0, half_extents.y * 0.3, 0), _colors, int(clampf(drop / 5.0, 2.0, 9.0)), chip, 2.2)
+		# dents: it gets a little more crooked with every hit
+		if model != null and not _broken_shown:
+			model.rotation += Vector3(randf_range(-0.03, 0.03), 0, randf_range(-0.03, 0.03)) * clampf(drop / 10.0, 0.5, 2.0)
+	if is_broken() and not _broken_shown:
+		_broken_shown = true
+		_shatter()
+
+
+## The big moment: the thing breaks, and it should look like it.
+func _shatter() -> void:
+	var parent := get_parent()
+	var c := global_position
+	match kind:
+		"vase":
+			model.visible = false
+			Fx.shards(parent, c, _colors, 24, 0.07, 3.8)
+			Fx.dust(parent, c, 1.4, Color(0.95, 0.92, 0.85))
+			# what's left: a sad little pile you still have to deliver
+			for i in 7:
+				var mi := MeshInstance3D.new()
+				var bm := BoxMesh.new()
+				bm.size = Vector3(randf_range(0.06, 0.14), randf_range(0.03, 0.08), randf_range(0.06, 0.14))
+				mi.mesh = bm
+				mi.material_override = Art.flat(_colors[i % _colors.size()], 0.35)
+				mi.position = Vector3(randf_range(-0.12, 0.12), -half_extents.y + 0.03 + randf() * 0.06, randf_range(-0.12, 0.12))
+				mi.rotation = Vector3(randf() * 0.6, randf() * TAU, randf() * 0.6)
+				add_child(mi)
+		"lamp":
+			Fx.shards(parent, c + Vector3(0, 0.8, 0), [Color("#FFF7D6"), Color("#FFFFFF"), Color("#FFE08A")], 14, 0.04, 3.0)
+			Fx.dust(parent, c, 1.0)
+			model.rotation.z += 0.22  # bent pole
+			model.rotation.x += 0.1
+		"box":
+			var stuff: Array = [Color("#C0392B"), Color("#2E86AB"), Color("#F6C85F"), Color("#6F4E37"), Color("#3DDC84")]
+			if item_name.contains("Kitchen"):
+				stuff = [Color("#FFFFFF"), Color("#DCE8F5"), Color("#4D96FF"), Color("#F4F1EA")]
+			elif item_name.contains("???"):
+				stuff = [Color("#FFD23F"), Color("#FF6B9A"), Color("#8E6BFF"), Color("#3DDC84"), Color("#FF7A1A")]
+			Fx.shards(parent, c + Vector3(0, 0.15, 0), stuff, 9, 0.17, 2.6, true)
+			Fx.fluff(parent, c, 10, Color("#F3E3C3"))
+			Fx.dust(parent, c, 1.2, Color(0.8, 0.7, 0.55))
+			model.scale = Vector3(1.12, 0.62, 1.08)  # squashed flat
+			model.position.y -= half_extents.y * 0.35
+		"couch":
+			Fx.fluff(parent, c + Vector3(0, 0.3, 0), 34)
+			Fx.shards(parent, c + Vector3(0, 0.2, 0), _colors, 7, 0.16, 2.5)
+			Fx.dust(parent, c, 2.0)
+			model.scale = Vector3(1.0, 0.86, 1.0)
+			model.rotation.z += 0.06  # it sags now
+		_:
+			Fx.shards(parent, c, _colors, 12, clampf(minf(half_extents.x, half_extents.z) * 0.4, 0.04, 0.12), 3.0)
+			Fx.dust(parent, c, 1.2)
+			model.rotation += Vector3(0.15, 0, -0.1)

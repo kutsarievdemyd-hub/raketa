@@ -41,6 +41,10 @@ var _roll := 0.0
 var _coyote := 0.0
 var _hover_item = null
 var _prev_grab := false
+var _shape: CollisionShape3D
+var seat: int = -1
+var test_interact := false
+var test_drive := Vector3.ZERO  # throttle, steer, handbrake (tests)
 
 # --- automated test input (used only by autotest.gd) ---
 var test_move := Vector2.ZERO
@@ -83,8 +87,12 @@ func setup(w: Node, id: int, nm: String, col: Color, pos: Vector3, face_yaw: flo
 	add_to_group("players")
 	floor_snap_length = 0.35
 	floor_max_angle = deg_to_rad(50)
+	platform_floor_layers = 0  # riding the truck is handled by hand (works the same on clients)
+	collision_layer = 8
+	collision_mask = 1 | 4 | 8
 
 	var cs := CollisionShape3D.new()
+	_shape = cs
 	var cap := CapsuleShape3D.new()
 	cap.radius = 0.36
 	cap.height = 1.55
@@ -154,6 +162,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	seat = world.truck.seat_of(peer_id) if world.truck != null else -1
+	_shape.disabled = seat >= 0
 	_sync_held_exception()
 	if is_local:
 		_local_physics(delta)
@@ -192,6 +202,47 @@ func _local_physics(delta: float) -> void:
 		var d: Vector3 = test_look_at - head.global_position
 		yaw = atan2(-d.x, -d.z)
 		pitch = atan2(d.y, Vector2(d.x, d.z).length())
+
+	var truck = world.truck
+	var interact_pressed: bool = test_interact if world.test_mode else Input.is_action_just_pressed("interact")
+	test_interact = false
+	if interact_pressed and can_act:
+		world.request_interact()
+
+	# sitting in the truck: steer it instead of walking
+	if seat >= 0 and truck != null:
+		yaw += _yaw_of(truck.frame_delta.basis)
+		var st: Transform3D = truck.seat_transform(seat)
+		global_position = st.origin - Vector3(0, EYE, 0)
+		velocity = Vector3.ZERO
+		if grab_item >= 0:
+			release(false)
+		if seat == 0:
+			var th := 0.0
+			var sr := 0.0
+			var hb := false
+			if world.test_mode:
+				th = test_drive.x
+				sr = test_drive.y
+				hb = test_drive.z > 0.5
+			elif can_act:
+				th = Input.get_action_strength("move_forward") - Input.get_action_strength("move_back")
+				sr = Input.get_action_strength("move_right") - Input.get_action_strength("move_left")
+				hb = Input.is_action_pressed("jump")
+			world.send_drive(th, sr, hb)
+		if can_act and Input.is_action_just_pressed("honk"):
+			world.request_honk()
+		if can_act and Input.is_action_just_pressed("shout"):
+			world.request_shout()
+		_hover_item = null
+		world.send_player_state(self)
+		return
+
+	# standing in the back of a moving truck: ride along
+	if truck != null and truck.local_cargo_point(global_position + Vector3(0, 0.3, 0)):
+		global_position = truck.frame_delta * global_position
+		yaw += _yaw_of(truck.frame_delta.basis)
+
 	var input := Vector2.ZERO
 	if can_act and not stunned:
 		input = test_move if world.test_mode else Input.get_vector("move_left", "move_right", "move_forward", "move_back")
@@ -267,10 +318,31 @@ func _local_physics(delta: float) -> void:
 	world.send_player_state(self)
 
 
+static func _yaw_of(b: Basis) -> float:
+	var f := b * Vector3.FORWARD
+	return atan2(-f.x, -f.z)
+
+
+func near_truck_prompt() -> String:
+	var truck = world.truck
+	if truck == null:
+		return ""
+	if seat == 0:
+		return "drive"
+	if seat == 1:
+		return "passenger"
+	if truck.flipped and global_position.distance_to(truck.global_position) < 6.0:
+		return "flip"
+	for i in 2:
+		if truck.seats[i] == 0 and truck.is_upright() and global_position.distance_to(truck.door_position(i)) < 2.6:
+			return "enter_driver" if i == 0 else "enter_passenger"
+	return ""
+
+
 func _raycast() -> Dictionary:
 	var from := camera.global_position
 	var to := from - camera.global_basis.z * REACH
-	var q := PhysicsRayQueryParameters3D.create(from, to)
+	var q := PhysicsRayQueryParameters3D.create(from, to, 1 | 2 | 4)
 	q.exclude = [get_rid()]
 	return get_world_3d().direct_space_state.intersect_ray(q)
 
@@ -344,8 +416,15 @@ func _update_camera(delta: float) -> void:
 	head.position = Vector3(0, EYE - (0.9 if stunned else 0.0) * absf(_roll) / deg_to_rad(70), 0) + bob
 	head.rotation = Vector3.ZERO
 	head.global_basis = Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch) * Basis(Vector3.FORWARD, _roll)
-	camera.position = jitter
 	var want_fov := 78.0 + (8.0 if hspeed > WALK + 0.5 else 0.0)
+	if seat >= 0 and world.truck != null:
+		# in the cab the view tilts with the truck
+		var tb: Basis = world.truck.global_basis.orthonormalized()
+		var tyaw := _yaw_of(tb)
+		head.global_basis = tb * Basis(Vector3.UP, yaw - tyaw) * Basis(Vector3.RIGHT, pitch)
+		want_fov = 78.0 + clampf(absf(world.truck.speed) - 8.0, 0.0, 12.0) * 0.8
+		jitter += Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * clampf(absf(world.truck.speed) / 18.0, 0.0, 1.0) * 0.004
+	camera.position = jitter
 	camera.fov = lerpf(camera.fov, want_fov, minf(1.0, delta * 6.0))
 
 

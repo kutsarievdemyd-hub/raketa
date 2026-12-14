@@ -181,7 +181,34 @@ def concrete():
     save("concrete", albedo, n * 0.3, 0.85, 1.5)
 
 
+def grass():
+    n = fbm(((6, 0.5), (32, 0.3), (128, 0.2)))
+    blades = noise(256)
+    albedo = colorize(n * 0.6 + blades * 0.4, (70, 128, 52), (122, 178, 78))
+    save("grass", albedo, blades * 0.5 + n * 0.2, 0.92, 2.5)
+
+
+def roof():
+    n = fbm()
+    grit = noise(220)
+    albedo = colorize(n * 0.5 + grit * 0.5, (70, 72, 78), (104, 106, 112))
+    save("roof", albedo, grit * 0.4, 0.9, 1.5)
+
+
+def paving():
+    """Sidewalk slabs: square stones with thin seams."""
+    n = fbm()
+    seams = ((xx * 4) % 1 < 0.025) | ((yy * 4) % 1 < 0.025)
+    albedo = colorize(n, (178, 172, 160), (206, 200, 188))
+    albedo = albedo * (1 - seams[..., None] * 0.35)
+    h = n * 0.2 - seams * 0.6
+    save("paving", albedo, h, 0.85, 2.0)
+
+
 if __name__ == "__main__":
+    grass()
+    roof()
+    paving()
     plaster()
     wallpaper()
     wood_floor()

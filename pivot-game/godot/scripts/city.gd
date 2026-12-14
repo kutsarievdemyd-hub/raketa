@@ -1,0 +1,961 @@
+## The open city around 9 Higgins St.: a grid of streets, blocks of shops and flats, two parks,
+## and the suburb on Maple Lane where Mrs. Higgins' old house (the pickup) is.
+## Everything is generated from a fixed seed, so host and clients build the same city.
+## Axes as in level.gd: y up, the Higgins building's front at z = 0, Higgins St. runs along x at z = 9.3.
+extends RefCounted
+
+const Art = preload("res://scripts/art.gd")
+
+const ROAD_X := [-166.0, -102.0, -38.0, 26.0, 90.0]  # centres of the roads that run along z
+const ROAD_Z := [-118.7, -54.7, 9.3, 73.3, 137.3]  # centres of the roads that run along x
+const HW := 6.0  # half a road's width
+const SW := 3.2  # sidewalk width
+const HOLE := Rect2(-12.3, -15.3, 17.6, 15.3)  # the Higgins building has its own floor here
+
+const NAMES_X := ["Bubble Wrap Blvd", "Left Turn Only Rd", "Higgins St", "Maple Ln", "Nope Ave"]  # roads at ROAD_Z
+const NAMES_Z := ["Detour Dr", "Pivot Ave", "Shortcut St", "Couch Ct", "Ramp Rd"]  # roads at ROAD_X
+
+## Mrs. Higgins' old house: front-centre of the house, it faces -z (toward Maple Ln).
+const PICKUP := Vector3(-139.7, 0.0, 91.5)
+const TRUCK_POS := Vector3(-133.5, 0.02, 76.8)
+const TRUCK_YAW := -PI / 2  # nose toward +x (east, toward Higgins St.)
+const DROPOFF := Vector3(-0.5, 0.0, 1.6)
+## Speed bumps on the way (position, runs across a road that goes along x?).
+const BUMPS := [
+	[Vector3(-84.0, 0.0, 73.3), true], [Vector3(-58.0, 0.0, 73.3), true],
+	[Vector3(-38.0, 0.0, 42.0), false], [Vector3(-20.0, 0.0, 9.3), true],
+]
+## The way from the pickup to the drop-off, keeping right (used by the tests' autopilot).
+const ROUTE := [
+	Vector3(-60.0, 0, 75.0), Vector3(-41.0, 0, 73.5), Vector3(-36.3, 0, 64.0), Vector3(-36.3, 0, 20.0),
+	Vector3(-32.0, 0, 12.0), Vector3(-20.0, 0, 11.0), Vector3(-3.0, 0, 11.0),
+]
+
+const SHOPS := [
+	["BREAD PITT", "bakery"], ["WOK THIS WAY", "noodles"], ["CURL UP & DYE", "hair salon"],
+	["THE CODFATHER", "fish & chips"], ["LETTUCE EAT", "salads (sadly)"], ["PIZZA MY HEART", "since 1999"],
+	["TACO 'BOUT IT", "tacos"], ["BEAN THERE", "coffee"], ["SEW WHAT?", "tailor"],
+	["GLASS ACT", "window repair"], ["COUCH POTATO", "furniture"], ["OOPS! INSURANCE", "we cover pianos"],
+	["THAI TANIC", "it's sinking good"], ["SPLIT ENDS", "barber"], ["THE BIG CHEESE", "deli"],
+	["DONUT WORRY", "be happy"], ["PLANET OF THE GRAPES", "fruit"], ["HAIR FORCE ONE", "barber"],
+	["SECOND-HAND VASES", "slightly glued"], ["ALL BOXED UP", "storage"], ["BRAKE-UP AUTO", "it's not you"],
+	["NEW YOU LAUNDRY", "same you, cleaner"], ["PIVOT PHYSIO", "backs fixed"], ["NOT A FRONT", "legit business"],
+]
+const SIGN_COLORS := ["#E63946", "#2A9D8F", "#3D5A80", "#FF7A1A", "#8E6BFF", "#F26CA7", "#2DA44E", "#1B1F3B"]
+const CAR_COLORS := ["#7FC8A9", "#FF8FB1", "#FFD23F", "#4D96FF", "#E63946", "#F4F1EA", "#8E6BFF", "#FF9F45", "#3A3D44"]
+
+
+static func build(root: Node3D) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 90210
+	var c := {
+		"rng": rng,
+		"root": root,
+		"paving": Art.surface("paving", 2.4),
+		"grass": Art.surface("grass", 3.0),
+		"asphalt": Art.surface("asphalt", 6.0),
+		"curb": Art.flat(Color("#C9C4B8"), 0.8),
+		"paint": Art.flat(Color("#F2EEE3"), 0.6),
+		"yellow": Art.flat(Color("#FFC93C"), 0.5),
+		"dark": Art.flat(Color("#2B2F36"), 0.6),
+		"trim": Art.flat(Color("#F4F1EA"), 0.6),
+		"roof": Art.surface("concrete", 2.0, Color(0.62, 0.62, 0.66)),
+		"walls": [
+			Art.surface("plaster", 3.0, Color(0.78, 0.86, 0.95)), Art.surface("plaster", 3.0, Color(0.98, 0.85, 0.7)),
+			Art.surface("plaster", 3.0, Color(0.95, 0.75, 0.78)), Art.surface("plaster", 3.0, Color(0.8, 0.92, 0.78)),
+			Art.surface("plaster", 3.0, Color(1.0, 0.95, 0.8)), Art.surface("brick", 2.0, Color(1, 1, 1)),
+			Art.surface("brick", 2.0, Color(0.85, 0.85, 0.9)), Art.surface("brick", 2.0, Color(1.0, 0.8, 0.7)),
+			Art.surface("plaster", 3.0, Color(0.85, 0.8, 0.95)), Art.surface("concrete", 3.0, Color(0.95, 0.95, 0.95)),
+		],
+		# multimesh batches: name -> Array[Transform3D]
+		"win_frame": [], "win_lit": [], "win_dark": [], "win_sky": [], "win_curtain": [],
+		"dash": [], "zebra": [],
+		"no_props": [
+			Rect2(-150.0, 72.0, 22.0, 11.0),  # the truck and the pickup lawn
+			Rect2(-34.0, -2.0, 54.0, 20.0),  # the Higgins front (level.gd dresses it)
+		],
+		"shop_i": 0,
+		"markers": [],
+	}
+	_ground(c)
+	_roads(c)
+	for i in 4:
+		for j in 4:
+			_block(c, i, j)
+	_outskirts(c)
+	_route_details(c)
+	_pickup(c)
+	_markers(c)
+	_flush(c)
+	return {"markers": c["markers"]}
+
+
+# ------------------------------------------------------------------ helpers
+
+static func _block_rect(i: int, j: int) -> Rect2:
+	var x0: float = ROAD_X[i] + HW
+	var z0: float = ROAD_Z[j] + HW
+	return Rect2(x0, z0, ROAD_X[i + 1] - HW - x0, ROAD_Z[j + 1] - HW - z0)
+
+
+static func _v(p: Vector2, y: float = 0.0) -> Vector3:
+	return Vector3(p.x, y, p.y)
+
+
+static func _yaw_model(d: Vector3) -> float:
+	return atan2(-d.x, -d.z)
+
+
+static func _yaw_face(d: Vector3) -> float:
+	return atan2(d.x, d.z)
+
+
+static func _free_spot(c: Dictionary, p: Vector3) -> bool:
+	for r in c["no_props"]:
+		if (r as Rect2).has_point(Vector2(p.x, p.z)):
+			return false
+	return true
+
+
+## Fades `node`'s meshes out beyond `dist` metres (keeps the far city cheap).
+static func _fade(node: Node, dist: float) -> void:
+	for g in node.find_children("*", "GeometryInstance3D", true, false):
+		g.visibility_range_end = dist
+		g.visibility_range_end_margin = 4.0
+	if node is GeometryInstance3D:
+		node.visibility_range_end = dist
+		node.visibility_range_end_margin = 4.0
+
+
+## Street stuff you can knock over (mass in kg). Each peer simulates these itself: they're
+## just for fun and don't change the score, so they aren't synced.
+const KNOCKABLE := {
+	"trash_can": 9.0, "mailbox_blue": 35.0, "news_box": 20.0, "bench": 30.0, "bicycle": 12.0,
+	"cone": 2.0, "barrier": 10.0, "trash_bags": 6.0, "hydrant": 0.0,
+}
+
+
+static func _prop(c: Dictionary, model_name: String, pos: Vector3, yaw: float, collider: Vector3 = Vector3.ZERO, fade: float = 110.0) -> Node3D:
+	var root: Node3D = c["root"]
+	if collider != Vector3.ZERO and KNOCKABLE.get(model_name, 0.0) > 0.0:
+		return _knockable(c, model_name, pos, yaw, collider, fade)
+	var p := Art.model(model_name)
+	p.position = pos
+	p.rotation.y = yaw
+	root.add_child(p)
+	_fade(p, fade)
+	if collider != Vector3.ZERO:
+		var b := Basis(Vector3.UP, yaw)
+		Art.solid(root, pos + Vector3(0, collider.y * 0.5, 0), collider, null, b, false)
+	return p
+
+
+static func _knockable(c: Dictionary, model_name: String, pos: Vector3, yaw: float, collider: Vector3, fade: float) -> Node3D:
+	var b := RigidBody3D.new()
+	b.name = "Knock_" + model_name
+	b.collision_layer = 16
+	b.collision_mask = 1 | 2 | 4 | 8 | 16
+	b.mass = KNOCKABLE[model_name]
+	b.can_sleep = true
+	b.angular_damp = 0.8
+	var pm := PhysicsMaterial.new()
+	pm.friction = 0.7
+	pm.bounce = 0.15
+	b.physics_material_override = pm
+	b.position = pos + Vector3(0, 0.01, 0)
+	b.rotation.y = yaw
+	Art.shape_box(b, Vector3(0, collider.y * 0.5, 0), collider)
+	b.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
+	b.center_of_mass = Vector3(0, collider.y * 0.4, 0)
+	var m := Art.model(model_name)
+	b.add_child(m)
+	c["root"].add_child(b)
+	b.sleeping = true
+	_fade(m, fade)
+	return m
+
+
+static func _flat(c: Dictionary, rect: Rect2, y: float, m: Material) -> void:
+	var mi := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = rect.size
+	mi.mesh = pm
+	mi.material_override = m
+	mi.position = _v(rect.get_center(), y)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	c["root"].add_child(mi)
+
+
+static func _mm(c: Dictionary, key: String, mesh: Mesh, m: Material, shadows: bool = false) -> void:
+	var xs: Array = c[key]
+	if xs.is_empty():
+		return
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = xs.size()
+	for i in xs.size():
+		mm.set_instance_transform(i, xs[i])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = "MM_" + key
+	mmi.multimesh = mm
+	mmi.material_override = m
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	c["root"].add_child(mmi)
+
+
+static func _quad(size: Vector2) -> QuadMesh:
+	var q := QuadMesh.new()
+	q.size = size
+	return q
+
+
+static func _flush(c: Dictionary) -> void:
+	_mm(c, "win_frame", _quad(Vector2(1.5, 1.8)), Art.flat(Color("#F4F1EA"), 0.5))
+	_mm(c, "win_lit", _quad(Vector2(1.2, 1.5)), Art.glow(Color("#FFD9A0"), 1.3))
+	_mm(c, "win_dark", _quad(Vector2(1.2, 1.5)), Art.flat(Color("#2C3E55"), 0.08, 0.5))
+	_mm(c, "win_sky", _quad(Vector2(1.2, 1.5)), Art.flat(Color("#9CC7EE"), 0.05, 0.6))
+	_mm(c, "win_curtain", _quad(Vector2(1.2, 1.5)), Art.flat(Color("#F6A6C1"), 0.8))
+	var dash := BoxMesh.new()
+	dash.size = Vector3(0.16, 0.01, 3.0)
+	_mm(c, "dash", dash, c["paint"])
+	var zebra := BoxMesh.new()
+	zebra.size = Vector3(0.55, 0.01, 3.4)
+	_mm(c, "zebra", zebra, c["paint"])
+
+
+# ------------------------------------------------------------------ ground and roads
+
+static func _ground(c: Dictionary) -> void:
+	var root: Node3D = c["root"]
+	var x0: float = ROAD_X[0] - 60.0
+	var x1: float = ROAD_X[4] + 60.0
+	var z0: float = ROAD_Z[0] - 60.0
+	var z1: float = ROAD_Z[4] + 60.0
+	var m: Material = c["asphalt"]
+	# asphalt everywhere, except under the Higgins building (it has its own floor)
+	Art.block(root, Vector3(x0, -1, z0), Vector3(x1, 0, HOLE.position.y), m)
+	Art.block(root, Vector3(x0, -1, HOLE.end.y), Vector3(x1, 0, z1), m)
+	Art.block(root, Vector3(x0, -1, HOLE.position.y), Vector3(HOLE.position.x, 0, HOLE.end.y), m)
+	Art.block(root, Vector3(HOLE.end.x, -1, HOLE.position.y), Vector3(x1, 0, HOLE.end.y), m)
+	# the world ends at the outer roads (the skyline buildings are solid; these catch the gaps)
+	var ex0: float = ROAD_X[0] - HW - SW
+	var ex1: float = ROAD_X[4] + HW + SW
+	var ez0: float = ROAD_Z[0] - HW - SW
+	var ez1: float = ROAD_Z[4] + HW + SW
+	for spec in [[Vector3(ex0 - 1, 0, ez0), Vector3(ex0, 30, ez1)], [Vector3(ex1, 0, ez0), Vector3(ex1 + 1, 30, ez1)],
+			[Vector3(ex0, 0, ez0 - 1), Vector3(ex1, 30, ez0)], [Vector3(ex0, 0, ez1), Vector3(ex1, 30, ez1 + 1)]]:
+		Art.solid(root, (spec[0] + spec[1]) * 0.5, spec[1] - spec[0], null, Basis(), false)
+	# the outer sidewalks
+	_flat(c, Rect2(ex0, ez0, ex1 - ex0, SW), 0.012, c["paving"])
+	_flat(c, Rect2(ex0, ez1 - SW, ex1 - ex0, SW), 0.012, c["paving"])
+	_flat(c, Rect2(ex0, ez0 + SW, SW, ez1 - ez0 - 2 * SW), 0.012, c["paving"])
+	_flat(c, Rect2(ex1 - SW, ez0 + SW, SW, ez1 - ez0 - 2 * SW), 0.012, c["paving"])
+
+
+static func _roads(c: Dictionary) -> void:
+	var dash: Array = c["dash"]
+	var zebra: Array = c["zebra"]
+	var along_x := Basis(Vector3.UP, PI / 2)
+	# centre dashes between intersections
+	for zr in ROAD_Z:
+		for a in 4:
+			var x: float = ROAD_X[a] + HW + 5.0
+			while x < ROAD_X[a + 1] - HW - 5.0:
+				dash.append(Transform3D(along_x, Vector3(x, 0.006, zr)))
+				x += 6.0
+	for xr in ROAD_X:
+		for b in 4:
+			var z: float = ROAD_Z[b] + HW + 5.0
+			while z < ROAD_Z[b + 1] - HW - 5.0:
+				dash.append(Transform3D(Basis(), Vector3(xr, 0.006, z)))
+				z += 6.0
+	# zebra crossings on every arm of every intersection
+	for xr in ROAD_X:
+		for zr in ROAD_Z:
+			for s in [-1.0, 1.0]:
+				var k := -5.0
+				while k <= 5.01:
+					# across the road that runs along x (stripes long along x)
+					zebra.append(Transform3D(along_x, Vector3(xr + s * (HW + 2.2), 0.006, zr + k)))
+					# across the road that runs along z
+					zebra.append(Transform3D(Basis(), Vector3(xr + k, 0.006, zr + s * (HW + 2.2))))
+					k += 1.1
+	# traffic lights and street-name signs at the intersections
+	for a in 5:
+		for b in 5:
+			var p := Vector3(ROAD_X[a], 0, ROAD_Z[b])
+			var q := HW + 0.7
+			if a < 4 and b > 0:
+				_prop(c, "traffic_light", p + Vector3(q, 0, -q), _yaw_model(Vector3(0, 0, 1)), Vector3(0.25, 4.2, 0.25))
+			if a > 0 and b < 4:
+				_prop(c, "traffic_light", p + Vector3(-q, 0, q), _yaw_model(Vector3(0, 0, -1)), Vector3(0.25, 4.2, 0.25))
+			if a < 4 and b < 4:
+				_street_sign(c, p + Vector3(q, 0, q), NAMES_X[b], NAMES_Z[a])
+
+
+static func _street_sign(c: Dictionary, p: Vector3, name_x: String, name_z: String) -> void:
+	var root: Node3D = c["root"]
+	Art.solid(root, p + Vector3(0, 1.5, 0), Vector3(0.09, 3.0, 0.09), c["dark"])
+	var green := Art.flat(Color("#1F7A4D"), 0.5)
+	# the board along x names the road along x, and vice versa
+	Art.mesh_box(root, p + Vector3(0, 2.95, 0), Vector3(2.4, 0.34, 0.05), green)
+	Art.mesh_box(root, p + Vector3(0, 2.55, 0), Vector3(0.05, 0.34, 2.4), green)
+	for s in [-1.0, 1.0]:
+		var l := Art.label(root, p + Vector3(0, 2.95, s * 0.035), name_x.to_upper(), 40, Color.WHITE, false)
+		l.rotation.y = 0.0 if s > 0 else PI
+		l.outline_size = 0
+		var l2 := Art.label(root, p + Vector3(s * 0.035, 2.55, 0), name_z.to_upper(), 40, Color.WHITE, false)
+		l2.rotation.y = PI / 2 if s > 0 else -PI / 2
+		l2.outline_size = 0
+		_fade(l, 70.0)
+		_fade(l2, 70.0)
+
+
+# ------------------------------------------------------------------ blocks
+
+static func _block(c: Dictionary, i: int, j: int) -> void:
+	var r := _block_rect(i, j)
+	var kind := "city"
+	if i == 2 and j == 1:
+		kind = "higgins"
+	elif j == 3 and i != 2:
+		kind = "suburb"
+	elif (i == 2 and j == 3) or (i == 0 and j == 0):
+		kind = "park"
+	# sidewalk ring + curb, the inside is paving or grass
+	_sidewalks(c, r, kind)
+	match kind:
+		"city":
+			_city_block(c, r, false)
+		"higgins":
+			_city_block(c, r, true)
+		"suburb":
+			_suburb(c, r, i == 0)
+		"park":
+			_park(c, r, i == 2)
+	_street_furniture(c, r, kind)
+
+
+static func _sidewalks(c: Dictionary, r: Rect2, kind: String) -> void:
+	var root: Node3D = c["root"]
+	var inner := r.grow(-SW)
+	if kind == "higgins":
+		# paving all around the Higgins building's own floor
+		_flat(c, Rect2(r.position.x, r.position.y, r.size.x, HOLE.position.y - r.position.y), 0.012, c["paving"])
+		_flat(c, Rect2(r.position.x, HOLE.position.y, HOLE.position.x - r.position.x, HOLE.size.y), 0.012, c["paving"])
+		_flat(c, Rect2(HOLE.end.x, HOLE.position.y, r.end.x - HOLE.end.x, HOLE.size.y), 0.012, c["paving"])
+		_flat(c, Rect2(r.position.x, HOLE.end.y, r.size.x, r.end.y - HOLE.end.y), 0.012, c["paving"])
+	elif kind == "city":
+		_flat(c, r, 0.012, c["paving"])
+	else:
+		_flat(c, Rect2(r.position.x, r.position.y, r.size.x, SW), 0.012, c["paving"])
+		_flat(c, Rect2(r.position.x, r.end.y - SW, r.size.x, SW), 0.012, c["paving"])
+		_flat(c, Rect2(r.position.x, r.position.y + SW, SW, r.size.y - 2 * SW), 0.012, c["paving"])
+		_flat(c, Rect2(r.end.x - SW, r.position.y + SW, SW, r.size.y - 2 * SW), 0.012, c["paving"])
+		_flat(c, inner, 0.014, c["grass"])
+	# curbs (visual; the step is only a few centimetres so nothing snags on it)
+	var cy := 0.05
+	Art.mesh_box(root, Vector3(r.get_center().x, cy, r.position.y), Vector3(r.size.x, 0.1, 0.22), c["curb"])
+	Art.mesh_box(root, Vector3(r.get_center().x, cy, r.end.y), Vector3(r.size.x, 0.1, 0.22), c["curb"])
+	Art.mesh_box(root, Vector3(r.position.x, cy, r.get_center().y), Vector3(0.22, 0.1, r.size.y), c["curb"])
+	Art.mesh_box(root, Vector3(r.end.x, cy, r.get_center().y), Vector3(0.22, 0.1, r.size.y), c["curb"])
+
+
+## Shops and flats around the edge of a block. For the Higgins block, the south side is level.gd's.
+static func _city_block(c: Dictionary, r: Rect2, higgins: bool) -> void:
+	var rng: RandomNumberGenerator = c["rng"]
+	var inner := r.grow(-SW)
+	var d := rng.randf_range(11.0, 14.0)
+	# north row (faces -z) and south row (faces +z) run the full width
+	_row(c, Vector2(inner.position.x, inner.position.y), Vector2(1, 0), inner.size.x, d, Vector3(0, 0, -1), true)
+	if not higgins:
+		_row(c, Vector2(inner.position.x, inner.end.y - d), Vector2(1, 0), inner.size.x, d, Vector3(0, 0, 1), true)
+	# west and east rows fill in between
+	var z_end := inner.end.y - d
+	if higgins:
+		z_end = HOLE.position.y + 1.3  # stop behind the neighbours that level.gd builds
+	_row(c, Vector2(inner.position.x, inner.position.y + d), Vector2(0, 1), z_end - inner.position.y - d, d, Vector3(-1, 0, 0), false)
+	_row(c, Vector2(inner.end.x - d, inner.position.y + d), Vector2(0, 1), z_end - inner.position.y - d, d, Vector3(1, 0, 0), false)
+	# courtyard: grass, a tree or two, washing lines nobody can see
+	var court := Rect2(inner.position.x + d, inner.position.y + d, inner.size.x - 2 * d, (z_end - inner.position.y) - 2 * d if not higgins else z_end - inner.position.y - d - 0.5)
+	if court.size.x > 4.0 and court.size.y > 4.0:
+		_flat(c, court, 0.02, c["grass"])
+		for k in 2:
+			var p := _v(court.position + court.size * Vector2(rng.randf_range(0.25, 0.75), rng.randf_range(0.25, 0.75)))
+			_prop(c, "tree", p, rng.randf() * TAU, Vector3(1.1, 0.3, 1.1), 90.0)
+
+
+## A row of buildings starting at `start` (min corner in x/z) going along `dir` for `length`,
+## `depth` deep, the street facade facing `n`.
+static func _row(c: Dictionary, start: Vector2, dir: Vector2, length: float, depth: float, n: Vector3, ends_open: bool) -> void:
+	var rng: RandomNumberGenerator = c["rng"]
+	var s := 0.0
+	var first := true
+	while s < length - 0.5:
+		var w := rng.randf_range(9.0, 16.0)
+		if length - s - w < 7.0:
+			w = length - s
+		var lo := start + dir * s
+		var size := Vector2(w, depth) if dir.x != 0 else Vector2(depth, w)
+		var last := s + w >= length - 0.5
+		var sides: Array = []
+		if ends_open and first:
+			sides.append(Vector3(-1, 0, 0))
+		if ends_open and last:
+			sides.append(Vector3(1, 0, 0))
+		_building(c, Rect2(lo, size), n, sides)
+		s += w
+		first = false
+
+
+static func _building(c: Dictionary, rect: Rect2, n: Vector3, sides: Array) -> void:
+	var root: Node3D = c["root"]
+	var rng: RandomNumberGenerator = c["rng"]
+	var h: float = [7.5, 10.5, 10.5, 13.5, 13.5, 16.5, 19.5, 22.5][rng.randi() % 8]
+	var walls: Array = c["walls"]
+	var wall: Material = walls[rng.randi() % walls.size()]
+	Art.block(root, _v(rect.position), _v(rect.end, h), wall)
+	# cornice + a roof slab
+	var ctr := rect.get_center()
+	_roof(c, rect, h)
+	Art.mesh_box(root, _v(ctr, 3.25), Vector3(rect.size.x + 0.16, 0.22, rect.size.y + 0.16), c["trim"])
+	# the street facade
+	var f := _facade_base(rect, n)
+	var t := Vector3(-n.z, 0, n.x)
+	var width := absf(Vector3(rect.size.x, 0, rect.size.y).dot(t))
+	if rng.randf() < 0.62:
+		_shop(c, f, t, n, width)
+	else:
+		_entrance(c, f, t, n, width)
+	_windows(c, f, t, n, width, h, 4.6)
+	for sn in sides:
+		var sf := _facade_base(rect, sn)
+		var st := Vector3(-sn.z, 0, sn.x)
+		var sw := absf(Vector3(rect.size.x, 0, rect.size.y).dot(st))
+		_windows(c, sf, st, sn, sw, h, 1.6)
+	# roof clutter
+	if rng.randf() < 0.35:
+		_prop(c, "water_tank", _v(ctr + Vector2(rng.randf_range(-2, 2), rng.randf_range(-2, 2)), h + 0.3), rng.randf() * TAU, Vector3.ZERO, 160.0)
+	for k in rng.randi_range(0, 3):
+		_prop(c, "ac_unit", _v(ctr + Vector2(rng.randf_range(-3, 3), rng.randf_range(-3, 3)), h + 0.3), rng.randi_range(0, 3) * PI / 2, Vector3.ZERO, 90.0)
+
+
+## A cream cornice around the top and a grey gravel roof inside it.
+static func _roof(c: Dictionary, rect: Rect2, h: float) -> void:
+	var root: Node3D = c["root"]
+	var ctr := rect.get_center()
+	var sx := rect.size.x + 0.5
+	var sz := rect.size.y + 0.5
+	for s in [-1.0, 1.0]:
+		Art.mesh_box(root, _v(ctr + Vector2(0, s * (sz * 0.5 - 0.25)), h + 0.25), Vector3(sx, 0.5, 0.5), c["trim"])
+		Art.mesh_box(root, _v(ctr + Vector2(s * (sx * 0.5 - 0.25), 0), h + 0.25), Vector3(0.5, 0.5, sz - 1.0), c["trim"])
+	_flat(c, Rect2(rect.position + Vector2(0.2, 0.2), rect.size - Vector2(0.4, 0.4)), h + 0.02, c["roof"])
+
+
+static func _facade_base(rect: Rect2, n: Vector3) -> Vector3:
+	var ctr := rect.get_center()
+	if n.z < -0.5:
+		return Vector3(ctr.x, 0, rect.position.y)
+	if n.z > 0.5:
+		return Vector3(ctr.x, 0, rect.end.y)
+	if n.x < -0.5:
+		return Vector3(rect.position.x, 0, ctr.y)
+	return Vector3(rect.end.x, 0, ctr.y)
+
+
+static func _windows(c: Dictionary, base: Vector3, t: Vector3, n: Vector3, width: float, h: float, y0: float) -> void:
+	var rng: RandomNumberGenerator = c["rng"]
+	var cols := int((width - 1.4) / 2.6)
+	if cols < 1:
+		return
+	var span := (cols - 1) * 2.6
+	var b := Basis(Vector3.UP, _yaw_face(n))
+	var y := y0
+	while y + 1.2 < h - 0.4:
+		for k in cols:
+			var p := base + t * (-span * 0.5 + k * 2.6) + Vector3(0, y, 0)
+			c["win_frame"].append(Transform3D(b, p + n * 0.02))
+			var roll := rng.randf()
+			var key := "win_dark"
+			if roll < 0.3:
+				key = "win_lit"
+			elif roll < 0.6:
+				key = "win_sky"
+			elif roll < 0.7:
+				key = "win_curtain"
+			c[key].append(Transform3D(b, p + n * 0.035))
+		y += 3.0
+
+
+static func _shop(c: Dictionary, base: Vector3, t: Vector3, n: Vector3, width: float) -> void:
+	var root: Node3D = c["root"]
+	var rng: RandomNumberGenerator = c["rng"]
+	var spec: Array = SHOPS[c["shop_i"] % SHOPS.size()]
+	c["shop_i"] += 1
+	var b := Basis(Vector3.UP, _yaw_face(n))
+	var ww := minf(width - 2.4, 8.0)
+	# shop window, glowing a bit, with a dark door next to it
+	Art.mesh_box(root, base + Vector3(0, 1.45, 0) + n * 0.03 - t * 0.6, Vector3(ww - 1.0, 2.2, 0.06), c["dark"], b)
+	Art.mesh_box(root, base + Vector3(0, 1.45, 0) + n * 0.07 - t * 0.6, Vector3(ww - 1.3, 1.95, 0.04), Art.glow(Color("#FFE7BF"), 0.55), b)
+	# a mullion and a sale sticker
+	Art.mesh_box(root, base + Vector3(0, 1.45, 0) + n * 0.1 - t * 0.6, Vector3(0.08, 1.95, 0.04), c["dark"], b)
+	Art.mesh_box(root, base + Vector3(0, 1.15, 0) + n * 0.05 + t * (ww * 0.5 - 0.2), Vector3(1.1, 2.3, 0.08), Art.flat(Color("#3B2A1E"), 0.6), b)
+	# striped awning
+	var aw := _prop(c, "shop_awning", base + Vector3(0, 3.0, 0) + n * 0.02, _yaw_model(n), Vector3.ZERO, 90.0)
+	aw.scale = Vector3(ww / 3.0, 1, 1)
+	var col: Color = Color(SIGN_COLORS[rng.randi() % SIGN_COLORS.size()])
+	for mi in aw.find_children("*", "MeshInstance3D", true, false):
+		for s in mi.mesh.get_surface_count():
+			var sm: Material = mi.mesh.surface_get_material(s)
+			if sm != null and sm.resource_name == "AwnA":
+				var copy: StandardMaterial3D = sm.duplicate()
+				copy.albedo_color = col
+				mi.set_surface_override_material(s, copy)
+	# the sign
+	var sw := minf(width - 1.0, maxf(4.0, spec[0].length() * 0.34 + 1.0))
+	Art.mesh_box(root, base + Vector3(0, 3.95, 0) + n * 0.08, Vector3(sw, 0.9, 0.14), Art.flat(col, 0.5), b)
+	var l := Art.label(root, base + Vector3(0, 4.05, 0) + n * 0.16, spec[0], 72, Color("#FFF6E5"), false)
+	l.rotation.y = _yaw_face(n)
+	l.outline_size = 10
+	var l2 := Art.label(root, base + Vector3(0, 3.7, 0) + n * 0.16, spec[1], 30, Color("#FFF6E5"), false)
+	l2.rotation.y = _yaw_face(n)
+	l2.outline_size = 6
+	_fade(l, 120.0)
+	_fade(l2, 60.0)
+
+
+static func _entrance(c: Dictionary, base: Vector3, t: Vector3, n: Vector3, width: float) -> void:
+	var root: Node3D = c["root"]
+	var rng: RandomNumberGenerator = c["rng"]
+	var b := Basis(Vector3.UP, _yaw_face(n))
+	Art.mesh_box(root, base + Vector3(0, 1.2, 0) + n * 0.05, Vector3(1.5, 2.4, 0.1), Art.flat(Color(SIGN_COLORS[rng.randi() % SIGN_COLORS.size()]), 0.5), b)
+	Art.mesh_box(root, base + Vector3(0, 2.55, 0) + n * 0.25, Vector3(2.2, 0.12, 0.6), c["trim"], b)
+	var num := Art.label(root, base + Vector3(0, 2.75, 0) + n * 0.06, str(rng.randi_range(2, 99)), 48, Color("#1B1F3B"), false)
+	num.rotation.y = _yaw_face(n)
+	num.outline_size = 0
+	_fade(num, 50.0)
+	_windows(c, base, t, n, width, 2.9, 1.6)
+
+
+# ------------------------------------------------------------------ suburb + parks
+
+static func _suburb(c: Dictionary, r: Rect2, has_pickup: bool) -> void:
+	var rng: RandomNumberGenerator = c["rng"]
+	var inner := r.grow(-SW)
+	var lots := 4
+	var lw := inner.size.x / lots
+	var models := ["house_a", "house_b", "house_c"]
+	for side in 2:
+		var n := Vector3(0, 0, -1) if side == 0 else Vector3(0, 0, 1)
+		var edge := inner.position.y if side == 0 else inner.end.y
+		var into := 1.0 if side == 0 else -1.0
+		for k in lots:
+			var x := inner.position.x + lw * (k + 0.5)
+			var front := Vector3(x, 0, edge + into * 9.0)
+			var pickup := has_pickup and side == 0 and k == 1
+			var model: String = "house_old" if pickup else models[rng.randi() % models.size()]
+			var house := _prop(c, model, front, _yaw_model(n), Vector3.ZERO, 220.0)
+			Art.solid(c["root"], front + Vector3(0, 2.6, into * 3.5), Vector3(8.0, 5.2, 7.0), null, Basis(), false)
+			if pickup:
+				continue
+			house.rotation.y += rng.randf_range(-0.02, 0.02)
+			# walkway, fence with a gap, mailbox, a tree
+			_flat(c, Rect2(x - 0.7, minf(edge, edge + into * 7.2), 1.4, 7.2), 0.02, c["paving"])
+			for fx in [-3.6, 3.6]:
+				_prop(c, "picket_fence", Vector3(x + fx, 0, edge + into * 0.45), 0.0, Vector3(4.0, 0.95, 0.12), 90.0)
+			_prop(c, "mailbox_blue", Vector3(x + 2.2, 0, edge + into * 1.2), _yaw_model(n), Vector3(0.5, 1.2, 0.5), 60.0)
+			var tp := Vector3(x + (3.8 if rng.randf() < 0.5 else -3.8), 0, edge + into * 4.5)
+			_prop(c, "tree", tp, rng.randf() * TAU, Vector3(1.1, 0.3, 1.1), 120.0)
+			Art.solid(c["root"], tp + Vector3(0, 1.4, 0), Vector3(0.3, 2.8, 0.3), null, Basis(), false)
+			if rng.randf() < 0.45:
+				var car := _prop(c, "car", Vector3(x - 4.4, 0, edge + into * 6.5), _yaw_model(-n) + rng.randf_range(-0.05, 0.05), Vector3(1.7, 1.55, 3.6), 120.0)
+				Art.recolor(car, "CarPaint", Color(CAR_COLORS[rng.randi() % CAR_COLORS.size()]))
+	# back gardens: a line of trees between the rows
+	for k in 6:
+		var p := Vector3(inner.position.x + 4.0 + k * (inner.size.x - 8.0) / 5.0, 0, inner.get_center().y + rng.randf_range(-2.0, 2.0))
+		_prop(c, "tree", p, rng.randf() * TAU, Vector3(1.1, 0.3, 1.1), 120.0)
+
+
+static func _park(c: Dictionary, r: Rect2, big: bool) -> void:
+	var root: Node3D = c["root"]
+	var rng: RandomNumberGenerator = c["rng"]
+	var inner := r.grow(-SW)
+	var ctr := inner.get_center()
+	# paths: a cross through the middle
+	_flat(c, Rect2(inner.position.x, ctr.y - 1.6, inner.size.x, 3.2), 0.022, c["paving"])
+	_flat(c, Rect2(ctr.x - 1.6, inner.position.y, 3.2, inner.size.y), 0.022, c["paving"])
+	if big:
+		_prop(c, "fountain", _v(ctr), 0.0, Vector3.ZERO, 200.0)
+		var fb := StaticBody3D.new()
+		var cs := CollisionShape3D.new()
+		var cyl := CylinderShape3D.new()
+		cyl.radius = 3.0
+		cyl.height = 1.2
+		cs.shape = cyl
+		fb.position = _v(ctr, 0.6)
+		fb.add_child(cs)
+		root.add_child(fb)
+		var sign := Art.label(root, _v(ctr + Vector2(0, -6.0), 2.2), "PIVOT PARK\nno couches on the grass", 40, Color("#FFF6E5"))
+		_fade(sign, 60.0)
+		_statue(c, _v(ctr + Vector2(13.0, -13.0)))
+		for k in 3:
+			_flock(c, _v(ctr + Vector2(rng.randf_range(-6, 6), rng.randf_range(4.0, 7.0))))
+	else:
+		# a duck pond (no ducks, they moved too)
+		var pond := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 7.0
+		cm.bottom_radius = 7.0
+		cm.height = 0.02
+		pond.mesh = cm
+		pond.scale = Vector3(1.0, 1.0, 0.6)
+		pond.material_override = Art.flat(Color("#5AB3E6"), 0.05, 0.1)
+		pond.position = _v(ctr + Vector2(10, 10), 0.03)
+		root.add_child(pond)
+		_flock(c, _v(ctr + Vector2(-8, -8)))
+	# trees around the edge, benches along the paths
+	var ring := inner.grow(-3.0)
+	for k in 7:
+		for side in 4:
+			var tt := (k + 0.5) / 7.0
+			var p: Vector2
+			match side:
+				0: p = Vector2(ring.position.x + ring.size.x * tt, ring.position.y)
+				1: p = Vector2(ring.position.x + ring.size.x * tt, ring.end.y)
+				2: p = Vector2(ring.position.x, ring.position.y + ring.size.y * tt)
+				_: p = Vector2(ring.end.x, ring.position.y + ring.size.y * tt)
+			if absf(p.x - ctr.x) < 3.0 or absf(p.y - ctr.y) < 3.0:
+				continue
+			_prop(c, "tree", _v(p), rng.randf() * TAU, Vector3(1.1, 0.3, 1.1), 140.0)
+			Art.solid(root, _v(p, 1.4), Vector3(0.3, 2.8, 0.3), null, Basis(), false)
+	for s in [-1.0, 1.0]:
+		_prop(c, "bench", _v(ctr + Vector2(s * 9.0, -2.4)), 0.0, Vector3(1.7, 0.48, 0.55), 70.0)
+		_prop(c, "bench", _v(ctr + Vector2(-2.4, s * 9.0)), PI / 2, Vector3(1.7, 0.48, 0.55), 70.0)
+		_prop(c, "trash_can", _v(ctr + Vector2(s * 11.0, -2.4)), 0.0, Vector3(0.6, 0.96, 0.6), 60.0)
+
+
+## "The Unknown Mover": a bronze mover forever carrying a bronze box.
+static func _statue(c: Dictionary, p: Vector3) -> void:
+	var root: Node3D = c["root"]
+	var stone := Art.flat(Color("#C9C2B2"), 0.8)
+	var bronze := Art.flat(Color("#9C7A3C"), 0.35, 0.8)
+	Art.solid(root, p + Vector3(0, 0.75, 0), Vector3(2.2, 1.5, 2.2), stone)
+	var m := Art.model("mover")
+	m.position = p + Vector3(0, 1.5, 0)
+	m.scale = Vector3.ONE * 1.25
+	m.rotation.y = PI * 0.75
+	root.add_child(m)
+	for mi in m.find_children("*", "MeshInstance3D", true, false):
+		mi.material_override = bronze
+	Art.mesh_box(root, p + Vector3(0, 3.0, 0) + Basis(Vector3.UP, PI * 0.75) * Vector3(0, 0, -0.55), Vector3(0.7, 0.5, 0.5), bronze, Basis(Vector3.UP, PI * 0.75 + 0.2))
+	var plaque := Art.label(root, p + Vector3(0, 0.85, 1.13), "THE UNKNOWN MOVER\nHe pivoted.\n1987 - 1987", 22, Color("#3A2A10"), false)
+	plaque.outline_size = 0
+	Art.mesh_box(root, p + Vector3(0, 0.85, 1.11), Vector3(1.3, 0.45, 0.02), Art.flat(Color("#D9B15C"), 0.3, 0.8))
+
+
+# ------------------------------------------------------------------ street furniture
+
+static func _street_furniture(c: Dictionary, r: Rect2, kind: String) -> void:
+	var rng: RandomNumberGenerator = c["rng"]
+	var root: Node3D = c["root"]
+	for side in 4:
+		var n: Vector3
+		var a: Vector3
+		var t: Vector3
+		var length: float
+		match side:
+			0:
+				n = Vector3(0, 0, -1); a = Vector3(r.position.x, 0, r.position.y); t = Vector3(1, 0, 0); length = r.size.x
+			1:
+				n = Vector3(0, 0, 1); a = Vector3(r.position.x, 0, r.end.y); t = Vector3(1, 0, 0); length = r.size.x
+			2:
+				n = Vector3(-1, 0, 0); a = Vector3(r.position.x, 0, r.position.y); t = Vector3(0, 0, 1); length = r.size.y
+			_:
+				n = Vector3(1, 0, 0); a = Vector3(r.end.x, 0, r.position.y); t = Vector3(0, 0, 1); length = r.size.y
+		var curb := a - n * 0.75  # furniture zone, just inside the curb
+		# lamps every 17 m, trees in between
+		var s := 6.0
+		var lamp := true
+		while s < length - 5.0:
+			var p := curb + t * s
+			if _free_spot(c, p):
+				if lamp:
+					_prop(c, "street_lamp", p, _yaw_model(n), Vector3(0.22, 4.6, 0.22), 160.0)
+				elif kind != "park" and rng.randf() < 0.8:
+					_prop(c, "tree", p - n * 0.2, rng.randf() * TAU, Vector3(1.1, 0.3, 1.1), 130.0)
+					Art.solid(root, p - n * 0.2 + Vector3(0, 1.4, 0), Vector3(0.3, 2.8, 0.3), null, Basis(), false)
+			lamp = not lamp
+			s += 8.5
+		# small stuff
+		s = 4.0
+		while s < length - 4.0:
+			var p := curb + t * (s + 4.25)
+			s += rng.randf_range(5.0, 11.0)
+			if not _free_spot(c, p) or rng.randf() < 0.35:
+				continue
+			var roll := rng.randi() % 9
+			var face := _yaw_model(n)
+			match roll:
+				0: _prop(c, "hydrant", p, face, Vector3(0.32, 0.76, 0.32), 60.0)
+				1: _prop(c, "mailbox_blue", p, face, Vector3(0.5, 1.2, 0.5), 60.0)
+				2: _prop(c, "trash_can", p, face, Vector3(0.6, 0.96, 0.6), 60.0)
+				3: _prop(c, "news_box", p, face + PI, Vector3(0.55, 1.0, 0.45), 60.0)
+				4: _prop(c, "bicycle", p - n * 0.3, _yaw_model(t), Vector3(0.2, 1.0, 1.4), 50.0)
+				5: _prop(c, "bench", p - n * 0.9, _yaw_model(n), Vector3(1.7, 0.48, 0.55), 70.0)
+				6: _flock(c, p - n * 1.2)
+				7:
+					if kind == "city":
+						_prop(c, "bus_stop", p - n * 1.1, _yaw_model(n), Vector3(3.2, 2.6, 0.2), 120.0)
+						s += 4.0
+				_: _prop(c, "trash_bags", p - n * 1.5, rng.randf() * TAU, Vector3(0.9, 0.5, 0.8), 50.0)
+		# parked cars along the curb (on the road)
+		if kind != "higgins" or side != 1:
+			var cs := 9.0
+			while cs < length - 9.0:
+				var cp := a + n * 1.35 + t * cs
+				cs += rng.randf_range(7.0, 22.0)
+				if not _free_spot(c, cp) or rng.randf() < 0.45:
+					continue
+				var car := _prop(c, "car", cp, _yaw_model(t if rng.randf() < 0.5 else -t) + rng.randf_range(-0.04, 0.04), Vector3(1.7, 1.55, 3.6), 150.0)
+				Art.recolor(car, "CarPaint", Color(CAR_COLORS[rng.randi() % CAR_COLORS.size()]))
+		# a dumpster in the alley-ish spots of city blocks
+		if kind == "city" and rng.randf() < 0.3:
+			var dp := a - n * 1.6 + t * (length - 3.0)
+			if _free_spot(c, dp):
+				_prop(c, "dumpster", dp, _yaw_model(n), Vector3(2.0, 1.4, 1.2), 80.0)
+
+
+# ------------------------------------------------------------------ outskirts, route, pickup
+
+static func _outskirts(c: Dictionary) -> void:
+	var ex0: float = ROAD_X[0] - HW - SW
+	var ex1: float = ROAD_X[4] + HW + SW
+	var ez0: float = ROAD_Z[0] - HW - SW
+	var ez1: float = ROAD_Z[4] + HW + SW
+	var d := 16.0
+	# a ring of buildings facing in, so the city looks like it keeps going
+	_skyline_row(c, Vector2(ex0 - d, ez0 - d), Vector2(1, 0), ex1 - ex0 + 2 * d, d, Vector3(0, 0, 1))
+	_skyline_row(c, Vector2(ex0 - d, ez1), Vector2(1, 0), ex1 - ex0 + 2 * d, d, Vector3(0, 0, -1))
+	_skyline_row(c, Vector2(ex0 - d, ez0), Vector2(0, 1), ez1 - ez0, d, Vector3(1, 0, 0))
+	_skyline_row(c, Vector2(ex1, ez0), Vector2(0, 1), ez1 - ez0, d, Vector3(-1, 0, 0))
+	# hills on the horizon
+	var root: Node3D = c["root"]
+	var rng: RandomNumberGenerator = c["rng"]
+	var hill := Art.flat(Color("#6FA86A"), 0.95)
+	for k in 14:
+		var ang := k / 14.0 * TAU + rng.randf_range(-0.1, 0.1)
+		var dist := rng.randf_range(330.0, 420.0)
+		var mi := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = rng.randf_range(70.0, 120.0)
+		sm.height = sm.radius * 2.0
+		mi.mesh = sm
+		mi.scale = Vector3(1.6, 0.45, 1.0)
+		mi.rotation.y = ang
+		mi.material_override = hill
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.position = Vector3(cos(ang) * dist - 38.0, -12.0, sin(ang) * dist + 9.0)
+		root.add_child(mi)
+
+
+static func _skyline_row(c: Dictionary, start: Vector2, dir: Vector2, length: float, depth: float, n: Vector3) -> void:
+	var rng: RandomNumberGenerator = c["rng"]
+	var root: Node3D = c["root"]
+	var walls: Array = c["walls"]
+	var s := 0.0
+	while s < length - 0.5:
+		var w := minf(rng.randf_range(10.0, 22.0), length - s)
+		var lo := start + dir * s
+		var size := Vector2(w, depth) if dir.x != 0 else Vector2(depth, w)
+		var rect := Rect2(lo, size)
+		var h := rng.randf_range(12.0, 34.0)
+		Art.block(root, _v(rect.position), _v(rect.end, h), walls[rng.randi() % walls.size()])
+		_roof(c, rect, h)
+		var f := _facade_base(rect, n)
+		var t := Vector3(-n.z, 0, n.x)
+		var width := absf(Vector3(rect.size.x, 0, rect.size.y).dot(t))
+		_windows(c, f, t, n, width, h, 1.8)
+		s += w
+
+
+static func _speed_bump(c: Dictionary, p: Vector3, along_x: bool) -> void:
+	var root: Node3D = c["root"]
+	var size := Vector3(0.9, 0.16, 2 * HW - 0.4) if along_x else Vector3(2 * HW - 0.4, 0.16, 0.9)
+	var sb := Art.solid(root, p, size, c["yellow"])
+	sb.name = "SpeedBump"
+	var stripes := 6
+	for k in stripes:
+		var off := (-0.5 + (k + 0.5) / stripes) * (2 * HW - 1.0)
+		var sp := p + (Vector3(0, 0.075, off) if along_x else Vector3(off, 0.075, 0))
+		Art.mesh_box(root, sp, Vector3(0.92, 0.02, 0.8) if along_x else Vector3(0.8, 0.02, 0.92), c["dark"])
+	# "SLOW" painted before it, both directions
+	for s in [-1.0, 1.0]:
+		var lp := p + (Vector3(s * 5.0, 0.012, s * HW * 0.5) if along_x else Vector3(-s * HW * 0.5, 0.012, s * 5.0))
+		var l := Art.label(root, lp, "SLOW", 220, Color("#F2EEE3"), false)
+		l.outline_size = 0
+		l.rotation = Vector3(-PI / 2, (PI / 2 if s > 0 else -PI / 2) if along_x else (0.0 if s > 0 else PI), 0)
+		_fade(l, 80.0)
+
+
+static func _route_details(c: Dictionary) -> void:
+	var root: Node3D = c["root"]
+	# speed bumps on the way from Maple Ln to Higgins St
+	for b in BUMPS:
+		_speed_bump(c, b[0], b[1])
+	# road works on Higgins St (westbound lane), with nobody working
+	var zc: float = ROAD_Z[2] - 3.0
+	for k in 5:
+		_prop(c, "barrier", Vector3(-31.0 + k * 2.1, 0, zc + 2.6), 0.0, Vector3(2.0, 1.1, 0.4), 80.0)
+	_prop(c, "barrier", Vector3(-32.0, 0, zc + 0.5), PI / 2, Vector3(2.0, 1.1, 0.4), 80.0)
+	_prop(c, "dumpster", Vector3(-24.0, 0, zc - 1.4), 0.1, Vector3(2.0, 1.4, 1.2), 80.0)
+	for k in 7:
+		var ang := k / 7.0 * TAU
+		_prop(c, "cone", Vector3(-26.0 + cos(ang) * 2.2, 0, zc + sin(ang) * 1.8), 0.0, Vector3(0.36, 0.72, 0.36), 60.0)
+	var hole := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 1.4
+	cm.bottom_radius = 1.4
+	cm.height = 0.01
+	hole.mesh = cm
+	hole.material_override = Art.flat(Color("#5A4A3A"), 1.0)
+	hole.position = Vector3(-26.0, 0.008, zc)
+	root.add_child(hole)
+	var ws := Art.label(root, Vector3(-21.5, 1.6, zc + 2.6), "ROAD WORK\n(on break since March)", 34, Color("#FFC93C"))
+	_fade(ws, 70.0)
+	# a few loose potholes so the cargo bounces
+	for p in [Vector3(-120.0, 0.007, 75.5), Vector3(-37.0, 0.007, 30.0), Vector3(-44.0, 0.007, 7.2)]:
+		var ph := MeshInstance3D.new()
+		var pc := CylinderMesh.new()
+		pc.top_radius = 0.7
+		pc.bottom_radius = 0.7
+		pc.height = 0.006
+		ph.mesh = pc
+		ph.scale = Vector3(1.0, 1.0, 0.7)
+		ph.material_override = Art.flat(Color("#2A2C30"), 0.95)
+		ph.position = p
+		root.add_child(ph)
+
+
+## Mrs. Higgins' old house: the furniture waits on the lawn, the truck at the curb.
+static func _pickup(c: Dictionary) -> void:
+	var root: Node3D = c["root"]
+	var p := PICKUP
+	# a path to the porch, the lawn is trampled into a "yard sale" spot
+	_flat(c, Rect2(p.x - 0.7, p.z - 9.0, 1.4, 7.2), 0.02, c["paving"])
+	_flat(c, Rect2(p.x - 5.0, p.z - 8.6, 8.4, 5.8), 0.018, Art.surface("grass", 3.0, Color(0.85, 0.8, 0.6)))
+	# SOLD sign
+	Art.solid(root, p + Vector3(4.2, 0.8, -7.6), Vector3(0.08, 1.6, 0.08), Art.flat(Color("#FFFDF4"), 0.6))
+	Art.mesh_box(root, p + Vector3(4.2, 1.45, -7.6), Vector3(1.4, 0.8, 0.05), Art.flat(Color("#E63946"), 0.5))
+	var sold := Art.label(root, p + Vector3(4.2, 1.45, -7.63), "SOLD!\n(finally)", 40, Color("#FFF6E5"), false)
+	sold.rotation.y = PI
+	var mb := _prop(c, "mailbox_blue", p + Vector3(-2.2, 0, -8.0), 0.0, Vector3.ZERO, 60.0)
+	Art.solid(root, p + Vector3(-2.2, 0.5, -8.0), Vector3(0.4, 1.0, 0.4), null, Basis(), false)
+	mb.scale = Vector3(0.8, 0.8, 0.8)
+	var nm := Art.label(root, p + Vector3(-2.2, 1.25, -8.25), "HIGGINS\n1 Maple Ln", 22, Color("#FFF6E5"), false)
+	nm.rotation.y = PI
+	# boxes she's keeping on the porch (not ours) + a banner
+	for k in 3:
+		var bx := Art.model("box")
+		bx.position = p + Vector3(-1.2 + k * 0.5, 0.3 + (0.42 if k == 1 else 0.0), -0.9)
+		bx.rotation.y = k * 0.4
+		root.add_child(bx)
+	var banner := Art.label(root, p + Vector3(0, 3.3, -1.75), "GOODBYE, HOUSE!\nHELLO, STAIRS!", 46, Color("#FF7A1A"), false)
+	banner.rotation.y = PI
+	# a yard-sale table nobody bought anything from
+	Art.solid(root, p + Vector3(-4.8, 0.4, -4.6), Vector3(1.6, 0.06, 0.8), Art.flat(Color("#B98A57"), 0.7))
+	for lx in [-0.7, 0.7]:
+		for lz in [-0.3, 0.3]:
+			Art.mesh_box(root, p + Vector3(-4.8 + lx, 0.19, -4.6 + lz), Vector3(0.05, 0.38, 0.05), c["dark"])
+	var ys := Art.label(root, p + Vector3(-4.8, 0.95, -4.6), "YARD SALE\neverything 50c\n(except the couch)", 22, Color("#1B1F3B"))
+	ys.modulate = Color("#1B1F3B")
+	ys.outline_modulate = Color("#FFF6E5")
+	# neighbours watching
+	_flock(c, p + Vector3(6.0, 0, -10.6))
+
+
+## Glowing beams over the pickup and the drop-off, plus floating labels the HUD can't miss.
+static func _markers(c: Dictionary) -> void:
+	var root: Node3D = c["root"]
+	for spec in [[DROPOFF, Color("#3DDC84"), "DROP-OFF\n9 Higgins St"], [PICKUP + Vector3(0, 0, -6.0), Color("#FFC93C"), "PICKUP\n1 Maple Ln"]]:
+		var beam := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.9
+		cm.bottom_radius = 0.9
+		cm.height = 70.0
+		cm.cap_top = false
+		cm.cap_bottom = false
+		beam.mesh = cm
+		var bm := StandardMaterial3D.new()
+		bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		bm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		bm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		bm.cull_mode = BaseMaterial3D.CULL_DISABLED
+		var col: Color = spec[1]
+		bm.albedo_color = Color(col.r, col.g, col.b, 0.35)
+		beam.material_override = bm
+		beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		beam.position = spec[0] + Vector3(0, 35.0, 0)
+		root.add_child(beam)
+		var l := Art.label(root, spec[0] + Vector3(0, 9.0, 0), spec[2], 34, col)
+		l.fixed_size = true
+		l.pixel_size = 0.0011
+		l.no_depth_test = true
+		l.render_priority = 5
+		c["markers"].append(l)
+		c["markers"].append(beam)
+
+
+# ------------------------------------------------------------------ pigeons
+
+static func _flock(c: Dictionary, p: Vector3) -> void:
+	var rng: RandomNumberGenerator = c["rng"]
+	var f := Flock.new()
+	f.position = p
+	c["root"].add_child(f)
+	for k in rng.randi_range(3, 6):
+		var b := Art.model("pigeon")
+		b.position = Vector3(rng.randf_range(-1.2, 1.2), 0, rng.randf_range(-1.2, 1.2))
+		b.rotation.y = rng.randf() * TAU
+		f.add_child(b)
+		f.birds.append(b)
+		f.home.append(b.transform)
+	_fade(f, 45.0)
+
+
+## A few pigeons that peck around and burst into the air when someone walks up.
+class Flock extends Node3D:
+	var birds: Array = []
+	var home: Array = []
+	var fly := -1.0
+	var _t := 0.0
+	var _dirs: Array = []
+
+	func _process(delta: float) -> void:
+		var cam := get_viewport().get_camera_3d()
+		if cam == null:
+			return
+		var dist := cam.global_position.distance_to(global_position)
+		if dist > 45.0 and fly < 0.0:
+			return
+		_t += delta
+		if fly < 0.0:
+			for i in birds.size():
+				var b: Node3D = birds[i]
+				b.rotation.x = maxf(0.0, sin(_t * 3.0 + i * 1.7)) * 0.5  # pecking
+			if dist < 4.0:
+				fly = 0.0
+				_dirs.clear()
+				for i in birds.size():
+					_dirs.append(Vector3(randf_range(-1, 1), randf_range(1.2, 2.0), randf_range(-1, 1)).normalized())
+		else:
+			fly += delta
+			for i in birds.size():
+				var b: Node3D = birds[i]
+				b.position += _dirs[i] * delta * (6.0 + i)
+				b.rotation.x = -0.4
+				b.rotation.z = sin(_t * 30.0 + i) * 0.5  # flap flap
+			if fly > 12.0 and dist > 14.0:
+				fly = -1.0
+				for i in birds.size():
+					birds[i].transform = home[i]

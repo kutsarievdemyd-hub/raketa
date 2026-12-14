@@ -81,6 +81,7 @@ func setup(w: Node, k: String, pos: Vector3) -> void:
 			cs.position = Vector3(0, 0.04, 0)
 			model = Art.model("banana")
 			var area := Area3D.new()
+			area.collision_mask = 1 | 8
 			var acs := CollisionShape3D.new()
 			var sp := SphereShape3D.new()
 			sp.radius = 0.32
