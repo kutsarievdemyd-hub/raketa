@@ -243,12 +243,29 @@ func _damage_fx() -> void:
 		var chip := clampf(minf(half_extents.x, half_extents.z) * 0.25, 0.03, 0.09)
 		Fx.dust(parent, global_position - Vector3(0, half_extents.y * 0.7, 0), clampf(drop / 14.0, 0.6, 2.2))
 		Fx.shards(parent, global_position + Vector3(0, half_extents.y * 0.3, 0), _colors, int(clampf(drop / 5.0, 2.0, 9.0)), chip, 2.2)
+		# a heavy, hard hit leaves a scuff on whatever it slammed into
+		if drop >= 8.0 and mass >= 4.0:
+			_scuff_below(drop)
 		# dents: it gets a little more crooked with every hit
 		if model != null and not _broken_shown:
 			model.rotation += Vector3(randf_range(-0.03, 0.03), 0, randf_range(-0.03, 0.03)) * clampf(drop / 10.0, 0.5, 2.0)
 	if is_broken() and not _broken_shown:
 		_broken_shown = true
 		_shatter()
+
+
+func _scuff_below(drop: float) -> void:
+	var space := get_world_3d().direct_space_state
+	var r := maxf(half_extents.x, half_extents.z)
+	var dirs := [Vector3.DOWN, _prev_vel.normalized()] if _prev_vel.length() > 1.0 else [Vector3.DOWN]
+	for dir in dirs:
+		var q := PhysicsRayQueryParameters3D.create(global_position, global_position + dir * (maxf(half_extents.y, r) + 0.6), 1)
+		q.exclude = [get_rid()]
+		var hit := space.intersect_ray(q)
+		if hit.is_empty() or hit.collider is RigidBody3D or hit.collider.is_in_group("players"):
+			continue
+		Fx.scuff(get_parent(), hit.position, hit.normal, clampf(r * 1.4 * (0.6 + drop / 30.0), 0.5, 2.2))
+		return
 
 
 ## The big moment: the thing breaks, and it should look like it.

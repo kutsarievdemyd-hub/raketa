@@ -386,3 +386,77 @@ static func steam(parent: Node, pos: Vector3) -> void:
 	p.visibility_range_end = 70.0
 	parent.add_child(p)
 	p.position = pos
+
+
+const MAX_SCUFFS := 48
+static var _scuffs: Array = []
+static var _scuff_tex: ImageTexture = null
+
+
+## A dark scuff with hairline cracks where something heavy slammed into the floor or a wall.
+## Stays for the whole round (oldest ones are recycled).
+static func scuff(parent: Node, pos: Vector3, normal: Vector3, size: float) -> void:
+	if parent == null or not parent.is_inside_tree():
+		return
+	if _scuff_tex == null:
+		_scuff_tex = ImageTexture.create_from_image(_scuff_image())
+	var d := Decal.new()
+	d.texture_albedo = _scuff_tex
+	d.size = Vector3(size, 0.3, size)
+	d.albedo_mix = 0.85
+	d.upper_fade = 0.3
+	d.lower_fade = 0.3
+	d.cull_mask = 1
+	d.distance_fade_enabled = true
+	d.distance_fade_begin = 30.0
+	d.distance_fade_length = 10.0
+	parent.add_child(d)
+	var n := normal.normalized()
+	var ref := Vector3.FORWARD if absf(n.dot(Vector3.FORWARD)) < 0.9 else Vector3.RIGHT
+	var x := ref.cross(n).normalized()
+	var b := Basis(x, n, x.cross(n)).rotated(n, randf() * TAU)
+	d.global_transform = Transform3D(b, pos)
+	d.modulate = Color(1, 1, 1, 0.0)
+	var tw := d.create_tween()
+	tw.tween_property(d, "modulate:a", 1.0, 0.12)
+	_scuffs.append(d)
+	while _scuffs.size() > MAX_SCUFFS:
+		var old = _scuffs.pop_front()
+		if is_instance_valid(old):
+			old.queue_free()
+
+
+static func _scuff_image() -> Image:
+	const N := 128
+	var img := Image.create(N, N, false, Image.FORMAT_RGBA8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4242
+	var noise := FastNoiseLite.new()
+	noise.seed = 7
+	noise.frequency = 0.09
+	for y in N:
+		for x in N:
+			var dx := (x - N * 0.5) / (N * 0.5)
+			var dy := (y - N * 0.5) / (N * 0.5)
+			var r := sqrt(dx * dx + dy * dy)
+			var a := clampf(1.0 - r * 1.25 + noise.get_noise_2d(x, y) * 0.45, 0.0, 1.0)
+			a = a * a * 0.55
+			img.set_pixel(x, y, Color(0.12, 0.1, 0.09, a))
+	# a few hairline cracks running out from the centre
+	for k in 7:
+		var ang := rng.randf() * TAU
+		var p := Vector2(N * 0.5, N * 0.5)
+		var len := rng.randf_range(N * 0.25, N * 0.48)
+		var step := 0.0
+		while step < len:
+			ang += rng.randf_range(-0.35, 0.35)
+			p += Vector2(cos(ang), sin(ang))
+			step += 1.0
+			var xi := int(p.x)
+			var yi := int(p.y)
+			if xi < 1 or yi < 1 or xi >= N - 1 or yi >= N - 1:
+				break
+			var fade := 1.0 - step / len
+			img.set_pixel(xi, yi, Color(0.05, 0.04, 0.04, 0.8 * fade + 0.2))
+			img.set_pixel(xi + 1, yi, Color(0.05, 0.04, 0.04, 0.4 * fade))
+	return img

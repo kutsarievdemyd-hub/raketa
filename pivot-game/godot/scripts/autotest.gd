@@ -405,6 +405,15 @@ func _solo() -> void:
 		stunned_seen = stunned_seen or p.stunned
 	_check("a flying couch flattens a mover", stunned_seen and world._stats_for(p.peer_id)["bonks"] >= 1, "bonks %d" % world._stats_for(p.peer_id)["bonks"])
 
+	# a heavy slam leaves a scuff on the floor
+	var Fx = load("res://scripts/fx.gd")
+	var sc0: int = Fx._scuffs.size()
+	couch.global_position = p.global_position + fwd * 3.0 + Vector3(0, 4.0, 0)
+	couch.linear_velocity = Vector3(0, -14.0, 0)
+	couch.angular_velocity = Vector3.ZERO
+	await _secs(0.8)
+	_check("a heavy slam scuffs the floor", Fx._scuffs.size() > sc0, "scuffs %d -> %d" % [sc0, Fx._scuffs.size()])
+
 	# the truck snaps a hydrant: water everywhere
 	var hyd: RigidBody3D = null
 	for n in world.level_root.find_children("Knock_hydrant*", "RigidBody3D", true, false):
@@ -631,8 +640,8 @@ func _shots() -> void:
 	world.request_strap(couch.item_id)
 	world.request_strap(bx.item_id)
 	await _secs(0.3)
-	_put(p, truck.global_transform * Vector3(0.6, 0.1, 6.2), truck.global_transform * Vector3(0, 1.1, -0.2))
-	bot.net_pos = truck.global_transform * Vector3(-0.4, 0.9, 1.6)
+	_put(p, truck.global_transform * Vector3(0.25, 0.75, 3.6), truck.global_transform * Vector3(0, 1.0, -0.6))
+	bot.net_pos = truck.global_transform * Vector3(2.2, 0.1, 3.6)
 	bot.net_yaw = truck.global_rotation.y
 	await _secs(1.0)
 	await _shot("01b_strapped.png")

@@ -662,6 +662,52 @@ static func _roads(c: Dictionary) -> void:
 		c["root"].add_child(mh)
 		if rng.randf() < 0.3:
 			Fx.steam(c["root"], sp + Vector3(0, 0.05, 0))
+	# road wear: oil stains in the lanes and darker patched rectangles
+	var stains: Array = []
+	var patches: Array = []
+	for zr in ROAD_Z:
+		for a in 4:
+			for k in 6:
+				var x := rng.randf_range(ROAD_X[a] + HW + 3.0, ROAD_X[a + 1] - HW - 3.0)
+				var z: float = zr + (2.2 if rng.randf() < 0.5 else -2.2) + rng.randf_range(-0.6, 0.6)
+				var sc := rng.randf_range(0.5, 1.3)
+				stains.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, 1, sc * rng.randf_range(0.6, 1.4))), Vector3(x, 0.008, z)))
+			if rng.randf() < 0.6:
+				var px := rng.randf_range(ROAD_X[a] + HW + 4.0, ROAD_X[a + 1] - HW - 4.0)
+				patches.append(Transform3D(Basis().scaled(Vector3(rng.randf_range(1.5, 4.0), 1, rng.randf_range(1.0, 2.5))), Vector3(px, 0.0065, zr + rng.randf_range(-3.0, 3.0))))
+	for xr in ROAD_X:
+		for b in 4:
+			for k in 6:
+				var z := rng.randf_range(ROAD_Z[b] + HW + 3.0, ROAD_Z[b + 1] - HW - 3.0)
+				var x: float = xr + (2.2 if rng.randf() < 0.5 else -2.2) + rng.randf_range(-0.6, 0.6)
+				var sc := rng.randf_range(0.5, 1.3)
+				stains.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, 1, sc * rng.randf_range(0.6, 1.4))), Vector3(x, 0.008, z)))
+			if rng.randf() < 0.6:
+				var pz := rng.randf_range(ROAD_Z[b] + HW + 4.0, ROAD_Z[b + 1] - HW - 4.0)
+				patches.append(Transform3D(Basis().scaled(Vector3(rng.randf_range(1.0, 2.5), 1, rng.randf_range(1.5, 4.0))), Vector3(xr + rng.randf_range(-3.0, 3.0), 0.0065, pz)))
+	var stain_mesh := CylinderMesh.new()
+	stain_mesh.top_radius = 0.5
+	stain_mesh.bottom_radius = 0.5
+	stain_mesh.height = 0.002
+	stain_mesh.radial_segments = 12
+	var stain_mat := Art.flat(Color(0.08, 0.08, 0.1, 0.35), 0.3)
+	stain_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var patch_mesh := BoxMesh.new()
+	patch_mesh.size = Vector3(1, 0.002, 1)
+	var patch_mat := Art.flat(Color(0.16, 0.17, 0.2, 0.55), 0.9)
+	patch_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	for spec in [[stains, stain_mesh, stain_mat], [patches, patch_mesh, patch_mat]]:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = spec[1]
+		mm.instance_count = spec[0].size()
+		for i in spec[0].size():
+			mm.set_instance_transform(i, spec[0][i])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		mmi.material_override = spec[2]
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		c["root"].add_child(mmi)
 	# traffic lights and street-name signs at the intersections
 	for a in 5:
 		for b in 5:
