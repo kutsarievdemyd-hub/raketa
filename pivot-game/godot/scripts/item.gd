@@ -166,8 +166,41 @@ func _fell() -> void:
 	world.on_item_lost(self)
 
 
+# cartoon squash-and-stretch when something lands hard (every peer, from positions)
+var _sq_last_y := 0.0
+var _sq_dt := 0.0
+var _sq_vy := 0.0
+var _sq_amount := 0.0
+var _sq_t := 10.0
+var _sq_applied := Vector3.ONE
+
+
+func _squash(delta: float) -> void:
+	if model == null or _broken_shown:
+		return
+	_sq_dt += delta
+	var y := global_position.y
+	if absf(y - _sq_last_y) > 0.0005 or _sq_dt > 0.1:
+		var vy := (y - _sq_last_y) / _sq_dt
+		if _sq_vy < -3.0 and vy > _sq_vy * 0.35 and _sq_dt < 0.1:
+			_sq_amount = clampf(-_sq_vy * 0.035, 0.05, 0.28) / (1.0 + mass * 0.02)
+			_sq_t = 0.0
+		_sq_vy = vy
+		_sq_last_y = y
+		_sq_dt = 0.0
+	_sq_t += delta
+	var k := 0.0
+	if _sq_t < 0.6:
+		k = _sq_amount * cos(_sq_t * 26.0) * exp(-_sq_t * 7.0)
+	var f := Vector3(1.0 + k * 0.6, 1.0 - k, 1.0 + k * 0.6)
+	if f != _sq_applied:
+		model.scale = model.scale / _sq_applied * f
+		_sq_applied = f
+
+
 func _process(delta: float) -> void:
 	_damage_fx()
+	_squash(delta)
 	if multiplayer.is_server():
 		return
 	var k := minf(1.0, delta * 18.0)
@@ -196,6 +229,9 @@ func _damage_fx() -> void:
 
 ## The big moment: the thing breaks, and it should look like it.
 func _shatter() -> void:
+	if model != null and _sq_applied != Vector3.ONE:
+		model.scale = model.scale / _sq_applied
+		_sq_applied = Vector3.ONE
 	var parent := get_parent()
 	var c := global_position
 	var sfx = get_tree().get_first_node_in_group("sfx")

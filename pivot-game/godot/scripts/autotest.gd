@@ -55,6 +55,18 @@ func _put(p, pos: Vector3, look) -> void:
 # ---------------------------------------------------------------- solo
 
 func _solo() -> void:
+	if OS.has_environment("PIVOT_DEBUG_LOD"):
+		var by := {}
+		for g in world.find_children("*", "GeometryInstance3D", true, false):
+			var n: Node = g
+			while n.get_parent() != world.level_root and n.get_parent() != world and n.get_parent() != null:
+				n = n.get_parent()
+			var k: String = g.get_class() + " in " + n.name.rstrip("0123456789@").left(14)
+			by[k] = by.get(k, 0) + 1
+		var keys := by.keys()
+		keys.sort_custom(func(a, b): return by[a] > by[b])
+		for k in keys.slice(0, 25):
+			print("  %6d  %s" % [by[k], k])
 	var p = world.local_player()
 	_check("local player spawned", p != null)
 	if p == null:

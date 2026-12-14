@@ -269,6 +269,7 @@ func _local_physics(delta: float) -> void:
 		_coyote = 0.0
 		world.sfx.play("jump", -10.0, randf_range(0.9, 1.1))
 	move_and_slide()
+	_kick_props()
 
 	# landing + footsteps
 	if is_on_floor() and not _was_on_floor and velocity.y <= 0.0:
@@ -362,6 +363,35 @@ func force_release(line: String) -> void:
 	if grab_item >= 0:
 		release()
 		world.local_say(self, line)
+
+
+var _kick_query: PhysicsShapeQueryParameters3D
+var _kicked: Dictionary = {}
+
+## Walking into street props (cones, trash cans, bikes...) shoves them. They're on their own
+## physics layer so they never block you; we just nudge whatever we walk through.
+func _kick_props() -> void:
+	var hv := Vector3(velocity.x, 0, velocity.z)
+	if hv.length() < 1.2:
+		return
+	if _kick_query == null:
+		_kick_query = PhysicsShapeQueryParameters3D.new()
+		var sph := SphereShape3D.new()
+		sph.radius = 0.45
+		_kick_query.shape = sph
+		_kick_query.collision_mask = 16
+	_kick_query.transform = Transform3D(Basis(), global_position + Vector3(0, 0.5, 0) + hv.normalized() * 0.2)
+	var now := Time.get_ticks_msec() / 1000.0
+	for hit in get_world_3d().direct_space_state.intersect_shape(_kick_query, 4):
+		var b = hit["collider"]
+		if not (b is RigidBody3D) or now - float(_kicked.get(b.get_instance_id(), -10.0)) < 0.4:
+			continue
+		_kicked[b.get_instance_id()] = now
+		var m: float = minf(b.mass, 25.0)
+		b.sleeping = false
+		b.apply_impulse(hv.normalized() * hv.length() * m * 0.45 + Vector3.UP * m * 0.8, Vector3(0, 0.6, 0))
+	if _kicked.size() > 64:
+		_kicked.clear()
 
 
 func slip() -> void:

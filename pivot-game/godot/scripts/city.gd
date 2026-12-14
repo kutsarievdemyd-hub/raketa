@@ -155,6 +155,8 @@ static func _free_spot(c: Dictionary, p: Vector3) -> bool:
 ## Thousands of identical boxes and props (same mesh, same material) become one MultiMesh per
 ## chunk (10-48 m, by how far the thing is visible): far fewer draw calls, no extra vertex memory. Only plain static geometry is
 ## touched: nothing with a script, a group, a physics body that moves, or a "keep" tag.
+static var _variant_meshes := {}
+
 static func _instance_pass(root: Node) -> void:
 	var groups := {}
 	for g in root.find_children("*", "MeshInstance3D", true, false):
@@ -174,12 +176,24 @@ static func _instance_pass(root: Node) -> void:
 			n = n.get_parent()
 		if not ok:
 			continue
-		var has_surface_override := false
+		# per-surface overrides (tinted trees): bake them into a cached copy of the mesh
+		var ov_key := ""
 		for k in mi.get_surface_override_material_count():
-			if mi.get_surface_override_material(k) != null:
-				has_surface_override = true
-		if has_surface_override:
-			continue
+			var om := mi.get_surface_override_material(k)
+			if om != null:
+				ov_key += "%d:%d," % [k, om.get_instance_id()]
+		if ov_key != "":
+			var vkey := "%d|%s" % [mi.mesh.get_instance_id(), ov_key]
+			if not _variant_meshes.has(vkey):
+				var copy: Mesh = mi.mesh.duplicate()
+				for k in mi.get_surface_override_material_count():
+					var om := mi.get_surface_override_material(k)
+					if om != null:
+						copy.surface_set_material(k, om)
+				_variant_meshes[vkey] = copy
+			for k in mi.get_surface_override_material_count():
+				mi.set_surface_override_material(k, null)
+			mi.mesh = _variant_meshes[vkey]
 		# small, short-range things get small chunks so they don't pop in and out as a block
 		var csize := 48.0 if mi.visibility_range_end <= 0.0 else clampf(mi.visibility_range_end * 0.35, 10.0, 48.0)
 		var cx := int(floor(xf.origin.x / csize))
@@ -386,7 +400,10 @@ static func _knockable(c: Dictionary, model_name: String, pos: Vector3, yaw: flo
 	b.set_meta("base", pos)
 	c["root"].add_child(b)
 	b.sleeping = true
-	_fade(m, fade)
+	_fade(m, minf(fade, 55.0))
+	if collider.y < 0.9:
+		for g in m.find_children("*", "GeometryInstance3D", true, false):
+			g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return m
 
 
@@ -899,16 +916,16 @@ static func smash_shop(world: Node, shops: Array, pos: Vector3) -> bool:
 			# jagged leftovers in the frame
 			var rng := RandomNumberGenerator.new()
 			var b := glass.basis
-			for i in 6:
+			for i in 12:
 				var x: float = rng.randf_range(-0.5, 0.5) * sh["w"]
 				var top := rng.randf() < 0.5
 				var shard := Art.mesh_box(parent, glass.position + sh["t"] * x + Vector3(0, 0.85 if top else -0.85, 0),
-					Vector3(rng.randf_range(0.2, 0.5), rng.randf_range(0.15, 0.45), 0.02), Art.flat(Color(0.85, 0.95, 1.0, 0.7), 0.05), b * Basis(Vector3.BACK, rng.randf_range(-0.6, 0.6)))
+					Vector3(rng.randf_range(0.3, 0.7), rng.randf_range(0.2, 0.6), 0.02), Art.flat(Color(0.88, 0.96, 1.0, 0.85), 0.05), b * Basis(Vector3.BACK, rng.randf_range(-0.6, 0.6)))
 				shard.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			if world.sfx != null:
 				world.sfx.play_at("shatter", sh["pos"], 4.0, 0.8)
 			if world.has_method("_bubble_at"):
-				world._bubble_at(sh["pos"] + sh["n"] * 1.0 + Vector3(0, 1.2, 0), SHOPKEEPER_LINES.pick_random(), Color("#FF7A7A"))
+				world._bubble_at(sh["pos"] + sh["n"] * 1.2 - Vector3(0, 1.2, 0), SHOPKEEPER_LINES.pick_random(), Color("#FF7A7A"))
 			return true
 	return false
 

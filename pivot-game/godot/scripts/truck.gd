@@ -308,7 +308,8 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 func _add_toys() -> void:
 	# air freshener: pivot at the roof, hangs down
 	var hang := Node3D.new()
-	hang.position = Vector3(0.05, 2.28, -3.8)
+	hang.position = Vector3(0.32, 2.28, -3.98)
+	hang.scale = Vector3.ONE * 0.6
 	model.add_child(hang)
 	var string_m := Art.flat(Color("#F4F1EA"), 0.9)
 	Art.mesh_box(hang, Vector3(0, -0.09, 0), Vector3(0.006, 0.18, 0.006), string_m)
@@ -323,7 +324,8 @@ func _add_toys() -> void:
 	_toys.append([hang, Vector2.ZERO, Vector2.ZERO, 30.0, 0.6, 0.25])
 	# bobblehead: a little mover with a big head on a spring
 	var base := Node3D.new()
-	base.position = Vector3(0.38, 1.5, -3.72)
+	base.position = Vector3(0.62, 1.5, -3.85)
+	base.scale = Vector3.ONE * 0.75
 	model.add_child(base)
 	var body := MeshInstance3D.new()
 	var cm := CylinderMesh.new()
@@ -355,7 +357,8 @@ func _add_toys() -> void:
 	cap.position = Vector3(0, 0.055, 0)
 	neck.add_child(cap)
 	for sx in [-1, 1]:
-		Art.mesh_box(head, Vector3(sx * 0.014, 0.008, -0.037), Vector3(0.008, 0.012, 0.004), Art.flat(Color("#1B1F2A"), 0.5))
+		# eyes on the driver's side
+		Art.mesh_box(head, Vector3(sx * 0.014, 0.008, 0.037), Vector3(0.008, 0.012, 0.004), Art.flat(Color("#1B1F2A"), 0.5))
 	# inverted: a stiff spring holding the head up
 	_toys.append([neck, Vector2.ZERO, Vector2.ZERO, 140.0, 0.25, -0.08])
 

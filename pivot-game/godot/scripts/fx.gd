@@ -198,24 +198,48 @@ static func geyser(parent: Node, pos: Vector3, seconds: float = 30.0) -> void:
 	sm.height = 0.18
 	sm.radial_segments = 6
 	sm.rings = 3
-	# the column
+	# the column: streaks stretched along their velocity, plus a glassy core
+	var streak := CapsuleMesh.new()
+	streak.radius = 0.06
+	streak.height = 0.55
+	streak.radial_segments = 6
+	streak.rings = 2
 	var p := CPUParticles3D.new()
-	p.amount = 140
-	p.lifetime = 1.6
+	p.amount = 220
+	p.lifetime = 1.5
 	p.direction = Vector3.UP
-	p.spread = 7.0
+	p.spread = 6.0
 	p.initial_velocity_min = 8.5
 	p.initial_velocity_max = 10.5
 	p.gravity = Vector3(0, -9.8, 0)
-	p.scale_amount_min = 0.7
-	p.scale_amount_max = 1.8
-	p.mesh = sm
+	p.particle_flag_align_y = true
+	p.scale_amount_min = 0.6
+	p.scale_amount_max = 1.5
+	p.mesh = streak
 	p.material_override = _water_mat
 	p.color_ramp = g
 	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
-	p.emission_sphere_radius = 0.12
+	p.emission_sphere_radius = 0.1
 	p.position = Vector3(0, 0.3, 0)
 	root.add_child(p)
+	var core := MeshInstance3D.new()
+	var cc := CylinderMesh.new()
+	cc.top_radius = 0.22
+	cc.bottom_radius = 0.12
+	cc.height = 3.6
+	cc.radial_segments = 12
+	core.mesh = cc
+	var cm2 := StandardMaterial3D.new()
+	cm2.albedo_color = Color(0.85, 0.95, 1.0, 0.35)
+	cm2.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	cm2.roughness = 0.05
+	cm2.metallic_specular = 1.0
+	cm2.rim_enabled = true
+	cm2.rim = 0.6
+	core.material_override = cm2
+	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	core.position = Vector3(0, 2.0, 0)
+	root.add_child(core)
 	# spray at the bottom
 	var s := CPUParticles3D.new()
 	s.amount = 50
@@ -279,6 +303,7 @@ static func geyser(parent: Node, pos: Vector3, seconds: float = 30.0) -> void:
 	tw.tween_callback(func():
 		p.emitting = false
 		s.emitting = false
+		core.visible = false
 		a.monitoring = false
 		a.gravity_space_override = Area3D.SPACE_OVERRIDE_DISABLED
 		snd.stop())
