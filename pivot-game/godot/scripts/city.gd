@@ -328,6 +328,7 @@ static func _fade(node: Node, dist: float) -> void:
 const KNOCKABLE := {
 	"trash_can": 9.0, "mailbox_blue": 35.0, "news_box": 20.0, "bench": 30.0, "bicycle": 12.0,
 	"cone": 2.0, "barrier": 10.0, "trash_bags": 6.0, "hydrant": 90.0, "plant": 7.0,
+	"coffee_table": 14.0, "coat_rack": 6.0, "cat_tree": 9.0,
 }
 
 
@@ -430,7 +431,7 @@ static func _knockable(c: Dictionary, model_name: String, pos: Vector3, yaw: flo
 	b.add_child(m)
 	b.contact_monitor = true
 	b.max_contacts_reported = 2
-	b.set_meta("snd", "clang" if model_name in ["mailbox_blue", "news_box", "barrier", "trash_can", "bicycle"] else "bonk")
+	b.set_meta("snd", "clang" if model_name in ["mailbox_blue", "news_box", "barrier", "trash_can", "bicycle", "coat_rack"] else "bonk")
 	b.body_entered.connect(_on_knock.bind(b))
 	b.set_meta("base", pos)
 	c["root"].add_child(b)
@@ -462,6 +463,9 @@ static func _on_knock(other: Node, b: RigidBody3D) -> void:
 			and (other.collision_layer & 2) != 0 and v > 1.0:
 		b.set_meta("burst", true)
 		Fx.geyser(b.get_parent(), b.get_meta("base"), 28.0)
+		var w = b.get_tree().get_first_node_in_group("world")
+		if w != null:
+			w.on_city_damage("hydrants")
 		var s = b.get_tree().get_first_node_in_group("sfx")
 		if s != null:
 			s.play_at("shatter", b.global_position, 0.0, 0.5)
@@ -951,6 +955,8 @@ static func bend_pole(world: Node, poles: Array, pos: Vector3, dir: Vector3) -> 
 		Fx.shards(n.get_parent(), n.global_position + Vector3(0, 0.8, 0), [Color("#FFD23F"), Color("#FFF2A8"), Color("#55585E")], 14, 0.04, 4.0)
 		if world.sfx != null:
 			world.sfx.play_at("clang", n.global_position + Vector3(0, 1, 0), 4.0, 0.6)
+		if world.has_method("on_city_damage"):
+			world.on_city_damage("poles")
 		return true
 	return false
 
@@ -1005,6 +1011,8 @@ static func smash_shop(world: Node, shops: Array, pos: Vector3) -> bool:
 				bit.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			if world.sfx != null:
 				world.sfx.play_at("shatter", sh["pos"], 4.0, 0.8)
+			if world.has_method("on_city_damage"):
+				world.on_city_damage("windows")
 			if world.has_method("_bubble_at"):
 				world._bubble_at(sh["pos"] + sh["n"] * 1.2 - Vector3(0, 1.2, 0), SHOPKEEPER_LINES.pick_random(), Color("#FF7A7A"))
 			return true

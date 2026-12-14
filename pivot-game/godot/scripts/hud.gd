@@ -580,6 +580,10 @@ func _draw_results(sz: Vector2) -> void:
 			_t(bold, Vector2(x0 + 140, y), ("$%d" % l[3]) if l[2] else "not delivered", 19, UI.TEAL if l[2] else Color(INK, 0.45), HORIZONTAL_ALIGNMENT_RIGHT, w - 280)
 			draw_line(Vector2(x0 + 140, y + 7), Vector2(x0 + w - 140, y + 7), Color(INK, 0.12), 2.0)
 			y += 27
+		if r.has("city_bill"):
+			_t(bold, Vector2(x0 + 140, y), "City damages: " + str(r["city_bill"][0]), 19, INK)
+			_t(bold, Vector2(x0 + 140, y), "-$%d" % r["city_bill"][1], 19, Color("#E5484D"), HORIZONTAL_ALIGNMENT_RIGHT, w - 280)
+			y += 27
 		_t(bold, Vector2(x0 + 140, y), "Time bonus", 19, INK)
 		_t(bold, Vector2(x0 + 140, y), "$%d" % r["time_bonus"], 19, UI.TEAL, HORIZONTAL_ALIGNMENT_RIGHT, w - 280)
 		y += 44

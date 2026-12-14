@@ -485,9 +485,9 @@ static func _details(root: Node3D, m: Dictionary) -> void:
 	_d(root, "armchair", Vector3(-10.7, y, -2.0), PI / 2 + 0.3, Vector3(0.9, 0.9, 0.85))
 	_d(root, "bookshelf", Vector3(-7.1, y, -9.82), PI, Vector3(1.1, 1.95, 0.34))
 	_d(root, "grandfather_clock", Vector3(-9.8, y, -9.82), PI, Vector3(0.5, 2.1, 0.3))
-	_d(root, "coffee_table", Vector3(-8.4, y, -1.4), 0.0, Vector3(1.0, 0.47, 0.55))
-	_d(root, "coat_rack", Vector3(-5.6, y, -8.2), 0.0, Vector3(0.35, 1.8, 0.35))
-	_d(root, "cat_tree", Vector3(-5.8, y, -2.4), 0.4, Vector3(0.6, 1.1, 0.6))
+	City._knockable({"root": root}, "coffee_table", Vector3(-8.4, y, -1.4), 0.0, Vector3(1.0, 0.47, 0.55), 60.0)
+	City._knockable({"root": root}, "coat_rack", Vector3(-5.6, y, -8.2), 0.0, Vector3(0.35, 1.8, 0.35), 60.0)
+	City._knockable({"root": root}, "cat_tree", Vector3(-5.8, y, -2.4), 0.4, Vector3(0.6, 1.1, 0.6), 60.0)
 	for x in [-10.0, -7.0]:
 		_d(root, "curtains", Vector3(x, y, -0.42), 0.0)
 	_d(root, "photo_frames", Vector3(-11.97, y + 1.6, -2.4), -PI / 2)

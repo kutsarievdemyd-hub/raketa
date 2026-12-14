@@ -86,8 +86,19 @@ const SHOUTS := [
 const HIT_LINES := ["That was already broken.", "Character! It adds character!", "Nobody saw that.", "Oops.", "The wall started it."]
 
 
+## Host: property the movers wrecked on the way (billed at the end).
+var city_damage := {"hydrants": 0, "windows": 0, "poles": 0}
+const CITY_PRICES := {"hydrants": 75, "windows": 150, "poles": 60}
+
+
+func on_city_damage(kind: String) -> void:
+	if multiplayer.is_server() and is_playing() and city_damage.has(kind):
+		city_damage[kind] += 1
+
+
 func _ready() -> void:
 	name = "World"
+	add_to_group("world")
 	test_mode = Net.has_arg("--autotest") or Net.has_arg("--shots") or Net.has_arg("--net-test")
 	sfx = SfxScript.new()
 	add_child(sfx)
@@ -301,6 +312,7 @@ func _build_level() -> void:
 	_grip_strain.clear()
 	_grip_block.clear()
 	stats = {"hits": 0, "drills": 0, "sneezes": 0, "fell": 0, "crashes": 0, "flips": 0, "top_speed": 0.0, "per": {}}
+	city_damage = {"hydrants": 0, "windows": 0, "poles": 0}
 	_was_flipped = false
 
 
@@ -1086,8 +1098,31 @@ func _finish(won: bool) -> void:
 		lines.append([it.item_name, int(it.condition), delivered, int(pay)])
 	var time_bonus := maxf(0.0, PAR_TIME - time) * 0.4 if won else 0.0
 	total += time_bonus
-	var quality: float = couch.condition / 100.0
+	# stars: how much of the stuff arrived (and in what state), minus her blood pressure
+	var possible := 0.0
+	var got := 0.0
+	var missing := 0
+	for i in lines.size():
+		var it = items.filter(func(x): return not x.junk)[i]
+		possible += it.value
+		got += float(lines[i][3])
+		if not lines[i][2]:
+			missing += 1
+	var quality: float = got / maxf(1.0, possible)
 	var stars := clampi(int(round(quality * 5.0 - rage / 35.0)), 1, 5) if won else 0
+	# the city sends a bill
+	var bill := 0
+	var parts: Array = []
+	for k in city_damage:
+		var n: int = city_damage[k]
+		if n > 0:
+			bill += n * int(CITY_PRICES[k])
+			parts.append("%d %s" % [n, {"hydrants": "hydrant", "windows": "shop window", "poles": "lamp post"}[k] + ("s" if n > 1 else "")])
+	if bill > 0:
+		r["city_bill"] = [", ".join(parts), bill]
+		if won:
+			total = maxf(0.0, total - bill)
+	r["missing"] = missing
 	r["lines"] = lines
 	r["time_bonus"] = int(time_bonus)
 	r["total"] = int(total)
@@ -1112,6 +1147,10 @@ func _review(stars: int, won: bool) -> String:
 		return "\"They delivered... something. It used to be a couch. 1/5\""
 	if items[1].condition <= 0.0:
 		return "\"Lovely boys. The vase is now a mosaic. I will be framing it. %d/5\"" % stars
+	if results.get("missing", 0) >= 3 or _missing_now() >= 3:
+		return "\"They brought the couch. Just the couch. Where is my VASE? Where are my BOOKS? %d/5\"" % stars
+	if city_damage["hydrants"] + city_damage["windows"] + city_damage["poles"] >= 2:
+		return "\"My things arrived fine. The rest of the city did not. %d/5\"" % stars
 	var slips := 0
 	for v in stats["per"].values():
 		slips += v["slips"]
@@ -1125,6 +1164,14 @@ func _review(stars: int, won: bool) -> String:
 		5: "\"Flawless. Suspiciously flawless. Are they even real movers? 5/5\"",
 	}
 	return by_stars[stars]
+
+
+func _missing_now() -> int:
+	var n := 0
+	for it in items:
+		if not it.junk and it != items[0] and not _in_apartment(it):
+			n += 1
+	return n
 
 
 func _commentary() -> String:
@@ -1176,7 +1223,10 @@ func _awards() -> Array:
 		var v: float = per[id][s[0]]
 		if s[0] == "damage":
 			v = 100.0 * v / maxf(1.0, total_damage)
-		out.append([s[1], Net.roster[id]["name"], s[2] % int(v)])
+		var txt: String = s[2] % int(v)
+		if int(v) == 1:
+			txt = txt.replace(" times", " time").replace(" shouts", " shout")
+		out.append([s[1], Net.roster[id]["name"], txt])
 	return out
 
 
