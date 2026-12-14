@@ -897,6 +897,10 @@ func _in_apartment(it) -> bool:
 
 func _process(delta: float) -> void:
 	_shake = maxf(0.0, _shake - delta * 1.2)
+	var me = local_player()
+	if me != null:
+		var lp: Vector3 = me.global_position
+		sfx.ambience(lp.x > -12.3 and lp.x < 5.3 and lp.z > -15.3 and lp.z < 0.0, delta)
 	if not multiplayer.is_server() and state == State.PLAYING:
 		time += delta  # smoothed between snapshots
 	# bubbles follow their speakers and fade

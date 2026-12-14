@@ -138,6 +138,7 @@ func setup(w: Node, host: bool) -> void:
 	_tailgate_proxy = Art.shape_box(_proxy, Vector3(0, FLOOR_Y + 1.2, L / 2 + 0.05), Vector3(W, 2.4, 0.08))
 
 	_add_toys()
+	_add_exhaust()
 
 	# the ramp / tailgate panel (visual), hinged at the cargo floor edge
 	_ramp_pivot = Node3D.new()
@@ -363,6 +364,50 @@ func _add_toys() -> void:
 	_toys.append([neck, Vector2.ZERO, Vector2.ZERO, 140.0, 0.25, -0.08])
 
 
+var _exhaust: CPUParticles3D
+
+func _add_exhaust() -> void:
+	var pipe := Art.mesh_box(self, Vector3(-0.85, 0.42, L / 2 + 0.05), Vector3(0.09, 0.09, 0.3), Art.flat(Color("#55585E"), 0.4, 0.6))
+	pipe.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var p := CPUParticles3D.new()
+	p.amount = 24
+	p.lifetime = 1.2
+	p.local_coords = false
+	p.direction = Vector3(0, 0.4, 1)
+	p.spread = 18.0
+	p.initial_velocity_min = 0.6
+	p.initial_velocity_max = 1.4
+	p.gravity = Vector3(0, 0.5, 0)
+	p.damping_min = 0.5
+	p.damping_max = 1.0
+	p.scale_amount_min = 0.5
+	p.scale_amount_max = 1.2
+	var curve := Curve.new()
+	curve.add_point(Vector2(0, 0.3))
+	curve.add_point(Vector2(1, 1.6))
+	p.scale_amount_curve = curve
+	var sm := SphereMesh.new()
+	sm.radius = 0.12
+	sm.height = 0.24
+	sm.radial_segments = 8
+	sm.rings = 4
+	p.mesh = sm
+	var m := StandardMaterial3D.new()
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.vertex_color_use_as_albedo = true
+	p.material_override = m
+	var g := Gradient.new()
+	g.set_color(0, Color(0.55, 0.55, 0.58, 0.45))
+	g.set_color(1, Color(0.8, 0.8, 0.82, 0.0))
+	p.color_ramp = g
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	p.position = Vector3(-0.85, 0.42, L / 2 + 0.22)
+	p.emitting = false
+	add_child(p)
+	_exhaust = p
+
+
 func _swing_toys(delta: float) -> void:
 	if delta <= 0.0:
 		return
@@ -483,6 +528,10 @@ func _process(delta: float) -> void:
 	if _steering_wheel != null:
 		_steering_wheel.transform = _steering_base * Transform3D(Basis(Vector3.UP, -steer * 4.0), Vector3.ZERO)
 	var driving := driver() != 0
+	if _exhaust != null:
+		_exhaust.emitting = driving and is_upright()
+		_exhaust.speed_scale = 1.0 + absf(throttle) * 1.5
+		_exhaust.initial_velocity_max = 1.4 + absf(throttle) * 1.6
 	if driving and not _engine.playing:
 		_engine.play()
 	elif not driving and _engine.playing:

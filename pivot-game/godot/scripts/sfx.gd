@@ -65,6 +65,29 @@ func _build() -> void:
 	water.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	water.loop_end = int(2.0 * RATE)
 	_sounds["water"] = water
+	# city ambience: a low traffic rumble, a far-off horn, and birds now and then
+	var amb_len := 9.0
+	var rum := [0.0, 0.0]
+	var chirps: Array = []
+	var crng := RandomNumberGenerator.new()
+	crng.seed = 42
+	for i in 6:
+		chirps.append([crng.randf_range(0.3, amb_len - 0.6), crng.randf_range(2600.0, 4200.0), crng.randi_range(2, 4)])
+	var amb := _make(amb_len, func(t: float) -> float:
+		rum[0] = lerpf(rum[0], randf_range(-1.0, 1.0), 0.02)
+		rum[1] = lerpf(rum[1], rum[0], 0.05)
+		var v: float = rum[1] * 3.0 * (0.75 + 0.25 * sin(TAU * t / amb_len))
+		for c in chirps:
+			var dt: float = t - c[0]
+			if dt > 0.0 and dt < 0.09 * c[2]:
+				var k := fmod(dt, 0.09) / 0.09
+				v += sin(TAU * (c[1] + 900.0 * k) * dt) * 0.12 * sin(PI * k)
+		# fade the loop seam
+		var edge := minf(t, amb_len - t)
+		return v * minf(1.0, 0.6 + edge * 2.0))
+	amb.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	amb.loop_end = int(amb_len * RATE)
+	_sounds["ambience"] = amb
 	_sounds["clang"] = _make(0.7, func(t: float) -> float:
 		return (sin(TAU * 523.0 * t) * 0.4 + sin(TAU * 1347.0 * t) * 0.25 + sin(TAU * 2213.0 * t) * 0.15 + randf_range(-0.2, 0.2) * exp(-t * 40.0)) * exp(-t * 6.0))
 	_sounds["shatter"] = _make(1.1, func(t: float) -> float:
@@ -137,6 +160,20 @@ func _make(seconds: float, gen: Callable) -> AudioStreamWAV:
 	w.stereo = false
 	w.data = data
 	return w
+
+
+var _amb: AudioStreamPlayer
+
+## Outdoor city sound; quieter indoors.
+func ambience(indoors: bool, delta: float) -> void:
+	if _amb == null:
+		_amb = AudioStreamPlayer.new()
+		_amb.stream = _sounds.get("ambience")
+		_amb.volume_db = -40.0
+		add_child(_amb)
+		_amb.play()
+	var target := -26.0 if indoors else -13.0
+	_amb.volume_db = move_toward(_amb.volume_db, target, delta * 12.0)
 
 
 func stream(id: String) -> AudioStream:
