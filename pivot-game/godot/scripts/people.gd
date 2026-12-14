@@ -67,6 +67,12 @@ func _place(w: Dictionary, t: float, delta: float) -> void:
 	# waddle
 	var ph: float = t * w["speed"] * 5.0 + w["phase"]
 	m.position.y = absf(sin(ph)) * 0.06
+	if w.get("hop", -1.0) >= 0.0:
+		w["hop"] += delta
+		var hk: float = w["hop"]
+		m.position.y += maxf(0.0, sin(hk * PI / 0.35)) * 0.35 if hk < 0.35 else 0.0
+		if hk > 0.35:
+			w["hop"] = -1.0
 	m.rotation.z = sin(ph) * 0.07
 
 
@@ -103,6 +109,24 @@ func _stars_for(w: Dictionary) -> Node3D:
 	ring.visible = false
 	w["stars"] = ring
 	return ring
+
+
+const HONK_LINES := ["SORRY!", "I'M WALKING HERE!", "YEESH!", "OKAY OKAY!", "RUDE.", "WHAT'S YOUR HURRY?!"]
+
+## A honk nearby: walkers within earshot jump, and one of them has something to say.
+func on_honk(pos: Vector3) -> void:
+	var said := false
+	for w in walkers:
+		if w["down"] >= 0.0:
+			continue
+		var node: Node3D = w["node"]
+		var d := node.global_position.distance_to(pos)
+		if d < 14.0:
+			w["hop"] = 0.0
+			w["lag"] -= 1.5 * w["speed"]  # a startled little hurry
+			if not said and world.has_method("_bubble"):
+				said = true
+				world._bubble(node, HONK_LINES.pick_random(), Color("#FFE7BF"), 2.0)
 
 
 func _physics_process(delta: float) -> void:

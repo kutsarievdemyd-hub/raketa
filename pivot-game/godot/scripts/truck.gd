@@ -517,6 +517,7 @@ func _process(delta: float) -> void:
 			tr.on_truck_crash(global_position)
 		if world != null and world.anchors.has("shops"):
 			City.smash_shop(world, world.anchors["shops"], global_transform * Vector3(0, 1.2, -4.4))
+			City.bend_pole(world, world.anchors["bendables"], global_transform * Vector3(0, 0, -4.3), -global_basis.z)
 	_spin += speed * delta / WHEEL_R
 	for e in _wheel_nodes:
 		var n: Node3D = e[0]

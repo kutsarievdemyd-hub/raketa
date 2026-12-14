@@ -432,6 +432,21 @@ func _solo() -> void:
 	else:
 		_check("a pot plant hit hard smashes", false, "no plant found")
 
+	# the truck clips a lamp post: it bends
+	var poles: Array = world.anchors["bendables"]
+	if not poles.is_empty():
+		var pole: Node3D = poles[0]
+		var up0: Vector3 = pole.global_basis.y
+		City.bend_pole(world, poles, pole.global_position + Vector3(0.5, 0, 0), Vector3(-1, 0, 0))
+		await _secs(0.5)
+		_check("a lamp post hit by the truck bends", pole.global_basis.y.angle_to(up0) > 0.25, "tilt %.2f" % pole.global_basis.y.angle_to(up0))
+	# a honk makes walkers hop
+	var ppl2 = world.anchors["people"]
+	var wk: Dictionary = ppl2.walkers[0]
+	var wnode: Node3D = wk["node"]
+	ppl2.on_honk(wnode.global_position)
+	_check("walkers jump at a honk", wk.get("hop", -1.0) >= 0.0)
+
 	_done()
 
 

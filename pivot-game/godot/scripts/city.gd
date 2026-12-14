@@ -85,6 +85,7 @@ static func build(root: Node3D) -> Dictionary:
 		],
 		"shop_i": 0,
 		"shop_windows": [],
+		"bendables": [],
 		"markers": [],
 	}
 	_ground(c)
@@ -121,7 +122,7 @@ static func build(root: Node3D) -> Dictionary:
 	for i in 4:
 		for j in 4:
 			ppl.add_loop(_block_rect(i, j), 2 + (rng.randi() % 2), rng)
-	return {"markers": c["markers"], "traffic": tr, "people": ppl, "shops": c["shop_windows"]}
+	return {"markers": c["markers"], "traffic": tr, "people": ppl, "shops": c["shop_windows"], "bendables": c["bendables"]}
 
 
 # ------------------------------------------------------------------ helpers
@@ -339,6 +340,10 @@ static func _prop(c: Dictionary, model_name: String, pos: Vector3, yaw: float, c
 	p.rotation.y = yaw
 	root.add_child(p)
 	_fade(p, fade)
+	if model_name in ["street_lamp", "traffic_light"]:
+		for g in p.find_children("*", "MeshInstance3D", true, false):
+			g.set_meta("keep", true)
+		c["bendables"].append(p)
 	if model_name == "tree":
 		var rng: RandomNumberGenerator = c["rng"]
 		p.scale = Vector3.ONE * rng.randf_range(0.85, 1.35)
@@ -925,6 +930,46 @@ static func _shop(c: Dictionary, base: Vector3, t: Vector3, n: Vector3, width: f
 	_fade(l2, 60.0)
 
 
+## The truck crashed at `pos` going along `dir`: a lamp post or traffic light right there bends.
+static func bend_pole(world: Node, poles: Array, pos: Vector3, dir: Vector3) -> bool:
+	for pole in poles:
+		var n: Node3D = pole
+		if not is_instance_valid(n) or n.has_meta("bent"):
+			continue
+		var d := n.global_position - pos
+		d.y = 0.0
+		if d.length() > 2.6:
+			continue
+		n.set_meta("bent", true)
+		var push := Vector3(dir.x, 0, dir.z).normalized()
+		if push == Vector3.ZERO:
+			push = d.normalized()
+		var axis := Vector3.UP.cross(push).normalized()
+		var tw := n.create_tween()
+		var target := Basis(axis, randf_range(0.35, 0.6)) * n.basis
+		tw.tween_method(func(k: float): n.basis = n.basis.slerp(target, k), 0.0, 1.0, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		Fx.shards(n.get_parent(), n.global_position + Vector3(0, 0.8, 0), [Color("#FFD23F"), Color("#FFF2A8"), Color("#55585E")], 14, 0.04, 4.0)
+		if world.sfx != null:
+			world.sfx.play_at("clang", n.global_position + Vector3(0, 1, 0), 4.0, 0.6)
+		return true
+	return false
+
+
+static var _glass: StandardMaterial3D
+
+static func _glass_mat() -> StandardMaterial3D:
+	if _glass == null:
+		_glass = StandardMaterial3D.new()
+		_glass.albedo_color = Color(0.9, 0.97, 1.0, 0.85)
+		_glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_glass.roughness = 0.02
+		_glass.metallic_specular = 1.0
+		_glass.emission_enabled = true
+		_glass.emission = Color(0.75, 0.88, 1.0)
+		_glass.emission_energy_multiplier = 0.35
+	return _glass
+
+
 const SHOPKEEPER_LINES := ["MY WINDOW!!", "WE'RE CLOSED NOW. FOREVER.", "WHO TAUGHT YOU TO DRIVE?!", "I'M TELLING YELP!", "THAT WAS LOAD-BEARING GLASS!"]
 
 ## The truck crashed at `pos`: smash the nearest shop window if it's right there.
@@ -950,8 +995,14 @@ static func smash_shop(world: Node, shops: Array, pos: Vector3) -> bool:
 				var x: float = rng.randf_range(-0.5, 0.5) * sh["w"]
 				var top := rng.randf() < 0.5
 				var shard := Art.mesh_box(parent, glass.position + sh["t"] * x + Vector3(0, 0.85 if top else -0.85, 0),
-					Vector3(rng.randf_range(0.3, 0.7), rng.randf_range(0.2, 0.6), 0.02), Art.flat(Color(0.88, 0.96, 1.0, 0.85), 0.05), b * Basis(Vector3.BACK, rng.randf_range(-0.6, 0.6)))
+					Vector3(rng.randf_range(0.3, 0.7), rng.randf_range(0.2, 0.6), 0.02), _glass_mat(), b * Basis(Vector3.BACK, rng.randf_range(-0.6, 0.6)))
 				shard.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			# glittering glass all over the pavement
+			for i in 26:
+				var gp: Vector3 = sh["pos"] + sh["t"] * rng.randf_range(-0.5, 0.5) * sh["w"] + sh["n"] * rng.randf_range(0.2, 2.2)
+				gp.y = 0.03
+				var bit := Art.mesh_box(parent, gp, Vector3(rng.randf_range(0.06, 0.18), 0.01, rng.randf_range(0.05, 0.14)), _glass_mat(), Basis(Vector3.UP, rng.randf() * TAU))
+				bit.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			if world.sfx != null:
 				world.sfx.play_at("shatter", sh["pos"], 4.0, 0.8)
 			if world.has_method("_bubble_at"):
