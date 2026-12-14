@@ -195,6 +195,9 @@ Co-op · Physics · Funny · Party Game · Local Co-Op · Online Co-Op · Casual
 
 ## 16. Next Steps
 
+- [x] Engine: **Godot 4.8** (free, open source, no engine logo on startup). Unity was dropped.
+- [x] Playable prototype of level 1 "The Walk-Up" in `godot/` (see `README.md`)
 - [ ] Generate logo / key art
 - [ ] 60-second trailer script
-- [ ] Browser prototype (Matter.js): 2 players on one keyboard, a couch, and stairs
+- [ ] Real character and furniture models (Blender)
+- [ ] More levels, online co-op, instant replay
