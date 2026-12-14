@@ -116,9 +116,9 @@ func _environment() -> void:
 	var sky := Sky.new()
 	var psm := ProceduralSkyMaterial.new()
 	psm.sky_top_color = Color("#2266DD")
-	psm.sky_horizon_color = Color("#F6C89F")
-	psm.ground_horizon_color = Color("#F6C89F")
-	psm.ground_bottom_color = Color("#5A4A42")
+	psm.sky_horizon_color = Color("#F4D9C0")
+	psm.ground_horizon_color = Color("#C9D6E6")
+	psm.ground_bottom_color = Color("#8FA4BF")
 	psm.sun_angle_max = 20.0
 	# soft clouds: a stretched noise texture as sky cover
 	var noise := FastNoiseLite.new()
@@ -183,6 +183,10 @@ func _build_level() -> void:
 	level_root.name = "Level"
 	add_child(level_root)
 	anchors = Level.build(level_root)
+	if anchors.has("traffic"):
+		anchors["traffic"].world = self
+	if anchors.has("people"):
+		anchors["people"].world = self
 	var host: bool = multiplayer.is_server()
 	truck = TruckScript.new()
 	truck.setup(self, host)
@@ -680,19 +684,30 @@ func _send_snapshot() -> void:
 	for id in players.keys():
 		var p = players[id]
 		ps.append([id, p.global_position, p.yaw, p.pitch, p.grab_item, p.grab_local, p.stunned])
-	var its: Array = []
-	for it in items:
-		its.append([it.global_position, it.global_basis.get_rotation_quaternion(), it.condition])
-	var ns: Array = []
+	# items and NPCs packed as plain floats (8 per item): a list of Variants would blow past the
+	# network MTU once the level has a couple of dozen things in it
+	var its := PackedFloat32Array()
+	its.resize(items.size() * 8)
+	for i in items.size():
+		var it = items[i]
+		var pp: Vector3 = it.global_position
+		var q: Quaternion = it.global_basis.get_rotation_quaternion()
+		var k := i * 8
+		its[k] = pp.x; its[k + 1] = pp.y; its[k + 2] = pp.z
+		its[k + 3] = q.x; its[k + 4] = q.y; its[k + 5] = q.z; its[k + 6] = q.w
+		its[k + 7] = it.condition
+	var ns := PackedFloat32Array()
 	for n in npcs:
-		ns.append([n.global_position, n.global_basis.get_rotation_quaternion()])
+		var np: Vector3 = n.global_position
+		var nq: Quaternion = n.global_basis.get_rotation_quaternion()
+		ns.append_array([np.x, np.y, np.z, nq.x, nq.y, nq.z, nq.w])
 	var g := [state, time, rage, truck.snapshot()]
 	for peer in _ready_peers:
 		_s_snapshot.rpc_id(peer, ps, its, ns, g)
 
 
 @rpc("authority", "unreliable_ordered")
-func _s_snapshot(ps: Array, its: Array, ns: Array, g: Array) -> void:
+func _s_snapshot(ps: Array, its: PackedFloat32Array, ns: PackedFloat32Array, g: Array) -> void:
 	var me := multiplayer.get_unique_id()
 	for e in ps:
 		var id: int = e[0]
@@ -705,13 +720,15 @@ func _s_snapshot(ps: Array, its: Array, ns: Array, g: Array) -> void:
 		p.grab_item = e[4]
 		p.grab_local = e[5]
 		p.stunned = e[6]
-	for i in mini(its.size(), items.size()):
-		items[i].net_pos = its[i][0]
-		items[i].net_rot = its[i][1]
-		items[i].condition = its[i][2]
-	for i in mini(ns.size(), npcs.size()):
-		npcs[i].net_pos = ns[i][0]
-		npcs[i].net_rot = ns[i][1]
+	for i in mini(its.size() / 8, items.size()):
+		var k := i * 8
+		items[i].net_pos = Vector3(its[k], its[k + 1], its[k + 2])
+		items[i].net_rot = Quaternion(its[k + 3], its[k + 4], its[k + 5], its[k + 6]).normalized()
+		items[i].condition = its[k + 7]
+	for i in mini(ns.size() / 7, npcs.size()):
+		var k := i * 7
+		npcs[i].net_pos = Vector3(ns[k], ns[k + 1], ns[k + 2])
+		npcs[i].net_rot = Quaternion(ns[k + 3], ns[k + 4], ns[k + 5], ns[k + 6]).normalized()
 	if results.is_empty():
 		state = g[0]
 	time = g[1]

@@ -12,6 +12,7 @@ var _n3 := 0
 
 
 func _ready() -> void:
+	add_to_group("sfx")
 	for i in 8:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
@@ -55,6 +56,17 @@ func _build() -> void:
 		return v * minf(1.0, t * 40.0) * minf(1.0, (0.6 - t) * 20.0))
 	_sounds["crunch"] = _make(0.8, func(t: float) -> float:
 		return (randf_range(-1.0, 1.0) * 0.7 + sin(TAU * 90.0 * t) * 0.4) * exp(-t * 6.0))
+	_sounds["clang"] = _make(0.7, func(t: float) -> float:
+		return (sin(TAU * 523.0 * t) * 0.4 + sin(TAU * 1347.0 * t) * 0.25 + sin(TAU * 2213.0 * t) * 0.15 + randf_range(-0.2, 0.2) * exp(-t * 40.0)) * exp(-t * 6.0))
+	_sounds["shatter"] = _make(1.1, func(t: float) -> float:
+		var tinkle := 0.0
+		for k in 4:
+			var tk := 0.08 + k * 0.17
+			if t > tk:
+				tinkle += sin(TAU * (2400.0 + k * 730.0) * (t - tk)) * exp(-(t - tk) * 22.0) * 0.25
+		return randf_range(-1.0, 1.0) * 0.6 * exp(-t * 9.0) + tinkle)
+	_sounds["rattle"] = _make(0.35, func(t: float) -> float:
+		return randf_range(-1.0, 1.0) * 0.35 * (0.5 + 0.5 * signf(sin(TAU * 28.0 * t))) * exp(-t * 7.0))
 	_sounds["door"] = _make(0.25, func(t: float) -> float:
 		return (sin(TAU * 110.0 * t) * 0.6 + randf_range(-0.3, 0.3)) * exp(-t * 22.0))
 	# engine: a seamless one-second loop (all partials are whole Hz)

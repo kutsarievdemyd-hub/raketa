@@ -1,0 +1,150 @@
+## City traffic: little cars driving loops around blocks, always turning right, so no two
+## loops ever cross. Where a car is comes from the (synced) game clock, so every peer sees
+## about the same traffic; a car that has to brake for something falls a bit behind.
+## Cars are kinematic: they shove the truck, players and loose stuff out of the way
+## (politely, after waiting and honking first).
+extends Node3D
+
+const Art = preload("res://scripts/art.gd")
+const COLORS := ["#7FC8A9", "#FF8FB1", "#FFD23F", "#4D96FF", "#E63946", "#F4F1EA", "#8E6BFF", "#FF9F45", "#2DA44E"]
+const LANE := 3.4  # lane centre, from the block's curb
+const SPEED := 7.0
+const LOOK := 7.5  # how far ahead a car looks for things in its way
+
+var world: Node
+var bumps: Array = []  # [position, across-x?] of the speed bumps: cars hop over them
+var cars: Array = []  # {body, path:Array[Vector3], cum:Array[float], len, s0, lag, wait, honk_cd}
+
+
+func add_loop(block: Rect2, count: int, rng: RandomNumberGenerator) -> void:
+	var path := _rounded_rect(block)
+	var cum: Array = [0.0]
+	for i in range(1, path.size()):
+		cum.append(cum[i - 1] + (path[i] as Vector3).distance_to(path[i - 1]))
+	var total: float = cum[cum.size() - 1]
+	for k in count:
+		var body := AnimatableBody3D.new()
+		body.sync_to_physics = true
+		body.collision_layer = 1
+		body.collision_mask = 0
+		Art.shape_box(body, Vector3(0, 0.78, 0), Vector3(1.7, 1.55, 3.6))
+		var m := Art.model("car")
+		Art.recolor(m, "CarPaint", Color(COLORS[rng.randi() % COLORS.size()]))
+		body.add_child(m)
+		add_child(body)
+		cars.append({
+			"body": body, "path": path, "cum": cum, "len": total,
+			"s0": total * (k + rng.randf_range(0.1, 0.6)) / count, "lag": 0.0, "wait": 0.0, "honk_cd": 0.0,
+			"speed": SPEED * rng.randf_range(0.85, 1.1),
+		})
+		_place(cars[cars.size() - 1], 0.0)
+
+
+## The loop: a rectangle LANE metres outside the block's curb, corners rounded, clockwise
+## seen from above with the block on the driver's right.
+func _rounded_rect(r: Rect2) -> Array:
+	var pts: Array = []
+	var corners := [
+		[Vector2(r.end.x, r.position.y), -PI / 2],  # NE: arrive going +x, leave going +z
+		[Vector2(r.end.x, r.end.y), 0.0],  # SE
+		[Vector2(r.position.x, r.end.y), PI / 2],  # SW
+		[Vector2(r.position.x, r.position.y), PI],  # NW
+	]
+	for c in corners:
+		var ctr: Vector2 = c[0]
+		var a0: float = c[1]
+		for i in 7:
+			var a := a0 + (PI / 2) * i / 6.0
+			pts.append(Vector3(ctr.x + cos(a) * LANE, 0.0, ctr.y + sin(a) * LANE))
+	pts.append(pts[0])
+	return pts
+
+
+func _sample(car: Dictionary, s: float) -> Vector3:
+	var total: float = car["len"]
+	s = fposmod(s, total)
+	var cum: Array = car["cum"]
+	var path: Array = car["path"]
+	# binary search the segment
+	var lo := 0
+	var hi := cum.size() - 1
+	while hi - lo > 1:
+		var mid := (lo + hi) >> 1
+		if cum[mid] <= s:
+			lo = mid
+		else:
+			hi = mid
+	var seg: float = cum[hi] - cum[lo]
+	var f: float = 0.0 if seg <= 0.0 else (s - cum[lo]) / seg
+	return (path[lo] as Vector3).lerp(path[hi], f)
+
+
+func _s(car: Dictionary, t: float) -> float:
+	return car["s0"] + t * car["speed"] - car["lag"]
+
+
+func _place(car: Dictionary, t: float) -> void:
+	var s := _s(car, t)
+	var p := _sample(car, s)
+	var ahead := _sample(car, s + 2.0)
+	var d := ahead - p
+	var body: AnimatableBody3D = car["body"]
+	var yaw := atan2(-d.x, -d.z)
+	var lift := 0.01
+	for b in bumps:
+		var bp: Vector3 = b[0]
+		var off := absf(p.x - bp.x) if b[1] else absf(p.z - bp.z)
+		var across := absf(p.z - bp.z) if b[1] else absf(p.x - bp.x)
+		if across < 6.0 and off < 2.2:
+			lift += 0.12 * (1.0 - off / 2.2)
+	body.global_transform = Transform3D(Basis(Vector3.UP, yaw), p + Vector3(0, lift, 0))
+
+
+func _physics_process(delta: float) -> void:
+	if world == null:
+		return
+	var t: float = world.time
+	for car in cars:
+		var body: AnimatableBody3D = car["body"]
+		var fwd := -body.global_basis.z
+		if _blocked(car, body.global_position, fwd):
+			car["lag"] += car["speed"] * delta
+			car["wait"] += delta
+			car["honk_cd"] -= delta
+			if car["wait"] > 1.5 and car["honk_cd"] <= 0.0 and world.sfx != null:
+				car["honk_cd"] = randf_range(2.5, 4.5)
+				world.sfx.play_at("honk", body.global_position + Vector3(0, 1, 0), -6.0, randf_range(1.2, 1.5))
+			if car["wait"] > 8.0:
+				# patience gone: it just pushes through (kinematic, so things get shoved)
+				car["lag"] -= car["speed"] * delta * 0.4
+		else:
+			car["wait"] = 0.0
+		_place(car, t)
+
+
+func _blocked(car: Dictionary, pos: Vector3, fwd: Vector3) -> bool:
+	if car["wait"] > 8.0:
+		return false
+	var check := func(p: Vector3, r: float) -> bool:
+		var d := p - pos
+		d.y = 0.0
+		var along := d.dot(fwd)
+		if along < 1.0 or along > LOOK:
+			return false
+		var side := absf(d.dot(fwd.cross(Vector3.UP)))
+		return side < 1.2 + r
+	if world.truck != null and check.call(world.truck.global_position, 1.3):
+		return true
+	if world.truck != null and check.call(world.truck.global_transform * Vector3(0, 0, -3.0), 1.2):
+		return true
+	for id in world.players:
+		var pl = world.players[id]
+		if pl.seat < 0 and check.call(pl.global_position, 0.4):
+			return true
+	for it in world.items:
+		if not it.junk and check.call(it.global_position, 0.6):
+			return true
+	for other in cars:
+		if other != car and check.call((other["body"] as Node3D).global_position, 0.9):
+			return true
+	return false

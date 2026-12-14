@@ -59,6 +59,8 @@ static func build(root: Node3D) -> Dictionary:
 		"pickup": pk,
 		"dropoff": City.DROPOFF,
 		"markers": city["markers"],
+		"traffic": city["traffic"],
+		"people": city["people"],
 		"drill_pos": Vector3(-4.8, 1.2, -4.0),
 		"client_pos": Vector3(-11.0, FLOOR2, -8.8),
 		"karen_pos": Vector3(-2.4, FLOOR2 + 0.05, -6.6),

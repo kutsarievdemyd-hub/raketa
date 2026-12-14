@@ -185,6 +185,9 @@ func _damage_fx() -> void:
 func _shatter() -> void:
 	var parent := get_parent()
 	var c := global_position
+	var sfx = get_tree().get_first_node_in_group("sfx")
+	if sfx != null:
+		sfx.play_at("shatter" if fragility >= 2.0 else "crunch", c, 0.0, randf_range(0.9, 1.1))
 	match kind:
 		"vase":
 			model.visible = false

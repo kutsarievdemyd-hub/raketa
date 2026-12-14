@@ -5,6 +5,7 @@
 extends RigidBody3D
 
 const Art = preload("res://scripts/art.gd")
+const Fx = preload("res://scripts/fx.gd")
 
 const W := 2.3
 const L := 4.4
@@ -69,6 +70,7 @@ var _engine: AudioStreamPlayer3D
 var _steering_wheel: Node3D
 var _steering_base: Transform3D
 var _ray_exclude: Array[RID] = []
+var _damage_shown := 0
 
 
 func setup(w: Node, host: bool) -> void:
@@ -285,6 +287,9 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 # ---------------------------------------------------------------- visuals
 
 func _process(delta: float) -> void:
+	if crashes > _damage_shown:
+		_damage_shown += 1
+		_show_damage(_damage_shown)
 	_spin += speed * delta / WHEEL_R
 	for e in _wheel_nodes:
 		var n: Node3D = e[0]
@@ -306,7 +311,7 @@ func _process(delta: float) -> void:
 # ---------------------------------------------------------------- network
 
 func snapshot() -> Array:
-	return [global_transform, speed, steer, seats.duplicate(), ramp_open, flipped, throttle]
+	return [global_transform, speed, steer, seats.duplicate(), ramp_open, flipped, throttle, crashes]
 
 
 func apply_snapshot(s: Array) -> void:
@@ -317,6 +322,8 @@ func apply_snapshot(s: Array) -> void:
 	ramp_open = s[4]
 	flipped = s[5]
 	throttle = s[6]
+	if s.size() > 7:
+		crashes = s[7]
 
 
 ## Host: put a tipped truck back on its wheels.
@@ -325,3 +332,38 @@ func unflip() -> void:
 	global_transform = Transform3D(Basis(Vector3.UP, yaw), global_position + Vector3(0, 1.2, 0))
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
+
+
+# ---------------------------------------------------------------- dents and bits falling off
+
+## Every crash leaves a mark (every peer does this from the synced crash count).
+func _show_damage(level: int) -> void:
+	var front := global_transform * Vector3(0, 0.9, -4.3)
+	Fx.shards(get_parent(), front, [Color("#2E5AAC"), Color("#C9CED6"), Color("#FFF6D8")], 6 + mini(level, 4) * 2, 0.07, 3.0)
+	Fx.dust(get_parent(), front - Vector3(0, 0.6, 0), 1.3)
+	match level:
+		1:
+			_bend("Bumper", Vector3(0.0, 0.0, 0.12))
+		2:
+			_bend("Mirror", Vector3(0.9, 0.0, 0.4))
+		3:
+			for h in model.find_children("Headlight*", "MeshInstance3D", true, false):
+				h.material_override = Art.flat(Color("#3A3D44"), 0.3)
+				break
+		4:
+			# the "repair"
+			for sx in [-1.0, 1.0]:
+				var tape := Art.mesh_box(self, Vector3(sx * (W / 2 + 0.07), 1.6, 0.6), Vector3(0.02, 0.12, 1.2), Art.flat(Color("#B8BEC6"), 0.8), Basis(Vector3.RIGHT, 0.6 * sx))
+				var tape2 := Art.mesh_box(self, Vector3(sx * (W / 2 + 0.075), 1.6, 0.6), Vector3(0.02, 0.12, 1.2), Art.flat(Color("#B8BEC6"), 0.8), Basis(Vector3.RIGHT, -0.6 * sx))
+		5:
+			_bend("Bumper", Vector3(0.0, 0.3, 0.25))
+			for h in model.find_children("Headlight*", "MeshInstance3D", true, false):
+				h.material_override = Art.flat(Color("#3A3D44"), 0.3)
+		_:
+			model.rotation.z = clampf(model.rotation.z + randf_range(-0.01, 0.01), -0.03, 0.03)  # the frame is bent now
+
+
+func _bend(node_prefix: String, rot: Vector3) -> void:
+	for n in model.find_children(node_prefix + "*", "Node3D", true, false):
+		n.rotation += rot
+		break

@@ -291,6 +291,14 @@ func _solo() -> void:
 		await _secs(0.3)
 		p.test_interact = true
 		await _secs(1.2)
+	var car0: Node3D = world.anchors["traffic"].cars[0]["body"]
+	var car0_start: Vector3 = car0.global_position
+	# a pedestrian near us (far ones are frozen to save time)
+	var ped_w: Dictionary = world.anchors["people"].walkers[0]
+	for w in world.anchors["people"].walkers:
+		if (w["node"] as Node3D).global_position.distance_to(truck.global_position) < (ped_w["node"] as Node3D).global_position.distance_to(truck.global_position):
+			ped_w = w
+	var ped0: Vector3 = (ped_w["node"] as Node3D).global_position
 	var cond0 := [couch.condition, vase.condition, box.condition]
 	var route: Array = City.ROUTE
 	var wp := 0
@@ -310,6 +318,13 @@ func _solo() -> void:
 		for b in City.BUMPS:
 			if truck.global_position.distance_to(b[0]) < 12.0:
 				v_want = 2.5
+		# don't rear-end the traffic
+		var fwd: Vector3 = -truck.global_basis.z
+		for car in world.anchors["traffic"].cars:
+			var d: Vector3 = (car["body"] as Node3D).global_position - truck.global_position
+			d.y = 0.0
+			if d.dot(fwd) > 0.0 and d.dot(fwd) < 14.0 and absf(d.dot(fwd.cross(Vector3.UP))) < 2.6:
+				v_want = 0.0 if d.dot(fwd) < 9.0 else 2.0
 		p.test_drive = Vector3(clampf((v_want - truck.speed) * 0.6, -1.0, 1.0), clampf(ang * 2.5, -1.0, 1.0), 0)
 	p.test_drive = Vector3(-1, 0, 0)
 	for i in 120:
@@ -318,6 +333,9 @@ func _solo() -> void:
 			break
 	p.test_drive = Vector3.ZERO
 	await _secs(0.5)
+	var ppl = world.anchors["people"]
+	_check("pedestrians walk the sidewalks", ppl.walkers.size() > 20 and ped_w["node"].global_position.distance_to(ped0) > 3.0, "%d people" % ppl.walkers.size())
+	_check("city traffic drives around", car0.global_position.distance_to(car0_start) > 5.0, "%d cars" % world.anchors["traffic"].cars.size())
 	var arrived: bool = truck.global_position.distance_to(route[route.size() - 1]) < 9.0
 	_check("drives the route to Higgins St", arrived and truck.is_upright(), "%.0f s, at %s, waypoint %d/%d" % [t_trip, str(truck.global_position.snapped(Vector3.ONE)), wp, route.size()])
 	var all_in: bool = true
@@ -420,11 +438,13 @@ func _net_client() -> void:
 		return
 	var couch = world.items[0]
 	await _secs(1.0)
-	_put(p, couch.global_position + Vector3(0, -0.35, 1.5), couch.global_position)
+	# stand on the street side (the host lerps our body over, and it must not sweep through the couch)
+	_put(p, couch.global_position + Vector3(0, -0.35, -1.5), couch.global_position)
 	await _secs(0.5)
 	p.test_grab = true
 	await _secs(0.5)
-	_check("client grabs the couch", p.grab_item == couch.item_id)
+	var hit: Dictionary = p._raycast()
+	_check("client grabs the couch", p.grab_item == couch.item_id, "me %s couch %s ray %s" % [str(p.global_position.snapped(Vector3.ONE * 0.1)), str(couch.global_position.snapped(Vector3.ONE * 0.1)), str(hit.get("position")) + " " + str(hit.get("collider").global_position if hit.has("collider") else "")])
 	var c0: Vector3 = couch.global_position
 	p.test_look_at = null
 	p.test_move = Vector2(0, 1)  # back away, dragging it
@@ -519,6 +539,7 @@ func _shots() -> void:
 	world.client_says("Are you driving with my vase in there?!")
 	await _secs(0.3)
 	await _shot("02_drive.png")
+	print("PERF drive: draw calls %d, objects %d" % [Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)])
 	p.test_drive = Vector3(-1, 0, 0)
 	await _secs(2.0)
 	p.test_drive = Vector3.ZERO
@@ -535,6 +556,7 @@ func _shots() -> void:
 	world.hud.visible = false
 	await _secs(1.5)
 	await _shot("03_city.png")
+	print("PERF draw calls %d, objects %d, nodes %d, fps %d" % [Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME), Performance.get_monitor(Performance.OBJECT_NODE_COUNT), Performance.get_monitor(Performance.TIME_FPS)])
 	# 4: a shopping street
 	cam.global_position = Vector3(-30.5, 1.7, 64.0)
 	cam.look_at(Vector3(-36.0, 3.0, 20.0))

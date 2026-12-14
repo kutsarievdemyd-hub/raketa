@@ -384,7 +384,11 @@ func _remote_physics(_delta: float) -> void:
 		return
 	# remote players: follow the latest reported position
 	var prev := global_position
-	global_position = global_position.lerp(net_pos, 0.35)
+	if global_position.distance_to(net_pos) > 3.0:
+		global_position = net_pos  # teleported (respawn, left the truck): jump, do not sweep through things
+		prev = net_pos
+	else:
+		global_position = global_position.lerp(net_pos, 0.35)
 	est_velocity = (global_position - prev) * Engine.physics_ticks_per_second
 	yaw = lerp_angle(yaw, net_yaw, 0.35)
 

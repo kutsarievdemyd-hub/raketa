@@ -5,6 +5,8 @@
 extends RefCounted
 
 const Art = preload("res://scripts/art.gd")
+const Traffic = preload("res://scripts/traffic.gd")
+const People = preload("res://scripts/people.gd")
 
 const ROAD_X := [-166.0, -102.0, -38.0, 26.0, 90.0]  # centres of the roads that run along z
 const ROAD_Z := [-118.7, -54.7, 9.3, 73.3, 137.3]  # centres of the roads that run along x
@@ -17,7 +19,7 @@ const NAMES_Z := ["Detour Dr", "Pivot Ave", "Shortcut St", "Couch Ct", "Ramp Rd"
 
 ## Mrs. Higgins' old house: front-centre of the house, it faces -z (toward Maple Ln).
 const PICKUP := Vector3(-139.7, 0.0, 91.5)
-const TRUCK_POS := Vector3(-133.5, 0.02, 76.8)
+const TRUCK_POS := Vector3(-133.5, 0.02, 76.2)
 const TRUCK_YAW := -PI / 2  # nose toward +x (east, toward Higgins St.)
 const DROPOFF := Vector3(-0.5, 0.0, 1.6)
 ## Speed bumps on the way (position, runs across a road that goes along x?).
@@ -53,12 +55,14 @@ static func build(root: Node3D) -> Dictionary:
 		"root": root,
 		"paving": Art.surface("paving", 2.4),
 		"grass": Art.surface("grass", 3.0),
+		"grass_dark": Art.surface("grass", 3.0, Color(0.86, 0.93, 0.84)),
 		"asphalt": Art.surface("asphalt", 6.0),
 		"curb": Art.flat(Color("#C9C4B8"), 0.8),
 		"paint": Art.flat(Color("#F2EEE3"), 0.6),
 		"yellow": Art.flat(Color("#FFC93C"), 0.5),
 		"dark": Art.flat(Color("#2B2F36"), 0.6),
 		"trim": Art.flat(Color("#F4F1EA"), 0.6),
+		"hedge": Art.surface("grass", 1.2, Color(0.55, 0.85, 0.5)),
 		"roof": Art.surface("concrete", 2.0, Color(0.62, 0.62, 0.66)),
 		"walls": [
 			Art.surface("plaster", 3.0, Color(0.78, 0.86, 0.95)), Art.surface("plaster", 3.0, Color(0.98, 0.85, 0.7)),
@@ -69,9 +73,12 @@ static func build(root: Node3D) -> Dictionary:
 		],
 		# multimesh batches: name -> Array[Transform3D]
 		"win_frame": [], "win_lit": [], "win_dark": [], "win_sky": [], "win_curtain": [],
-		"dash": [], "zebra": [],
+		"dash": [], "zebra": [], "tuft": [],
+		"sill": [], "ac": [], "flower": [], "bal_slab": [], "bal_rail": [], "bal_side": [],
+		"fe_plat": [], "fe_rail": [], "fe_stair": [],
 		"no_props": [
 			Rect2(-150.0, 72.0, 22.0, 11.0),  # the truck and the pickup lawn
+			Rect2(-150.0, 73.3, 60.0, 6.0),  # no parked cars right in front of the truck
 			Rect2(-34.0, -2.0, 54.0, 20.0),  # the Higgins front (level.gd dresses it)
 		],
 		"shop_i": 0,
@@ -87,7 +94,24 @@ static func build(root: Node3D) -> Dictionary:
 	_pickup(c)
 	_markers(c)
 	_flush(c)
-	return {"markers": c["markers"]}
+	# traffic around most blocks (not the pickup's or the Higgins block: the truck parks there)
+	var tr := Traffic.new()
+	tr.name = "Traffic"
+	tr.bumps = BUMPS
+	root.add_child(tr)
+	for i in 4:
+		for j in 4:
+			if (i == 0 and j == 3) or (i == 2 and j == 1) or (i == 2 and j == 2):
+				continue
+			tr.add_loop(_block_rect(i, j), 1 + (rng.randi() % 2), rng)
+	# people on every block's sidewalk
+	var ppl := People.new()
+	ppl.name = "People"
+	root.add_child(ppl)
+	for i in 4:
+		for j in 4:
+			ppl.add_loop(_block_rect(i, j), 2 + (rng.randi() % 2), rng)
+	return {"markers": c["markers"], "traffic": tr, "people": ppl}
 
 
 # ------------------------------------------------------------------ helpers
@@ -144,10 +168,39 @@ static func _prop(c: Dictionary, model_name: String, pos: Vector3, yaw: float, c
 	p.rotation.y = yaw
 	root.add_child(p)
 	_fade(p, fade)
+	if model_name == "tree":
+		var rng: RandomNumberGenerator = c["rng"]
+		p.scale = Vector3.ONE * rng.randf_range(0.85, 1.35)
+		_tint_tree(p, rng.randi() % TREE_TINTS.size())
 	if collider != Vector3.ZERO:
 		var b := Basis(Vector3.UP, yaw)
 		Art.solid(root, pos + Vector3(0, collider.y * 0.5, 0), collider, null, b, false)
 	return p
+
+
+const TREE_TINTS := [
+	[], ["#E07A2E", "#F2A541"], ["#F4A6C6", "#FFD1E3"], ["#8BC34A", "#B5D86A"], ["#2E7D32", "#43A047"], [], [],
+]
+static var _tree_mats: Dictionary = {}
+
+
+## Leaves in a few seasons' worth of colours (shared materials, so it stays cheap).
+static func _tint_tree(tree: Node, idx: int) -> void:
+	var cols: Array = TREE_TINTS[idx]
+	if cols.is_empty():
+		return
+	for mi in tree.find_children("*", "MeshInstance3D", true, false):
+		var mesh: Mesh = mi.mesh
+		for sidx in mesh.get_surface_count():
+			var sm: Material = mesh.surface_get_material(sidx)
+			if sm == null or not (sm.resource_name in ["Leaf", "Leaf2"]):
+				continue
+			var key := "%d_%s" % [idx, sm.resource_name]
+			if not _tree_mats.has(key):
+				var copy: StandardMaterial3D = sm.duplicate()
+				copy.albedo_color = Color(cols[0] if sm.resource_name == "Leaf" else cols[1])
+				_tree_mats[key] = copy
+			mi.set_surface_override_material(sidx, _tree_mats[key])
 
 
 static func _knockable(c: Dictionary, model_name: String, pos: Vector3, yaw: float, collider: Vector3, fade: float) -> Node3D:
@@ -169,10 +222,38 @@ static func _knockable(c: Dictionary, model_name: String, pos: Vector3, yaw: flo
 	b.center_of_mass = Vector3(0, collider.y * 0.4, 0)
 	var m := Art.model(model_name)
 	b.add_child(m)
+	b.contact_monitor = true
+	b.max_contacts_reported = 2
+	b.set_meta("snd", "clang" if model_name in ["mailbox_blue", "news_box", "barrier", "trash_can", "bicycle"] else "bonk")
+	b.body_entered.connect(_on_knock.bind(b))
 	c["root"].add_child(b)
 	b.sleeping = true
 	_fade(m, fade)
 	return m
+
+
+static func _on_knock(_other: Node, b: RigidBody3D) -> void:
+	var v := b.linear_velocity.length() + b.angular_velocity.length() * 0.3
+	if v < 1.5 or not b.is_inside_tree():
+		return
+	var last: float = b.get_meta("last_snd", -10.0)
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - last < 0.25:
+		return
+	b.set_meta("last_snd", now)
+	var sfx = b.get_tree().get_first_node_in_group("sfx")
+	if sfx != null:
+		sfx.play_at(b.get_meta("snd"), b.global_position, clampf(-14.0 + v * 2.0, -14.0, 0.0), randf_range(0.85, 1.2))
+
+
+## Little tufts of grass scattered over a lawn (one multimesh for the whole city).
+static func _tufts(c: Dictionary, rect: Rect2, per_m2: float) -> void:
+	var rng: RandomNumberGenerator = c["rng"]
+	var n := int(rect.get_area() * per_m2)
+	for i in n:
+		var p := rect.position + rect.size * Vector2(rng.randf(), rng.randf())
+		var sc := rng.randf_range(0.6, 1.4)
+		c["tuft"].append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, sc * rng.randf_range(0.8, 1.6), sc)), _v(p, 0.02)))
 
 
 static func _flat(c: Dictionary, rect: Rect2, y: float, m: Material) -> void:
@@ -204,6 +285,12 @@ static func _mm(c: Dictionary, key: String, mesh: Mesh, m: Material, shadows: bo
 	c["root"].add_child(mmi)
 
 
+static func _box(size: Vector3) -> BoxMesh:
+	var bm := BoxMesh.new()
+	bm.size = size
+	return bm
+
+
 static func _quad(size: Vector2) -> QuadMesh:
 	var q := QuadMesh.new()
 	q.size = size
@@ -216,6 +303,24 @@ static func _flush(c: Dictionary) -> void:
 	_mm(c, "win_dark", _quad(Vector2(1.2, 1.5)), Art.flat(Color("#2C3E55"), 0.08, 0.5))
 	_mm(c, "win_sky", _quad(Vector2(1.2, 1.5)), Art.flat(Color("#9CC7EE"), 0.05, 0.6))
 	_mm(c, "win_curtain", _quad(Vector2(1.2, 1.5)), Art.flat(Color("#F6A6C1"), 0.8))
+	var trim: Material = c["trim"]
+	var iron := Art.flat(Color("#2B2F36"), 0.5, 0.6)
+	_mm(c, "sill", _box(Vector3(1.6, 0.08, 0.16)), trim)
+	_mm(c, "ac", _box(Vector3(0.62, 0.42, 0.45)), Art.flat(Color("#C9CED6"), 0.5, 0.3), true)
+	_mm(c, "flower", _box(Vector3(1.1, 0.22, 0.24)), Art.flat(Color("#FF6B9A"), 0.7), true)
+	_mm(c, "bal_slab", _box(Vector3(2.0, 0.12, 1.0)), trim, true)
+	_mm(c, "bal_rail", _box(Vector3(2.0, 0.9, 0.06)), iron, true)
+	_mm(c, "bal_side", _box(Vector3(0.06, 0.9, 0.95)), iron, true)
+	_mm(c, "fe_plat", _box(Vector3(2.4, 0.06, 1.1)), iron, true)
+	_mm(c, "fe_rail", _box(Vector3(2.4, 0.9, 0.04)), iron, true)
+	_mm(c, "fe_stair", _box(Vector3(2.0, 0.06, 0.7)), iron, true)
+	var tuft := CylinderMesh.new()
+	tuft.top_radius = 0.0
+	tuft.bottom_radius = 0.07
+	tuft.height = 0.16
+	tuft.radial_segments = 4
+	tuft.rings = 1
+	_mm(c, "tuft", tuft, Art.flat(Color("#4E9A45"), 0.9))
 	var dash := BoxMesh.new()
 	dash.size = Vector3(0.16, 0.01, 3.0)
 	_mm(c, "dash", dash, c["paint"])
@@ -354,6 +459,7 @@ static func _sidewalks(c: Dictionary, r: Rect2, kind: String) -> void:
 		_flat(c, Rect2(r.position.x, r.position.y + SW, SW, r.size.y - 2 * SW), 0.012, c["paving"])
 		_flat(c, Rect2(r.end.x - SW, r.position.y + SW, SW, r.size.y - 2 * SW), 0.012, c["paving"])
 		_flat(c, inner, 0.014, c["grass"])
+		_tufts(c, inner, 0.35)
 	# curbs (visual; the step is only a few centimetres so nothing snags on it)
 	var cy := 0.05
 	Art.mesh_box(root, Vector3(r.get_center().x, cy, r.position.y), Vector3(r.size.x, 0.1, 0.22), c["curb"])
@@ -434,8 +540,11 @@ static func _building(c: Dictionary, rect: Rect2, n: Vector3, sides: Array) -> v
 		var st := Vector3(-sn.z, 0, sn.x)
 		var sw := absf(Vector3(rect.size.x, 0, rect.size.y).dot(st))
 		_windows(c, sf, st, sn, sw, h, 1.6)
+	# now and then a rooftop billboard
+	if h >= 13.0 and width >= 10.0 and rng.randf() < 0.22:
+		_billboard(c, f + Vector3(0, h, 0) - n * 2.0, n)
 	# roof clutter
-	if rng.randf() < 0.35:
+	elif rng.randf() < 0.35:
 		_prop(c, "water_tank", _v(ctr + Vector2(rng.randf_range(-2, 2), rng.randf_range(-2, 2)), h + 0.3), rng.randf() * TAU, Vector3.ZERO, 160.0)
 	for k in rng.randi_range(0, 3):
 		_prop(c, "ac_unit", _v(ctr + Vector2(rng.randf_range(-3, 3), rng.randf_range(-3, 3)), h + 0.3), rng.randi_range(0, 3) * PI / 2, Vector3.ZERO, 90.0)
@@ -453,6 +562,41 @@ static func _roof(c: Dictionary, rect: Rect2, h: float) -> void:
 	_flat(c, Rect2(rect.position + Vector2(0.2, 0.2), rect.size - Vector2(0.4, 0.4)), h + 0.02, c["roof"])
 
 
+const ADS := [
+	["FRAGILE MOVERS INC.", "We try.", "#FF7A1A"],
+	["BRADLEY HIGGINS, ESQ.", "Movers broke your vase? CALL ME.", "#3D5A80"],
+	["BUBBLE WRAP", "Pop responsibly.", "#4D96FF"],
+	["SOFA KINGDOM", "Couches so heavy, you'll need 4 friends.", "#8E6BFF"],
+	["THE STAIRS", "Now with 20% more stairs!", "#E63946"],
+	["LIFT REPAIR CO.", "Back in 6-8 weeks. Always.", "#2A9D8F"],
+	["BACK PAIN?", "Lift with your legs. (Nobody does.)", "#F26CA7"],
+	["VASE INSURANCE", "Because you WILL drop it.", "#2DA44E"],
+]
+
+
+static func _billboard(c: Dictionary, p: Vector3, n: Vector3) -> void:
+	var root: Node3D = c["root"]
+	var rng: RandomNumberGenerator = c["rng"]
+	var ad: Array = ADS[rng.randi() % ADS.size()]
+	var b := Basis(Vector3.UP, _yaw_face(n))
+	var t := Vector3(-n.z, 0, n.x)
+	for sd in [-1.0, 1.0]:
+		Art.mesh_box(root, p + t * sd * 3.0 + Vector3(0, 1.6, 0), Vector3(0.18, 3.2, 0.18), c["dark"], b)
+	var col := Color(ad[2])
+	Art.mesh_box(root, p + Vector3(0, 3.6, 0), Vector3(8.4, 3.0, 0.2), Art.flat(Color("#FFF6E5"), 0.6), b)
+	Art.mesh_box(root, p + Vector3(0, 3.6, 0) + n * 0.06, Vector3(8.0, 2.6, 0.12), Art.flat(col, 0.55), b)
+	var l := Art.label(root, p + Vector3(0, 4.1, 0) + n * 0.14, ad[0], 140, Color("#FFF6E5"), false)
+	l.rotation.y = _yaw_face(n)
+	l.outline_size = 22
+	var l2 := Art.label(root, p + Vector3(0, 3.0, 0) + n * 0.14, ad[1], 70, Color("#FFF6E5"), false)
+	l2.rotation.y = _yaw_face(n)
+	l2.outline_size = 12
+	l2.width = 1300
+	l2.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_fade(l, 260.0)
+	_fade(l2, 160.0)
+
+
 static func _facade_base(rect: Rect2, n: Vector3) -> Vector3:
 	var ctr := rect.get_center()
 	if n.z < -0.5:
@@ -464,14 +608,18 @@ static func _facade_base(rect: Rect2, n: Vector3) -> Vector3:
 	return Vector3(rect.end.x, 0, ctr.y)
 
 
-static func _windows(c: Dictionary, base: Vector3, t: Vector3, n: Vector3, width: float, h: float, y0: float) -> void:
+static func _windows(c: Dictionary, base: Vector3, t: Vector3, n: Vector3, width: float, h: float, y0: float, extras: bool = true) -> void:
 	var rng: RandomNumberGenerator = c["rng"]
 	var cols := int((width - 1.4) / 2.6)
 	if cols < 1:
 		return
 	var span := (cols - 1) * 2.6
 	var b := Basis(Vector3.UP, _yaw_face(n))
+	var balconies := extras and h > 9.0 and rng.randf() < 0.35
+	var fire_escape := extras and h > 9.0 and not balconies and rng.randf() < 0.3
+	var fe_col := rng.randi() % cols
 	var y := y0
+	var floor_i := 0
 	while y + 1.2 < h - 0.4:
 		for k in cols:
 			var p := base + t * (-span * 0.5 + k * 2.6) + Vector3(0, y, 0)
@@ -485,7 +633,31 @@ static func _windows(c: Dictionary, base: Vector3, t: Vector3, n: Vector3, width
 			elif roll < 0.7:
 				key = "win_curtain"
 			c[key].append(Transform3D(b, p + n * 0.035))
+			# a sill under every window, and the odd bit of life
+			c["sill"].append(Transform3D(b, p + Vector3(0, -0.92, 0) + n * 0.08))
+			if fire_escape and k == fe_col:
+				continue
+			if balconies and k % 2 == 0 and floor_i > 0:
+				c["bal_slab"].append(Transform3D(b, p + Vector3(0, -0.98, 0) + n * 0.55))
+				c["bal_rail"].append(Transform3D(b, p + Vector3(0, -0.5, 0) + n * 1.02))
+				for sd in [-1.0, 1.0]:
+					c["bal_side"].append(Transform3D(b, p + Vector3(0, -0.5, 0) + n * 0.55 + t * sd * 0.92))
+				if rng.randf() < 0.4:
+					c["flower"].append(Transform3D(b, p + Vector3(rng.randf_range(-0.5, 0.5), -0.75, 0) + n * 0.8))
+			elif extras and rng.randf() < 0.07:
+				c["ac"].append(Transform3D(b, p + Vector3(rng.randf_range(-0.2, 0.2), -0.6, 0) + n * 0.25))
+			elif extras and rng.randf() < 0.08:
+				c["flower"].append(Transform3D(b, p + Vector3(0, -0.78, 0) + n * 0.18))
+		if fire_escape:
+			var fp := base + t * (-span * 0.5 + fe_col * 2.6) + Vector3(0, y - 1.0, 0)
+			c["fe_plat"].append(Transform3D(b, fp + n * 0.6))
+			c["fe_rail"].append(Transform3D(b, fp + Vector3(0, 0.5, 0) + n * 1.15))
+			if floor_i > 0:
+				# the diagonal stair down to the platform below
+				var sb := b * Basis(Vector3.BACK, 0.78)
+				c["fe_stair"].append(Transform3D(sb, fp + Vector3(0, -1.5, 0) + n * 0.45))
 		y += 3.0
+		floor_i += 1
 
 
 static func _shop(c: Dictionary, base: Vector3, t: Vector3, n: Vector3, width: float) -> void:
@@ -571,6 +743,13 @@ static func _suburb(c: Dictionary, r: Rect2, has_pickup: bool) -> void:
 			if rng.randf() < 0.45:
 				var car := _prop(c, "car", Vector3(x - 4.4, 0, edge + into * 6.5), _yaw_model(-n) + rng.randf_range(-0.05, 0.05), Vector3(1.7, 1.55, 3.6), 120.0)
 				Art.recolor(car, "CarPaint", Color(CAR_COLORS[rng.randi() % CAR_COLORS.size()]))
+	# hedges between the front gardens
+	for side in 2:
+		var edge := inner.position.y if side == 0 else inner.end.y
+		var into := 1.0 if side == 0 else -1.0
+		for k in range(1, lots):
+			var hx := inner.position.x + lw * k
+			Art.mesh_box(c["root"], Vector3(hx, 0.45, edge + into * 4.2), Vector3(0.7, 0.9, 7.0), c["hedge"])
 	# back gardens: a line of trees between the rows
 	for k in 6:
 		var p := Vector3(inner.position.x + 4.0 + k * (inner.size.x - 8.0) / 5.0, 0, inner.get_center().y + rng.randf_range(-2.0, 2.0))
@@ -582,6 +761,10 @@ static func _park(c: Dictionary, r: Rect2, big: bool) -> void:
 	var rng: RandomNumberGenerator = c["rng"]
 	var inner := r.grow(-SW)
 	var ctr := inner.get_center()
+	# mowing stripes
+	for k in int(inner.size.x / 4.0):
+		if k % 2 == 0:
+			_flat(c, Rect2(inner.position.x + k * 4.0, inner.position.y, 4.0, inner.size.y), 0.016, c["grass_dark"])
 	# paths: a cross through the middle
 	_flat(c, Rect2(inner.position.x, ctr.y - 1.6, inner.size.x, 3.2), 0.022, c["paving"])
 	_flat(c, Rect2(ctr.x - 1.6, inner.position.y, 3.2, inner.size.y), 0.022, c["paving"])
@@ -629,6 +812,35 @@ static func _park(c: Dictionary, r: Rect2, big: bool) -> void:
 				continue
 			_prop(c, "tree", _v(p), rng.randf() * TAU, Vector3(1.1, 0.3, 1.1), 140.0)
 			Art.solid(root, _v(p, 1.4), Vector3(0.3, 2.8, 0.3), null, Basis(), false)
+	# flower beds along the paths and round bushes
+	var bed_cols := [Color("#FF6B9A"), Color("#FFD23F"), Color("#B388FF"), Color("#FF7A1A"), Color("#FFFFFF")]
+	for q in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
+		var bc: Vector2 = ctr + q * 6.5
+		Art.mesh_box(root, _v(bc, 0.12), Vector3(4.0, 0.24, 4.0), Art.flat(Color("#6B4A2F"), 0.95))
+		for k in 14:
+			var fl := MeshInstance3D.new()
+			var sm := SphereMesh.new()
+			sm.radius = 0.16
+			sm.height = 0.26
+			sm.radial_segments = 8
+			sm.rings = 4
+			fl.mesh = sm
+			fl.material_override = Art.flat(bed_cols[rng.randi() % bed_cols.size()], 0.6)
+			fl.position = _v(bc + Vector2(rng.randf_range(-1.7, 1.7), rng.randf_range(-1.7, 1.7)), 0.3)
+			root.add_child(fl)
+			_fade(fl, 70.0)
+	for k in 10:
+		var bp := inner.position + Vector2(rng.randf_range(3, inner.size.x - 3), rng.randf_range(3, inner.size.y - 3))
+		if absf(bp.x - ctr.x) < 4.0 or absf(bp.y - ctr.y) < 4.0 or bp.distance_to(ctr) < 9.0:
+			continue
+		var bush := MeshInstance3D.new()
+		var bs := SphereMesh.new()
+		bs.radius = rng.randf_range(0.6, 1.1)
+		bs.height = bs.radius * 1.5
+		bush.mesh = bs
+		bush.material_override = c["hedge"]
+		bush.position = _v(bp, bs.radius * 0.5)
+		root.add_child(bush)
 	for s in [-1.0, 1.0]:
 		_prop(c, "bench", _v(ctr + Vector2(s * 9.0, -2.4)), 0.0, Vector3(1.7, 0.48, 0.55), 70.0)
 		_prop(c, "bench", _v(ctr + Vector2(-2.4, s * 9.0)), PI / 2, Vector3(1.7, 0.48, 0.55), 70.0)
@@ -743,15 +955,15 @@ static func _outskirts(c: Dictionary) -> void:
 	var root: Node3D = c["root"]
 	var rng: RandomNumberGenerator = c["rng"]
 	var hill := Art.flat(Color("#6FA86A"), 0.95)
-	for k in 14:
-		var ang := k / 14.0 * TAU + rng.randf_range(-0.1, 0.1)
-		var dist := rng.randf_range(330.0, 420.0)
+	for k in 22:
+		var ang := k / 22.0 * TAU + rng.randf_range(-0.05, 0.05)
+		var dist := rng.randf_range(300.0, 360.0)
 		var mi := MeshInstance3D.new()
 		var sm := SphereMesh.new()
-		sm.radius = rng.randf_range(70.0, 120.0)
+		sm.radius = rng.randf_range(90.0, 130.0)
 		sm.height = sm.radius * 2.0
 		mi.mesh = sm
-		mi.scale = Vector3(1.6, 0.45, 1.0)
+		mi.scale = Vector3(1.4, 0.5, 1.0)
 		mi.rotation.y = ang
 		mi.material_override = hill
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -775,7 +987,7 @@ static func _skyline_row(c: Dictionary, start: Vector2, dir: Vector2, length: fl
 		var f := _facade_base(rect, n)
 		var t := Vector3(-n.z, 0, n.x)
 		var width := absf(Vector3(rect.size.x, 0, rect.size.y).dot(t))
-		_windows(c, f, t, n, width, h, 1.8)
+		_windows(c, f, t, n, width, h, 1.8, false)
 		s += w
 
 
