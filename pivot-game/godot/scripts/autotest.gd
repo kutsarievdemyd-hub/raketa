@@ -440,6 +440,28 @@ func _solo() -> void:
 		City.bend_pole(world, poles, pole.global_position + Vector3(0.5, 0, 0), Vector3(-1, 0, 0))
 		await _secs(0.5)
 		_check("a lamp post hit by the truck bends", pole.global_basis.y.angle_to(up0) > 0.25, "tilt %.2f" % pole.global_basis.y.angle_to(up0))
+	# straps: strapped cargo rides with the truck; a roll snaps the strap
+	truck.place(Vector3(-150.0, 0.3, 140.0), -PI / 2)
+	await _secs(0.8)
+	var sbox = world.items[3]
+	sbox.global_transform = truck.global_transform * Transform3D(Basis(), Vector3(0, 1.4, 0.6))
+	sbox.linear_velocity = Vector3.ZERO
+	await _secs(1.2)
+	world.request_strap(sbox.item_id)
+	await _secs(0.2)
+	var strapped_ok: bool = sbox.strapped and sbox._strap_vis != null and sbox._strap_vis.visible
+	var l0: Vector3 = truck.global_transform.affine_inverse() * sbox.global_position
+	truck.linear_velocity = -truck.global_basis.z * 5.0
+	await _secs(0.6)
+	truck.linear_velocity = Vector3.ZERO
+	await _secs(0.4)
+	var l1: Vector3 = truck.global_transform.affine_inverse() * sbox.global_position
+	_check("a strapped box rides with the truck", strapped_ok and sbox.strapped and l0.distance_to(l1) < 0.05, "moved %.3f, strapped %s" % [l0.distance_to(l1), str(sbox.strapped)])
+	truck.global_transform = Transform3D(Basis(Vector3.FORWARD, 1.7) * truck.global_basis, truck.global_position + Vector3(0, 1.5, 0))
+	await _secs(0.3)
+	_check("rolling the truck snaps the strap", not sbox.strapped and not sbox.freeze)
+	truck.unflip()
+
 	# a honk makes walkers hop
 	var ppl2 = world.anchors["people"]
 	var wk: Dictionary = ppl2.walkers[0]

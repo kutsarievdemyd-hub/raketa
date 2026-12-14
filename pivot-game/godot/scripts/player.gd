@@ -40,6 +40,7 @@ var _was_on_floor := true
 var _roll := 0.0
 var _coyote := 0.0
 var _hover_item = null
+var test_strap := false
 var _prev_grab := false
 var _shape: CollisionShape3D
 var seat: int = -1
@@ -296,6 +297,10 @@ func _local_physics(delta: float) -> void:
 			var hit := _raycast()
 			if not hit.is_empty() and hit["collider"].is_in_group("items"):
 				_hover_item = hit["collider"]
+				var strap_down: bool = test_strap if world.test_mode else Input.is_action_just_pressed("strap")
+				test_strap = false
+				if strap_down:
+					world.request_strap(_hover_item.item_id)
 				if grab_down:
 					var it = hit["collider"]
 					grab_item = it.item_id

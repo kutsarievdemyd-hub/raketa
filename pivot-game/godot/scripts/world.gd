@@ -525,6 +525,61 @@ func on_truck_crash(dv: float) -> void:
 		_event_all("center", [["CRUNCH!", "That's coming out of your pay.", "Insurance won't cover THAT.", "WHO PUT A WALL THERE?!"].pick_random(), 1.8])
 
 
+# ---------------------------------------------------------------- straps
+
+func request_strap(item_id: int) -> void:
+	if multiplayer.is_server():
+		_do_strap(item_id, multiplayer.get_unique_id())
+	else:
+		_c_strap.rpc_id(1, item_id)
+
+
+@rpc("any_peer", "reliable")
+func _c_strap(item_id: int) -> void:
+	_do_strap(item_id, multiplayer.get_remote_sender_id())
+
+
+func _do_strap(item_id: int, _by: int) -> void:
+	var it = item_by_id(item_id)
+	if it == null or truck == null:
+		return
+	if it.strapped:
+		_unstrap(it, false)
+		return
+	if not truck.local_cargo_point(it.global_position) or not truck.is_upright() or not holders_of(it).is_empty():
+		return
+	it.strapped = true
+	it.strap_local = truck.global_transform.affine_inverse() * it.global_transform
+	it.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+	it.freeze = true
+	it.add_collision_exception_with(truck)  # it rides along; it must not shove the truck
+	_event_all("strap", [item_id, true, false])
+
+
+func _unstrap(it, snapped: bool) -> void:
+	it.strapped = false
+	it.freeze = false
+	if truck != null:
+		it.remove_collision_exception_with(truck)
+	it.linear_velocity = truck.linear_velocity if truck != null else Vector3.ZERO
+	it._prev_vel = it.linear_velocity
+	_event_all("strap", [it.item_id, false, snapped])
+
+
+## Host: strapped cargo rides with the truck; a crash or a roll snaps the straps.
+func _carry_strapped() -> void:
+	if truck == null:
+		return
+	var snap: bool = truck.global_basis.y.y < 0.6 or truck.last_dv > 7.0
+	for it in items:
+		if not it.strapped:
+			continue
+		if snap:
+			_unstrap(it, true)
+		else:
+			it.global_transform = truck.global_transform * it.strap_local
+
+
 func request_throw(item_id: int, dir: Vector3) -> void:
 	if multiplayer.is_server():
 		_do_throw(item_id, dir, multiplayer.get_unique_id())
@@ -654,6 +709,14 @@ func _s_event(ev: String, args: Array) -> void:
 		"bonk":
 			if me != null:
 				me.bonk(args[0], args[1])
+		"strap":
+			var sit = item_by_id(args[0])
+			if sit != null:
+				sit.strapped = args[1] if not multiplayer.is_server() else sit.strapped
+				sit.show_strap(args[1])
+				sfx.play_at("clang" if args[2] else "grab", sit.global_position, -2.0 if args[2] else -6.0, 0.7 if args[2] else 1.3)
+				if args[2]:
+					show_center("STRAP SNAPPED!", 1.5)
 		"force_release":
 			if me != null:
 				me.force_release(args[0])
@@ -768,6 +831,7 @@ func _physics_process(delta: float) -> void:
 		return
 	if state == State.PLAYING:
 		time += delta
+	_carry_strapped()
 	_apply_grabs(delta)
 	if state == State.PLAYING:
 		_rules(delta)
@@ -789,6 +853,8 @@ func _apply_grabs(delta: float) -> void:
 		var it = item_by_id(p.grab_item)
 		if it == null:
 			continue
+		if it.strapped:
+			_unstrap(it, false)  # grabbing it undoes the strap
 		it.sleeping = false
 		var err: float = it.apply_hold(p.local_velocity(), p.grab_local, p.grab_target, n)
 		it.last_holder = id

@@ -32,6 +32,11 @@ var net_rot: Quaternion
 var _prev_vel := Vector3.ZERO
 var _last_hit := -10.0
 
+# strapped down in the truck: the host carries it along with the truck
+var strapped := false
+var strap_local := Transform3D.IDENTITY
+var _strap_vis: Node3D
+
 const HIT_SPEED := 2.6
 
 
@@ -70,6 +75,22 @@ func setup_network_role(is_host: bool) -> void:
 		contact_monitor = false
 	net_pos = global_position
 	net_rot = global_basis.get_rotation_quaternion()
+
+
+## Orange ratchet straps over the top (every peer, on the host's say-so).
+func show_strap(on: bool) -> void:
+	if on and _strap_vis == null:
+		_strap_vis = Node3D.new()
+		add_child(_strap_vis)
+		var m := Art.flat(Color("#FF8A3D"), 0.7)
+		var he := half_extents
+		for z in [-he.z * 0.45, he.z * 0.45]:
+			Art.mesh_box(_strap_vis, Vector3(0, he.y + 0.015, z), Vector3(he.x * 2.0 + 0.05, 0.03, 0.07), m)
+			for sx in [-1.0, 1.0]:
+				Art.mesh_box(_strap_vis, Vector3(sx * (he.x + 0.02), 0, z), Vector3(0.03, he.y * 2.0 + 0.04, 0.07), m)
+			Art.mesh_box(_strap_vis, Vector3(he.x * 0.4, he.y + 0.035, z), Vector3(0.1, 0.04, 0.09), Art.flat(Color("#3A3D44"), 0.4, 0.6))
+	if _strap_vis != null:
+		_strap_vis.visible = on
 
 
 func is_broken() -> bool:
@@ -115,6 +136,9 @@ var _last_bonk: float = -10.0
 
 func _physics_process(_delta: float) -> void:
 	if not multiplayer.is_server():
+		return
+	if strapped:
+		_prev_vel = linear_velocity
 		return
 	var v := linear_velocity
 	# safety: depenetration glitches (item squeezed by a player) must not launch it into orbit

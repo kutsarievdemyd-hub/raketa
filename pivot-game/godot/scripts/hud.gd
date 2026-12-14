@@ -382,8 +382,15 @@ func _draw() -> void:
 			var kx := c.x - 150
 			if not holding:
 				kx = c.x - 60
+				var can_strap: bool = world.truck != null and (it.strapped or world.truck.local_cargo_point(it.global_position))
+				if can_strap:
+					kx -= 70
 				kx += _key(Vector2(kx, ky), "LMB") + 6
 				_t(bold, Vector2(kx, ky), "hold to grab", 15, CREAM, HORIZONTAL_ALIGNMENT_LEFT, -1, 4)
+				if can_strap:
+					kx += 110
+					kx += _key(Vector2(kx, ky), "F") + 6
+					_t(bold, Vector2(kx, ky), "unstrap" if it.strapped else "strap down", 15, CREAM, HORIZONTAL_ALIGNMENT_LEFT, -1, 4)
 			else:
 				kx += _key(Vector2(kx, ky), "WHEEL") + 6
 				_t(bold, Vector2(kx, ky), "closer/farther", 15, CREAM, HORIZONTAL_ALIGNMENT_LEFT, -1, 4)
@@ -411,7 +418,7 @@ func _draw() -> void:
 		var gw := bold.get_string_size(goal, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x + 40
 		_card(Rect2(c.x - gw * 0.5, y - 92, gw, 40), UI.ORANGE, 20, 4, 5)
 		_t(bold, Vector2(c.x - gw * 0.5, y - 65), goal, 19, CREAM, HORIZONTAL_ALIGNMENT_CENTER, gw, 5)
-		var keys := [["WASD", "move"], ["SHIFT", "sprint"], ["SPACE", "jump"], ["LMB", "grab"], ["RMB", "throw"], ["E", "truck"], ["H", "honk"], ["Q", "shout"], ["ESC", "menu"]]
+		var keys := [["WASD", "move"], ["SHIFT", "sprint"], ["SPACE", "jump"], ["LMB", "grab"], ["RMB", "throw"], ["E", "truck"], ["F", "strap"], ["H", "honk"], ["Q", "shout"], ["ESC", "menu"]]
 		var total := 0.0
 		for k in keys:
 			total += bold.get_string_size(k[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 14 + 6 + bold.get_string_size(k[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 22

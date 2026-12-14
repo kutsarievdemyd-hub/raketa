@@ -74,6 +74,7 @@ var _skid_lat_acc := 0.0
 var _grounded := 0
 var _parked_time := 0.0
 var _prev_vel := Vector3.ZERO
+var last_dv := 0.0  # host: this step's change in velocity (straps snap on big ones)
 var _ramp_pivot: Node3D
 var _ramp_body: AnimatableBody3D
 var _ramp_shape: CollisionShape3D
@@ -226,6 +227,7 @@ func _physics_process(delta: float) -> void:
 		flipped = not is_upright() and linear_velocity.length() < 3.0
 		# crashes: a big change in velocity
 		var dv := (linear_velocity - _prev_vel).length()
+		last_dv = dv
 		_prev_vel = linear_velocity
 		if dv > 4.0 and world.is_playing():
 			crashes += 1
