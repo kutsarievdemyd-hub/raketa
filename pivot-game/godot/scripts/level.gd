@@ -399,7 +399,7 @@ static func _details(root: Node3D, m: Dictionary) -> void:
 	var y := FLOOR2
 	# ---- street ----
 	for spec in [[Vector3(-6.8, 0, 1.9), 0.3], [Vector3(7.4, 0, 1.9), 1.2], [Vector3(-12.2, 0, 2.0), 2.0]]:
-		_d(root, "tree", spec[0], spec[1], Vector3(1.1, 0.3, 1.1))
+		City._tint_tree(_d(root, "tree", spec[0], spec[1], Vector3(1.1, 0.3, 1.1)), 0)
 		Art.solid(root, spec[0] + Vector3(0, 1.4, 0), Vector3(0.3, 2.8, 0.3), null, Basis(), false)
 	_d(root, "bench", Vector3(-10.3, 0, 0.8), PI, Vector3(1.7, 0.48, 0.55))
 	_d(root, "trash_bags", Vector3(-5.9, 0, 0.45), 0.4, Vector3(0.9, 0.5, 0.8))

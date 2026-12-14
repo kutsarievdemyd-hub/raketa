@@ -74,6 +74,37 @@ var _item_prev: Dictionary = {}
 const THROWN_LINES := ["WHO THREW THAT?!", "I'M CALLING THE COPS!", "WAS THAT A LAMP?!", "MY HIP!", "UNBELIEVABLE.", "THIS CITY, I SWEAR"]
 
 
+static var _star_mat: StandardMaterial3D
+
+## Cartoon dizzy stars that circle a knocked-over walker's head.
+func _stars_for(w: Dictionary) -> Node3D:
+	if w.has("stars"):
+		return w["stars"]
+	if _star_mat == null:
+		_star_mat = StandardMaterial3D.new()
+		_star_mat.albedo_color = Color("#FFD23F")
+		_star_mat.emission_enabled = true
+		_star_mat.emission = Color("#FFB800")
+		_star_mat.emission_energy_multiplier = 0.6
+	var ring := Node3D.new()
+	var node: Node3D = w["node"]
+	node.add_child(ring)
+	ring.position = Vector3(0, 0.4, -1.05)
+	for i in 3:
+		var a := TAU * i / 3.0
+		var st := MeshInstance3D.new()
+		var pm := PrismMesh.new()
+		pm.size = Vector3(0.14, 0.14, 0.04)
+		st.mesh = pm
+		st.material_override = _star_mat
+		st.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		st.position = Vector3(cos(a) * 0.28, 0.0, sin(a) * 0.28)
+		ring.add_child(st)
+	ring.visible = false
+	w["stars"] = ring
+	return ring
+
+
 func _physics_process(delta: float) -> void:
 	if world == null:
 		return
@@ -111,9 +142,13 @@ func _physics_process(delta: float) -> void:
 				node.position += w["fly"] * delta * (1.0 - k * 2.0)
 			elif k > 2.6:
 				m.rotation.x = lerpf(m.rotation.x, 0.0, minf(1.0, delta * 6.0))
+			var stars: Node3D = _stars_for(w)
+			stars.visible = k > 0.3 and k < 2.8
+			stars.rotation.y += delta * 5.0
 			if k > 3.4:
 				m.rotation.x = 0.0
 				w["down"] = -1.0
+				stars.visible = false
 			continue
 		var hit_by := Vector3.ZERO
 		for f in flying:

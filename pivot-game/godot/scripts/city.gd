@@ -358,8 +358,6 @@ static var _tree_mats: Dictionary = {}
 ## Leaves in a few seasons' worth of colours (shared materials, so it stays cheap).
 static func _tint_tree(tree: Node, idx: int) -> void:
 	var cols: Array = TREE_TINTS[idx]
-	if cols.is_empty():
-		return
 	for mi in tree.find_children("*", "MeshInstance3D", true, false):
 		var mesh: Mesh = mi.mesh
 		for sidx in mesh.get_surface_count():
@@ -368,10 +366,42 @@ static func _tint_tree(tree: Node, idx: int) -> void:
 				continue
 			var key := "%d_%s" % [idx, sm.resource_name]
 			if not _tree_mats.has(key):
-				var copy: StandardMaterial3D = sm.duplicate()
-				copy.albedo_color = Color(cols[0] if sm.resource_name == "Leaf" else cols[1])
-				_tree_mats[key] = copy
+				var base: Color = (sm as StandardMaterial3D).albedo_color
+				if not cols.is_empty():
+					base = Color(cols[0] if sm.resource_name == "Leaf" else cols[1])
+				_tree_mats[key] = _leaf_material(base, (sm as StandardMaterial3D).roughness)
 			mi.set_surface_override_material(sidx, _tree_mats[key])
+
+
+static var _leaf_shader: Shader
+
+## Leaves that sway in the wind (works for instanced trees too: the phase comes from the
+## tree's world position, the bend grows with height above the trunk base).
+static func _leaf_material(col: Color, rough: float) -> ShaderMaterial:
+	if _leaf_shader == null:
+		_leaf_shader = Shader.new()
+		_leaf_shader.code = """
+shader_type spatial;
+uniform vec4 albedo : source_color = vec4(0.4, 0.7, 0.3, 1.0);
+uniform float roughness = 0.85;
+void vertex() {
+	vec3 origin = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+	float phase = origin.x * 0.37 + origin.z * 0.23;
+	float h = max(VERTEX.y - 1.2, 0.0);
+	float sway = sin(TIME * 1.3 + phase) * 0.045 + sin(TIME * 3.1 + phase * 2.0 + VERTEX.x * 2.0) * 0.012;
+	VERTEX.x += sway * h;
+	VERTEX.z += sway * 0.6 * h * cos(phase);
+}
+void fragment() {
+	ALBEDO = albedo.rgb;
+	ROUGHNESS = roughness;
+}
+"""
+	var m := ShaderMaterial.new()
+	m.shader = _leaf_shader
+	m.set_shader_parameter("albedo", col)
+	m.set_shader_parameter("roughness", rough)
+	return m
 
 
 static func _knockable(c: Dictionary, model_name: String, pos: Vector3, yaw: float, collider: Vector3, fade: float) -> Node3D:

@@ -309,7 +309,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 func _add_toys() -> void:
 	# air freshener: pivot at the roof, hangs down
 	var hang := Node3D.new()
-	hang.position = Vector3(0.32, 2.28, -3.98)
+	hang.position = Vector3(0.3, 2.2, -3.95)
 	hang.scale = Vector3.ONE * 0.6
 	model.add_child(hang)
 	var string_m := Art.flat(Color("#F4F1EA"), 0.9)
