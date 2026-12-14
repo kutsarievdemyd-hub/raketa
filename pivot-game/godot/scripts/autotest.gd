@@ -621,6 +621,24 @@ func _shots() -> void:
 	bot.grab_item = -1
 	p.test_look_at = null
 
+	# 1b: the truck bed, everything strapped down
+	couch.global_transform = truck.global_transform * Transform3D(Basis(), Vector3(0, 1.3, -1.2))
+	var bx = world.items[3]
+	bx.global_transform = truck.global_transform * Transform3D(Basis(), Vector3(-0.5, 1.3, 0.9))
+	var lampi = world.items[2]
+	lampi.global_transform = truck.global_transform * Transform3D(Basis(), Vector3(0.7, 1.5, 0.9))
+	await _secs(1.5)
+	world.request_strap(couch.item_id)
+	world.request_strap(bx.item_id)
+	await _secs(0.3)
+	_put(p, truck.global_transform * Vector3(0.6, 0.1, 6.2), truck.global_transform * Vector3(0, 1.1, -0.2))
+	bot.net_pos = truck.global_transform * Vector3(-0.4, 0.9, 1.6)
+	bot.net_yaw = truck.global_rotation.y
+	await _secs(1.0)
+	await _shot("01b_strapped.png")
+	world._unstrap(couch, false)
+	world._unstrap(bx, false)
+
 	# 2: driving down Maple Ln
 	couch.global_transform = truck.global_transform * Transform3D(Basis(), Vector3(0, 1.3, 0.6))
 	truck.place(Vector3(-96.0, 0.3, 75.0), -PI / 2)

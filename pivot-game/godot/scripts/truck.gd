@@ -140,6 +140,15 @@ func setup(w: Node, host: bool) -> void:
 
 	_add_toys()
 	_add_exhaust()
+	# a dome light in the cargo box, so you can see what you're strapping down
+	var dome := OmniLight3D.new()
+	dome.light_color = Color("#FFE9C7")
+	dome.light_energy = 0.9
+	dome.omni_range = 4.5
+	dome.shadow_enabled = false
+	dome.position = Vector3(0, 2.9, 0.2)
+	add_child(dome)
+	Art.mesh_box(self, Vector3(0, 3.07, 0.2), Vector3(0.35, 0.04, 0.2), Art.glow(Color("#FFF4DC"), 1.2))
 
 	# the ramp / tailgate panel (visual), hinged at the cargo floor edge
 	_ramp_pivot = Node3D.new()

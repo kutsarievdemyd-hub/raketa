@@ -10,6 +10,7 @@
 
 ![Pickup](screenshots/00_pickup.png)
 ![Lift](screenshots/01_lift.png)
+![Strapped](screenshots/01b_strapped.png)
 ![Drive](screenshots/02_drive.png)
 ![City](screenshots/03_city.png)
 ![Shops](screenshots/04_shops.png)

@@ -788,7 +788,7 @@ func _send_snapshot() -> void:
 		var np: Vector3 = n.global_position
 		var nq: Quaternion = n.global_basis.get_rotation_quaternion()
 		ns.append_array([np.x, np.y, np.z, nq.x, nq.y, nq.z, nq.w])
-	var g := [state, time, rage, truck.snapshot()]
+	var g := [state, time, rage, truck.snapshot(), HINTS.find(hint)]
 	for peer in _ready_peers:
 		_s_snapshot.rpc_id(peer, ps, its, ns, g)
 
@@ -822,6 +822,8 @@ func _s_snapshot(ps: Array, its: PackedFloat32Array, ns: PackedFloat32Array, g: 
 	rage = g[2]
 	if truck != null:
 		truck.apply_snapshot(g[3])
+	if g.size() > 4:
+		hint = HINTS[g[4]] if g[4] >= 0 and g[4] < HINTS.size() else ""
 
 
 # ---------------------------------------------------------------- main loop
@@ -964,6 +966,19 @@ func _rules(delta: float) -> void:
 			_zone_timer = 0.0
 	else:
 		_zone_timer = 0.0
+		# a tip, the first few times there's loose cargo in a parked truck
+		if truck != null and truck.driver() == 0 and _strap_tips < 400:
+			var loose := 0
+			for it in items:
+				if not it.junk and not it.strapped and truck.local_cargo_point(it.global_position):
+					loose += 1
+			if loose >= 2:
+				_strap_tips += 1
+				hint = "Tip: look at cargo and press F to strap it down"
+
+
+var _strap_tips := 0
+const HINTS := ["", "Let go of the couch to deliver it!", "Delivering...", "Tip: look at cargo and press F to strap it down"]
 
 
 func _on_rug(it) -> bool:
