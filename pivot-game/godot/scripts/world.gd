@@ -1,0 +1,958 @@
+## The game world: level, items, NPCs, players, rules and networking.
+## Host (peer 1) is authoritative for items, NPCs, damage, rage and results.
+## Each player moves their own mover and sends its state to the host, and the host
+## broadcasts a snapshot of everything ~30 times a second.
+extends Node3D
+
+const Art = preload("res://scripts/art.gd")
+const Level = preload("res://scripts/level.gd")
+const PlayerScript = preload("res://scripts/player.gd")
+const ItemScript = preload("res://scripts/item.gd")
+const NpcScript = preload("res://scripts/npc.gd")
+const SfxScript = preload("res://scripts/sfx.gd")
+const HudScript = preload("res://scripts/hud.gd")
+
+enum State { PLAYING, WON, LOST }
+
+const PAR_TIME := 300.0
+
+signal leave_requested
+
+var state: int = State.PLAYING
+var time: float = 0.0
+var rage: float = 0.0
+var level_root: Node3D
+var players_root: Node3D
+var players: Dictionary = {}  # peer id -> player
+var items: Array = []
+var npcs: Array = []
+var karen
+var cat
+var banana
+var client_model: Node3D
+var anchors: Dictionary
+var sfx: Node
+var hud: Control
+var stats: Dictionary = {}
+var results: Dictionary = {}
+var client_line: String = ""
+var client_line_time: float = -99.0
+var center_msg: String = ""
+var center_msg_until: float = 0.0
+var hint: String = ""
+var test_mode: bool = false
+
+var _ready_peers: Array = []
+var _bubbles: Dictionary = {}
+var _shake: float = 0.0
+var _snap_tick: int = 0
+var _zone_timer: float = 0.0
+var _next_drill: float = 0.0
+var _drill_until: float = -1.0
+var _jolt_cd: float = 0.0
+var _next_sneeze: float = 0.0
+var _voice_cd: float = 0.0
+var _client_cd: float = 0.0
+var _grip_strain: Dictionary = {}
+var _grip_block: Dictionary = {}
+var _client_wobble: float = 0.0
+
+const CLIENT_HIT_LINES := [
+	"That couch belonged to my late husband!",
+	"CAREFUL!",
+	"I'm writing a review. RIGHT NOW.",
+	"Is that a SCRATCH?!",
+	"My nephew is a lawyer, you know.",
+	"I could hear that from up here!",
+	"Do you people do this on purpose?",
+	"I'm adding that to the bill. Your bill.",
+]
+const CLIENT_FRAGILE_LINES := ["NOT THE VASE!", "That vase survived two wars!", "Grandma is rolling in her grave.", "Was that the LAMP?!"]
+const CLIENT_IDLE_LINES := [
+	"I'm not getting any younger up here!",
+	"The tea is getting cold.",
+	"My last movers were faster. And they were drunk.",
+	"Are you building the couch down there?",
+]
+const SHOUTS := [
+	"PIVOT! PIVOT!", "To me! No, MY me!", "Lift with your legs!", "On three! ...THREE!",
+	"Who's driving this thing?", "Smoke break?", "I'm a professional.", "LEFT! The OTHER left!",
+	"It was like this when I got here.", "Watch the paint!", "Heavy! HEAVY!", "Trust me, I've done this before.",
+]
+const HIT_LINES := ["That was already broken.", "Character! It adds character!", "Nobody saw that.", "Oops.", "The wall started it."]
+
+
+func _ready() -> void:
+	name = "World"
+	test_mode = Net.has_arg("--autotest") or Net.has_arg("--shots") or Net.has_arg("--net-test")
+	sfx = SfxScript.new()
+	add_child(sfx)
+	_environment()
+	players_root = Node3D.new()
+	players_root.name = "Players"
+	add_child(players_root)
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	hud = HudScript.new()
+	hud.world = self
+	layer.add_child(hud)
+	_build_level()
+	Net.player_joined.connect(_on_player_joined)
+	Net.player_left.connect(_on_player_left)
+	if multiplayer.is_server():
+		for id in Net.roster.keys():
+			_server_add_player(id)
+	if not test_mode:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _environment() -> void:
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	var psm := ProceduralSkyMaterial.new()
+	psm.sky_top_color = Color("#2266DD")
+	psm.sky_horizon_color = Color("#F6C89F")
+	psm.ground_horizon_color = Color("#F6C89F")
+	psm.ground_bottom_color = Color("#5A4A42")
+	psm.sun_angle_max = 20.0
+	sky.sky_material = psm
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_energy = 0.55
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	env.tonemap_exposure = 1.1
+	env.ssao_enabled = true
+	env.ssao_radius = 1.2
+	env.ssao_intensity = 2.2
+	env.ssil_enabled = not Net.has_arg("--low")
+	env.glow_enabled = true
+	env.glow_intensity = 0.6
+	env.glow_bloom = 0.08
+	env.fog_enabled = true
+	env.fog_light_color = Color("#F3D2B0")
+	env.fog_density = 0.004
+	env.fog_sky_affect = 0.12
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 1.28
+	env.adjustment_contrast = 1.05
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-32.0, 145.0, 0.0)
+	sun.light_color = Color("#FFE0B8")
+	sun.light_energy = 2.0
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 60.0
+	add_child(sun)
+
+
+func _build_level() -> void:
+	if level_root != null:
+		level_root.free()
+	_bubbles.clear()
+	items.clear()
+	npcs.clear()
+	level_root = Node3D.new()
+	level_root.name = "Level"
+	add_child(level_root)
+	anchors = Level.build(level_root)
+	var host: bool = multiplayer.is_server()
+
+	# things to deliver, loaded in the truck (cargo floor top is y=0.81)
+	var specs := [
+		# name, model, kg, $, fragility, half extents, position, yaw
+		["Couch", "couch", 30.0, 400.0, 1.0, Vector3(1.0, 0.41, 0.45), Vector3(2.0, 1.25, 8.9), 0.0],
+		["Grandma's Vase", "vase", 2.0, 150.0, 5.0, Vector3(0.22, 0.3, 0.22), Vector3(2.75, 1.12, 7.0), 0.0],
+		["Floor Lamp", "lamp", 4.0, 80.0, 2.0, Vector3(0.25, 0.85, 0.25), Vector3(1.25, 0.82, 7.0), 0.0],
+		["Box: Books", "box", 6.0, 40.0, 0.4, Vector3(0.275, 0.21, 0.2), Vector3(1.4, 1.02, 10.2), 0.0],
+		["Box: Kitchen", "box", 4.0, 60.0, 1.5, Vector3(0.275, 0.21, 0.2), Vector3(2.6, 1.02, 10.2), 0.3],
+		["Box: ???", "box", 3.0, 30.0, 0.8, Vector3(0.275, 0.21, 0.2), Vector3(2.0, 1.45, 10.2), -0.2],
+	]
+	for i in specs.size():
+		var s: Array = specs[i]
+		var it = ItemScript.new()
+		it.setup(self, i, s[0], s[1], s[2], s[3], s[4], s[5])
+		var he: Vector3 = s[5]
+		match s[1]:
+			"couch":
+				Art.shape_box(it, Vector3(0, -0.14, 0.02), Vector3(2.0, 0.55, 0.86))
+				Art.shape_box(it, Vector3(0, 0.17, -0.33), Vector3(1.98, 0.5, 0.24))
+			"lamp":
+				var lcs := CollisionShape3D.new()
+				var cyl := CylinderShape3D.new()
+				cyl.radius = 0.2
+				cyl.height = 1.7
+				lcs.shape = cyl
+				lcs.position = Vector3(0, 0.85, 0)
+				it.add_child(lcs)
+				it.half_extents = Vector3(0.2, 0.85, 0.2)
+				it.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
+				it.center_of_mass = Vector3(0, 0.4, 0)
+			_:
+				Art.shape_box(it, Vector3.ZERO, he * 2.0)
+		it.position = s[6]
+		it.rotation.y = s[7]
+		level_root.add_child(it)
+		it.spawn = it.transform
+		it.setup_network_role(host)
+		items.append(it)
+	# the lamp's origin is at its base: shift so the "closest point" box is centered
+	items[2].half_extents = Vector3(0.25, 0.85, 0.25)
+
+	karen = _npc("karen", anchors["karen_pos"])
+	karen.door = anchors["karen_door"]
+	cat = _npc("cat", anchors["cat_pos"])
+	cat.area_min = anchors["cat_min"]
+	cat.area_max = anchors["cat_max"]
+	banana = _npc("banana", anchors["banana_pos"])
+
+	client_model = Art.model("client")
+	client_model.position = anchors["client_pos"]
+	client_model.rotation.y = PI * 0.8
+	level_root.add_child(client_model)
+	Art.label(client_model, Vector3(0, 2.0, 0), "Mrs. Higgins", 36, Color("#E2D6FF"))
+
+	state = State.PLAYING
+	time = 0.0
+	rage = 0.0
+	results = {}
+	hint = ""
+	client_line = ""
+	_zone_timer = 0.0
+	_next_drill = randf_range(25.0, 35.0)
+	_drill_until = -1.0
+	_next_sneeze = randf_range(40.0, 60.0)
+	_grip_strain.clear()
+	_grip_block.clear()
+	stats = {"hits": 0, "drills": 0, "sneezes": 0, "fell": 0, "per": {}}
+
+
+func _npc(kind: String, pos: Vector3):
+	var n = NpcScript.new()
+	n.setup(self, kind, pos)
+	level_root.add_child(n)
+	n.setup_network_role(multiplayer.is_server())
+	npcs.append(n)
+	return n
+
+
+# ---------------------------------------------------------------- players
+
+func _server_add_player(id: int) -> void:
+	if not multiplayer.is_server():
+		return
+	if id != 1 and not _ready_peers.has(id):
+		_ready_peers.append(id)
+	var info: Dictionary = Net.roster.get(id, {"name": "Mover", "color": 0})
+	var idx := players.size()
+	var spawns: Array = anchors["spawns"]
+	var pos: Vector3 = spawns[idx % spawns.size()]
+	_spawn_player(id, info["name"], info["color"], pos, anchors["spawn_yaw"])
+	for peer in _ready_peers:
+		_s_spawn_player.rpc_id(peer, id, info["name"], info["color"], pos, anchors["spawn_yaw"])
+	if id != 1:
+		# tell the newcomer about everyone already here and the current state
+		for other in players.keys():
+			if other == id:
+				continue
+			var p = players[other]
+			_s_spawn_player.rpc_id(id, other, p.pname, Net.roster.get(other, {"color": 0})["color"], p.global_position, p.yaw)
+		if karen.gone:
+			_s_event.rpc_id(id, "karen_gone", [])
+		if not results.is_empty():
+			_s_results.rpc_id(id, results)
+	_stats_for(id)
+
+
+func _on_player_joined(id: int) -> void:
+	_server_add_player(id)
+	_broadcast_say("system", 0, "%s joined the crew." % Net.roster.get(id, {"name": "Someone"})["name"], "")
+
+
+func _on_player_left(id: int) -> void:
+	_ready_peers.erase(id)
+	_despawn(id)
+	for peer in _ready_peers:
+		_s_despawn.rpc_id(peer, id)
+
+
+func _spawn_player(id: int, pname: String, color_idx: int, pos: Vector3, face_yaw: float) -> void:
+	if players.has(id):
+		return
+	var p = PlayerScript.new()
+	p.setup(self, id, pname, Net.COLORS[color_idx % Net.COLORS.size()], pos, face_yaw)
+	players_root.add_child(p)
+	players[id] = p
+
+
+func _despawn(id: int) -> void:
+	if players.has(id):
+		players[id].queue_free()
+		players.erase(id)
+
+
+@rpc("authority", "reliable")
+func _s_spawn_player(id: int, pname: String, color_idx: int, pos: Vector3, face_yaw: float) -> void:
+	_spawn_player(id, pname, color_idx, pos, face_yaw)
+
+
+@rpc("authority", "reliable")
+func _s_despawn(id: int) -> void:
+	_despawn(id)
+
+
+func local_player():
+	return players.get(multiplayer.get_unique_id())
+
+
+func item_by_id(id: int):
+	if id >= 0 and id < items.size():
+		return items[id]
+	return null
+
+
+# ---------------------------------------------------------------- client -> host
+
+## Called by the local player every physics frame.
+func send_player_state(p) -> void:
+	if multiplayer.is_server():
+		return
+	_c_state.rpc_id(1, p.global_position, p.yaw, p.pitch, p.grab_item, p.grab_local, p.grab_target, p.stunned)
+
+
+@rpc("any_peer", "unreliable_ordered")
+func _c_state(pos: Vector3, y: float, pt: float, gi: int, gl: Vector3, gt: Vector3, st: bool) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if not players.has(id):
+		return
+	var p = players[id]
+	p.net_pos = pos
+	p.net_yaw = y
+	p.pitch = pt
+	p.grab_item = gi
+	p.grab_local = gl
+	p.grab_target = gt
+	p.stunned = st
+
+
+func request_throw(item_id: int, dir: Vector3) -> void:
+	if multiplayer.is_server():
+		_do_throw(item_id, dir, multiplayer.get_unique_id())
+	else:
+		_c_throw.rpc_id(1, item_id, dir)
+
+
+@rpc("any_peer", "reliable")
+func _c_throw(item_id: int, dir: Vector3) -> void:
+	_do_throw(item_id, dir, multiplayer.get_remote_sender_id())
+
+
+func _do_throw(item_id: int, dir: Vector3, by: int) -> void:
+	var it = item_by_id(item_id)
+	if it == null:
+		return
+	it.sleeping = false
+	var strength := clampf(60.0 / it.mass, 0.6, 9.0)
+	it.apply_central_impulse(dir.normalized() * strength * it.mass + Vector3.UP * it.mass * 0.8)
+	it.last_holder = by
+	_stats_for(by)["throws"] += 1
+
+
+func request_shout() -> void:
+	if multiplayer.is_server():
+		_do_shout(multiplayer.get_unique_id())
+	else:
+		_c_shout.rpc_id(1)
+
+
+@rpc("any_peer", "reliable")
+func _c_shout() -> void:
+	_do_shout(multiplayer.get_remote_sender_id())
+
+
+func _do_shout(id: int) -> void:
+	if not players.has(id):
+		return
+	var p = players[id]
+	_stats_for(id)["shouts"] += 1
+	_broadcast_say("player", id, SHOUTS.pick_random(), "babble")
+	if not karen.gone and p.global_position.distance_to(karen.global_position) < 4.5:
+		karen.on_shouted()
+
+
+# ---------------------------------------------------------------- host -> everyone
+
+func _peers_rpc(method: StringName, args: Array) -> void:
+	for peer in _ready_peers:
+		callv("rpc_id", [peer, method] + args)
+
+
+func _broadcast_say(kind: String, key: int, text: String, sound: String) -> void:
+	_s_say(kind, key, text, sound)
+	_peers_rpc("_s_say", [kind, key, text, sound])
+
+
+func npc_say(npc: Node, text: String, sound: String = "") -> void:
+	_broadcast_say("npc", npcs.find(npc), text, sound)
+
+
+func client_says(text: String) -> void:
+	_broadcast_say("client", 0, text, "babble_old")
+
+
+func _event_all(ev: String, args: Array) -> void:
+	_s_event(ev, args)
+	_peers_rpc("_s_event", [ev, args])
+
+
+func _event_to(id: int, ev: String, args: Array) -> void:
+	if id == multiplayer.get_unique_id():
+		_s_event(ev, args)
+	else:
+		_s_event.rpc_id(id, ev, args)
+
+
+@rpc("authority", "reliable")
+func _s_say(kind: String, key: int, text: String, sound: String) -> void:
+	var node: Node3D = null
+	var color := Color.WHITE
+	var pitch := 1.0
+	match kind:
+		"player":
+			node = players.get(key)
+			if node != null:
+				color = node.color.lightened(0.5)
+				pitch = node.voice_pitch
+		"npc":
+			if key >= 0 and key < npcs.size():
+				node = npcs[key]
+				color = Color("#FFB3E1") if npcs[key].kind == "karen" else Color("#FFD7A8")
+				pitch = 0.8 if npcs[key].kind == "karen" else 1.0
+		"client":
+			node = client_model
+			color = Color("#E2D6FF")
+			pitch = 1.35
+			client_line = text
+			client_line_time = time
+		"system":
+			show_center(text, 2.5)
+			return
+	if node == null:
+		return
+	if text == "":
+		_hide_bubble(node)
+		return
+	_bubble(node, text, color, 3.2)
+	var syll := clampi(text.length() / 5, 2, 8)
+	if sound == "babble" or sound == "babble_old":
+		sfx.babble(node.global_position + Vector3(0, 1.5, 0), pitch, syll)
+	elif sound != "":
+		sfx.play_at(sound, node.global_position + Vector3(0, 0.5, 0), -4.0, randf_range(0.9, 1.15))
+
+
+@rpc("authority", "reliable")
+func _s_event(ev: String, args: Array) -> void:
+	var me = local_player()
+	match ev:
+		"slip":
+			if me != null:
+				me.slip()
+		"sneeze":
+			if me != null:
+				me.sneeze()
+		"force_release":
+			if me != null:
+				me.force_release(args[0])
+		"sfx":
+			sfx.play_at(args[0], args[1], args[2], args[3])
+			_shake = maxf(_shake, args[4])
+		"drill":
+			sfx.play_at("drill", anchors["drill_pos"], 2.0)
+			_shake = maxf(_shake, 0.25)
+			show_center("Drill Guy (1B) is renovating. Again.", 2.2)
+			_bubble_at(anchors["drill_pos"], "BRRRRRRRRRRRR", Color("#FFB86B"))
+		"karen_gone":
+			karen.visible = false
+		"teleport":
+			if me != null:
+				me.global_position = args[0]
+				me.yaw = args[1]
+				me.velocity = Vector3.ZERO
+				me.release(false)
+		"restart":
+			_build_level()
+			_shake = 0.0
+		"center":
+			show_center(args[0], args[1])
+		"sound2d":
+			sfx.play(args[0], args[1])
+
+
+@rpc("authority", "reliable")
+func _s_results(r: Dictionary) -> void:
+	results = r
+	state = r["state"]
+	sfx.play("win" if state == State.WON else "lose", -2.0)
+	if state == State.WON:
+		sfx.play("cash", -4.0)
+
+
+# ---------------------------------------------------------------- snapshots
+
+func _send_snapshot() -> void:
+	var ps: Array = []
+	for id in players.keys():
+		var p = players[id]
+		ps.append([id, p.global_position, p.yaw, p.pitch, p.grab_item, p.grab_local, p.stunned])
+	var its: Array = []
+	for it in items:
+		its.append([it.global_position, it.global_basis.get_rotation_quaternion(), it.condition])
+	var ns: Array = []
+	for n in npcs:
+		ns.append([n.global_position, n.global_basis.get_rotation_quaternion()])
+	var g := [state, time, rage]
+	for peer in _ready_peers:
+		_s_snapshot.rpc_id(peer, ps, its, ns, g)
+
+
+@rpc("authority", "unreliable_ordered")
+func _s_snapshot(ps: Array, its: Array, ns: Array, g: Array) -> void:
+	var me := multiplayer.get_unique_id()
+	for e in ps:
+		var id: int = e[0]
+		if id == me or not players.has(id):
+			continue
+		var p = players[id]
+		p.net_pos = e[1]
+		p.net_yaw = e[2]
+		p.pitch = e[3]
+		p.grab_item = e[4]
+		p.grab_local = e[5]
+		p.stunned = e[6]
+	for i in mini(its.size(), items.size()):
+		items[i].net_pos = its[i][0]
+		items[i].net_rot = its[i][1]
+		items[i].condition = its[i][2]
+	for i in mini(ns.size(), npcs.size()):
+		npcs[i].net_pos = ns[i][0]
+		npcs[i].net_rot = ns[i][1]
+	if results.is_empty():
+		state = g[0]
+	time = g[1]
+	rage = g[2]
+
+
+# ---------------------------------------------------------------- main loop
+
+func _physics_process(delta: float) -> void:
+	if not multiplayer.is_server():
+		return
+	if state == State.PLAYING:
+		time += delta
+	_apply_grabs(delta)
+	if state == State.PLAYING:
+		_rules(delta)
+	_snap_tick += 1
+	if _snap_tick % 2 == 0 and not _ready_peers.is_empty():
+		_send_snapshot()
+
+
+func _apply_grabs(delta: float) -> void:
+	var n := players.size()
+	var holders_by_item: Dictionary = {}
+	for id in players.keys():
+		var p = players[id]
+		if p.grab_item < 0:
+			_grip_block.erase(id)
+			continue
+		if _grip_block.get(id, -1) == p.grab_item:
+			continue
+		var it = item_by_id(p.grab_item)
+		if it == null:
+			continue
+		it.sleeping = false
+		var err: float = it.apply_hold(p.local_velocity(), p.grab_local, p.grab_target, n)
+		it.last_holder = id
+		if not holders_by_item.has(it):
+			holders_by_item[it] = []
+		holders_by_item[it].append(id)
+		# yanking too hard breaks the grip
+		if err > 2.5:
+			_grip_strain[id] = _grip_strain.get(id, 0.0) + delta
+		else:
+			_grip_strain[id] = 0.0
+		if _grip_strain.get(id, 0.0) > 0.5:
+			_grip_strain[id] = 0.0
+			_grip_block[id] = p.grab_item
+			_stats_for(id)["grips_lost"] += 1
+			_event_to(id, "force_release", [["MY HANDS!", "It's slipping!", "Nope. Nope.", "I've lost it!", "Why is it so HEAVY?"].pick_random()])
+	for it in items:
+		it.set_meta("holders", holders_by_item.get(it, []))
+
+
+func holders_of(it) -> Array:
+	return it.get_meta("holders", [])
+
+
+func _rules(delta: float) -> void:
+	_client_cd -= delta
+	_voice_cd -= delta
+	var couch = items[0]
+
+	if time > PAR_TIME:
+		rage = minf(100.0, rage + delta * 0.5)
+		if _client_cd <= 0.0 and randf() < delta * 0.08:
+			_client_cd = 5.0
+			client_says(CLIENT_IDLE_LINES.pick_random())
+	if rage >= 100.0:
+		_finish(false)
+		return
+
+	# chaos: Drill Guy
+	if time > _next_drill and _drill_until < 0.0:
+		_drill_until = time + 2.4
+		stats["drills"] += 1
+		_event_all("drill", [])
+	if _drill_until > 0.0:
+		_jolt_cd -= delta
+		if _jolt_cd <= 0.0:
+			_jolt_cd = 0.2
+			for it in items:
+				if not holders_of(it).is_empty():
+					it.apply_central_impulse(Vector3(randf_range(-1, 1), randf_range(0, 0.4), randf_range(-1, 1)) * it.mass * 0.3)
+		if time > _drill_until:
+			_drill_until = -1.0
+			_next_drill = time + randf_range(25.0, 40.0)
+
+	# chaos: someone sneezes and drops everything
+	if time > _next_sneeze:
+		var holding: Array = []
+		for id in players.keys():
+			if players[id].grab_item >= 0:
+				holding.append(id)
+		if holding.is_empty():
+			_next_sneeze = time + 4.0
+		else:
+			var id: int = holding.pick_random()
+			stats["sneezes"] += 1
+			_event_to(id, "sneeze", [])
+			_broadcast_say("player", id, "ACHOO!", "achoo")
+			_next_sneeze = time + randf_range(45.0, 70.0)
+
+	# automatic shouting while carrying the couch
+	var ch := holders_of(couch)
+	if _voice_cd <= 0.0 and not ch.is_empty():
+		if absf(couch.angular_velocity.y) > 1.6:
+			_voice_cd = 5.0
+			_broadcast_say("player", ch.pick_random(), "PIVOT! PIVOT! PIVOOOT!", "babble")
+		elif ch.size() >= 2:
+			var a = players[ch[0]]
+			var b = players[ch[1]]
+			if a.global_position.distance_to(b.global_position) > 3.2:
+				_voice_cd = 5.0
+				_broadcast_say("player", ch[0], "To me!", "babble")
+				_broadcast_say("player", ch[1], "No, MY me!", "babble")
+
+	# delivery
+	hint = ""
+	if _on_rug(couch):
+		if not ch.is_empty():
+			hint = "Let go of the couch to deliver it!"
+			_zone_timer = 0.0
+		elif couch.linear_velocity.length() < 0.5:
+			_zone_timer += delta
+			hint = "Delivering..."
+			if _zone_timer > 1.5:
+				_finish(true)
+		else:
+			_zone_timer = 0.0
+	else:
+		_zone_timer = 0.0
+
+
+func _on_rug(it) -> bool:
+	var p: Vector3 = it.global_position
+	return p.x > Level.RUG_MIN.x and p.x < Level.RUG_MAX.x and p.z > Level.RUG_MIN.z and p.z < Level.RUG_MAX.z and p.y > Level.RUG_MIN.y and p.y < Level.RUG_MAX.y
+
+
+func _in_apartment(it) -> bool:
+	var p: Vector3 = it.global_position
+	return p.x > Level.APT_MIN.x and p.x < Level.APT_MAX.x and p.z > Level.APT_MIN.z and p.z < Level.APT_MAX.z and p.y > Level.APT_MIN.y
+
+
+func _process(delta: float) -> void:
+	_shake = maxf(0.0, _shake - delta * 1.2)
+	if not multiplayer.is_server() and state == State.PLAYING:
+		time += delta  # smoothed between snapshots
+	# bubbles follow their speakers and fade
+	var now := Time.get_ticks_msec() / 1000.0
+	for key in _bubbles.keys():
+		var e: Dictionary = _bubbles[key]
+		var label: Label3D = e["label"]
+		if not is_instance_valid(label):
+			_bubbles.erase(key)
+			continue
+		var node = e.get("node")
+		if node != null and is_instance_valid(node):
+			label.global_position = node.global_position + Vector3(0, e["h"], 0)
+		label.visible = now < e["until"]
+	# Mrs. Higgins: shakes her cane when angry, looks at the couch
+	_client_wobble += delta * (2.0 + rage * 0.08)
+	if client_model != null and items.size() > 0:
+		var to: Vector3 = items[0].global_position - client_model.global_position
+		to.y = 0
+		if to.length() > 0.1:
+			var target := Basis.looking_at(to.normalized(), Vector3.UP)
+			client_model.global_basis = client_model.global_basis.slerp(target, minf(1.0, delta * 2.0))
+		client_model.position.y = anchors["client_pos"].y + absf(sin(_client_wobble * 2.0)) * 0.05 * (rage / 50.0)
+
+
+# ---------------------------------------------------------------- events from items/NPCs (host)
+
+func is_playing() -> bool:
+	return state == State.PLAYING
+
+
+func can_move() -> bool:
+	return not hud.paused
+
+
+func mouse_captured() -> bool:
+	return test_mode or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+
+
+func shake_amount() -> float:
+	return _shake
+
+
+func _stats_for(id: int) -> Dictionary:
+	var per: Dictionary = stats["per"]
+	if not per.has(id):
+		per[id] = {"damage": 0.0, "shouts": 0, "slips": 0, "grips_lost": 0, "throws": 0}
+	return per[id]
+
+
+func on_item_hit(it, dmg: float, speed: float) -> void:
+	if test_mode:
+		print("  hit %s dmg %.1f speed %.1f t %.1f rage %.0f" % [it.item_name, dmg, speed, time, rage])
+	stats["hits"] += 1
+	var fragile: bool = it.fragility >= 2.0
+	var snd := "clink" if fragile else "bonk"
+	if fragile and it.is_broken():
+		snd = "crash"
+	_event_all("sfx", [snd, it.global_position, clampf(-12.0 + speed * 1.5, -12.0, 2.0), randf_range(0.85, 1.15), minf(0.35, speed * 0.03)])
+	rage = minf(100.0, rage + dmg * 0.4 * (1.4 if fragile else 1.0))
+	var blame: Array = holders_of(it)
+	if blame.is_empty() and it.last_holder != 0:
+		blame = [it.last_holder]
+	for id in blame:
+		_stats_for(id)["damage"] += dmg / blame.size()
+	if _client_cd <= 0.0 and dmg > 2.0:
+		_client_cd = 3.0
+		client_says((CLIENT_FRAGILE_LINES if fragile else CLIENT_HIT_LINES).pick_random())
+	if dmg > 5.0 and not blame.is_empty() and randf() < 0.4 and players.has(blame[0]):
+		_broadcast_say("player", blame[0], HIT_LINES.pick_random(), "babble")
+	if it.is_broken() and not it.has_meta("announced"):
+		it.set_meta("announced", true)
+		_event_all("center", ["%s is now modern art." % it.item_name, 2.5])
+	if rage >= 100.0:
+		_finish(false)
+
+
+func on_item_lost(it) -> void:
+	stats["fell"] += 1
+	rage = minf(100.0, rage + 15.0)
+	_event_all("center", ["%s fell into the void. -30%%" % it.item_name, 2.5])
+
+
+func on_slip(p) -> void:
+	_stats_for(p.peer_id)["slips"] += 1
+	_event_to(p.peer_id, "slip", [])
+	_broadcast_say("player", p.peer_id, ["WHOA—BANANA!", "WHO LEFT A BANANA HERE?!", "MY BACK!"].pick_random(), "slip")
+
+
+func on_karen_left() -> void:
+	_event_all("center", ["Karen went to get the manager. The corridor is free!", 2.5])
+	var t := get_tree().create_timer(2.5)
+	t.timeout.connect(func(): _event_all("karen_gone", []))
+
+
+func show_center(text: String, seconds: float = 2.0) -> void:
+	center_msg = text
+	center_msg_until = Time.get_ticks_msec() / 1000.0 + seconds
+
+
+## A line only the local player sees above their own head isn't useful in first person,
+## so it goes to the HUD instead.
+func local_say(_p, text: String) -> void:
+	show_center(text, 1.5)
+
+
+# ---------------------------------------------------------------- bubbles
+
+func _bubble(node: Node3D, text: String, color: Color, seconds: float) -> void:
+	var h := 2.15
+	if node == client_model:
+		h = 2.3
+	elif node is RigidBody3D and node.get("kind") == "cat":
+		h = 0.9
+	var e: Dictionary = _bubbles.get(node, {})
+	var label: Label3D = e.get("label")
+	if label == null or not is_instance_valid(label):
+		label = Label3D.new()
+		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		label.no_depth_test = true
+		label.render_priority = 10
+		label.outline_render_priority = 9
+		label.font_size = 56
+		label.outline_size = 16
+		label.pixel_size = 0.0055
+		label.width = 900
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		label.outline_modulate = Color(0.08, 0.1, 0.15)
+		label.top_level = true
+		level_root.add_child(label)
+	label.text = text
+	label.modulate = color
+	label.visible = true
+	label.global_position = node.global_position + Vector3(0, h, 0)
+	_bubbles[node] = {"label": label, "node": node, "until": Time.get_ticks_msec() / 1000.0 + seconds, "h": h}
+
+
+func _hide_bubble(node: Node3D) -> void:
+	if _bubbles.has(node):
+		_bubbles[node]["until"] = 0.0
+
+
+func _bubble_at(pos: Vector3, text: String, color: Color) -> void:
+	var anchor := Node3D.new()
+	level_root.add_child(anchor)
+	anchor.global_position = pos
+	_bubble(anchor, text, color, 2.4)
+
+
+# ---------------------------------------------------------------- endings
+
+func _finish(won: bool) -> void:
+	if state != State.PLAYING:
+		return
+	var r := {"state": State.WON if won else State.LOST, "time": time, "rage": rage}
+	var lines: Array = []
+	var total := 0.0
+	var couch = items[0]
+	for it in items:
+		var delivered: bool = _in_apartment(it) if it != couch else won
+		var pay: float = it.value * it.condition / 100.0 if delivered else 0.0
+		if won:
+			total += pay
+		lines.append([it.item_name, int(it.condition), delivered, int(pay)])
+	var time_bonus := maxf(0.0, PAR_TIME - time) * 0.4 if won else 0.0
+	total += time_bonus
+	var quality: float = couch.condition / 100.0
+	var stars := clampi(int(round(quality * 5.0 - rage / 35.0)), 1, 5) if won else 0
+	r["lines"] = lines
+	r["time_bonus"] = int(time_bonus)
+	r["total"] = int(total)
+	r["stars"] = stars
+	r["review"] = _review(stars, won)
+	r["commentary"] = _commentary()
+	r["awards"] = _awards()
+	if not won:
+		r["reason"] = "Mrs. Higgins called her nephew.\nHe's a lawyer."
+	state = r["state"]
+	results = r
+	_s_results(r)
+	_peers_rpc("_s_results", [r])
+	client_says("THAT'S IT. I'm calling Bradley." if not won else ["Finally.", "Well... it's here.", "I suppose that will do.", "Oh! It's lovely, dears!", "Perfect! Have a biscuit!"][clampi(stars - 1, 0, 4)])
+
+
+func _review(stars: int, won: bool) -> String:
+	var couch = items[0]
+	if not won:
+		return "\"Fired. FIRED. 0/5\""
+	if couch.condition < 5.0:
+		return "\"They delivered... something. It used to be a couch. 1/5\""
+	if items[1].condition <= 0.0:
+		return "\"Lovely boys. The vase is now a mosaic. I will be framing it. %d/5\"" % stars
+	var slips := 0
+	for v in stats["per"].values():
+		slips += v["slips"]
+	if slips >= 2:
+		return "\"They kept slipping on a banana. Where do they keep FINDING bananas? %d/5\"" % stars
+	var by_stars := {
+		1: "\"My cat now lives in the fridge. I don't know how that's related. 1/5\"",
+		2: "\"Polite, but my walls look like a crime scene. 2/5\"",
+		3: "\"The couch arrived. So did several new dents. 3/5\"",
+		4: "\"Quick, and only a little bit of screaming. 4/5\"",
+		5: "\"Flawless. Suspiciously flawless. Are they even real movers? 5/5\"",
+	}
+	return by_stars[stars]
+
+
+func _commentary() -> String:
+	var hit := 0.0
+	for it in items:
+		hit = maxf(hit, it.biggest_hit)
+	var slips := 0
+	var lost := 0
+	for v in stats["per"].values():
+		slips += v["slips"]
+		lost += v["grips_lost"]
+	if hit > 7.0:
+		return "\"AND THE COUCH MEETS THE WALL AT %d KM/H! UNBELIEVABLE! FOLKS, WE HAVE NEVER SEEN ANYTHING LIKE THIS!\"" % int(hit * 3.6)
+	if slips > 0:
+		return "\"He steps on the banana... HE STEPS ON THE BANANA! A classic! A true classic!\""
+	if lost >= 4:
+		return "\"They keep dropping it! %d times! Is this teamwork? I don't think this is teamwork!\"" % lost
+	if hit > 4.0:
+		return "\"A solid bonk there. The client is not amused. The client is NEVER amused.\""
+	return "\"Clean, careful, professional. Honestly? Boring. Fire them.\""
+
+
+func _awards() -> Array:
+	var per: Dictionary = stats["per"]
+	var out: Array = []
+	var best := func(key: String) -> int:
+		var top := -1
+		var val := 0.0
+		for id in per.keys():
+			if float(per[id][key]) > val:
+				val = float(per[id][key])
+				top = id
+		return top
+	var specs := [
+		["damage", "Most Destructive", "%d%% of all damage"],
+		["shouts", "Loudest Mover", "%d shouts"],
+		["slips", "Banana Victim", "slipped %d times"],
+		["grips_lost", "Butterfingers", "dropped things %d times"],
+		["throws", "Pro Yeeter", "threw things %d times"],
+	]
+	var total_damage := 0.0
+	for v in per.values():
+		total_damage += v["damage"]
+	for s in specs:
+		var id: int = best.call(s[0])
+		if id < 0 or not Net.roster.has(id):
+			continue
+		var v: float = per[id][s[0]]
+		if s[0] == "damage":
+			v = 100.0 * v / maxf(1.0, total_damage)
+		out.append([s[1], Net.roster[id]["name"], s[2] % int(v)])
+	return out
+
+
+## Host only: start the level again for everybody.
+func restart() -> void:
+	if not multiplayer.is_server():
+		return
+	_s_event("restart", [])
+	_peers_rpc("_s_event", ["restart", []])
+	var spawns: Array = anchors["spawns"]
+	var i := 0
+	for id in players.keys():
+		_event_to(id, "teleport", [spawns[i % spawns.size()], anchors["spawn_yaw"]])
+		i += 1
+		_stats_for(id)
+	_broadcast_say("client", 0, "Hello? I'm up on the 9th floor, dears!", "babble_old")

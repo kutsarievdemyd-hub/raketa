@@ -1,0 +1,563 @@
+"""Builds every 3D model of PIVOT! in Blender and exports them as .glb files.
+
+Run (Blender 4.x):
+    blender -b --python pivot-game/tools/make_models.py
+Writes into pivot-game/godot/assets/models/.
+
+Conventions: meters, Blender +Y is the model's front (it becomes Godot's -Z forward).
+Objects whose names Godot code looks up (Body, PupilL, ...) are named explicitly.
+"""
+import math
+import os
+
+import bpy
+import bmesh
+from mathutils import Vector
+
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "godot", "assets", "models")
+os.makedirs(OUT, exist_ok=True)
+
+_mats = {}
+
+
+# ------------------------------------------------------------------ helpers
+
+def reset():
+    bpy.ops.object.select_all(action="SELECT")
+    bpy.ops.object.delete()
+    for block in (bpy.data.meshes, bpy.data.curves):
+        for item in list(block):
+            if item.users == 0:
+                block.remove(item)
+
+
+def mat(name, rgb, rough=0.6, metal=0.0, emit=None):
+    key = name
+    if key in _mats and _mats[key].name in bpy.data.materials:
+        return _mats[key]
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    bsdf = m.node_tree.nodes["Principled BSDF"]
+    bsdf.inputs["Base Color"].default_value = (*srgb(rgb), 1.0)
+    bsdf.inputs["Roughness"].default_value = rough
+    bsdf.inputs["Metallic"].default_value = metal
+    if emit is not None:
+        bsdf.inputs["Emission Color"].default_value = (*srgb(emit), 1.0)
+        bsdf.inputs["Emission Strength"].default_value = 3.0
+    _mats[key] = m
+    return m
+
+
+def srgb(hexstr):
+    h = hexstr.lstrip("#")
+    c = [int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4)]
+    # Blender stores linear values; convert from sRGB
+    return tuple((v / 12.92) if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in c)
+
+
+def finish(obj, material=None, bevel=0.0, segments=3, subdiv=0, smooth=True, name=None):
+    if name:
+        obj.name = name
+    if material is not None:
+        obj.data.materials.clear()
+        obj.data.materials.append(material)
+    if bevel > 0:
+        b = obj.modifiers.new("Bevel", "BEVEL")
+        b.width = bevel
+        b.segments = segments
+        b.limit_method = "ANGLE"
+    if subdiv > 0:
+        s = obj.modifiers.new("Subd", "SUBSURF")
+        s.levels = subdiv
+        s.render_levels = subdiv
+    if smooth:
+        for p in obj.data.polygons:
+            p.use_smooth = True
+        if bevel > 0 or subdiv == 0:
+            w = obj.modifiers.new("WN", "WEIGHTED_NORMAL")
+            w.keep_sharp = True
+            if hasattr(obj.data, "use_auto_smooth"):
+                obj.data.use_auto_smooth = True
+    return obj
+
+
+def box(size, loc, material, bevel=0.02, name=None, rot=(0, 0, 0), subdiv=0, segments=3):
+    bpy.ops.mesh.primitive_cube_add(size=1, location=loc, rotation=rot)
+    o = bpy.context.object
+    o.scale = size
+    bpy.ops.object.transform_apply(scale=True)
+    return finish(o, material, bevel=bevel, segments=segments, subdiv=subdiv, name=name)
+
+
+def sphere(radius, loc, material, scale=(1, 1, 1), name=None, segs=32, rings=16, rot=(0, 0, 0)):
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=radius, location=loc, segments=segs, ring_count=rings, rotation=rot)
+    o = bpy.context.object
+    o.scale = scale
+    bpy.ops.object.transform_apply(scale=True)
+    return finish(o, material, name=name)
+
+
+def cyl(radius, depth, loc, material, rot=(0, 0, 0), name=None, verts=32, bevel=0.0, r2=None):
+    if r2 is None:
+        bpy.ops.mesh.primitive_cylinder_add(radius=radius, depth=depth, location=loc, rotation=rot, vertices=verts)
+    else:
+        bpy.ops.mesh.primitive_cone_add(radius1=radius, radius2=r2, depth=depth, location=loc, rotation=rot, vertices=verts)
+    o = bpy.context.object
+    return finish(o, material, bevel=bevel, name=name)
+
+
+def torus(major, minor, loc, material, rot=(0, 0, 0), name=None):
+    bpy.ops.mesh.primitive_torus_add(major_radius=major, minor_radius=minor, location=loc, rotation=rot,
+                                     major_segments=32, minor_segments=12)
+    return finish(bpy.context.object, material, name=name)
+
+
+def lathe(profile, material, name=None, loc=(0, 0, 0), steps=40):
+    """Spins a list of (radius, z) points around Z."""
+    me = bpy.data.meshes.new(name or "lathe")
+    bm = bmesh.new()
+    rings = []
+    for (r, z) in profile:
+        ring = []
+        for i in range(steps):
+            a = 2 * math.pi * i / steps
+            ring.append(bm.verts.new((r * math.cos(a), r * math.sin(a), z)))
+        rings.append(ring)
+    for k in range(len(rings) - 1):
+        for i in range(steps):
+            j = (i + 1) % steps
+            bm.faces.new((rings[k][i], rings[k][j], rings[k + 1][j], rings[k + 1][i]))
+    bottom = bm.faces.new(list(reversed(rings[0])))
+    bm.normal_update()
+    bm.to_mesh(me)
+    bm.free()
+    o = bpy.data.objects.new(name or "lathe", me)
+    bpy.context.collection.objects.link(o)
+    o.location = loc
+    bpy.context.view_layer.objects.active = o
+    return finish(o, material)
+
+
+def text(s, loc, size, material, rot=(math.radians(90), 0, 0), extrude=0.01, name=None, align="CENTER"):
+    bpy.ops.object.text_add(location=loc, rotation=rot)
+    o = bpy.context.object
+    o.data.body = s
+    o.data.size = size
+    o.data.extrude = extrude
+    o.data.align_x = align
+    o.data.align_y = "CENTER"
+    bpy.ops.object.convert(target="MESH")
+    o = bpy.context.object
+    return finish(o, material, smooth=False, name=name)
+
+
+def join(objs, name):
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in objs:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = objs[0]
+    bpy.ops.object.convert(target="MESH")  # applies modifiers
+    bpy.ops.object.join()
+    o = bpy.context.object
+    o.name = name
+    return o
+
+
+def export(filename):
+    path = os.path.join(OUT, filename)
+    bpy.ops.object.select_all(action="SELECT")
+    bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True,
+                              export_apply=True, export_yup=True)
+    print("exported", filename)
+
+
+# ------------------------------------------------------------------ colors
+
+INK = mat("Ink", "#15161A", 0.4)
+WHITE = mat("EyeWhite", "#FAFAF5", 0.25)
+WOOD_DARK = mat("WoodDark", "#5B3A22", 0.55)
+METAL = mat("Metal", "#B8BEC6", 0.35, 0.8)
+RUBBER = mat("Rubber", "#1C1D21", 0.85)
+
+
+# ------------------------------------------------------------------ characters
+
+def eyes(z, y, spread, r, pupil_r, prefix=""):
+    """Big googly eyes. Pupils are separate objects so the game can jiggle them."""
+    sphere(r, (-spread, y, z), WHITE, scale=(1, 0.75, 1), name=prefix + "EyeL")
+    sphere(r, (spread, y, z), WHITE, scale=(1, 0.75, 1), name=prefix + "EyeR")
+    sphere(pupil_r, (-spread, y + r * 0.62, z), INK, scale=(1, 0.5, 1), name=prefix + "PupilL")
+    sphere(pupil_r, (spread, y + r * 0.62, z), INK, scale=(1, 0.5, 1), name=prefix + "PupilR")
+
+
+def bean(name, material, height=1.55, radius=0.42):
+    """A soft bean-shaped body standing on z=0."""
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=1, segments=40, ring_count=24, location=(0, 0, 0))
+    o = bpy.context.object
+    me = o.data
+    for v in me.vertices:
+        z = v.co.z  # -1..1
+        t = (z + 1) / 2  # 0 bottom .. 1 top
+        # wider bottom, slightly narrower top
+        k = 1.0 + 0.12 * (1 - t) - 0.08 * t
+        v.co.x *= radius * k
+        v.co.y *= radius * k * 0.92
+        v.co.z = t * height
+        # flatten the very bottom so it stands
+        if t < 0.06:
+            v.co.z = max(v.co.z, 0.02)
+    return finish(o, material, subdiv=1, name=name)
+
+
+def mover():
+    reset()
+    body = mat("Body", "#FF7A1A", 0.55)  # the game recolors this per player
+    vest = mat("Vest", "#FFD23F", 0.5)
+    stripe = mat("Reflective", "#E8EEF2", 0.2, 0.3)
+    cap = mat("Cap", "#24324A", 0.6)
+    bean("Body", body)
+    # hi-vis vest: a slightly bigger band around the belly
+    bpy.ops.mesh.primitive_cylinder_add(radius=0.47, depth=0.55, location=(0, 0, 0.62), vertices=40)
+    v = finish(bpy.context.object, vest, bevel=0.03, name="Vest")
+    for zz in (0.5, 0.72):
+        torus(0.472, 0.022, (0, 0, zz), stripe, name="VestStripe")
+    # cap + visor
+    sphere(0.36, (0, 0, 1.42), cap, scale=(1, 1, 0.55), name="Cap")
+    box((0.42, 0.34, 0.04), (0, 0.32, 1.42), cap, bevel=0.015, name="Visor")
+    cyl(0.04, 0.04, (0, 0, 1.62), cap, name="CapButton")
+    eyes(1.12, 0.3, 0.14, 0.13, 0.055)
+    # mustache, because why not
+    m = sphere(0.09, (-0.07, 0.38, 0.92), INK, scale=(1.3, 0.5, 0.45), name="MustacheL")
+    m = sphere(0.09, (0.07, 0.38, 0.92), INK, scale=(1.3, 0.5, 0.45), name="MustacheR")
+    export("mover.glb")
+
+
+def hand():
+    reset()
+    glove = mat("Glove", "#F5F0E6", 0.7)
+    sphere(0.11, (0, 0, 0), glove, scale=(1, 1.25, 0.7), name="Palm")
+    sphere(0.05, (0.1, 0.05, 0.02), glove, scale=(1, 1.3, 0.9), name="Thumb")
+    cyl(0.085, 0.07, (0, -0.15, 0), glove, rot=(math.radians(90), 0, 0), name="Cuff")
+    export("hand.glb")
+
+
+def client():
+    reset()
+    cardigan = mat("Cardigan", "#8E7CC3", 0.85)
+    skin = mat("Skin", "#F2C9A8", 0.6)
+    hair = mat("Hair", "#F1F1F1", 0.9)
+    bean("Body", cardigan, height=1.4, radius=0.4)
+    sphere(0.3, (0, 0.02, 1.2), skin, scale=(1, 0.95, 0.9), name="Face")
+    sphere(0.33, (0, -0.06, 1.36), hair, scale=(1.05, 1, 0.7), name="Hair")
+    sphere(0.15, (0, -0.12, 1.6), hair, name="Bun")
+    eyes(1.22, 0.26, 0.11, 0.07, 0.03)
+    torus(0.075, 0.012, (-0.11, 0.32, 1.22), METAL, rot=(math.radians(90), 0, 0), name="GlassL")
+    torus(0.075, 0.012, (0.11, 0.32, 1.22), METAL, rot=(math.radians(90), 0, 0), name="GlassR")
+    sphere(0.05, (0, 0.3, 1.12), skin, name="Nose")
+    # pearl necklace
+    pearl = mat("Pearl", "#FFF8EE", 0.2)
+    for i in range(14):
+        a = math.pi * (0.15 + 0.7 * i / 13)
+        sphere(0.025, (0.3 * math.cos(a) - 0.0, 0.3 * math.sin(a) * 0.9, 0.98), pearl, name="Pearl")
+    # cane
+    cyl(0.025, 1.0, (0.45, 0.15, 0.5), WOOD_DARK, name="Cane")
+    torus(0.07, 0.025, (0.45, 0.22, 1.0), WOOD_DARK, rot=(math.radians(90), 0, math.radians(90)), name="CaneHook")
+    export("client.glb")
+
+
+def karen():
+    reset()
+    suit = mat("Blazer", "#B04A8C", 0.7)
+    skin = mat("Skin", "#F2C9A8", 0.6)
+    hair = mat("Bob", "#E8C26A", 0.6)
+    bean("Body", suit, height=1.6, radius=0.42)
+    sphere(0.31, (0, 0.03, 1.32), skin, scale=(1, 0.95, 0.95), name="Face")
+    # the legendary asymmetric bob
+    sphere(0.36, (0.05, -0.05, 1.45), hair, scale=(1.1, 1.05, 0.75), name="BobTop")
+    box((0.22, 0.3, 0.42), (-0.28, 0.05, 1.3), hair, bevel=0.08, name="BobSide", rot=(0, math.radians(-12), 0))
+    box((0.16, 0.25, 0.28), (0.3, 0.0, 1.38), hair, bevel=0.06, name="BobShort")
+    eyes(1.34, 0.28, 0.11, 0.075, 0.032)
+    # angry eyebrows
+    box((0.12, 0.02, 0.025), (-0.11, 0.35, 1.45), INK, bevel=0.005, rot=(0, math.radians(-20), 0), name="BrowL")
+    box((0.12, 0.02, 0.025), (0.11, 0.35, 1.45), INK, bevel=0.005, rot=(0, math.radians(20), 0), name="BrowR")
+    # phone, ready to call the manager
+    box((0.08, 0.02, 0.15), (0.38, 0.25, 1.1), INK, bevel=0.01, name="Phone")
+    export("karen.glb")
+
+
+def cat():
+    reset()
+    fur = mat("Fur", "#F28C28", 0.9)
+    belly = mat("Belly", "#FFE2C2", 0.9)
+    pink = mat("Pink", "#F4A6B8", 0.6)
+    sphere(0.17, (0, 0, 0.2), fur, scale=(1, 1.7, 0.95), name="Body")
+    sphere(0.13, (0, -0.02, 0.15), belly, scale=(0.9, 1.5, 0.8), name="Belly")
+    sphere(0.13, (0, 0.3, 0.33), fur, scale=(1.1, 1, 0.95), name="Head")
+    for sx in (-1, 1):
+        cyl(0.06, 0.1, (0.07 * sx, 0.3, 0.46), fur, r2=0.0, rot=(0, math.radians(15 * sx), 0), name="Ear")
+        cyl(0.032, 0.18, (0.08 * sx, 0.18, 0.09), fur, name="Leg")
+        cyl(0.032, 0.18, (0.08 * sx, -0.2, 0.09), fur, name="Leg")
+    sphere(0.02, (0, 0.42, 0.33), pink, name="Nose")
+    eyes(0.37, 0.39, 0.055, 0.04, 0.018)
+    # tail: a bent tube
+    bpy.ops.curve.primitive_bezier_curve_add(location=(0, -0.3, 0.25))
+    c = bpy.context.object
+    c.data.bevel_depth = 0.03
+    c.data.bevel_resolution = 4
+    pts = c.data.splines[0].bezier_points
+    pts[0].co = Vector((0, 0, 0))
+    pts[0].handle_left = Vector((0, 0.1, -0.05))
+    pts[0].handle_right = Vector((0, -0.1, 0.05))
+    pts[1].co = Vector((0, -0.12, 0.3))
+    pts[1].handle_left = Vector((0, -0.2, 0.1))
+    pts[1].handle_right = Vector((0, -0.05, 0.4))
+    bpy.ops.object.convert(target="MESH")
+    finish(bpy.context.object, fur, name="Tail")
+    export("cat.glb")
+
+
+# ------------------------------------------------------------------ deliverables
+
+def couch():
+    reset()
+    fabric = mat("CouchFabric", "#2A9D8F", 0.95)
+    cushion = mat("Cushion", "#E9C46A", 0.95)
+    # total size ~2.0 x 0.9 x 0.82, origin at the center of the bounding box
+    zc = -0.41
+    box((1.6, 0.8, 0.3), (0, 0.0, zc + 0.27), fabric, bevel=0.06, name="Base")
+    for sx in (-1, 1):
+        box((0.22, 0.88, 0.58), (0.89 * sx, 0.0, zc + 0.41), fabric, bevel=0.09, name="Arm")
+        for sy in (-1, 1):
+            cyl(0.035, 0.12, (0.85 * sx, 0.34 * sy, zc + 0.06), WOOD_DARK, r2=0.025, name="Leg")
+    box((1.98, 0.24, 0.5), (0, -0.33, zc + 0.57), fabric, bevel=0.1, name="Back")
+    for sx in (-1, 1):
+        box((0.78, 0.66, 0.17), (0.4 * sx, 0.08, zc + 0.5), cushion, bevel=0.07, segments=4, name="Seat")
+        box((0.76, 0.2, 0.42), (0.4 * sx, -0.18, zc + 0.68), cushion, bevel=0.08, segments=4,
+            rot=(math.radians(-10), 0, 0), name="BackCushion")
+    # a sad little throw pillow
+    box((0.32, 0.12, 0.3), (-0.62, -0.02, zc + 0.72), mat("Pillow", "#E76F51", 0.95), bevel=0.06, segments=4,
+        rot=(math.radians(-15), 0, math.radians(20)), name="Pillow")
+    export("couch.glb")
+
+
+def vase():
+    reset()
+    porcelain = mat("Porcelain", "#EEF3F8", 0.2)
+    blue = mat("CobaltBlue", "#2F5FA7", 0.25)
+    prof = [(0.1, -0.3), (0.15, -0.28), (0.2, -0.2), (0.22, -0.1), (0.2, 0.0), (0.14, 0.1), (0.075, 0.18), (0.07, 0.24), (0.11, 0.3)]
+    lathe(prof, porcelain, name="Vase")
+    torus(0.218, 0.012, (0, 0, -0.1), blue, name="Band")
+    torus(0.2, 0.01, (0, 0, -0.2), blue, name="Band")
+    torus(0.11, 0.012, (0, 0, 0.3), blue, name="Lip")
+    for i in range(6):
+        a = i / 6 * 2 * math.pi
+        sphere(0.035, (0.205 * math.cos(a), 0.205 * math.sin(a), -0.03), blue, scale=(0.4, 0.4, 1), name="Flower")
+    export("vase.glb")
+
+
+def cardboard_box():
+    reset()
+    card = mat("Cardboard", "#B98A55", 0.9)
+    tape = mat("Tape", "#D8B46A", 0.35)
+    label = mat("Label", "#F4F1EA", 0.8)
+    red = mat("RedInk", "#C1272D", 0.7)
+    box((0.55, 0.42, 0.4), (0, 0, 0), card, bevel=0.01, name="Box")
+    box((0.12, 0.43, 0.003), (0, 0, 0.2), tape, bevel=0.0, name="Tape")
+    box((0.12, 0.003, 0.16), (0, 0.211, 0.12), tape, bevel=0.0, name="Tape")
+    box((0.2, 0.003, 0.12), (0.13, 0.211, -0.06), label, bevel=0.0, name="Label")
+    text("FRAGILE", (0.13, 0.213, -0.06), 0.045, red, name="Fragile")
+    export("box.glb")
+
+
+def banana():
+    reset()
+    yellow = mat("Banana", "#FFE135", 0.5)
+    brown = mat("Stem", "#5A3B1C", 0.8)
+    bpy.ops.curve.primitive_bezier_curve_add(location=(0, 0, 0.04))
+    c = bpy.context.object
+    c.data.bevel_depth = 0.035
+    c.data.bevel_resolution = 6
+    c.data.use_fill_caps = True
+    pts = c.data.splines[0].bezier_points
+    pts[0].co = Vector((-0.11, 0, 0.03))
+    pts[0].handle_left = Vector((-0.14, 0, 0.06))
+    pts[0].handle_right = Vector((-0.08, 0, -0.03))
+    pts[1].co = Vector((0.11, 0, 0.03))
+    pts[1].handle_left = Vector((0.08, 0, -0.03))
+    pts[1].handle_right = Vector((0.14, 0, 0.06))
+    bpy.ops.object.convert(target="MESH")
+    finish(bpy.context.object, yellow, name="Banana")
+    cyl(0.012, 0.03, (-0.125, 0, 0.1), brown, rot=(0, math.radians(-40), 0), name="Stem")
+    export("banana.glb")
+
+
+# ------------------------------------------------------------------ props
+
+def plant():
+    reset()
+    pot = mat("Terracotta", "#C0673A", 0.8)
+    soil = mat("Soil", "#3B2A1E", 1.0)
+    leaf = mat("Leaf", "#3E8E41", 0.6)
+    cyl(0.22, 0.42, (0, 0, 0.21), pot, r2=0.17, rot=(math.radians(180), 0, 0), bevel=0.01, name="Pot")
+    cyl(0.2, 0.02, (0, 0, 0.41), soil, name="Soil")
+    for i in range(9):
+        a = i / 9 * 2 * math.pi
+        tilt = math.radians(35 + (i % 3) * 12)
+        L = 0.45 + (i % 2) * 0.15
+        x = math.cos(a) * math.sin(tilt) * L * 0.5
+        y = math.sin(a) * math.sin(tilt) * L * 0.5
+        z = 0.42 + math.cos(tilt) * L * 0.5
+        sphere(L * 0.5, (x, y, z), leaf, scale=(0.28, 1.0, 0.07),
+               rot=(tilt, 0, a + math.pi / 2), name="Leaf")
+    export("plant.glb")
+
+
+def lamp():
+    reset()
+    shade = mat("LampShade", "#F3E3C3", 0.7, emit="#FFD9A0")
+    cyl(0.18, 0.04, (0, 0, 0.02), METAL, bevel=0.01, name="Base")
+    cyl(0.018, 1.45, (0, 0, 0.75), METAL, name="Pole")
+    cyl(0.25, 0.3, (0, 0, 1.55), shade, r2=0.15, name="Shade")
+    export("lamp.glb")
+
+
+def ceiling_lamp():
+    reset()
+    glass = mat("Glass", "#FFF4DC", 0.2, emit="#FFE0A8")
+    cyl(0.06, 0.04, (0, 0, -0.02), METAL, name="Mount")
+    sphere(0.16, (0, 0, -0.14), glass, scale=(1, 1, 0.6), name="Globe")
+    export("ceiling_lamp.glb")
+
+
+def tv_stand():
+    reset()
+    cab = mat("Cabinet", "#7A5233", 0.6)
+    screen = mat("Screen", "#101318", 0.15)
+    box((1.4, 0.45, 0.5), (0, 0, 0.25), cab, bevel=0.02, name="Cabinet")
+    box((1.1, 0.08, 0.66), (0, -0.05, 0.85), INK, bevel=0.02, name="TV")
+    box((1.02, 0.01, 0.58), (0, -0.0, 0.85), screen, bevel=0.0, name="Screen")
+    for sx in (-1, 1):
+        box((0.6, 0.01, 0.36), (0.33 * sx, 0.226, 0.25), cab, bevel=0.005, name="Door")
+        sphere(0.02, (0.08 * sx, 0.235, 0.27), METAL, name="Knob")
+    export("tv_stand.glb")
+
+
+def mailboxes():
+    reset()
+    m = mat("Brass", "#B08D57", 0.35, 0.8)
+    box((1.0, 0.18, 0.8), (0, 0, 0.4), METAL, bevel=0.01, name="Frame")
+    for r in range(3):
+        for c in range(4):
+            box((0.22, 0.02, 0.22), (-0.36 + c * 0.24, 0.1, 0.13 + r * 0.26), m, bevel=0.005, name="Door")
+    export("mailboxes.glb")
+
+
+def radiator():
+    reset()
+    paint = mat("RadiatorPaint", "#E6E2DA", 0.4, 0.2)
+    for i in range(10):
+        box((0.06, 0.12, 0.6), (-0.3 + i * 0.066, 0, 0.35), paint, bevel=0.02, name="Fin")
+    cyl(0.03, 0.72, (0, 0, 0.08), paint, rot=(0, math.radians(90), 0), name="Pipe")
+    export("radiator.glb")
+
+
+def door():
+    """Door frame + door leaf (leaf is a separate object called Leaf, hinge at x=-0.5)."""
+    reset()
+    frame = mat("DoorFrame", "#EDE6D6", 0.5)
+    leaf = mat("DoorLeaf", "#6E3B23", 0.55)
+    box((0.1, 0.16, 2.2), (-0.6, 0, 1.1), frame, bevel=0.01, name="FrameL")
+    box((0.1, 0.16, 2.2), (0.6, 0, 1.1), frame, bevel=0.01, name="FrameR")
+    box((1.3, 0.16, 0.1), (0, 0, 2.25), frame, bevel=0.01, name="FrameTop")
+    export("door_frame.glb")
+    reset()
+    box((1.08, 0.05, 2.12), (0.54, 0, 1.06), leaf, bevel=0.01, name="Leaf")
+    for zz in (0.55, 1.5):
+        box((0.8, 0.012, 0.7), (0.54, 0.03, zz), leaf, bevel=0.02, name="Panel")
+    sphere(0.035, (0.98, 0.06, 1.0), mat("Brass", "#B08D57", 0.35, 0.8), name="Knob")
+    export("door_leaf.glb")
+
+
+def painting():
+    reset()
+    frame = mat("GoldFrame", "#C9A24A", 0.35, 0.8)
+    canvas = mat("Canvas", "#7FA7C9", 0.9)
+    box((0.9, 0.05, 0.7), (0, 0, 0), frame, bevel=0.02, name="Frame")
+    box((0.78, 0.01, 0.58), (0, 0.025, 0), canvas, bevel=0.0, name="Canvas")
+    # a very serious portrait of a cat
+    sphere(0.12, (0, 0.035, 0.02), mat("Fur", "#F28C28", 0.9), scale=(1, 0.2, 1), name="CatFace")
+    eyes(0.05, 0.05, 0.045, 0.03, 0.013, prefix="Portrait")
+    export("painting.glb")
+
+
+def truck():
+    reset()
+    blue = mat("TruckBlue", "#2E6FD8", 0.4, 0.3)
+    white = mat("TruckWhite", "#F4F4F0", 0.45)
+    glass = mat("Windshield", "#9CC7E8", 0.05, 0.5)
+    yellow = mat("SignYellow", "#FFD23F", 0.5)
+    # cargo box: open at the back (+Y side is the front of the truck, so back is -Y)
+    L, W, H = 4.4, 2.3, 2.4
+    z0 = 0.75
+    box((W, L, 0.12), (0, 0, z0), white, bevel=0.02, name="CargoFloor")
+    box((0.1, L, H), (-W / 2, 0, z0 + H / 2), white, bevel=0.03, name="CargoWallL")
+    box((0.1, L, H), (W / 2, 0, z0 + H / 2), white, bevel=0.03, name="CargoWallR")
+    box((W, 0.1, H), (0, L / 2, z0 + H / 2), white, bevel=0.03, name="CargoFront")
+    box((W + 0.1, L + 0.1, 0.1), (0, 0, z0 + H), white, bevel=0.03, name="CargoRoof")
+    # blue stripe + logo on both sides
+    for sx in (-1, 1):
+        box((0.02, L, 0.4), (sx * (W / 2 + 0.05), 0, z0 + 0.9), blue, bevel=0.0, name="Stripe")
+        t = text("FRAGILE MOVERS INC.", (sx * (W / 2 + 0.07), 0, z0 + 1.6), 0.32, blue,
+                 rot=(math.radians(90), 0, math.radians(90 if sx > 0 else -90)), name="Logo")
+        text("1.2 stars on Yelp", (sx * (W / 2 + 0.07), 0, z0 + 1.25), 0.16, INK,
+             rot=(math.radians(90), 0, math.radians(90 if sx > 0 else -90)), name="Rating")
+    # cab
+    box((W, 1.8, 1.9), (0, L / 2 + 1.0, 0.45 + 0.95), blue, bevel=0.12, name="Cab")
+    box((W - 0.3, 0.05, 0.8), (0, L / 2 + 1.91, 1.85), glass, bevel=0.02, name="Windshield")
+    for sx in (-1, 1):
+        box((0.05, 1.0, 0.7), (sx * (W / 2 + 0.01), L / 2 + 1.1, 1.85), glass, bevel=0.02, name="SideWindow")
+        cyl(0.12, 0.05, (sx * 0.85, L / 2 + 1.93, 0.95), mat("Headlight", "#FFF6D8", 0.1, emit="#FFF2C0"),
+            rot=(math.radians(90), 0, 0), name="Headlight")
+    # wheels
+    for wy in (-1.3, 1.1, L / 2 + 1.0):
+        for sx in (-1, 1):
+            cyl(0.45, 0.32, (sx * (W / 2 - 0.1), wy, 0.45), RUBBER, rot=(0, math.radians(90), 0), name="Wheel")
+            cyl(0.22, 0.34, (sx * (W / 2 - 0.1), wy, 0.45), METAL, rot=(0, math.radians(90), 0), name="Hub")
+    # loading ramp at the back
+    box((1.6, 2.16, 0.06), (0, -L / 2 - 1.0, 0.41), METAL, bevel=0.01, name="Ramp",
+        rot=(math.radians(22), 0, 0))
+    box((W, 0.1, 0.25), (0, -L / 2 - 0.02, 0.6), yellow, bevel=0.02, name="Bumper")
+    export("truck.glb")
+
+
+def sign_out_of_order():
+    reset()
+    paper = mat("Paper", "#FFFDF4", 0.9)
+    red = mat("RedInk", "#C1272D", 0.7)
+    box((0.42, 0.01, 0.3), (0, 0, 0), paper, bevel=0.0, name="Paper")
+    text("OUT OF\nORDER", (0, 0.007, 0.02), 0.08, red, name="Text")
+    text("since 1997", (0, 0.007, -0.1), 0.035, INK, name="Since")
+    export("sign_ooo.glb")
+
+
+if __name__ == "__main__":
+    mover()
+    hand()
+    client()
+    karen()
+    cat()
+    couch()
+    vase()
+    cardboard_box()
+    banana()
+    plant()
+    lamp()
+    ceiling_lamp()
+    tv_stand()
+    mailboxes()
+    radiator()
+    door()
+    painting()
+    truck()
+    sign_out_of_order()
+    print("ALL MODELS DONE")

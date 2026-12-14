@@ -1,51 +1,92 @@
-## Sound effects generated from math at startup, so the prototype needs no audio files.
+## Sound effects synthesized at startup (no audio files needed).
+## play() is 2D (UI / your own body), play_at() is positional 3D audio.
 extends Node
 
 const RATE := 22050
 
 var _sounds: Dictionary = {}
-var _players: Array = []
-var _next: int = 0
+var _players2d: Array = []
+var _players3d: Array = []
+var _n2 := 0
+var _n3 := 0
 
 
 func _ready() -> void:
 	for i in 8:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
-		_players.append(p)
-	_sounds["bonk"] = _make(0.28, func(t: float, _i: int) -> float:
-		var f := lerpf(140.0, 55.0, t / 0.28)
-		return (sin(TAU * f * t) * 0.9 + randf_range(-0.3, 0.3)) * exp(-t * 14.0))
-	_sounds["thud"] = _make(0.18, func(t: float, _i: int) -> float:
-		return (sin(TAU * 70.0 * t) + randf_range(-0.2, 0.2)) * exp(-t * 20.0) * 0.8)
-	_sounds["jump"] = _make(0.14, func(t: float, _i: int) -> float:
-		return sin(TAU * lerpf(300.0, 650.0, t / 0.14) * t) * 0.35 * (1.0 - t / 0.14))
-	_sounds["grab"] = _make(0.07, func(t: float, _i: int) -> float:
-		return signf(sin(TAU * 520.0 * t)) * 0.18 * (1.0 - t / 0.07))
-	_sounds["slip"] = _make(0.45, func(t: float, _i: int) -> float:
-		return sin(TAU * lerpf(900.0, 160.0, t / 0.45) * t) * 0.4 * (1.0 - t / 0.45))
-	_sounds["drill"] = _make(1.4, func(t: float, _i: int) -> float:
-		var buzz: float = signf(sin(TAU * 95.0 * t)) * 0.25 + sin(TAU * 1900.0 * t) * 0.08
-		return buzz * (0.6 + 0.4 * sin(TAU * 7.0 * t)) * minf(1.0, (1.4 - t) * 5.0))
-	_sounds["achoo"] = _make(0.4, func(t: float, _i: int) -> float:
-		var a := randf_range(-1.0, 1.0) * 0.5
-		if t < 0.12:
-			a = sin(TAU * 420.0 * t) * 0.3
-		return a * exp(-maxf(0.0, t - 0.12) * 9.0))
-	_sounds["meow"] = _make(0.38, func(t: float, _i: int) -> float:
-		var k := t / 0.38
-		var f := 650.0 + 500.0 * sin(PI * k)
-		return sin(TAU * f * t) * 0.3 * sin(PI * k))
-	_sounds["win"] = _make(0.9, func(t: float, _i: int) -> float:
-		var notes := [523.0, 659.0, 784.0, 1047.0]
-		var n: int = mini(int(t / 0.2), 3)
-		return sin(TAU * notes[n] * t) * 0.3 * (1.0 - fmod(t, 0.2) * 2.0))
-	_sounds["lose"] = _make(1.0, func(t: float, _i: int) -> float:
-		var notes := [392.0, 370.0, 349.0, 262.0]
-		var n: int = mini(int(t / 0.25), 3)
-		return signf(sin(TAU * notes[n] * t)) * 0.15 * (1.0 - fmod(t, 0.25) * 2.0))
-	_sounds["ding"] = _make(0.5, func(t: float, _i: int) -> float:
-		return sin(TAU * 1320.0 * t) * 0.3 * exp(-t * 6.0))
+		_players2d.append(p)
+	for i in 16:
+		var p := AudioStreamPlayer3D.new()
+		p.unit_size = 6.0
+		p.max_distance = 40.0
+		add_child(p)
+		_players3d.append(p)
+	_build()
+
+
+func _build() -> void:
+	_sounds["bonk"] = _make(0.3, func(t: float) -> float:
+		var f := lerpf(150.0, 50.0, t / 0.3)
+		return (sin(TAU * f * t) * 0.9 + randf_range(-0.35, 0.35)) * exp(-t * 13.0))
+	_sounds["thud"] = _make(0.2, func(t: float) -> float:
+		return (sin(TAU * 65.0 * t) + randf_range(-0.25, 0.25)) * exp(-t * 18.0) * 0.8)
+	_sounds["clink"] = _make(0.5, func(t: float) -> float:
+		return (sin(TAU * 2100.0 * t) * 0.5 + sin(TAU * 3170.0 * t) * 0.3) * exp(-t * 9.0))
+	_sounds["crash"] = _make(0.9, func(t: float) -> float:
+		var n := randf_range(-1.0, 1.0)
+		return (n * 0.6 + sin(TAU * 2600.0 * t) * 0.2 * randf()) * exp(-t * 5.0))
+	_sounds["jump"] = _make(0.14, func(t: float) -> float:
+		return sin(TAU * lerpf(260.0, 520.0, t / 0.14) * t) * 0.3 * (1.0 - t / 0.14))
+	_sounds["land"] = _make(0.12, func(t: float) -> float:
+		return randf_range(-1.0, 1.0) * 0.35 * exp(-t * 35.0))
+	_sounds["step"] = _make(0.07, func(t: float) -> float:
+		return (randf_range(-1.0, 1.0) * 0.25 + sin(TAU * 120.0 * t) * 0.3) * exp(-t * 60.0))
+	_sounds["grab"] = _make(0.09, func(t: float) -> float:
+		return sin(TAU * lerpf(500.0, 800.0, t / 0.09) * t) * 0.25 * (1.0 - t / 0.09))
+	_sounds["release"] = _make(0.09, func(t: float) -> float:
+		return sin(TAU * lerpf(700.0, 380.0, t / 0.09) * t) * 0.2 * (1.0 - t / 0.09))
+	_sounds["whoosh"] = _make(0.35, func(t: float) -> float:
+		return randf_range(-1.0, 1.0) * 0.4 * sin(PI * t / 0.35))
+	_sounds["slip"] = _make(0.5, func(t: float) -> float:
+		return sin(TAU * lerpf(900.0, 140.0, t / 0.5) * t) * 0.4 * (1.0 - t / 0.5))
+	_sounds["drill"] = _make(2.4, func(t: float) -> float:
+		var buzz := signf(sin(TAU * 95.0 * t)) * 0.22 + sin(TAU * 1900.0 * t) * 0.07
+		return buzz * (0.6 + 0.4 * sin(TAU * 6.0 * t)) * minf(1.0, (2.4 - t) * 4.0))
+	_sounds["achoo"] = _make(0.55, func(t: float) -> float:
+		if t < 0.2:
+			return sin(TAU * lerpf(350.0, 520.0, t / 0.2) * t) * 0.3
+		return randf_range(-1.0, 1.0) * 0.6 * exp(-(t - 0.2) * 8.0))
+	_sounds["meow"] = _make(0.42, func(t: float) -> float:
+		var k := t / 0.42
+		var f := 620.0 + 520.0 * sin(PI * k)
+		var v := sin(TAU * f * t) + 0.4 * sin(TAU * f * 2.0 * t)
+		return v * 0.22 * sin(PI * k))
+	_sounds["win"] = _make(1.1, func(t: float) -> float:
+		var notes := [523.0, 659.0, 784.0, 1047.0, 1319.0]
+		var n: int = mini(int(t / 0.18), 4)
+		return (sin(TAU * notes[n] * t) + 0.3 * sin(TAU * notes[n] * 2.0 * t)) * 0.25 * exp(-fmod(t, 0.18) * 4.0))
+	_sounds["lose"] = _make(1.2, func(t: float) -> float:
+		var notes := [392.0, 370.0, 349.0, 233.0]
+		var n: int = mini(int(t / 0.3), 3)
+		return signf(sin(TAU * notes[n] * t)) * 0.12 * (1.0 - fmod(t, 0.3) * 2.0))
+	_sounds["ding"] = _make(0.6, func(t: float) -> float:
+		return (sin(TAU * 1320.0 * t) + 0.5 * sin(TAU * 1980.0 * t)) * 0.22 * exp(-t * 5.0))
+	_sounds["cash"] = _make(0.5, func(t: float) -> float:
+		var f := 1500.0 if t < 0.1 else 2200.0
+		return sin(TAU * f * t) * 0.25 * exp(-fmod(t, 0.1) * 12.0) + randf_range(-1, 1) * 0.1 * exp(-t * 10.0))
+	# gibberish voice syllables ("babble"), Animal Crossing style
+	for i in 8:
+		var base := randf_range(180.0, 260.0)
+		var glide := randf_range(-60.0, 90.0)
+		var form := randf_range(700.0, 1400.0)
+		var dur := randf_range(0.08, 0.13)
+		_sounds["babble%d" % i] = _make(dur, func(t: float) -> float:
+			var k := t / dur
+			var f := base + glide * k
+			var saw := fmod(f * t, 1.0) * 2.0 - 1.0
+			var v := saw * 0.35 + sin(TAU * form * t) * 0.25 * sin(TAU * f * t)
+			return v * sin(PI * k) * 0.6)
 
 
 func _make(seconds: float, gen: Callable) -> AudioStreamWAV:
@@ -53,7 +94,7 @@ func _make(seconds: float, gen: Callable) -> AudioStreamWAV:
 	var data := PackedByteArray()
 	data.resize(n * 2)
 	for i in n:
-		var v: float = gen.call(float(i) / RATE, i)
+		var v: float = gen.call(float(i) / RATE)
 		data.encode_s16(i * 2, int(clampf(v, -1.0, 1.0) * 32000.0))
 	var w := AudioStreamWAV.new()
 	w.format = AudioStreamWAV.FORMAT_16_BITS
@@ -66,9 +107,28 @@ func _make(seconds: float, gen: Callable) -> AudioStreamWAV:
 func play(id: String, volume_db: float = 0.0, pitch: float = 1.0) -> void:
 	if not _sounds.has(id):
 		return
-	var p: AudioStreamPlayer = _players[_next]
-	_next = (_next + 1) % _players.size()
+	var p: AudioStreamPlayer = _players2d[_n2]
+	_n2 = (_n2 + 1) % _players2d.size()
 	p.stream = _sounds[id]
 	p.volume_db = volume_db
 	p.pitch_scale = pitch
 	p.play()
+
+
+func play_at(id: String, pos: Vector3, volume_db: float = 0.0, pitch: float = 1.0) -> void:
+	if not _sounds.has(id):
+		return
+	var p: AudioStreamPlayer3D = _players3d[_n3]
+	_n3 = (_n3 + 1) % _players3d.size()
+	p.stream = _sounds[id]
+	p.volume_db = volume_db
+	p.pitch_scale = pitch
+	p.global_position = pos
+	p.play()
+
+
+## Gibberish speech: a few random syllables at the speaker's voice pitch.
+func babble(pos: Vector3, pitch: float, syllables: int, volume_db: float = -2.0) -> void:
+	for i in syllables:
+		play_at("babble%d" % randi_range(0, 7), pos, volume_db, pitch * randf_range(0.9, 1.15))
+		await get_tree().create_timer(randf_range(0.07, 0.12)).timeout

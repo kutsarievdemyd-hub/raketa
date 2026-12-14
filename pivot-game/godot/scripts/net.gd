@@ -1,0 +1,198 @@
+## Networking + shared settings (autoload "Net").
+## Solo play uses Godot's offline peer, so the same code runs alone or online:
+## the host (peer 1) simulates furniture and NPCs; every player moves their own mover.
+extends Node
+
+signal session_started
+signal session_failed(reason: String)
+signal session_ended(reason: String)
+signal roster_changed
+signal player_joined(id: int)
+signal player_left(id: int)
+
+const PORT := 7777
+const MAX_PLAYERS := 4
+
+const COLORS := [
+	Color("#FF7A1A"),  # orange
+	Color("#3BA7FF"),  # blue
+	Color("#7ED957"),  # green
+	Color("#C77DFF"),  # purple
+]
+
+var player_name: String = "Mover"
+var mouse_sensitivity: float = 0.0022
+## peer id -> {"name": String, "color": int}
+var roster: Dictionary = {}
+
+var _args: PackedStringArray
+
+
+func _ready() -> void:
+	_args = OS.get_cmdline_user_args()
+	_setup_input()
+	multiplayer.peer_connected.connect(_on_peer_connected)
+	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
+	multiplayer.connected_to_server.connect(_on_connected)
+	multiplayer.connection_failed.connect(func(): _fail("Could not connect. Check the IP and that the host is running."))
+	multiplayer.server_disconnected.connect(func(): end_session("The host left the game."))
+
+
+func has_arg(a: String) -> bool:
+	return a in _args
+
+
+func arg_value(a: String, default: String = "") -> String:
+	var i := _args.find(a)
+	if i >= 0 and i + 1 < _args.size():
+		return _args[i + 1]
+	return default
+
+
+# ---------------------------------------------------------------- input map
+
+func _key(action: String, keys: Array) -> void:
+	if not InputMap.has_action(action):
+		InputMap.add_action(action)
+	for k in keys:
+		var e := InputEventKey.new()
+		e.physical_keycode = k
+		InputMap.action_add_event(action, e)
+
+
+func _mouse(action: String, button: MouseButton) -> void:
+	if not InputMap.has_action(action):
+		InputMap.add_action(action)
+	var e := InputEventMouseButton.new()
+	e.button_index = button
+	InputMap.action_add_event(action, e)
+
+
+func _pad_button(action: String, button: JoyButton) -> void:
+	var e := InputEventJoypadButton.new()
+	e.button_index = button
+	InputMap.action_add_event(action, e)
+
+
+func _pad_axis(action: String, axis: JoyAxis, value: float) -> void:
+	var e := InputEventJoypadMotion.new()
+	e.axis = axis
+	e.axis_value = value
+	InputMap.action_add_event(action, e)
+
+
+func _setup_input() -> void:
+	_key("move_forward", [KEY_W, KEY_UP])
+	_key("move_back", [KEY_S, KEY_DOWN])
+	_key("move_left", [KEY_A, KEY_LEFT])
+	_key("move_right", [KEY_D, KEY_RIGHT])
+	_key("jump", [KEY_SPACE])
+	_key("sprint", [KEY_SHIFT])
+	_key("shout", [KEY_Q])
+	_key("pause", [KEY_ESCAPE])
+	_key("restart", [KEY_F5])
+	_mouse("grab", MOUSE_BUTTON_LEFT)
+	_mouse("throw", MOUSE_BUTTON_RIGHT)
+	_mouse("pull", MOUSE_BUTTON_WHEEL_UP)
+	_mouse("push", MOUSE_BUTTON_WHEEL_DOWN)
+	_pad_axis("move_forward", JOY_AXIS_LEFT_Y, -1.0)
+	_pad_axis("move_back", JOY_AXIS_LEFT_Y, 1.0)
+	_pad_axis("move_left", JOY_AXIS_LEFT_X, -1.0)
+	_pad_axis("move_right", JOY_AXIS_LEFT_X, 1.0)
+	_pad_button("jump", JOY_BUTTON_A)
+	_pad_button("shout", JOY_BUTTON_Y)
+	_pad_button("pause", JOY_BUTTON_START)
+	_pad_button("sprint", JOY_BUTTON_LEFT_STICK)
+	_pad_axis("grab", JOY_AXIS_TRIGGER_RIGHT, 1.0)
+	_pad_axis("throw", JOY_AXIS_TRIGGER_LEFT, 1.0)
+	_pad_button("pull", JOY_BUTTON_RIGHT_SHOULDER)
+	_pad_button("push", JOY_BUTTON_LEFT_SHOULDER)
+
+
+# ---------------------------------------------------------------- sessions
+
+func play_solo() -> void:
+	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+	roster = {1: {"name": player_name, "color": 0}}
+	session_started.emit()
+
+
+func host(port: int = PORT) -> void:
+	var peer := ENetMultiplayerPeer.new()
+	var err := peer.create_server(port, MAX_PLAYERS)
+	if err != OK:
+		_fail("Could not host on port %d (is another game already running?)." % port)
+		return
+	multiplayer.multiplayer_peer = peer
+	roster = {1: {"name": player_name, "color": 0}}
+	session_started.emit()
+
+
+func join(ip: String, port: int = PORT) -> void:
+	var peer := ENetMultiplayerPeer.new()
+	var err := peer.create_client(ip.strip_edges(), port)
+	if err != OK:
+		_fail("Could not start connecting to %s." % ip)
+		return
+	multiplayer.multiplayer_peer = peer
+
+
+func end_session(reason: String = "") -> void:
+	if multiplayer.multiplayer_peer != null:
+		multiplayer.multiplayer_peer.close()
+	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+	roster.clear()
+	session_ended.emit(reason)
+
+
+func is_online() -> bool:
+	return not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer)
+
+
+func player_count() -> int:
+	return maxi(1, roster.size())
+
+
+func _fail(reason: String) -> void:
+	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+	session_failed.emit(reason)
+
+
+func _on_connected() -> void:
+	# build the world first, then ask the host to put us in it
+	session_started.emit()
+	_register.rpc_id(1, player_name)
+
+
+func _on_peer_connected(_id: int) -> void:
+	pass
+
+
+func _on_peer_disconnected(id: int) -> void:
+	if multiplayer.is_server() and roster.has(id):
+		roster.erase(id)
+		_sync_roster.rpc(roster)
+		player_left.emit(id)
+
+
+## A client tells the host its name; the host assigns a color and shares the roster.
+@rpc("any_peer", "reliable")
+func _register(pname: String) -> void:
+	if not multiplayer.is_server():
+		return
+	var id := multiplayer.get_remote_sender_id()
+	var used: Array = []
+	for v in roster.values():
+		used.append(v["color"])
+	var color := 0
+	while color in used and color < COLORS.size() - 1:
+		color += 1
+	roster[id] = {"name": pname.substr(0, 16), "color": color}
+	_sync_roster.rpc(roster)
+	player_joined.emit(id)
+
+
+@rpc("authority", "reliable", "call_local")
+func _sync_roster(r: Dictionary) -> void:
+	roster = r
+	roster_changed.emit()
