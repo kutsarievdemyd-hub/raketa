@@ -1679,7 +1679,6 @@ func _trailer_b() -> void:
 	var c = world.players[99]
 	await _go_job(15)  # Midnight Flit (night)
 	await _secs(1.0)
-	print("TRAILER_START frame %d" % Engine.get_frames_drawn())
 
 	# 1. night: headlights roll up to Sid's place
 	var truck = world.truck
@@ -1694,6 +1693,8 @@ func _trailer_b() -> void:
 	_fp(false)
 	var side: Vector3 = tfwd.cross(Vector3.UP).normalized()
 	_scam.global_position = tpos + tfwd * 16.0 + side * 3.5 + Vector3(0, 0.8, 0)
+	# start the cut only once the street camera is in place
+	print("TRAILER_START frame %d" % Engine.get_frames_drawn())
 	p.test_drive = Vector3(0.6, 0, 0)
 	await _run(3.2, func(t):
 		_scam.look_at(truck.global_position + Vector3(0, 1.0, 0)))

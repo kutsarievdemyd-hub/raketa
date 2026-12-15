@@ -1,0 +1,187 @@
+{
+ "clips": [
+  {
+   "name": "tt1_cheapest_movers",
+   "shots": [
+    {
+     "src": "trailer/trailer_moving_day.raw.avi",
+     "t": 4.6,
+     "d": 3.2,
+     "cap": "POV: you hired\nthe cheapest movers"
+    },
+    {
+     "src": "trailer/trailer_moving_day.raw.avi",
+     "t": 8.6,
+     "d": 4.0,
+     "x": 0.5,
+     "cap": "\"they're professionals\"\nthey said"
+    },
+    {
+     "src": "trailer/trailer_moving_day.raw.avi",
+     "t": 14.3,
+     "d": 4.6,
+     "x": 0.55,
+     "cap": "\"how's my driving?\""
+    },
+    {
+     "src": "trailer/trailer_moving_day.raw.avi",
+     "t": 18.9,
+     "d": 3.4,
+     "x": 0.5,
+     "cap": "..."
+    },
+    {
+     "src": "trailer/trailer_moving_day.raw.avi",
+     "t": 22.3,
+     "d": 3.0,
+     "x": 0.55,
+     "cap": "WHO WAS DRIVING?!"
+    },
+    {
+     "src": "trailer/trailer_moving_day.raw.avi",
+     "t": 41.0,
+     "d": 1.9,
+     "x": 0.5,
+     "cap": "delivered."
+    },
+    {
+     "src": "trailer/trailer_moving_day.raw.avi",
+     "t": 42.7,
+     "d": 3.6,
+     "speed": 0.55,
+     "x": 0.5,
+     "cap": "(mostly)",
+     "sub": "Coming soon to Steam"
+    }
+   ]
+  },
+  {
+   "name": "tt2_grandmas_vase",
+   "shots": [
+    {
+     "src": "trailer/trailer_moving_day.raw.avi",
+     "t": 14.3,
+     "d": 3.6,
+     "x": 0.55,
+     "size": 84,
+     "cap": "Grandma: \"please be\ncareful with the vase\""
+    },
+    {
+     "src": "trailer/trailer_moving_day.raw.avi",
+     "t": 18.3,
+     "d": 3.4,
+     "x": 0.55,
+     "cap": "us:"
+    },
+    {
+     "src": "trailer/trailer_moving_day.raw.avi",
+     "t": 25.0,
+     "d": 2.8,
+     "x": 0.45,
+     "cap": "the vase:"
+    },
+    {
+     "src": "trailer/trailer_moving_day.raw.avi",
+     "t": 27.6,
+     "d": 2.8,
+     "x": 0.5,
+     "cap": "the city:"
+    },
+    {
+     "src": "trailer/trailer_moving_day.raw.avi",
+     "t": 30.3,
+     "d": 2.8,
+     "x": 0.5,
+     "cap": "the fire\nextinguisher:"
+    },
+    {
+     "src": "trailer/trailer_moving_day.raw.avi",
+     "t": 36.0,
+     "d": 1.7,
+     "x": 0.5,
+     "cap": "grandma:"
+    },
+    {
+     "src": "trailer/trailer_moving_day.raw.avi",
+     "t": 41.0,
+     "d": 1.9,
+     "x": 0.5,
+     "cap": "5 stars."
+    },
+    {
+     "src": "trailer/trailer_moving_day.raw.avi",
+     "t": 42.7,
+     "d": 3.6,
+     "speed": 0.55,
+     "x": 0.5,
+     "cap": "would move again.",
+     "sub": "Coming soon to Steam"
+    }
+   ]
+  },
+  {
+   "name": "tt3_night_shift",
+   "shots": [
+    {
+     "src": "trailer/trailer_career.raw.avi",
+     "t": 2.87,
+     "d": 3.0,
+     "x": 0.5,
+     "cap": "moving company\nnight shift be like"
+    },
+    {
+     "src": "trailer/trailer_career.raw.avi",
+     "t": 5.87,
+     "d": 3.4,
+     "x": 0.5,
+     "cap": "rule #1: don't\nwake the neighbours"
+    },
+    {
+     "src": "trailer/trailer_career.raw.avi",
+     "t": 9.07,
+     "d": 3.6,
+     "x": 0.5,
+     "cap": "the piano:"
+    },
+    {
+     "src": "trailer/trailer_career.raw.avi",
+     "t": 12.87,
+     "d": 2.6,
+     "x": 0.5,
+     "cap": "41 gnomes.\nall of them named.",
+     "size": 84
+    },
+    {
+     "src": "trailer/trailer_career.raw.avi",
+     "t": 15.67,
+     "d": 3.0,
+     "x": 0.5,
+     "cap": "\"I've got it,\nI've got it\""
+    },
+    {
+     "src": "trailer/trailer_career.raw.avi",
+     "t": 27.87,
+     "d": 3.0,
+     "x": 0.5,
+     "cap": "insert coin\nto continue"
+    },
+    {
+     "src": "trailer/trailer_career.raw.avi",
+     "t": 30.67,
+     "d": 2.6,
+     "x": 0.5,
+     "cap": "\"why is it FASTER\ngoing down?!\"",
+     "size": 80
+    },
+    {
+     "src": "trailer/trailer_career.raw.avi",
+     "t": 33.47,
+     "d": 3.4,
+     "x": 0.5,
+     "cap": "same time\ntomorrow?",
+     "sub": "Coming soon to Steam"
+    }
+   ]
+  }
+ ]
+}

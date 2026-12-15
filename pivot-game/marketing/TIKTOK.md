@@ -48,4 +48,4 @@
 
 1. Запиши геймплей: `GODOT=... bash tools/make_trailer.sh 1 OUT`. Можна й своїм OBS у звичайній грі — підійде будь-який 16:9 файл.
 2. Додай кліп у `marketing/tiktok_spec.json`. Для кожного шматка вкажи файл (`src`), секунду початку (`t`), тривалість (`d`), сповільнення (`speed`, наприклад 0.4) і підпис (`cap`).
-3. Запусти `python3 tools/make_tiktok.py marketing/tiktok_spec.json marketing/tiktok [назва]`.
+3. Запусти з теки `pivot-game/`: `python3 tools/make_tiktok.py marketing/tiktok_spec.json marketing/tiktok [назва]`. Шляхи `trailer/*.raw.avi` у файлі сценарію — це сирі записи з кроку 1 (у репозиторій вони не входять, бо важать сотні МБ).
