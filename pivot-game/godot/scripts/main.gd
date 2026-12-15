@@ -183,6 +183,9 @@ func _process(delta: float) -> void:
 			match OS.get_environment("PIVOT_MENU_SCREEN"):
 				"online": _ui._open_tab("online")
 				"settings": _ui._open_tab("settings")
+				"trophies": _ui._open_tab("trophies")
+				"photo":
+					Net.achievement_toast("Insurance Fraud", "Tip the truck over.")
 		_shot_t += delta
 		if _shot_t > 4.0 and _shot_t < 100.0:
 			_shot_t = 1000.0

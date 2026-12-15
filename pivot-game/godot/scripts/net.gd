@@ -108,6 +108,7 @@ func _setup_input() -> void:
 	_key("hand_over", [KEY_G])
 	_key("honk", [KEY_H])
 	_key("strap", [KEY_F])
+	_key("photo", [KEY_F12, KEY_P])
 	_mouse("grab", MOUSE_BUTTON_LEFT)
 	_mouse("throw", MOUSE_BUTTON_RIGHT)
 	_mouse("pull", MOUSE_BUTTON_WHEEL_UP)
@@ -232,6 +233,182 @@ func _sync_roster(r: Dictionary) -> void:
 
 func _process(delta: float) -> void:
 	clock += delta
+	if Input.is_action_just_pressed("photo") and not has_arg("--autotest"):
+		var f := get_viewport().gui_get_focus_owner()
+		if not (f is LineEdit or f is TextEdit):
+			take_photo()
+
+
+# ---------------------------------------------------------------- photo mode
+
+## Saves a clean screenshot (the frame before the flash) to user://screenshots,
+## with a camera flash and a "click" so it feels like a real snapshot.
+func take_photo() -> void:
+	var img := get_viewport().get_texture().get_image()
+	DirAccess.make_dir_recursive_absolute("user://screenshots")
+	var t := Time.get_datetime_dict_from_system()
+	var path := "user://screenshots/pivot_%04d-%02d-%02d_%02d-%02d-%02d.png" % [t.year, t.month, t.day, t.hour, t.minute, t.second]
+	img.save_png(path)
+	_shutter()
+	var layer := CanvasLayer.new()
+	layer.layer = 120
+	add_child(layer)
+	var flash := ColorRect.new()
+	flash.color = Color(1, 1, 1, 0.85)
+	flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	flash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(flash)
+	var thumb := TextureRect.new()
+	thumb.texture = ImageTexture.create_from_image(img)
+	thumb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	thumb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	var vs := get_viewport().get_visible_rect().size
+	thumb.size = Vector2(260, 146)
+	thumb.position = Vector2(vs.x - 290, vs.y - 200)
+	thumb.rotation_degrees = -3.0
+	thumb.pivot_offset = thumb.size * 0.5
+	var frame := Panel.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color("#FBF7EF")
+	sb.set_corner_radius_all(6)
+	sb.shadow_size = 10
+	sb.shadow_color = Color(0, 0, 0, 0.35)
+	frame.add_theme_stylebox_override("panel", sb)
+	frame.size = thumb.size + Vector2(16, 44)
+	frame.position = Vector2(-8, -8)
+	frame.show_behind_parent = true
+	thumb.add_child(frame)
+	var lbl := Label.new()
+	lbl.text = "Saved! (P / F12)"
+	lbl.add_theme_color_override("font_color", Color("#232A33"))
+	lbl.position = Vector2(0, thumb.size.y + 4)
+	thumb.add_child(lbl)
+	layer.add_child(thumb)
+	var tw := create_tween()
+	tw.tween_property(flash, "color:a", 0.0, 0.35)
+	tw.parallel().tween_property(thumb, "scale", Vector2.ONE, 0.25).from(Vector2(1.6, 1.6)).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_interval(1.6)
+	tw.tween_property(thumb, "position:y", vs.y + 40, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
+	tw.tween_callback(layer.queue_free)
+	print("photo saved: ", ProjectSettings.globalize_path(path))
+
+
+## A trophy slides in from the top-right corner for a few seconds.
+func achievement_toast(title: String, desc: String) -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 121
+	add_child(layer)
+	var vs := get_viewport().get_visible_rect().size
+	var card := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color("#FBF7EF")
+	sb.border_color = Color("#F5B700")
+	sb.set_border_width_all(4)
+	sb.set_corner_radius_all(16)
+	sb.content_margin_left = 18
+	sb.content_margin_right = 22
+	sb.content_margin_top = 12
+	sb.content_margin_bottom = 12
+	sb.shadow_size = 12
+	sb.shadow_color = Color(0, 0, 0, 0.3)
+	card.add_theme_stylebox_override("panel", sb)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	card.add_child(row)
+	var cup := Label.new()
+	cup.text = "★"
+	cup.add_theme_font_size_override("font_size", 46)
+	cup.add_theme_color_override("font_color", Color("#F5B700"))
+	cup.add_theme_color_override("font_outline_color", Color("#232A33"))
+	cup.add_theme_constant_override("outline_size", 6)
+	var dv = load("res://assets/fonts/DejaVuSans-Bold.ttf")
+	if dv != null:
+		cup.add_theme_font_override("font", dv)
+	row.add_child(cup)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 0)
+	row.add_child(col)
+	var head := Label.new()
+	head.text = "ACHIEVEMENT UNLOCKED"
+	head.add_theme_font_size_override("font_size", 13)
+	head.add_theme_color_override("font_color", Color("#2BB3A3"))
+	col.add_child(head)
+	var t := Label.new()
+	t.text = title
+	t.add_theme_font_size_override("font_size", 24)
+	t.add_theme_color_override("font_color", Color("#232A33"))
+	var lilita = load("res://assets/fonts/LilitaOne-Regular.ttf")
+	if lilita != null:
+		t.add_theme_font_override("font", lilita)
+	col.add_child(t)
+	var d := Label.new()
+	d.text = desc
+	d.add_theme_font_size_override("font_size", 15)
+	d.add_theme_color_override("font_color", Color("#232A33", 0.7))
+	col.add_child(d)
+	layer.add_child(card)
+	card.reset_size()
+	var w := card.get_combined_minimum_size().x
+	card.position = Vector2(vs.x + 20, 24 + _toasts * 100)
+	_toasts += 1
+	var tw := create_tween()
+	tw.tween_property(card, "position:x", vs.x - w - 24, 0.45).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_interval(3.6)
+	tw.tween_property(card, "position:x", vs.x + 20, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
+	tw.tween_callback(func():
+		_toasts = maxi(0, _toasts - 1)
+		layer.queue_free())
+	_chime()
+
+
+var _toasts := 0
+
+
+func _chime() -> void:
+	var rate := 22050
+	var notes := [784.0, 988.0, 1175.0, 1568.0]
+	var n := int(rate * 0.75)
+	var data := PackedByteArray()
+	data.resize(n * 2)
+	for i in n:
+		var t := float(i) / rate
+		var v := 0.0
+		for k in notes.size():
+			var st: float = k * 0.08
+			if t >= st:
+				var tt := t - st
+				v += sin(TAU * notes[k] * tt) * exp(-tt * 6.0) * 0.22
+		data.encode_s16(i * 2, int(clampf(v, -1.0, 1.0) * 32767))
+	var w := AudioStreamWAV.new()
+	w.format = AudioStreamWAV.FORMAT_16_BITS
+	w.mix_rate = rate
+	w.data = data
+	var p := AudioStreamPlayer.new()
+	p.stream = w
+	add_child(p)
+	p.play()
+	p.finished.connect(p.queue_free)
+
+
+func _shutter() -> void:
+	var rate := 22050
+	var n := int(rate * 0.18)
+	var data := PackedByteArray()
+	data.resize(n * 2)
+	for i in n:
+		var t := float(i) / rate
+		# two quick mechanical clicks
+		var v := randf_range(-1.0, 1.0) * (exp(-t * 90.0) + 0.7 * exp(-maxf(0.0, t - 0.07) * 70.0) * float(t > 0.07))
+		data.encode_s16(i * 2, int(clampf(v * 0.5, -1.0, 1.0) * 32767))
+	var w := AudioStreamWAV.new()
+	w.format = AudioStreamWAV.FORMAT_16_BITS
+	w.mix_rate = rate
+	w.data = data
+	var p := AudioStreamPlayer.new()
+	p.stream = w
+	add_child(p)
+	p.play()
+	p.finished.connect(p.queue_free)
 
 
 # ---------------------------------------------------------------- settings

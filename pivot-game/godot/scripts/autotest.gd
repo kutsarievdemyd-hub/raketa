@@ -1648,7 +1648,8 @@ func _trailer_a() -> void:
 	# the end shot: the logo is laid over this in the edit
 	print("TRAILER_LOGO frame %d" % Engine.get_frames_drawn())
 	await _run(4.0, func(t):
-		_scam.global_position = Vector3(-4.6 + t * 0.6, 4.7 + t * 0.3, 0.3 + t * 0.6)
+		# drift back the way we came, staying inside the flat
+		_scam.global_position = Vector3(-5.2 - t * 0.35, 4.28 + t * 0.25, 0.3 - t * 0.55)
 		_scam.look_at(Vector3(-8.6, 3.6, -5.2)))
 	print("TRAILER_END frame %d" % Engine.get_frames_drawn())
 	await _frames(2)

@@ -428,7 +428,7 @@ func _draw() -> void:
 		var gw := bold.get_string_size(goal, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x + 40
 		_card(Rect2(c.x - gw * 0.5, y - 92, gw, 40), UI.SLATE, 20, 4, 5)
 		_t(bold, Vector2(c.x - gw * 0.5, y - 65), goal, 19, CREAM, HORIZONTAL_ALIGNMENT_CENTER, gw, 5)
-		var keys := [["WASD", "move"], ["SHIFT", "sprint"], ["SPACE", "jump"], ["LMB", "grab"], ["RMB", "throw"], ["E", "truck"], ["F", "strap"], ["H", "honk"], ["Q", "shout"], ["ESC", "menu"]]
+		var keys := [["WASD", "move"], ["SHIFT", "sprint"], ["SPACE", "jump"], ["LMB", "grab"], ["RMB", "throw"], ["E", "truck"], ["F", "strap"], ["H", "honk"], ["Q", "shout"], ["P", "photo"], ["ESC", "menu"]]
 		var total := 0.0
 		for k in keys:
 			total += bold.get_string_size(k[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 14 + 6 + bold.get_string_size(k[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 22

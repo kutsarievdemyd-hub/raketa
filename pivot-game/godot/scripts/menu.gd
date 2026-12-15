@@ -7,6 +7,7 @@ const UI = preload("res://scripts/ui.gd")
 const Jobs = preload("res://scripts/jobs.gd")
 const Career = preload("res://scripts/career.gd")
 const SfxScript = preload("res://scripts/sfx.gd")
+const Achievements = preload("res://scripts/achievements.gd")
 
 const PAPER := Color("#FBF7EF")
 const PAPER2 := Color("#F1EADC")
@@ -132,6 +133,7 @@ func _build() -> void:
 	head.add_child(chips)
 	chips.add_child(_chip("★  %d / %d" % [Career.total_stars(), Jobs.count() * 5], STAR))
 	chips.add_child(_chip("$%d" % Career.money(), ACCENT))
+	chips.add_child(_chip("Trophies %d / %d" % [Achievements.count(), Achievements.LIST.size()], TEXT))
 	var sep := ColorRect.new()
 	sep.color = Color(TEXT, 0.1)
 	sep.custom_minimum_size = Vector2(0, 2)
@@ -150,7 +152,7 @@ func _build() -> void:
 	navm.add_theme_constant_override("margin_right", 22)
 	navm.add_child(nav)
 	body.add_child(navm)
-	for spec in [["jobs", "Jobs"], ["online", "Play online"], ["settings", "Settings"]]:
+	for spec in [["jobs", "Jobs"], ["online", "Play online"], ["trophies", "Trophies"], ["settings", "Settings"]]:
 		var b := _button(spec[1], "Tab")
 		var id: String = spec[0]
 		b.pressed.connect(func(): _open_tab(id))
@@ -197,6 +199,7 @@ func _open_tab(id: String, with_sound: bool = true) -> void:
 		"jobs": _page = _page_jobs()
 		"online": _page = _page_online()
 		"settings": _page = _page_settings()
+		"trophies": _page = _page_trophies()
 	_page_holder.add_child(_page)
 	_page.modulate.a = 0.0
 	_page.position.x = 40.0
@@ -451,6 +454,54 @@ func _page_settings() -> Control:
 		reset.text = "Career wiped. Fresh start!"
 		sfx.play("crash", -12.0))
 	v.add_child(reset)
+	return v
+
+
+func _page_trophies() -> Control:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	v.add_child(_label("Trophies", 40, TEXT, UI.title()))
+	v.add_child(_label("%d of %d unlocked. Some for doing it right, most for doing it wrong." % [Achievements.count(), Achievements.LIST.size()], 17, MUTED))
+	var sc := ScrollContainer.new()
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	v.add_child(sc)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 12)
+	sc.add_child(grid)
+	var dv = load("res://assets/fonts/DejaVuSans-Bold.ttf")
+	for id in Achievements.LIST:
+		var got := Achievements.has(id)
+		var card := PanelContainer.new()
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.add_theme_stylebox_override("panel", _flat(Color.WHITE if got else PAPER2, 14, 3, STAR if got else Color(TEXT, 0.08)))
+		var m := MarginContainer.new()
+		for side in ["left", "right", "top", "bottom"]:
+			m.add_theme_constant_override("margin_" + side, 10)
+		card.add_child(m)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		m.add_child(row)
+		var icon := _label("★" if got else "?", 34, STAR if got else LOCK, dv)
+		icon.custom_minimum_size = Vector2(40, 0)
+		icon.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		row.add_child(icon)
+		var col := VBoxContainer.new()
+		col.add_theme_constant_override("separation", 0)
+		row.add_child(col)
+		col.add_child(_label(Achievements.LIST[id][0], 21, TEXT if got else MUTED, UI.title()))
+		col.add_child(_label(Achievements.LIST[id][1], 15, MUTED))
+		card.mouse_entered.connect(func():
+			if got:
+				sfx.play("clink", -20.0, 1.4)
+				var tw := create_tween()
+				tw.tween_property(icon, "scale", Vector2(1.25, 1.25), 0.08)
+				tw.tween_property(icon, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK))
+		icon.pivot_offset = Vector2(20, 22)
+		grid.add_child(card)
 	return v
 
 

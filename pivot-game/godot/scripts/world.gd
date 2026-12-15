@@ -14,6 +14,7 @@ const HudScript = preload("res://scripts/hud.gd")
 const TruckScript = preload("res://scripts/truck.gd")
 const Jobs = preload("res://scripts/jobs.gd")
 const Career = preload("res://scripts/career.gd")
+const Achievements = preload("res://scripts/achievements.gd")
 const City = preload("res://scripts/city.gd")
 
 enum State { PLAYING, WON, LOST }
@@ -905,6 +906,8 @@ func _s_event(ev: String, args: Array) -> void:
 		"slip":
 			if me != null:
 				me.slip()
+				if not test_mode:
+					Achievements.unlock("banana")
 		"sneeze":
 			if me != null:
 				me.sneeze()
@@ -961,6 +964,8 @@ func _s_event(ev: String, args: Array) -> void:
 func _s_results(r: Dictionary) -> void:
 	results = r
 	state = r["state"]
+	if not test_mode:
+		Achievements.from_results(r, Jobs.get_job(int(r.get("job", 0))))
 	sfx.play("win" if state == State.WON else "lose", -2.0)
 	if state == State.WON:
 		sfx.play("cash", -4.0)
@@ -1483,6 +1488,10 @@ func _finish(won: bool) -> void:
 		r["reason"] = "Mrs. Higgins called her nephew.\nHe's a lawyer." if job_id == 0 else "%s fired you.\nAnd left a review." % job["client"]
 	r["job"] = job_id
 	r["job_title"] = job["title"]
+	r["won"] = won
+	r["par"] = par_time
+	r["flips"] = int(stats.get("flips", 0))
+	r["broke"] = items.any(func(x): return not x.junk and x.is_broken())
 	if won:
 		Career.record(job_id, stars, int(total))
 	r["career_stars"] = Career.total_stars()
