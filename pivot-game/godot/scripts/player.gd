@@ -235,6 +235,8 @@ func _local_physics(delta: float) -> void:
 			world.request_honk()
 		if can_act and Input.is_action_just_pressed("shout"):
 			world.request_shout()
+		if can_act and Input.is_action_just_pressed("hand_over"):
+			world.request_hand_over()
 		_hover_item = null
 		world.send_player_state(self)
 		return
@@ -316,6 +318,8 @@ func _local_physics(delta: float) -> void:
 				release(false)
 		if Input.is_action_just_pressed("shout"):
 			world.request_shout()
+		if Input.is_action_just_pressed("hand_over"):
+			world.request_hand_over()
 	elif grab_item >= 0 and stunned:
 		release()
 

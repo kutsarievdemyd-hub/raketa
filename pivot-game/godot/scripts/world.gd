@@ -12,6 +12,9 @@ const NpcScript = preload("res://scripts/npc.gd")
 const SfxScript = preload("res://scripts/sfx.gd")
 const HudScript = preload("res://scripts/hud.gd")
 const TruckScript = preload("res://scripts/truck.gd")
+const Jobs = preload("res://scripts/jobs.gd")
+const Career = preload("res://scripts/career.gd")
+const City = preload("res://scripts/city.gd")
 
 enum State { PLAYING, WON, LOST }
 
@@ -20,6 +23,12 @@ const PAR_TIME := 540.0
 signal leave_requested
 
 var state: int = State.PLAYING
+var job_id: int = 0
+var job: Dictionary = {}
+var pickup_name := "1 Maple Ln"
+var drop_name := "9 Higgins St"
+var drop_rect := AABB()  # house drop-offs: the front yard (higgins: the apartment)
+var par_time := 540.0
 var time: float = 0.0
 var rage: float = 0.0
 var level_root: Node3D
@@ -99,7 +108,7 @@ func on_city_damage(kind: String) -> void:
 func _ready() -> void:
 	name = "World"
 	add_to_group("world")
-	test_mode = Net.has_arg("--autotest") or Net.has_arg("--shots") or Net.has_arg("--trailer") or Net.has_arg("--net-test")
+	test_mode = Net.has_arg("--autotest") or Net.has_arg("--shots") or Net.has_arg("--jobshots") or Net.has_arg("--steamshots") or Net.has_arg("--trailer") or Net.has_arg("--trailer2") or Net.has_arg("--net-test")
 	sfx = SfxScript.new()
 	add_child(sfx)
 	_environment()
@@ -121,11 +130,18 @@ func _ready() -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
+var _env: Environment
+var _sun: DirectionalLight3D
+var _sky_mat: ProceduralSkyMaterial
+
+
 func _environment() -> void:
 	var env := Environment.new()
+	_env = env
 	env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
 	var psm := ProceduralSkyMaterial.new()
+	_sky_mat = psm
 	psm.sky_top_color = Color("#2266DD")
 	psm.sky_horizon_color = Color("#F4D9C0")
 	psm.ground_horizon_color = Color("#C9D6E6")
@@ -189,6 +205,28 @@ func _environment() -> void:
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_split_1 = 0.25
 	add_child(sun)
+	_sun = sun
+
+
+## Day, or the "night" twist: moonlight, a dark blue sky, glowing windows and headlights.
+func _time_of_day(night: bool) -> void:
+	if _env == null:
+		return
+	_sky_mat.sky_top_color = Color("#0A1033") if night else Color("#2266DD")
+	_sky_mat.sky_horizon_color = Color("#3A3466") if night else Color("#F4D9C0")
+	_sky_mat.ground_horizon_color = Color("#232A4A") if night else Color("#C9D6E6")
+	_sky_mat.ground_bottom_color = Color("#141A30") if night else Color("#8FA4BF")
+	_sky_mat.sky_cover_modulate = Color(0.35, 0.38, 0.55, 0.6) if night else Color(1.0, 0.98, 0.95, 0.85)
+	_env.ambient_light_energy = 0.30 if night else 0.42
+	_env.ambient_light_color = Color("#8EA2E8") if night else Color("#FFE2C4")
+	_env.tonemap_exposure = 1.5 if night else 1.15
+	_env.glow_intensity = 1.1 if night else 0.6
+	_env.glow_bloom = 0.22 if night else 0.08
+	_env.fog_light_color = Color("#1E2648") if night else Color("#D9E2F0")
+	_env.fog_density = 0.0030 if night else 0.0010
+	_sun.light_color = Color("#A8BCFF") if night else Color("#FFD9A8")
+	_sun.light_energy = 0.55 if night else 2.5
+	_sun.rotation_degrees = Vector3(-48.0, 70.0, 0.0) if night else Vector3(-32.0, 145.0, 0.0)
 
 
 func _build_level() -> void:
@@ -206,14 +244,23 @@ func _build_level() -> void:
 	if anchors.has("people"):
 		anchors["people"].world = self
 	var host: bool = multiplayer.is_server()
+	job_id = Net.job_id
+	job = Jobs.get_job(job_id)
+	par_time = float(job["par"]) * (0.6 if Jobs.has_twist(job, "rush") else 1.0)
+	_job_sites()
 	truck = TruckScript.new()
 	truck.setup(self, host)
 	level_root.add_child(truck)
 	truck.place(anchors["truck_pos"], anchors["truck_yaw"])
+	var night := Jobs.has_twist(job, "night")
+	_time_of_day(night)
+	truck.headlights(night)
 
 	# things to deliver: waiting on the lawn of Mrs. Higgins' old house on Maple Ln
 	var pk: Vector3 = anchors["pickup"]
-	var specs := [
+	if job_id != 0:
+		_job_items(host)
+	var specs := [] if job_id != 0 else [
 		# name, model, kg, $, fragility, half extents, position, yaw
 		["Couch", "couch", 30.0, 400.0, 1.0, Vector3(1.0, 0.41, 0.45), pk + Vector3(-1.5, 0.47, -5.8), 0.0],
 		["Grandma's Vase", "vase", 2.0, 150.0, 5.0, Vector3(0.22, 0.3, 0.22), pk + Vector3(2.4, 0.34, -5.0), 0.0],
@@ -251,7 +298,8 @@ func _build_level() -> void:
 		it.setup_network_role(host)
 		items.append(it)
 	# the lamp's origin is at its base: shift so the "closest point" box is centered
-	items[2].half_extents = Vector3(0.25, 0.85, 0.25)
+	if job_id == 0:
+		items[2].half_extents = Vector3(0.25, 0.85, 0.25)
 
 	# junk: grab it, throw it, nobody pays for it (and nobody gets angry about it)
 	var junk := [
@@ -298,11 +346,20 @@ func _build_level() -> void:
 	cat.area_max = anchors["cat_max"]
 	banana = _npc("banana", anchors["banana_pos"])
 
-	client_model = Art.model("client")
-	client_model.position = anchors["client_pos"]
-	client_model.rotation.y = PI * 0.8
+	client_model = Art.model(job.get("look", "client"))
 	level_root.add_child(client_model)
-	Art.label(client_model, Vector3(0, 2.0, 0), "Mrs. Higgins", 36, Color("#E2D6FF"))
+	if job["drop"] is String and job["drop"] == "higgins":
+		client_model.position = anchors["client_pos"]
+		client_model.rotation.y = PI * 0.8
+	else:
+		# waiting at the front door of the new place
+		var into: float = anchors["drop_into"]
+		client_model.position = anchors["drop_front"] + Vector3(1.6, 0.0, -1.2 * into)
+		client_model.rotation.y = 0.0 if into > 0.0 else PI
+	Art.label(client_model, Vector3(0, 2.0, 0), job["client"], 36, Color("#E2D6FF"))
+	# the beacons for this job
+	anchors["markers"] = City.make_marker(level_root, anchors["dropoff"], Color("#3DDC84"), "DROP-OFF\n" + drop_name) \
+		+ City.make_marker(level_root, anchors["pickup_mark"], Color("#FFC93C"), "PICKUP\n" + pickup_name)
 
 	state = State.PLAYING
 	time = 0.0
@@ -319,6 +376,146 @@ func _build_level() -> void:
 	stats = {"hits": 0, "drills": 0, "sneezes": 0, "fell": 0, "crashes": 0, "flips": 0, "top_speed": 0.0, "per": {}}
 	city_damage = {"hydrants": 0, "windows": 0, "poles": 0, "cars": 0}
 	_was_flipped = false
+
+
+const STREETS := ["Maple Ln", "Birch Ave", "Willow Way"]
+
+
+## Where this job's stuff is and where it goes, as city positions.
+func _site(v) -> Dictionary:
+	if v is String and v == "maple":
+		return {"front": City.PICKUP, "into": 1.0, "name": "1 Maple Ln", "higgins": false}
+	if v is String and v == "higgins":
+		return {"front": City.DROPOFF, "into": -1.0, "name": "9 Higgins St", "higgins": true}
+	var hs: Array = anchors["houses"]
+	var i := int(v) % hs.size()
+	var h: Dictionary = hs[i]
+	return {"front": h["front"], "into": h["into"], "name": "%d %s" % [h["number"], STREETS[mini(i / 8, 2)]], "higgins": false}
+
+
+func _job_sites() -> void:
+	var ps := _site(job["pickup"])
+	var ds := _site(job["drop"])
+	pickup_name = ps["name"]
+	drop_name = ds["name"]
+	var into: float = ps["into"]
+	var pk: Vector3 = ps["front"]
+	anchors["pickup"] = pk
+	anchors["pickup_mark"] = pk + Vector3(0, 0, -6.0 * into)
+	if job_id != 0:
+		anchors["truck_pos"] = pk + Vector3(6.2, 0.02, -15.3 * into)
+		anchors["truck_yaw"] = City.TRUCK_YAW
+		anchors["spawns"] = [pk + Vector3(-2.0, 0.1, -9.6 * into), pk + Vector3(-0.6, 0.1, -9.6 * into),
+			pk + Vector3(0.8, 0.1, -9.6 * into), pk + Vector3(2.2, 0.1, -9.6 * into)]
+		anchors["spawn_yaw"] = PI if into > 0.0 else 0.0
+	if ds["higgins"]:
+		anchors["dropoff"] = City.DROPOFF
+		anchors["drop_front"] = City.DROPOFF
+		anchors["drop_into"] = 1.0
+		drop_rect = AABB()
+	else:
+		var df: Vector3 = ds["front"]
+		var di: float = ds["into"]
+		var centre: Vector3 = df + Vector3(0, 0, -4.6 * di)
+		anchors["dropoff"] = centre
+		anchors["drop_front"] = df
+		anchors["drop_into"] = di
+		drop_rect = AABB(centre - Vector3(2.9, 0.5, 2.3), Vector3(5.8, 4.0, 4.6))
+		_drop_zone_visual(centre)
+
+
+## A glowing rectangle on the lawn with little flags: put everything here.
+func _drop_zone_visual(c: Vector3) -> void:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_color = Color(0.24, 0.86, 0.52, 0.22)
+	Art.mesh_box(level_root, c + Vector3(0, 0.03, 0), Vector3(5.8, 0.02, 4.6), m)
+	var edge := Art.glow(Color("#3DDC84"), 1.4)
+	for sz in [-1.0, 1.0]:
+		Art.mesh_box(level_root, c + Vector3(0, 0.04, sz * 2.3), Vector3(5.8, 0.03, 0.08), edge)
+	for sx in [-1.0, 1.0]:
+		Art.mesh_box(level_root, c + Vector3(sx * 2.9, 0.04, 0), Vector3(0.08, 0.03, 4.6), edge)
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			var flag := c + Vector3(sx * 2.9, 0, sz * 2.3)
+			Art.mesh_box(level_root, flag + Vector3(0, 0.45, 0), Vector3(0.04, 0.9, 0.04), Art.flat(Color("#F4F1EA"), 0.5))
+			Art.mesh_box(level_root, flag + Vector3(0.14, 0.78, 0), Vector3(0.26, 0.18, 0.02), edge)
+
+
+## This job's cargo, laid out on the front lawn of the pickup house.
+func _job_items(host: bool) -> void:
+	var pk: Vector3 = anchors["pickup"]
+	var into := 1.0 if anchors["spawn_yaw"] == PI else -1.0
+	var list: Array = []
+	for key in job["items"]:
+		var spec: Array = Jobs.CATALOG[key]
+		var it = ItemScript.new()
+		var frag: float = spec[4] * (1.8 if Jobs.has_twist(job, "fragile") else 1.0)
+		it.setup(self, items.size(), spec[0], spec[1], spec[2], spec[3], frag, Vector3.ONE * 0.3)
+		var box := _centre_model(it)
+		it.half_extents = box.size * 0.5
+		if Jobs.has_twist(job, "heavy") and spec[2] >= 8.0:
+			it.heavy = true  # "heavy" twist: anything over 8 kg wants two movers
+		if spec[1] == "couch":
+			Art.shape_box(it, Vector3(0, -0.14, 0.02), Vector3(2.0, 0.55, 0.86))
+			Art.shape_box(it, Vector3(0, 0.17, -0.33), Vector3(1.98, 0.5, 0.24))
+		else:
+			Art.shape_box(it, Vector3.ZERO, box.size * Vector3(0.96, 1.0, 0.96))
+		items.append(it)
+		list.append(it)
+	var from_apt: bool = job["pickup"] is String and job["pickup"] == "higgins"
+	# biggest first, in rows across the lawn
+	var order := list.duplicate()
+	order.sort_custom(func(a, b): return a.half_extents.x * a.half_extents.z > b.half_extents.x * b.half_extents.z)
+	var x := -2.8
+	var z := 3.2
+	var row_depth := 0.0
+	for it in order:
+		var w: float = it.half_extents.x * 2.0
+		var d: float = it.half_extents.z * 2.0
+		if x + w > 2.9 and x > -2.8:
+			x = -2.8
+			z += row_depth + 0.35
+			row_depth = 0.0
+		var pos := pk + Vector3(x + w * 0.5, it.half_extents.y + 0.04, -(z + d * 0.5) * into)
+		if from_apt:
+			# moving OUT of Apt 9: the stuff starts upstairs, spread over the flat
+			pos = Vector3(Level.APT_MIN.x + 1.2 + fmod(x + 2.8 + w * 0.5, 5.0), Level.APT_MIN.y + it.half_extents.y + 0.25, Level.APT_MIN.z + 1.4 + fmod(z - 3.2 + d * 0.5, 8.0))
+		x += w + 0.35
+		row_depth = maxf(row_depth, d)
+		it.position = pos
+		it.rotation.y = 0.0 if into > 0.0 else PI
+		level_root.add_child(it)
+		it.spawn = it.transform
+		it.setup_network_role(host)
+
+
+## Moves an item's model so its bounding box is centred on the item; returns the box.
+func _centre_model(it) -> AABB:
+	var box := AABB()
+	var first := true
+	for mi in it.model.find_children("*", "MeshInstance3D", true, false):
+		if mi.mesh == null:
+			continue
+		var xf := Transform3D.IDENTITY
+		var n: Node = mi
+		while n != it and n != null:
+			xf = (n as Node3D).transform * xf
+			n = n.get_parent()
+		var b: AABB = xf * mi.mesh.get_aabb()
+		box = b if first else box.merge(b)
+		first = false
+	if first:
+		return AABB(Vector3(-0.3, -0.3, -0.3), Vector3(0.6, 0.6, 0.6))
+	it.model.position -= box.get_center()
+	return AABB(-box.size * 0.5, box.size)
+
+
+func is_delivered(it) -> bool:
+	if drop_rect.size == Vector3.ZERO:
+		return _in_apartment(it)
+	return drop_rect.has_point(it.global_position)
 
 
 func _npc(kind: String, pos: Vector3):
@@ -902,7 +1099,7 @@ func _rules(delta: float) -> void:
 			client_says(["What was that noise?! Is my furniture alright?!", "My neighbour says you're ON YOUR SIDE?!", "I'm calling my nephew."].pick_random())
 		_was_flipped = truck.flipped
 
-	if time > PAR_TIME:
+	if time > par_time:
 		rage = minf(100.0, rage + delta * 0.5)
 		if _client_cd <= 0.0 and randf() < delta * 0.08:
 			_client_cd = 5.0
@@ -912,7 +1109,7 @@ func _rules(delta: float) -> void:
 		return
 
 	# chaos: Drill Guy
-	if time > _next_drill and _drill_until < 0.0:
+	if Jobs.has_twist(job, "drill") and time > _next_drill and _drill_until < 0.0:
 		_drill_until = time + 2.4
 		stats["drills"] += 1
 		_event_all("drill", [])
@@ -928,7 +1125,7 @@ func _rules(delta: float) -> void:
 			_next_drill = time + randf_range(25.0, 40.0)
 
 	# chaos: someone sneezes and drops everything
-	if time > _next_sneeze:
+	if Jobs.has_twist(job, "sneeze") and time > _next_sneeze:
 		var holding: Array = []
 		for id in players.keys():
 			if players[id].grab_item >= 0:
@@ -958,7 +1155,9 @@ func _rules(delta: float) -> void:
 
 	# delivery
 	hint = ""
-	if _on_rug(couch):
+	if job_id != 0:
+		_rules_delivery(delta)
+	elif _on_rug(couch):
 		if not ch.is_empty():
 			hint = "Let go of the couch to deliver it!"
 			_zone_timer = 0.0
@@ -983,7 +1182,70 @@ func _rules(delta: float) -> void:
 
 
 var _strap_tips := 0
-const HINTS := ["", "Let go of the couch to deliver it!", "Delivering...", "Tip: look at cargo and press F to strap it down"]
+const HINTS := ["", "Let go of the couch to deliver it!", "Delivering...", "Tip: look at cargo and press F to strap it down",
+	"Put everything in the drop-off zone!", "Let go to deliver it!", "Press G to hand over what's here"]
+
+
+## Career jobs: everything goes into the drop-off zone (or the apartment), then let go.
+func _rules_delivery(delta: float) -> void:
+	var total := 0
+	var done := 0
+	var held := false
+	var moving := false
+	for it in items:
+		if it.junk:
+			continue
+		total += 1
+		if is_delivered(it):
+			done += 1
+			if not holders_of(it).is_empty():
+				held = true
+			elif it.linear_velocity.length() > 0.5:
+				moving = true
+	if done == total and total > 0:
+		if held:
+			hint = "Let go to deliver it!"
+			_zone_timer = 0.0
+		elif not moving:
+			_zone_timer += delta
+			hint = "Delivering..."
+			if _zone_timer > 1.5:
+				_finish(true)
+		return
+	_zone_timer = 0.0
+	if done > 0 and truck != null and truck.global_position.distance_to(anchors["dropoff"]) < 30.0:
+		hint = "Put everything in the drop-off zone!" if done < total - 1 or time < par_time else "Press G to hand over what's here"
+	elif truck != null and truck.driver() == 0 and _strap_tips < 400:
+		var loose := 0
+		for it in items:
+			if not it.junk and not it.strapped and truck.local_cargo_point(it.global_position):
+				loose += 1
+		if loose >= 2:
+			_strap_tips += 1
+			hint = "Tip: look at cargo and press F to strap it down"
+
+
+## G: "that's all we've got" (host decides; needs at least one thing delivered).
+func request_hand_over() -> void:
+	if multiplayer.is_server():
+		_do_hand_over()
+	else:
+		_c_hand_over.rpc_id(1)
+
+
+@rpc("any_peer", "reliable")
+func _c_hand_over() -> void:
+	_do_hand_over()
+
+
+func _do_hand_over() -> void:
+	if job_id == 0 or not is_playing():
+		return
+	for it in items:
+		if not it.junk and is_delivered(it):
+			_finish(true)
+			return
+	_event_all("center", ["Nothing's at the drop-off yet!", 1.5])
 
 
 func _on_rug(it) -> bool:
@@ -1178,12 +1440,12 @@ func _finish(won: bool) -> void:
 	for it in items:
 		if it.junk:
 			continue
-		var delivered: bool = _in_apartment(it) if it != couch else won
+		var delivered: bool = (_in_apartment(it) if it != couch else won) if job_id == 0 else is_delivered(it)
 		var pay: float = it.value * it.condition / 100.0 if delivered else 0.0
 		if won:
 			total += pay
 		lines.append([it.item_name, int(it.condition), delivered, int(pay)])
-	var time_bonus := maxf(0.0, PAR_TIME - time) * 0.4 if won else 0.0
+	var time_bonus := maxf(0.0, par_time - time) * 0.4 if won else 0.0
 	total += time_bonus
 	# stars: how much of the stuff arrived (and in what state), minus her blood pressure
 	var possible := 0.0
@@ -1204,7 +1466,7 @@ func _finish(won: bool) -> void:
 		var n: int = city_damage[k]
 		if n > 0:
 			bill += n * int(CITY_PRICES[k])
-			parts.append("%d %s" % [n, {"hydrants": "hydrant", "windows": "shop window", "poles": "lamp post"}[k] + ("s" if n > 1 else "")])
+			parts.append("%d %s" % [n, {"hydrants": "hydrant", "windows": "shop window", "poles": "lamp post", "cars": "car"}[k] + ("s" if n > 1 else "")])
 	if bill > 0:
 		r["city_bill"] = [", ".join(parts), bill]
 		if won:
@@ -1218,18 +1480,25 @@ func _finish(won: bool) -> void:
 	r["commentary"] = _commentary()
 	r["awards"] = _awards()
 	if not won:
-		r["reason"] = "Mrs. Higgins called her nephew.\nHe's a lawyer."
+		r["reason"] = "Mrs. Higgins called her nephew.\nHe's a lawyer." if job_id == 0 else "%s fired you.\nAnd left a review." % job["client"]
+	r["job"] = job_id
+	r["job_title"] = job["title"]
+	if won:
+		Career.record(job_id, stars, int(total))
+	r["career_stars"] = Career.total_stars()
 	state = r["state"]
 	results = r
 	_s_results(r)
 	_peers_rpc("_s_results", [r])
-	client_says("THAT'S IT. I'm calling Bradley." if not won else ["Finally.", "Well... it's here.", "I suppose that will do.", "Oh! It's lovely, dears!", "Perfect! Have a biscuit!"][clampi(stars - 1, 0, 4)])
+	client_says(("THAT'S IT. I'm calling Bradley." if job_id == 0 else "You're FIRED!") if not won else ["Finally.", "Well... it's here.", "I suppose that will do.", "Oh! It's lovely, dears!", "Perfect! Have a biscuit!"][clampi(stars - 1, 0, 4)])
 
 
 func _review(stars: int, won: bool) -> String:
 	var couch = items[0]
 	if not won:
 		return "\"Fired. FIRED. 0/5\""
+	if job_id != 0:
+		return _job_review(stars)
 	if couch.condition < 5.0:
 		return "\"They delivered... something. It used to be a couch. 1/5\""
 	if items[1].condition <= 0.0:
@@ -1253,10 +1522,34 @@ func _review(stars: int, won: bool) -> String:
 	return by_stars[stars]
 
 
+func _job_review(stars: int) -> String:
+	var key = items[0]
+	var broken: Array = []
+	for it in items:
+		if not it.junk and it.is_broken():
+			broken.append(it.item_name)
+	if key.is_broken():
+		return "\"The %s. THE %s. %d/5\"" % [key.item_name, key.item_name.to_upper(), stars]
+	if not broken.is_empty():
+		return "\"Everything arrived. Mostly. RIP %s. %d/5\"" % [broken[0], stars]
+	if results.get("missing", 0) > 0:
+		return "\"Some of my things are still on the old lawn. %d/5\"" % stars
+	if city_damage["hydrants"] + city_damage["windows"] + city_damage["poles"] + city_damage["cars"] >= 2:
+		return "\"My stuff is fine. The neighbourhood is on the news. %d/5\"" % stars
+	var by_stars := {
+		1: "\"I've seen a tornado move furniture more gently. 1/5\"",
+		2: "\"Everything is here. Everything is also scratched. 2/5\"",
+		3: "\"Fine. Just fine. Exactly as fine as I expected. 3/5\"",
+		4: "\"Fast and friendly! One of them sang the whole time. 4/5\"",
+		5: "\"Perfect. I'm telling all my friends. All four of them. 5/5\"",
+	}
+	return by_stars[stars]
+
+
 func _missing_now() -> int:
 	var n := 0
 	for it in items:
-		if not it.junk and it != items[0] and not _in_apartment(it):
+		if not it.junk and it != items[0] and not (_in_apartment(it) if job_id == 0 else is_delivered(it)):
 			n += 1
 	return n
 
@@ -1329,4 +1622,18 @@ func restart() -> void:
 		_event_to(id, "teleport", [spawns[i % spawns.size()], anchors["spawn_yaw"]])
 		i += 1
 		_stats_for(id)
-	_broadcast_say("client", 0, "Hello? I'm up on the 9th floor, dears!", "babble_old")
+	_broadcast_say("client", 0, "Hello? I'm up on the 9th floor, dears!" if job_id == 0 else "Hello? Are you the movers? Be CAREFUL with my things!", "babble_old")
+
+
+## Host: switch everybody to another career job (rebuilds the level).
+func load_job(id: int) -> void:
+	if not multiplayer.is_server():
+		return
+	Net.job_id = clampi(id, 0, Jobs.count() - 1)
+	_peers_rpc("_s_job", [Net.job_id])
+	restart()
+
+
+@rpc("authority", "reliable")
+func _s_job(id: int) -> void:
+	Net.job_id = id

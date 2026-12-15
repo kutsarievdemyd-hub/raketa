@@ -4,6 +4,7 @@
 extends Control
 
 const UI = preload("res://scripts/ui.gd")
+const Career = preload("res://scripts/career.gd")
 const INK := UI.INK
 const CREAM := UI.CREAM
 
@@ -108,6 +109,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		world.restart()
 	elif event is InputEventKey and event.pressed and event.physical_keycode in [KEY_ENTER, KEY_KP_ENTER] and not world.results.is_empty() and multiplayer.is_server():
 		world.restart()
+	elif event is InputEventKey and event.pressed and event.physical_keycode == KEY_N and not world.results.is_empty() and multiplayer.is_server():
+		world.load_job(Career.next_job(world.job_id))
 	elif event is InputEventMouseButton and event.pressed and not paused and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not world.test_mode:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
@@ -222,7 +225,7 @@ func _portrait(c: Vector2, r: float, rage: float) -> void:
 	var shake := Vector2(randf_range(-1, 1), randf_range(-1, 1)) * maxf(0.0, rage - 60.0) * 0.04
 	c += shake
 	draw_circle(c, r + 4, INK)
-	draw_circle(c, r, Color("#C9B8FF"))
+	draw_circle(c, r, Color("#A9C7D9"))
 	# bun + hair
 	draw_circle(c + Vector2(0, -r * 0.78), r * 0.32 + 3, INK)
 	draw_circle(c + Vector2(0, -r * 0.78), r * 0.32, Color("#EDEDF2"))
@@ -280,20 +283,20 @@ func _draw() -> void:
 	# --- top-left: the job ticket ---
 	_tilt(Vector2(22, 18), -1.5)
 	_card(Rect2(0, 0, 340, 150), CREAM)
-	draw_style_box(UI.card(UI.ORANGE, 18, 4, 0), Rect2(0, 0, 340, 50))
-	draw_rect(Rect2(4, 40, 332, 10), UI.ORANGE)
+	draw_style_box(UI.card(UI.SLATE, 18, 4, 0), Rect2(0, 0, 340, 50))
+	draw_rect(Rect2(4, 40, 332, 10), UI.SLATE)
 	draw_line(Vector2(4, 50), Vector2(336, 50), INK, 4.0)
 	_t(title, Vector2(16, 38), "PIVOT!", 32, CREAM, HORIZONTAL_ALIGNMENT_LEFT, -1, 8)
-	_t(bold, Vector2(130, 24), "FRAGILE MOVERS INC.", 13, INK)
+	_t(bold, Vector2(130, 24), "FRAGILE MOVERS INC.", 13, CREAM)
 	for i in 5:
-		_star(Vector2(138 + i * 14, 36), 5, UI.YELLOW if i == 0 else Color(INK, 0.25))
-	_t(bold, Vector2(214, 41), "1.2 on Yelp", 13, INK)
+		_star(Vector2(138 + i * 14, 36), 5, UI.YELLOW if i == 0 else Color(CREAM, 0.3))
+	_t(bold, Vector2(214, 41), "1.2 on Yelp", 13, CREAM)
 	# perforation dots
 	for i in 14:
 		draw_circle(Vector2(14 + i * 24, 58), 2.0, Color(INK, 0.25))
 	var t: float = world.time
 	_clock(Vector2(30, 88), 14, t)
-	var late: bool = t > world.PAR_TIME
+	var late: bool = t > world.par_time
 	_t(title, Vector2(52, 98), "%d:%02d" % [int(t) / 60, int(t) % 60], 28, UI.RED if late else INK)
 	# cash pill
 	var cash := "$%d" % int(_shown_money)
@@ -302,7 +305,8 @@ func _draw() -> void:
 	_t(title, Vector2(339 - cw, 98), cash, 26, CREAM, HORIZONTAL_ALIGNMENT_LEFT, -1, 6)
 	# couch condition + every item as a little chip
 	var couch = world.items[0]
-	_t(bold, Vector2(14, 128), "COUCH", 14, INK)
+	var main_name: String = String(couch.item_name).to_upper().split(" (")[0].split(":")[0]
+	_t(bold, Vector2(14, 128), main_name.left(7), 14, INK)
 	_bar(Rect2(70, 113, 140, 22), couch.condition / 100.0, _cond_col(couch.condition), 5)
 	var x := 220.0
 	for i in range(1, world.items.size()):
@@ -323,10 +327,14 @@ func _draw() -> void:
 	# --- top-right: Mrs. Higgins ---
 	var px := sz.x - 368.0
 	_tilt(Vector2(px, 20), 1.2)
-	_card(Rect2(0, 0, 350, 132), UI.PURPLE)
+	_card(Rect2(0, 0, 350, 132), UI.SLATE)
 	_portrait(Vector2(56, 64), 38, _shown_rage)
-	_t(title, Vector2(108, 34), "MRS. HIGGINS", 26, CREAM, HORIZONTAL_ALIGNMENT_LEFT, -1, 7)
-	_t(bold, Vector2(108, 54), "Apt \"9\"  ·  owns a cane  ·  has a nephew", 13, Color("#EDE6FF"))
+	var cname := String(world.job.get("client", "Mrs. Higgins")).to_upper()
+	var csize := 26
+	while csize > 14 and title.get_string_size(cname, HORIZONTAL_ALIGNMENT_LEFT, -1, csize).x > 228:
+		csize -= 1
+	_t(title, Vector2(108, 34), cname, csize, CREAM, HORIZONTAL_ALIGNMENT_LEFT, -1, 7)
+	_t(bold, Vector2(108, 54), String(world.job.get("tag", "")), 13, Color("#C9D3DE"), HORIZONTAL_ALIGNMENT_LEFT, 236)
 	var rage: float = _shown_rage
 	var rc2 := Color("#3DDC84").lerp(UI.YELLOW, clampf(rage / 50.0, 0.0, 1.0)).lerp(UI.RED, clampf((rage - 50.0) / 50.0, 0.0, 1.0))
 	_bar(Rect2(108, 64, 226, 28), rage / 100.0, rc2, 10)
@@ -415,8 +423,10 @@ func _draw() -> void:
 		var a := clampf(_help_until - now, 0.0, 1.0)
 		var y := sz.y - 24.0 + (1.0 - a) * 80.0
 		var goal := "Load the truck at 1 Maple Ln, drive (GENTLY) to 9 Higgins St, get the COUCH onto Mrs. Higgins' rug."
+		if world.job_id != 0:
+			goal = "JOB %d · %s:  load up at %s, drive (GENTLY) to %s, everything into the drop-off zone." % [world.job_id + 1, String(world.job.get("title", "")).to_upper(), world.pickup_name, world.drop_name]
 		var gw := bold.get_string_size(goal, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x + 40
-		_card(Rect2(c.x - gw * 0.5, y - 92, gw, 40), UI.ORANGE, 20, 4, 5)
+		_card(Rect2(c.x - gw * 0.5, y - 92, gw, 40), UI.SLATE, 20, 4, 5)
 		_t(bold, Vector2(c.x - gw * 0.5, y - 65), goal, 19, CREAM, HORIZONTAL_ALIGNMENT_CENTER, gw, 5)
 		var keys := [["WASD", "move"], ["SHIFT", "sprint"], ["SPACE", "jump"], ["LMB", "grab"], ["RMB", "throw"], ["E", "truck"], ["F", "strap"], ["H", "honk"], ["Q", "shout"], ["ESC", "menu"]]
 		var total := 0.0
@@ -454,11 +464,19 @@ func _objective(me) -> Array:
 		if waiting:
 			return ["Load the truck  %d/%d" % [loaded, real.size()], truck.global_transform * Vector3(0, 1.0, 3.6), UI.YELLOW]
 		if me != null and me.seat == 0:
-			return ["Drive to 9 Higgins St. Gently.", drop, UI.GREEN]
+			return ["Drive to %s. Gently." % world.drop_name, drop, UI.GREEN]
 		if loaded < real.size():
 			return ["Find the rest of the stuff  %d/%d" % [loaded, real.size()], world.anchors["pickup"], UI.YELLOW]
-		return ["Hop in! Next stop: 9 Higgins St", truck.door_position(0), UI.GREEN]
-	return ["Up to Apt 9 · couch on the rug", drop, UI.PURPLE]
+		return ["Hop in! Next stop: %s" % world.drop_name, truck.door_position(0), UI.GREEN]
+	if world.job_id == 0:
+		return ["Up to Apt 9 · couch on the rug", drop, UI.ACCENT]
+	var inside := 0
+	for it in real:
+		if world.is_delivered(it):
+			inside += 1
+	if world.drop_rect.size == Vector3.ZERO:
+		return ["Up to Apt 9 · everything inside  %d/%d" % [inside, real.size()], drop, UI.ACCENT]
+	return ["Into the drop-off zone  %d/%d   ·  G hand over" % [inside, real.size()], drop, UI.ACCENT]
 
 
 func _draw_objective(me) -> void:
@@ -603,12 +621,12 @@ func _draw_results(sz: Vector2) -> void:
 		_multi(bold, Vector2(x0 + 60, y), r.get("reason", ""), 28, INK, w - 120)
 		y += 80
 	# review + commentary as two little cards
-	_card(Rect2(x0 + 40, y, w - 80, 64), Color("#EDE6FF"), 14, 3, 3)
-	_t(title, Vector2(x0 + 58, y + 24), "MRS. HIGGINS WROTE:", 16, UI.PURPLE)
+	_card(Rect2(x0 + 40, y, w - 80, 64), Color("#E3ECF2"), 14, 3, 3)
+	_t(title, Vector2(x0 + 58, y + 24), "%s WROTE:" % String(world.job.get("client", "Mrs. Higgins")).to_upper(), 16, UI.SLATE)
 	_multi(body, Vector2(x0 + 58, y + 48), r["review"], 18, INK, w - 120, HORIZONTAL_ALIGNMENT_LEFT)
 	y += 74
 	_card(Rect2(x0 + 40, y, w - 80, 84), Color("#FFE7D1"), 14, 3, 3)
-	_t(title, Vector2(x0 + 58, y + 24), "LIVE COMMENTARY:", 16, UI.ORANGE)
+	_t(title, Vector2(x0 + 58, y + 24), "LIVE COMMENTARY:", 16, UI.SLATE)
 	_multi(body, Vector2(x0 + 58, y + 48), r["commentary"], 17, INK, w - 120, HORIZONTAL_ALIGNMENT_LEFT)
 	y += 98
 	var aw: Array = r["awards"]
@@ -622,7 +640,7 @@ func _draw_results(sz: Vector2) -> void:
 			_t(title, Vector2(br.position.x, br.position.y + 24), a[0], 17, CREAM, HORIZONTAL_ALIGNMENT_CENTER, bw, 5)
 			_t(bold, Vector2(br.position.x, br.position.y + 46), a[1], 17, INK, HORIZONTAL_ALIGNMENT_CENTER, bw)
 			_t(body, Vector2(br.position.x, br.position.y + 65), a[2], 13, INK, HORIZONTAL_ALIGNMENT_CENTER, bw)
-	var foot := "ENTER  play again   ·   ESC  menu" if multiplayer.is_server() else "Waiting for the host to restart...   ·   ESC  menu"
+	var foot := ("ENTER  play again   ·   N  next job   ·   ESC  menu" if won else "ENTER  try again   ·   ESC  menu") if multiplayer.is_server() else "Waiting for the host to restart...   ·   ESC  menu"
 	_t(bold, Vector2(0, sz.y - 34), foot, 20, CREAM, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 6)
 
 

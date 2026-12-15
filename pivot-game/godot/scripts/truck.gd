@@ -50,6 +50,7 @@ var ramp_open := true
 var ramp_angle := RAMP_OPEN
 var flipped := false
 var crashes := 0
+var _headlights: Array = []
 
 ## transform change during the last physics step (players standing in the back ride along)
 var frame_delta := Transform3D.IDENTITY
@@ -151,6 +152,22 @@ func setup(w: Node, host: bool) -> void:
 	Art.mesh_box(self, Vector3(0, 3.07, 0.2), Vector3(0.35, 0.04, 0.2), Art.glow(Color("#FFF4DC"), 1.2))
 
 	_line_cargo_box()
+	# headlights: dark by day, on for night jobs
+	for sx in [-0.78, 0.78]:
+		var hl := SpotLight3D.new()
+		hl.light_color = Color("#FFF1D6")
+		hl.light_energy = 0.0
+		hl.spot_range = 32.0
+		hl.spot_angle = 34.0
+		hl.spot_attenuation = 0.7
+		hl.shadow_enabled = sx < 0.0
+		hl.position = Vector3(sx, 1.05, -4.25)
+		hl.rotation_degrees = Vector3(-6.0, 0.0, 0.0)
+		add_child(hl)
+		_headlights.append(hl)
+		var bulb := Art.mesh_box(self, Vector3(sx, 1.05, -4.2), Vector3(0.36, 0.2, 0.04), Art.glow(Color("#FFF4DC"), 3.0))
+		bulb.visible = false
+		_headlights.append(bulb)
 
 	# the ramp / tailgate panel (visual), hinged at the cargo floor edge
 	_ramp_pivot = Node3D.new()
@@ -708,3 +725,12 @@ func _line_cargo_box() -> void:
 	roll.position = Vector3(inner - 0.15, FLOOR_Y + 0.8, -L / 2 + 0.2)
 	roll.rotation = Vector3(0.0, 0.0, 0.12)
 	add_child(roll)
+
+
+func headlights(on: bool) -> void:
+	for h in _headlights:
+		if h is SpotLight3D:
+			h.light_energy = 5.0 if on else 0.0
+			h.visible = on
+		else:
+			h.visible = on

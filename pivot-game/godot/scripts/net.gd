@@ -21,7 +21,12 @@ const COLORS := [
 ]
 
 var player_name: String = "Mover"
+## which career job is being played (the host picks; clients get it when they join)
+var job_id: int = 0
 var mouse_sensitivity: float = 0.0022
+var sfx_volume: float = 0.8
+var music_volume: float = 0.6
+const SETTINGS := "user://settings.cfg"
 ## peer id -> {"name": String, "color": int}
 var roster: Dictionary = {}
 
@@ -38,6 +43,7 @@ func now() -> float:
 func _ready() -> void:
 	_args = OS.get_cmdline_user_args()
 	_setup_input()
+	_load_settings()
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	multiplayer.connected_to_server.connect(_on_connected)
@@ -99,6 +105,7 @@ func _setup_input() -> void:
 	_key("pause", [KEY_ESCAPE])
 	_key("restart", [KEY_F5])
 	_key("interact", [KEY_E])
+	_key("hand_over", [KEY_G])
 	_key("honk", [KEY_H])
 	_key("strap", [KEY_F])
 	_mouse("grab", MOUSE_BUTTON_LEFT)
@@ -172,7 +179,19 @@ func _fail(reason: String) -> void:
 
 
 func _on_connected() -> void:
-	# build the world first, then ask the host to put us in it
+	# say hello; the host answers with the job, then we build the world and get put in it
+	_hello.rpc_id(1)
+
+
+@rpc("any_peer", "reliable")
+func _hello() -> void:
+	if multiplayer.is_server():
+		_welcome.rpc_id(multiplayer.get_remote_sender_id(), job_id)
+
+
+@rpc("authority", "reliable")
+func _welcome(job: int) -> void:
+	job_id = job
 	session_started.emit()
 	_register.rpc_id(1, player_name)
 
@@ -213,3 +232,31 @@ func _sync_roster(r: Dictionary) -> void:
 
 func _process(delta: float) -> void:
 	clock += delta
+
+
+# ---------------------------------------------------------------- settings
+
+func _load_settings() -> void:
+	var c := ConfigFile.new()
+	if c.load(SETTINGS) == OK:
+		player_name = c.get_value("player", "name", player_name)
+		mouse_sensitivity = c.get_value("input", "mouse", mouse_sensitivity)
+		sfx_volume = c.get_value("audio", "sfx", sfx_volume)
+		music_volume = c.get_value("audio", "music", music_volume)
+		if c.get_value("video", "fullscreen", false) and not has_arg("--autotest"):
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+	apply_audio()
+
+
+func apply_audio() -> void:
+	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(0.0001, sfx_volume)))
+
+
+func save_settings() -> void:
+	var c := ConfigFile.new()
+	c.set_value("player", "name", player_name)
+	c.set_value("input", "mouse", mouse_sensitivity)
+	c.set_value("audio", "sfx", sfx_volume)
+	c.set_value("audio", "music", music_volume)
+	c.set_value("video", "fullscreen", DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN)
+	c.save(SETTINGS)

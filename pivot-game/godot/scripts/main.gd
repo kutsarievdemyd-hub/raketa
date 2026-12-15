@@ -5,25 +5,38 @@ const Art = preload("res://scripts/art.gd")
 const Level = preload("res://scripts/level.gd")
 const WorldScript = preload("res://scripts/world.gd")
 const AutotestScript = preload("res://scripts/autotest.gd")
+const Jobs = preload("res://scripts/jobs.gd")
+const Career = preload("res://scripts/career.gd")
+const MenuScript = preload("res://scripts/menu.gd")
+const TWIST_TEXT := {"drill": "a neighbour is drilling", "sneeze": "dusty: everyone sneezes", "karen": "Karen is on the stairs",
+	"rush": "RUSH: much less time", "fragile": "everything is extra fragile", "heavy": "heavy stuff needs two people",
+	"neighbour": "a nosy neighbour", "night": "night shift"}
 
 var world: Node3D
 var _menu_scene: Node3D
 var _menu_cam: Camera3D
-var _ui: Control
+var _ui: Node
 var _status: Label
 var _name_edit: LineEdit
 var _ip_edit: LineEdit
 var _t := 0.0
+var _shot_t := 0.0
+var _job_info: Label
+var _job_title: Label
+var _job_buttons: Array = []
+var _menu_movers: Array = []
 
 
 func _ready() -> void:
 	Net.session_started.connect(_start_world)
 	Net.session_failed.connect(func(reason): _show_menu(reason))
 	Net.session_ended.connect(func(reason): _show_menu(reason))
-	if Net.has_arg("--autotest") or Net.has_arg("--shots") or Net.has_arg("--trailer"):
+	if Net.has_arg("--autotest") or Net.has_arg("--shots") or Net.has_arg("--jobshots") or Net.has_arg("--steamshots") or Net.has_arg("--trailer") or Net.has_arg("--trailer2"):
 		Net.player_name = "Tester"
 		Net.play_solo()
 		return
+	if Net.has_arg("--job"):
+		Net.job_id = clampi(int(Net.arg_value("--job", "0")), 0, Jobs.count() - 1)
 	if Net.has_arg("--host"):
 		Net.player_name = "Host"
 		Net.host()
@@ -44,7 +57,7 @@ func _start_world() -> void:
 	world = WorldScript.new()
 	add_child(world)
 	world.leave_requested.connect(func(): Net.end_session(""))
-	if Net.has_arg("--autotest") or Net.has_arg("--shots") or Net.has_arg("--trailer") or Net.has_arg("--net-test"):
+	if Net.has_arg("--autotest") or Net.has_arg("--shots") or Net.has_arg("--jobshots") or Net.has_arg("--steamshots") or Net.has_arg("--trailer") or Net.has_arg("--trailer2") or Net.has_arg("--net-test"):
 		var t = AutotestScript.new()
 		t.world = world
 		add_child(t)
@@ -72,6 +85,7 @@ func _show_menu(message: String) -> void:
 
 
 func _build_menu_scene() -> void:
+	_menu_movers.clear()
 	_menu_scene = Node3D.new()
 	add_child(_menu_scene)
 	var env := Environment.new()
@@ -111,6 +125,7 @@ func _build_menu_scene() -> void:
 		m.rotation.y = spec[2]
 		Art.recolor(m, "Body", Net.COLORS[spec[1]])
 		_menu_scene.add_child(m)
+		_menu_movers.append(m)
 	var cat := Art.model("cat")
 	cat.position = Vector3(-0.6, 0, 1.6)
 	cat.rotation.y = 0.8
@@ -125,105 +140,56 @@ func _build_menu_scene() -> void:
 
 
 func _build_menu_ui(message: String) -> void:
-	_ui = Control.new()
-	_ui.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_ui = MenuScript.new()
+	_ui.main = self
+	_ui.message = message
 	add_child(_ui)
-	_ui.theme = load("res://scripts/ui.gd").theme()
-	var panel := PanelContainer.new()
-	panel.rotation_degrees = -1.2
-	panel.position = Vector2(60, 60)
-	panel.custom_minimum_size = Vector2(460, 0)
-	_ui.add_child(panel)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 10)
-	panel.add_child(v)
-
-	var title := Label.new()
-	title.text = "PIVOT!"
-	title.add_theme_font_override("font", load("res://scripts/ui.gd").title())
-	title.add_theme_font_size_override("font_size", 110)
-	title.add_theme_color_override("font_color", Color("#FF7A1A"))
-	title.add_theme_color_override("font_outline_color", Color("#1E2A3A"))
-	title.add_theme_constant_override("outline_size", 26)
-	v.add_child(title)
-	var sub := Label.new()
-	sub.text = "A Fragile Movers Inc. game  ·  rated 1.2 on Yelp"
-	sub.add_theme_color_override("font_color", Color("#FFD23F"))
-	sub.add_theme_font_size_override("font_size", 18)
-	v.add_child(sub)
-	var blurb := Label.new()
-	blurb.text = "Carry the couch up to Mrs. Higgins. With friends. The elevator is broken."
-	blurb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	blurb.add_theme_font_size_override("font_size", 16)
-	v.add_child(blurb)
-	v.add_child(HSeparator.new())
-
-	var nl := Label.new()
-	nl.text = "Your name"
-	v.add_child(nl)
-	_name_edit = LineEdit.new()
-	_name_edit.text = Net.player_name
-	_name_edit.max_length = 16
-	_name_edit.custom_minimum_size = Vector2(0, 40)
-	v.add_child(_name_edit)
-
-	_button(v, "PLAY SOLO", func():
-		_apply_name()
-		_status.text = "Loading..."
-		Net.play_solo())
-	_button(v, "HOST ONLINE GAME", func():
-		_apply_name()
-		_status.text = "Starting server..."
-		Net.host())
-	var h := HBoxContainer.new()
-	v.add_child(h)
-	_ip_edit = LineEdit.new()
-	_ip_edit.placeholder_text = "Host IP, e.g. 192.168.1.20"
-	_ip_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_ip_edit.custom_minimum_size = Vector2(0, 44)
-	h.add_child(_ip_edit)
-	var jb := Button.new()
-	jb.text = "JOIN"
-	jb.custom_minimum_size = Vector2(110, 44)
-	jb.add_theme_font_size_override("font_size", 20)
-	jb.pressed.connect(func():
-		_apply_name()
-		if _ip_edit.text.strip_edges() == "":
-			_status.text = "Type the host's IP first."
-			return
-		_status.text = "Connecting to %s..." % _ip_edit.text
-		Net.join(_ip_edit.text))
-	h.add_child(jb)
-	_button(v, "QUIT", func(): get_tree().quit())
-
-	_status = Label.new()
-	_status.text = message
-	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_status.add_theme_color_override("font_color", Color("#FFB3B3"))
-	v.add_child(_status)
-	var tip := Label.new()
-	tip.text = "Online play: the host shares their IP (port %d, UDP).\nSame Wi-Fi works right away. Over the internet use port forwarding or a free virtual LAN (Radmin VPN, ZeroTier)." % Net.PORT
-	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	tip.add_theme_font_size_override("font_size", 13)
-	tip.add_theme_color_override("font_color", Color(0.75, 0.8, 0.86))
-	v.add_child(tip)
 
 
-func _button(parent: Node, text: String, cb: Callable) -> void:
-	var b := Button.new()
-	b.text = text
-	b.custom_minimum_size = Vector2(0, 48)
-	b.add_theme_font_size_override("font_size", 22)
-	b.pressed.connect(cb)
-	parent.add_child(b)
+func start_solo() -> void:
+	Net.save_settings()
+	_ui.fade_out()
+	Net.play_solo()
 
 
-func _apply_name() -> void:
-	var n := _name_edit.text.strip_edges()
-	Net.player_name = n if n != "" else "Mover"
+func start_host() -> void:
+	Net.save_settings()
+	_ui.fade_out()
+	Net.host()
+
+
+func join(ip: String) -> void:
+	Net.save_settings()
+	Net.join(ip)
+
+
+## A job was picked: the movers outside the window hop, the cat looks up.
+func hop() -> void:
+	for i in _menu_movers.size():
+		var m: Node3D = _menu_movers[i]
+		if not is_instance_valid(m):
+			continue
+		var y0: float = m.get_meta("y0", m.position.y)
+		m.set_meta("y0", y0)
+		var tw := create_tween()
+		tw.tween_interval(i * 0.07)
+		tw.tween_property(m, "position:y", y0 + 0.45, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_property(m, "position:y", y0, 0.22).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
 
 
 func _process(delta: float) -> void:
+	if Net.has_arg("--menushot") and _ui != null:
+		if _shot_t == 0.0:
+			match OS.get_environment("PIVOT_MENU_SCREEN"):
+				"online": _ui._open_tab("online")
+				"settings": _ui._open_tab("settings")
+		_shot_t += delta
+		if _shot_t > 4.0 and _shot_t < 100.0:
+			_shot_t = 1000.0
+			var dir := OS.get_environment("PIVOT_SHOTS_DIR")
+			var tag := OS.get_environment("PIVOT_MENU_SCREEN")
+			get_viewport().get_texture().get_image().save_png((dir if dir != "" else ".") + "/00_menu%s.png" % tag)
+			get_tree().quit()
 	if _menu_cam != null and is_instance_valid(_menu_cam):
 		_t += delta * 0.12
 		var center := Vector3(0.8, 1.2, 3.5)

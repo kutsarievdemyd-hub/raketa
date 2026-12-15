@@ -14,8 +14,12 @@ var _failed := false
 
 func _ready() -> void:
 	await _frames(20)
-	if Net.has_arg("--trailer"):
+	if Net.has_arg("--trailer") or Net.has_arg("--trailer2"):
 		await _trailer()
+	elif Net.has_arg("--steamshots"):
+		await _steam_shots()
+	elif Net.has_arg("--jobshots"):
+		await _job_shots()
 	elif Net.has_arg("--shots"):
 		await _shots()
 	elif Net.has_arg("--net-test"):
@@ -58,6 +62,10 @@ func _put(p, pos: Vector3, look) -> void:
 # ---------------------------------------------------------------- solo
 
 func _solo() -> void:
+	if Net.has_arg("--jobs-only"):
+		await _job_tests()
+		_done()
+		return
 	if OS.has_environment("PIVOT_DEBUG_LOD"):
 		var by := {}
 		for g in world.find_children("*", "GeometryInstance3D", true, false):
@@ -507,7 +515,68 @@ func _solo() -> void:
 	ppl2.on_honk(wnode.global_position)
 	_check("walkers jump at a honk", wk.get("hop", -1.0) >= 0.0)
 
+	await _job_tests()
 	_done()
+
+
+## Career jobs: each one builds, spawns its cargo on the right lawn, and pays out when
+## everything lands in its drop-off zone.
+func _job_tests() -> void:
+	var ids := [1, 5, 10, 14] if not Net.has_arg("--all-jobs") else range(1, world.Jobs.count())
+	for id in ids:
+		world.load_job(id)
+		await _frames(30)
+		var job: Dictionary = world.job
+		var n: int = world.items.size()
+		var real := 0
+		var seen := true
+		for it in world.items:
+			if not it.junk:
+				real += 1
+			if it.model == null or it.model.find_children("*", "MeshInstance3D", true, false).is_empty():
+				seen = false
+		_check("job %d '%s' spawns its cargo" % [id, job["title"]], real == job["items"].size() and seen, "%d/%d items" % [real, job["items"].size()])
+		var pk: Vector3 = world.anchors["pickup"]
+		await _secs(2.0)
+		var low := 99.0
+		var far := 0.0
+		var from_apt: bool = job["pickup"] is String and job["pickup"] == "higgins"
+		for it in world.items:
+			if it.junk:
+				continue
+			if from_apt:
+				if not world._in_apartment(it):
+					far = 999.0
+				continue
+			low = minf(low, it.global_position.y)
+			far = maxf(far, Vector2(it.global_position.x - pk.x, it.global_position.z - pk.z).length())
+		_check("job %d cargo rests at the pickup" % id, low > pk.y - 0.5 and far < 14.0, "lowest %.2f vs %.2f, farthest %.1f m" % [low, pk.y, far])
+		_check("job %d truck parks by the pickup" % id, world.truck.global_position.distance_to(pk) < 25.0, "%.1f m" % world.truck.global_position.distance_to(pk))
+		# carry everything to the drop-off by magic
+		var drop: Vector3 = world.anchors["dropoff"]
+		if world.drop_rect.size == Vector3.ZERO:
+			drop = Vector3(-8.5, world.Level.APT_MIN.y + 0.1, -5.0)
+		var k := 0
+		for it in world.items:
+			if it.junk:
+				continue
+			var off := Vector3((k % 3 - 1) * 1.3, 0.0, (k / 3 - 1) * 1.2)
+			if world.drop_rect.size != Vector3.ZERO:
+				off = Vector3((k % 3 - 1) * 1.5, 0.0, (k / 3 - 1) * 1.1)
+			await _place_item(it, Transform3D(Basis.IDENTITY, drop + off + Vector3(0, it.half_extents.y + 0.3, 0)))
+			k += 1
+		var done := 0
+		for t in 8:
+			await _secs(1.0)
+			if not world.results.is_empty():
+				break
+		for it in world.items:
+			if not it.junk and world.is_delivered(it):
+				done += 1
+		_check("job %d pays out when it's all delivered" % id, not world.results.is_empty() and world.results["state"] == world.State.WON,
+			"%d/%d in zone, results %s" % [done, real, str(world.results.get("total", "-"))])
+	world.load_job(0)
+	await _frames(30)
 
 
 func _count_debris() -> int:
@@ -620,6 +689,341 @@ func _shot(file: String) -> void:
 	# PIVOT_SHOTS_UNTIL=01b_strapped.png stops the tour early (quick look at one shot)
 	if OS.get_environment("PIVOT_SHOTS_UNTIL") == file:
 		get_tree().quit(0)
+
+
+# ---------------------------------------------------------------- steam screenshots
+
+var _scam: Camera3D
+
+
+func _bot(id: int, pname: String, col: int, pos: Vector3, yaw: float):
+	if not world.players.has(id):
+		world._spawn_player(id, pname, col, pos, yaw)
+		Net.roster[id] = {"name": pname, "color": col}
+	var b = world.players[id]
+	b.net_pos = pos
+	b.net_yaw = yaw
+	b.global_position = pos
+	b.grab_item = -1
+	b.stunned = false
+	return b
+
+
+func _hold(b, it, local: Vector3, target: Vector3) -> void:
+	b.grab_item = it.item_id
+	b.grab_local = local
+	b.grab_target = target
+
+
+func _say(b, text: String) -> void:
+	world._broadcast_say("player", b.peer_id, text, "babble")
+
+
+func _shoot_cam(pos: Vector3, look: Vector3, fov: float = 50.0) -> void:
+	_scam.fov = fov
+	_scam.global_position = pos
+	_scam.look_at(look)
+	_scam.make_current()
+
+
+func _yaw_to(from: Vector3, to: Vector3) -> float:
+	var d := to - from
+	return atan2(-d.x, -d.z)
+
+
+func _item_kind(kind: String):
+	for it in world.items:
+		if it.kind == kind:
+			return it
+	return null
+
+
+func _clear_holds() -> void:
+	for key in world._bubbles:
+		world._bubbles[key]["until"] = 0.0
+	for id in world.players:
+		world.players[id].grab_item = -1
+		world.players[id].stunned = false
+
+
+## Staged funny moments for the store page: free camera, no HUD, three movers.
+func _steam_shots() -> void:
+	_scam = Camera3D.new()
+	world.add_child(_scam)
+	world.hud.visible = false
+	var p = world.local_player()
+	p.visible = false
+	var park := Vector3(-60.0, 0.1, -60.0)
+	_put(p, park, park + Vector3(0, 0, -5))
+	var couch = world.items[0]
+	var vase = world.items[1]
+	var a = _bot(97, "Dana", 2, Vector3.ZERO, 0.0)
+	var b = _bot(98, "Kevin", 1, Vector3.ZERO, 0.0)
+	var c = _bot(99, "Sam", 3, Vector3.ZERO, 0.0)
+	var truck = world.truck
+	await _secs(0.5)
+
+	# S01: carrying the couch across Higgins St, the truck parked badly behind
+	truck.place(Vector3(7.0, 0.02, 12.5), -PI / 2 + 0.35)
+	var C := Vector3(-2.5, 1.15, 9.0)
+	await _place_item(couch, Transform3D(Basis(), C))
+	_bot(97, "Dana", 2, C + Vector3(-1.55, -1.05, 0.25), PI / 2)
+	_bot(98, "Kevin", 1, C + Vector3(1.55, -1.05, -0.2), -PI / 2)
+	_bot(99, "Sam", 3, C + Vector3(-2.8, -1.05, 1.8), 0.6)
+	_hold(a, couch, Vector3(-0.95, 0.15, 0.0), C + Vector3(-0.95, 0.35, 0.0))
+	_hold(b, couch, Vector3(0.95, 0.15, 0.0), C + Vector3(0.95, 0.85, 0.0))
+	await _secs(1.2)
+	_say(a, "PIVOT!")
+	_say(b, "PIVOT!!")
+	_say(c, "I'm supervising.")
+	await _secs(0.5)
+	_shoot_cam(C + Vector3(1.2, -0.2, 6.8), C + Vector3(0.0, 0.1, 0.0), 50.0)
+	await _secs(0.1)
+	await _shot("S01_couch_street.png")
+	_clear_holds()
+
+	# S02: the truck on its side, cargo everywhere
+	truck.place(Vector3(3.0, 0.3, 12.0), -PI / 2)
+	await _secs(0.2)
+	truck.global_transform = Transform3D(Basis(Vector3.FORWARD, 1.62) * truck.global_basis, truck.global_position + Vector3(0, 1.5, 0))
+	await _secs(1.5)
+	var tp: Vector3 = truck.global_position
+	var k := 0
+	for it in world.items:
+		if it == vase or it.junk:
+			continue
+		var off := Vector3(-4.0 + (k % 4) * 1.6, 1.2 + k * 0.3, -2.5 - (k / 4) * 1.4)
+		await _place_item(it, Transform3D(Basis(Vector3(0.3, 1, 0.2).normalized(), k * 1.3), tp + off))
+		it.linear_velocity = Vector3(randf_range(-2, 2), 2.0, randf_range(-1, 1))
+		it.angular_velocity = Vector3(randf_range(-4, 4), randf_range(-4, 4), randf_range(-4, 4))
+		k += 1
+	_bot(97, "Dana", 2, tp + Vector3(-3.0, -0.2, -5.5), _yaw_to(tp + Vector3(-3.0, 0, -5.5), tp))
+	_bot(98, "Kevin", 1, tp + Vector3(1.5, -0.2, -4.0), 0.0)
+	b.stunned = true
+	_bot(99, "Sam", 3, tp + Vector3(-5.5, -0.2, -2.0), _yaw_to(tp + Vector3(-5.5, 0, -2.0), tp))
+	await _secs(0.9)
+	_say(a, "WHO WAS DRIVING?!")
+	_say(c, "The brakes felt optional.")
+	await _secs(0.4)
+	_shoot_cam(tp + Vector3(-8.5, 1.6, -9.5), tp + Vector3(-1.5, 0.3, -1.5), 55.0)
+	await _secs(0.1)
+	await _shot("S02_tipped.png")
+	_clear_holds()
+	truck.unflip()
+
+	# S03: grandma's vase, a fraction of a second too late
+	_clear_holds()
+	var vp := Vector3(-4.0, 0.12, 6.0)
+	_bot(97, "Dana", 2, vp + Vector3(1.6, 0.0, -1.2), _yaw_to(vp + Vector3(1.6, 0, -1.2), vp))
+	_bot(98, "Kevin", 1, vp + Vector3(-2.4, 0.0, -0.6), _yaw_to(vp + Vector3(-2.4, 0, -0.6), vp))
+	_bot(99, "Sam", 3, park + Vector3(5, 0, 0), 0.0)
+	await _secs(0.5)
+	_say(a, "NOT THE VASE!")
+	_say(b, "...whoops")
+	_shoot_cam(vp + Vector3(0.6, 0.7, 3.4), vp + Vector3(0, 0.5, 0), 48.0)
+	await _place_item(vase, Transform3D(Basis(Vector3.FORWARD, 0.5), vp + Vector3(0, 1.2, 0)))
+	vase.linear_velocity = Vector3(0.4, -3.0, 0)
+	vase.angular_velocity = Vector3(0, 0, 4)
+	await _secs(0.12)
+	vase.condition = 0.0
+	await _secs(0.1)
+	await _shot("S03_vase.png")
+
+	# S04: the fire extinguisher discovers rocketry
+	var ext = _item_kind("extinguisher")
+	if ext != null:
+		var ep: Vector3 = ext.global_position
+		_bot(97, "Dana", 2, Vector3(ep.x + 1.6, ep.y - 0.2, ep.z + 1.4), _yaw_to(Vector3(ep.x + 1.6, 0, ep.z + 1.4), Vector3(ep.x, 0, ep.z)))
+		_bot(98, "Kevin", 1, Vector3(ep.x - 1.4, ep.y - 0.2, ep.z + 1.8), 0.0)
+		b.stunned = true
+		ext.condition = 0.0
+		_say(a, "IT'S LOOSE!!")
+		await _secs(0.55)
+		_shoot_cam(ep + Vector3(3.4, 1.4, 4.6), (ep + ext.global_position) * 0.5 + Vector3(0, 0.5, 0), 70.0)
+		await _secs(0.05)
+		await _shot("S04_rocket.png")
+		_clear_holds()
+
+	# S05: the couch and the stairwell, a love story
+	await _place_item(couch, Transform3D(Basis(Vector3.UP, PI) * Basis(Vector3.RIGHT, 0.9), Vector3(3.8, 1.9, -9.6)))
+	_bot(97, "Dana", 2, Vector3(3.8, 1.25, -11.2), 0.0)
+	_bot(98, "Kevin", 1, Vector3(3.6, 0.1, -7.6), PI)
+	_bot(99, "Sam", 3, Vector3(2.7, 0.1, -7.2), PI - 0.5)
+	_hold(a, couch, Vector3(0.0, 0.3, 0.0), Vector3(3.8, 2.6, -10.3))
+	_hold(b, couch, Vector3(0.0, -0.3, 0.2), Vector3(3.8, 1.7, -8.9))
+	await _secs(1.5)
+	_say(a, "PIVOT!")
+	_say(b, "PIVOT!!")
+	_say(c, "Have we tried pivoting?")
+	await _secs(0.4)
+	_shoot_cam(Vector3(4.4, 1.9, -3.6), Vector3(3.8, 2.0, -10.0), 66.0)
+	await _secs(0.1)
+	await _shot("S05_stairs.png")
+	_clear_holds()
+
+	# S06: a car learns about trucks
+	_clear_holds()
+	var trf = world.anchors["traffic"]
+	var victim: Dictionary = trf.cars[2]
+	var vb: Node3D = victim["body"]
+	var vpos: Vector3 = vb.global_position
+	var vf: Vector3 = -vb.global_basis.z
+	var vside := vf.cross(Vector3.UP).normalized()
+	truck.place(vpos + vside * 5.5 + Vector3(0, 0.3, 0), atan2(vside.x, vside.z))
+	await _frames(2)
+	trf.on_truck_crash(vpos, -vside * 11.0)
+	var wreck: Node3D = trf.wrecks[-1] if not trf.wrecks.is_empty() else vb
+	_bot(97, "Dana", 2, vpos + vside * 3.0 + vf * 3.5 + Vector3(0, 0.1, 0), 0.0)
+	_say(a, "INSURANCE! INSURANCE!")
+	await _secs(0.35)
+	_shoot_cam(vpos + vf * 11.0 - vside * 3.0 + Vector3(0, 1.8, 0), wreck.global_position + Vector3(0, 0.6, 0), 55.0)
+	await _secs(0.05)
+	await _shot("S06_wreck.png")
+
+	# S07: the shop window and the hydrant (the city will send a bill)
+	_clear_holds()
+	var shops: Array = world.anchors["shops"]
+	var sh: Dictionary = shops[3 % shops.size()]
+	var sp: Vector3 = sh["pos"]
+	var sn: Vector3 = sh["n"]
+	var st: Vector3 = sh["t"]
+	var base := Vector3(sp.x, 0.1, sp.z)
+	City.smash_shop(world, shops, sp + sn * 1.0)
+	preload("res://scripts/fx.gd").geyser(world.level_root, base + sn * 4.2 + st * 3.0, 30.0)
+	_bot(97, "Dana", 2, base + sn * 6.0 - st * 1.0, _yaw_to(base + sn * 6.0, base - sn * 4.0))
+	_bot(98, "Kevin", 1, base + sn * 5.0 + st * 1.5, _yaw_to(base, base + sn * 8.0))
+	_bot(99, "Sam", 3, base + sn * 7.5 - st * 3.0, _yaw_to(base, base + sn * 8.0 - st * 4.0))
+	await _secs(1.6)
+	_say(a, "That was load-bearing glass.")
+	_say(b, "Act natural.")
+	await _secs(0.3)
+	_shoot_cam(base + sn * 12.5 - st * 4.0 + Vector3(0, 1.6, 0), base + sn * 3.0 + Vector3(0, 1.6, 0), 55.0)
+	await _secs(0.1)
+	await _shot("S07_shop.png")
+
+	# S08: the piano job (three movers, one piano, one bad idea)
+	world.load_job(10)
+	await _frames(30)
+	world.hud.visible = false
+	p = world.local_player()
+	p.visible = false
+	_put(p, park, park + Vector3(0, 0, -5))
+	var piano = _item_kind("piano")
+	if piano != null:
+		var pp: Vector3 = piano.global_position
+		var pb: Basis = piano.global_basis
+		var pi_ := 1.0 if world.anchors["spawn_yaw"] == PI else -1.0
+		var gy: float = world.anchors["pickup"].y + 0.1
+		_bot(97, "Dana", 2, Vector3(pp.x - 1.3, gy, pp.z - 0.9 * pi_), _yaw_to(Vector3(pp.x - 1.3, 0, pp.z), Vector3(pp.x, 0, pp.z)))
+		_bot(98, "Kevin", 1, Vector3(pp.x + 1.3, gy, pp.z - 0.9 * pi_), _yaw_to(Vector3(pp.x + 1.3, 0, pp.z), Vector3(pp.x, 0, pp.z)))
+		_bot(99, "Sam", 3, Vector3(pp.x + 0.2, gy, pp.z - 1.7 * pi_), 0.0)
+		c.stunned = true
+		_hold(a, piano, Vector3(-0.6, 0.4, 0.2), pp + pb * Vector3(-0.6, 0.9, 0.2))
+		_hold(b, piano, Vector3(0.6, 0.4, 0.2), pp + pb * Vector3(0.6, 0.5, 0.2))
+		await _secs(1.4)
+		_say(a, "On three. One...")
+		_say(b, "THREE!")
+		_say(c, "my back")
+		await _secs(0.3)
+		var into := 1.0 if world.anchors["spawn_yaw"] == PI else -1.0
+		_shoot_cam(pp + Vector3(2.8, 0.9, -5.2 * into), pp + Vector3(0, 0.2, 0), 55.0)
+		await _secs(0.1)
+		await _shot("S08_piano.png")
+		_clear_holds()
+
+	# S09: night shift, two arcade cabinets and the headlights
+	world.load_job(23)
+	await _frames(30)
+	world.hud.visible = false
+	p = world.local_player()
+	p.visible = false
+	_put(p, park, park + Vector3(0, 0, -5))
+	var arc = _item_kind("arcade")
+	if arc != null:
+		truck = world.truck
+		var ap: Vector3 = arc.global_position
+		var ai := 1.0 if world.anchors["spawn_yaw"] == PI else -1.0
+		var ay: float = world.anchors["pickup"].y + 0.1
+		_bot(97, "Dana", 2, Vector3(ap.x - 0.9, ay, ap.z - 0.9 * ai), 0.0)
+		_bot(98, "Kevin", 1, Vector3(ap.x + 0.9, ay, ap.z - 0.9 * ai), 0.0)
+		_bot(99, "Sam", 3, Vector3(ap.x + 2.2, ay, ap.z - 2.4 * ai), 0.0)
+		_hold(a, arc, Vector3(-0.35, 0.0, 0.3), ap + Vector3(-0.35, 0.5, 0.3))
+		_hold(b, arc, Vector3(0.35, 0.0, 0.3), ap + Vector3(0.35, 0.3, 0.3))
+		await _secs(1.3)
+		_say(c, "Insert coin to continue")
+		_say(a, "Why is it so HEAVY")
+		await _secs(0.3)
+		_shoot_cam(ap + Vector3(3.0, 0.8, -6.0 * ai), ap + Vector3(0, 0.3, 0), 58.0)
+		await _secs(0.1)
+		await _shot("S09_night.png")
+		_clear_holds()
+
+	# S10: the gnome collector's worst day
+	world.load_job(2)
+	await _frames(30)
+	world.hud.visible = false
+	p = world.local_player()
+	p.visible = false
+	_put(p, park, park + Vector3(0, 0, -5))
+	var gnomes: Array = []
+	for it in world.items:
+		if it.kind == "gnome":
+			gnomes.append(it)
+	if not gnomes.is_empty():
+		var gp: Vector3 = gnomes[0].global_position
+		_bot(97, "Dana", 2, gp + Vector3(0.5, -0.2, 1.5), 0.0)
+		_bot(98, "Kevin", 1, gp + Vector3(-1.8, -0.2, 0.5), 0.0)
+		_bot(99, "Sam", 3, gp + Vector3(1.8, -0.2, -0.6), 0.0)
+		await _secs(0.4)
+		var i := 0
+		for g in gnomes:
+			await _place_item(g, Transform3D(Basis(Vector3(1, 0.4, 0.2).normalized(), i * 1.1), gp + Vector3(-1.0 + i * 0.6, 0.9 + (i % 2) * 0.5, 0.3)))
+			g.linear_velocity = Vector3(randf_range(-1.5, 1.5), 4.5 + i * 0.4, randf_range(-1, 1))
+			g.angular_velocity = Vector3(randf_range(-6, 6), randf_range(-6, 6), randf_range(-6, 6))
+			i += 1
+		_say(a, "NOT GERALD!")
+		_say(b, "Which one is Gerald?!")
+		await _secs(0.35)
+		_shoot_cam(gp + Vector3(1.0, 0.6, 5.2), gp + Vector3(0, 1.5, 0), 56.0)
+		await _secs(0.05)
+		await _shot("S10_gnomes.png")
+	get_tree().quit(0)
+
+
+## A look at a few career jobs: the cargo on the pickup lawn, the drop-off, night jobs.
+func _job_shots() -> void:
+	world.hud._help_until = 0.0
+	var ids: Array = [1, 3, 10, 15, 22, 29]
+	var only := OS.get_environment("PIVOT_JOBS")
+	if only != "":
+		ids = Array(only.split(",")).map(func(v): return int(v))
+	for id in ids:
+		world.load_job(id)
+		await _frames(20)
+		world.hud._help_until = 0.0
+		var p = world.local_player()
+		var pk: Vector3 = world.anchors["pickup"]
+		var into: float = 1.0 if world.anchors["spawn_yaw"] == PI else -1.0
+		var mid := Vector3.ZERO
+		var n := 0
+		for it in world.items:
+			if not it.junk:
+				mid += it.global_position
+				n += 1
+		mid /= maxf(1.0, n)
+		_put(p, mid + Vector3(-4.5, 0.2, -6.5 * into), mid + Vector3(0, 0.4, 0))
+		await _secs(1.5)
+		await _shot("J%02d_pickup.png" % id)
+		var t = world.truck
+		_put(p, t.global_transform * Vector3(-3.5, 0.2, -9.0), t.global_transform * Vector3(0, 1.2, 0))
+		await _secs(0.8)
+		await _shot("J%02d_truck.png" % id)
+		var d: Vector3 = world.anchors["dropoff"]
+		var di: float = world.anchors.get("drop_into", 1.0)
+		_put(p, d + Vector3(-3.0, 0.2, -7.0 * di), d + Vector3(0, 0.6, 0))
+		await _secs(0.8)
+		await _shot("J%02d_drop.png" % id)
+	get_tree().quit(0)
 
 
 func _shots() -> void:
@@ -941,181 +1345,533 @@ func _cinema(on: bool, cam: Camera3D, p) -> void:
 
 
 func _trailer() -> void:
-	_trailer_ui()
-	_cards.visible = true
+	if Net.has_arg("--trailer2"):
+		await _trailer_b()
+	else:
+		await _trailer_a()
+
+
+func _run(secs: float, fn: Callable) -> void:
+	var n := maxi(1, int(secs * 60.0))
+	for i in n:
+		fn.call(float(i) / n)
+		await get_tree().physics_frame
+
+
+func _fp(on: bool) -> void:
+	## first-person gameplay (HUD on) or the free camera (HUD off)
 	var p = world.local_player()
-	var couch = world.items[0]
-	var vase = world.items[1]
+	world.hud.visible = on
+	p.visible = on
+	if on:
+		p.camera.make_current()
+	else:
+		_scam.make_current()
+
+
+func _trailer_setup() -> void:
+	_scam = Camera3D.new()
+	_scam.fov = 55.0
+	world.add_child(_scam)
 	world.hud._help_until = 0.0
-	world._spawn_player(99, "Kevin", 1, Vector3(2.0, 0.82, 10.4), 0.0)
-	Net.roster[99] = {"name": "Kevin", "color": 1}
-	var bot = world.players[99]
-	var pk: Vector3 = world.anchors["pickup"]
-	var truck = world.truck
-	var cam := Camera3D.new()
-	cam.fov = 55.0
-	world.add_child(cam)
-	await _secs(1.0)
-	print("TRAILER_START frame %d" % Engine.get_frames_drawn())
+	_bot(97, "Dana", 2, Vector3(-60, 0.1, -50), 0.0)
+	_bot(98, "Kevin", 1, Vector3(-62, 0.1, -50), 0.0)
+	_bot(99, "Sam", 3, Vector3(-64, 0.1, -50), 0.0)
 
-	# 1. who
-	await _card("FRAGILE MOVERS INC.", "presents", Color("#FF8A2A"), 2.4, "")
 
-	# 2. the city
-	_cinema(true, cam, p)
-	await _dolly(cam, Vector3(-125.0, 58.0, 150.0), Vector3(-95.0, 34.0, 118.0), Vector3(-40.0, 0.0, 20.0), Vector3(-45.0, 0.0, 40.0), 4.0)
-
-	# 3. the job
-	_cinema(false, cam, p)
-	_put(p, couch.global_position + Vector3(0.3, -0.37, 1.6), couch.global_position + Vector3(0, 0.1, 0))
-	bot.net_pos = couch.global_position + Vector3(0.0, -0.37, -1.5)
-	bot.net_yaw = PI
-	await _secs(0.3)
-	p.test_grab = true
-	await _secs(0.2)
-	bot.grab_item = couch.item_id
-	bot.grab_local = Vector3(0.0, 0.3, -0.4)
-	bot.grab_target = couch.global_position + Vector3(0, 0.9, -0.8)
-	p.test_look_at = couch.global_position + Vector3(0, 0.9, -1.5)
-	world.request_shout()
-	await _secs(1.0)
-	world._broadcast_say("player", 99, "Lift with your legs!", "babble")
-	world.client_says("CAREFUL! That couch belonged to my late husband!")
-	await _secs(2.2)
-	p.test_grab = false
-	p.grab_item = -1
-	bot.grab_item = -1
-	p.test_look_at = null
-
-	# 4. the pitch
-	await _card("ONE COUCH.", "", Color("#3DDC84"), 1.0)
-	await _card("ONE PRICELESS VASE.", "", Color("#4D96FF"), 1.0)
-	await _card("ZERO TRAINING.", "", Color("#FF6B9A"), 1.3)
-	await _card("DRIVE CAREFULLY.", "", Color("#FFD23F"), 1.3)
-
-	# 5. the drive (it goes badly)
-	truck.place(Vector3(-150.0, 0.3, 140.0), -PI / 2)
-	await _secs(0.3)
-	await _place_item(couch, truck.global_transform * Transform3D(Basis(Vector3.UP, PI / 2), Vector3(0.35, 1.3, -0.95)))
-	await _place_item(vase, truck.global_transform * Transform3D(Basis(), Vector3(-0.6, 1.2, 0.9)))
+func _drive_and_tip(p, truck, secs_straight: float, follow_off: Vector3) -> void:
 	_put(p, truck.door_position(0) + Vector3(0, 0.1, 0), null)
 	await _secs(0.2)
 	p.test_interact = true
-	await _secs(0.6)
-	_cinema(true, cam, p)
+	await _secs(0.5)
+	_fp(false)
 	var follow := func(off: Vector3, k: float) -> void:
 		var yb := Basis(Vector3.UP, truck.global_rotation.y)
-		var want: Vector3 = truck.global_position + yb * off
-		cam.global_position = cam.global_position.lerp(want, k)
-		cam.look_at(truck.global_position + Vector3(0, 1.4, 0))
-	cam.global_position = truck.global_position + Basis(Vector3.UP, truck.global_rotation.y) * Vector3(3.0, 3.0, 11.0)
+		_scam.global_position = _scam.global_position.lerp(truck.global_position + yb * off, k)
+		_scam.look_at(truck.global_position + Vector3(0, 1.4, 0))
+	_scam.global_position = truck.global_position + Basis(Vector3.UP, truck.global_rotation.y) * follow_off
 	p.test_drive = Vector3(1, 0, 0)
 	var n := 0
-	while n < 330 and truck.speed < 16.5:
-		follow.call(Vector3(3.0, 3.0, 11.0), 0.15)
+	while n < int(secs_straight * 60.0) and truck.speed < 16.5:
+		follow.call(follow_off, 0.15)
 		await get_tree().physics_frame
 		n += 1
-	world.client_says("Are you driving with my vase in there?!")
 	p.test_drive = Vector3(1, -1, 0)
-	for i in 150:
+	for i in 140:
+		if i == 45 and truck.global_basis.x.y > -0.35 and truck.global_basis.x.y < 0.35:
+			# heavy loads sit low: give the corner a little help so the trailer gets its tip-over
+			truck.angular_velocity += truck.global_basis.z * signf(truck.speed) * -2.6 + Vector3(0, 0.5, 0)
 		follow.call(Vector3(6.0, 3.5, 9.0), 0.05)
 		await get_tree().physics_frame
 	p.test_drive = Vector3.ZERO
-	for i in 120:
+	for i in 110:
 		follow.call(Vector3(7.0, 4.0, 4.0), 0.03)
 		await get_tree().physics_frame
-	print("TR drive: speed reached %.1f, roll %.2f, flipped %s" % [truck.speed, truck.global_basis.x.y, str(truck.flipped)])
+	print("TR drive: roll %.2f, flipped %s" % [truck.global_basis.x.y, str(truck.flipped)])
 	p.test_interact = true
 	await get_tree().physics_frame
 
-	# 6. the city sends a bill
-	await _card("BREAK EVERYTHING.", "(the city will send you a bill)", Color("#FF7A1A"), 1.6)
+
+## Trailer 1: Moving Day. Pure gameplay, one bad decision after another.
+func _trailer_a() -> void:
+	_trailer_setup()
+	var p = world.local_player()
+	var couch = world.items[0]
+	var vase = world.items[1]
+	var a = world.players[97]
+	var b = world.players[98]
+	var c = world.players[99]
+	var truck = world.truck
+	var pk: Vector3 = world.anchors["pickup"]
+	_fp(false)
+	await _secs(1.0)
+	print("TRAILER_START frame %d" % Engine.get_frames_drawn())
+
+	# 1. the city
+	await _dolly(_scam, Vector3(-125.0, 58.0, 150.0), Vector3(-98.0, 36.0, 120.0), Vector3(-40.0, 0.0, 20.0), Vector3(-45.0, 0.0, 40.0), 3.2)
+
+	# 2. lifting the couch at 1 Maple Ln, first person
+	_fp(true)
+	await _place_item(couch, couch.spawn)
+	await _secs(0.2)
+	_put(p, couch.global_position + Vector3(0.3, -0.37, 1.6), couch.global_position + Vector3(0, 0.1, 0))
+	_bot(98, "Kevin", 1, couch.global_position + Vector3(0.0, -0.37, -1.5), PI)
+	await _secs(0.3)
+	p.test_grab = true
+	await _secs(0.2)
+	_hold(b, couch, Vector3(0.0, 0.3, -0.4), couch.global_position + Vector3(0, 0.9, -0.8))
+	p.test_look_at = couch.global_position + Vector3(0, 0.9, -1.5)
+	_say(b, "Lift with your legs!")
+	await _secs(1.3)
+	world.client_says("CAREFUL! That couch belonged to my late husband!")
+	await _secs(1.4)
+	p.test_grab = false
+	p.grab_item = -1
+	p.test_look_at = null
+	_clear_holds()
+
+	# 3. across Higgins St: PIVOT!
+	_fp(false)
+	truck.place(Vector3(7.0, 0.02, 12.5), -PI / 2 + 0.35)
+	var c0 := Vector3(-7.0, 1.15, 9.0)
+	var c1 := Vector3(-1.5, 1.15, 9.0)
+	await _place_item(couch, Transform3D(Basis(), c0))
+	_bot(97, "Dana", 2, c0 + Vector3(-1.55, -1.05, 0.25), PI / 2)
+	_bot(98, "Kevin", 1, c0 + Vector3(1.55, -1.05, -0.2), -PI / 2)
+	_bot(99, "Sam", 3, c0 + Vector3(3.6, -1.05, 1.2), PI / 2)
+	_hold(a, couch, Vector3(-0.95, 0.15, 0.0), c0 + Vector3(-0.95, 0.35, 0.0))
+	_hold(b, couch, Vector3(0.95, 0.15, 0.0), c0 + Vector3(0.95, 0.85, 0.0))
+	await _secs(0.4)
+	_say(a, "PIVOT!")
+	await _run(1.6, func(t):
+		var cc: Vector3 = c0.lerp(c1, t * 0.4)
+		a.net_pos = cc + Vector3(-1.55, -1.05, 0.25)
+		b.net_pos = cc + Vector3(1.55, -1.05, -0.2)
+		c.net_pos = cc + Vector3(3.6, -1.05, 1.2)
+		a.grab_target = cc + Vector3(-0.95, 0.35 + 0.2 * sin(t * 18.0), 0)
+		b.grab_target = cc + Vector3(0.95, 0.85, 0)
+		_scam.global_position = cc + Vector3(1.6, -0.25, 7.2)
+		_scam.look_at(cc + Vector3(0.5, 0.1, 0)))
+	_say(b, "PIVOT!!")
+	_say(c, "Left! No, YOUR left!")
+	await _run(2.0, func(t):
+		var cc: Vector3 = c0.lerp(c1, 0.4 + t * 0.6)
+		a.net_pos = cc + Vector3(-1.55, -1.05, 0.25)
+		b.net_pos = cc + Vector3(1.55, -1.05, -0.2)
+		c.net_pos = cc + Vector3(3.6, -1.05, 1.2)
+		a.grab_target = cc + Vector3(-0.95, 0.35 + 0.2 * sin(t * 18.0), 0)
+		b.grab_target = cc + Vector3(0.95, 0.85 + 0.3 * t, 0.3 * sin(t * 9.0))
+		_scam.global_position = cc + Vector3(1.6 - t, -0.25, 7.2 - t)
+		_scam.look_at(cc + Vector3(0.5, 0.1, 0)))
+	_clear_holds()
+
+	# 4. the drive (it goes badly)
+	truck.place(Vector3(-150.0, 0.3, 140.0), -PI / 2)
+	await _secs(0.2)
+	await _place_item(couch, truck.global_transform * Transform3D(Basis(Vector3.UP, PI / 2), Vector3(0.35, 1.3, -0.95)))
+	await _place_item(vase, truck.global_transform * Transform3D(Basis(), Vector3(-0.6, 1.2, 0.9)))
+	world.client_says("Are you driving with my vase in there?!")
+	await _drive_and_tip(p, truck, 5.0, Vector3(3.0, 3.0, 11.0))
+
+	# 5. aftermath
+	_clear_holds()
+	var tp: Vector3 = truck.global_position
+	var flat := Vector3(tp.x, 0.1, tp.z)
+	_bot(97, "Dana", 2, flat + Vector3(-3.5, 0, -5.0), _yaw_to(flat + Vector3(-3.5, 0, -5.0), flat))
+	_bot(98, "Kevin", 1, flat + Vector3(2.0, 0, -4.0), 0.0)
+	b.stunned = true
+	_bot(99, "Sam", 3, flat + Vector3(-5.5, 0, -1.5), _yaw_to(flat + Vector3(-5.5, 0, -1.5), flat))
+	_say(a, "WHO WAS DRIVING?!")
+	await _run(1.6, func(t):
+		_scam.global_position = flat + Vector3(-9.0 + t, 2.2, -10.0 + t * 1.5)
+		_scam.look_at(flat + Vector3(-1.0, 0.6, -1.0)))
+	_say(c, "The brakes felt optional.")
+	await _run(1.4, func(t):
+		_scam.global_position = flat + Vector3(-8.0 + t, 2.2, -8.5 + t)
+		_scam.look_at(flat + Vector3(-1.0, 0.6, -1.0)))
+	truck.unflip()
+	_clear_holds()
+
+	# 6. grandma's vase (slow motion)
+	var vp := Vector3(-4.0, 0.12, 6.0)
+	_bot(97, "Dana", 2, vp + Vector3(1.6, 0.0, -1.2), _yaw_to(vp + Vector3(1.6, 0, -1.2), vp))
+	_bot(98, "Kevin", 1, vp + Vector3(-2.4, 0.0, -0.6), _yaw_to(vp + Vector3(-2.4, 0, -0.6), vp))
+	_bot(99, "Sam", 3, Vector3(-64, 0.1, -50), 0.0)
+	_scam.global_position = vp + Vector3(0.6, 0.7, 3.4)
+	_scam.look_at(vp + Vector3(0, 0.5, 0))
+	await _place_item(vase, Transform3D(Basis(Vector3.FORWARD, 0.5), vp + Vector3(0, 1.6, 0)))
+	vase.angular_velocity = Vector3(0, 0, 3)
+	_say(a, "NOT THE VASE!")
+	await _secs(0.3)
+	Engine.time_scale = 0.3
+	await _secs(0.2)
+	vase.condition = 0.0
+	await _secs(0.45)
+	Engine.time_scale = 1.0
+	_say(b, "...whoops")
+	await _secs(0.9)
+	_clear_holds()
+
+	# 7. the city sends a bill
 	var shops: Array = world.anchors["shops"]
 	var sh: Dictionary = shops[3 % shops.size()]
 	var sp: Vector3 = sh["pos"]
 	var sn: Vector3 = sh["n"]
 	var st: Vector3 = sh["t"]
-	var base := Vector3(sp.x, 0.0, sp.z)
-	cam.global_position = base + sn * 13.0 - st * 5.0 + Vector3(0, 2.2, 0)
-	cam.look_at(base + sn * 2.0 + Vector3(0, 2.0, 0))
-	var c0 := cam.global_position
-	var c1 := base + sn * 10.0 - st * 2.0 + Vector3(0, 1.8, 0)
-	var done_smash := false
-	var done_geyser := false
-	for i in 210:
-		var t := float(i) / 210.0
-		cam.global_position = c0.lerp(c1, smoothstep(0.0, 1.0, t))
-		cam.look_at(base + sn * 2.0 + Vector3(0, 2.0, 0))
-		if i == 40 and not done_smash:
-			done_smash = true
+	var base := Vector3(sp.x, 0.1, sp.z)
+	_bot(97, "Dana", 2, base + sn * 6.0 - st * 1.0, _yaw_to(base + sn * 6.0, base))
+	_bot(98, "Kevin", 1, base + sn * 5.0 + st * 1.5, _yaw_to(base + sn * 5.0, base))
+	var smashed := [false, false]
+	await _run(3.2, func(t):
+		_scam.global_position = (base + sn * 13.0 - st * 5.0).lerp(base + sn * 10.0 - st * 2.0, smoothstep(0.0, 1.0, t)) + Vector3(0, 2.0, 0)
+		_scam.look_at(base + sn * 2.0 + Vector3(0, 1.9, 0))
+		if t > 0.15 and not smashed[0]:
+			smashed[0] = true
 			City.smash_shop(world, shops, sp + sn * 1.0)
-		if i == 95 and not done_geyser:
-			done_geyser = true
+			_say(a, "That was load-bearing glass.")
+		if t > 0.45 and not smashed[1]:
+			smashed[1] = true
 			preload("res://scripts/fx.gd").geyser(world.level_root, base + sn * 4.2 + st * 3.0, 30.0)
 			world.sfx.play_at("crash", base + sn * 4.2 + st * 3.0, 0.0, 0.9)
-		await get_tree().physics_frame
+			_say(b, "Act natural."))
+	_clear_holds()
 
-	# 7. the fire extinguisher learns to fly
-	var ext = null
-	for it in world.items:
-		if it.kind == "extinguisher":
-			ext = it
+	# 8. the fire extinguisher learns to fly
+	var ext = _item_kind("extinguisher")
 	if ext != null:
 		var ep: Vector3 = ext.global_position
-		cam.global_position = ep + Vector3(3.2, 1.5, 2.6)
-		cam.look_at(ep + Vector3(0, 0.6, 0))
-		for i in 200:
-			if i == 30:
+		_bot(97, "Dana", 2, Vector3(ep.x + 1.6, ep.y - 0.2, ep.z + 1.4), _yaw_to(Vector3(ep.x + 1.6, 0, ep.z + 1.4), Vector3(ep.x, 0, ep.z)))
+		_bot(98, "Kevin", 1, Vector3(-64, 0.1, -52), 0.0)
+		_scam.global_position = ep + Vector3(3.4, 1.4, 4.6)
+		_scam.fov = 68.0
+		await _run(2.8, func(t):
+			if t > 0.15 and ext.condition > 0.0:
 				ext.condition = 0.0
-			cam.look_at(ext.global_position + Vector3(0, 0.4, 0))
-			await get_tree().physics_frame
-		print("TR ext moved %.1f" % ext.global_position.distance_to(ep))
+				_say(a, "IT'S LOOSE!!")
+			_scam.look_at(_scam.global_position.lerp(ext.global_position, 0.85) + Vector3(0, 0.2, 0)))
+		_scam.fov = 55.0
+	_clear_holds()
 
-	# 8. the building
-	_cinema(false, cam, p)
-	await _card("THE ELEVATOR IS BROKEN.", "Mrs. Higgins lives on the \"9th\" floor", Color("#8E6BFF"), 1.6)
-	await _place_item(couch, Transform3D(Basis(Vector3.UP, PI), Vector3(3.8, 1.6, -9.6)))
-	_put(p, Vector3(3.8, 0.1, -6.4), Vector3(3.8, 1.8, -13.0))
-	bot.net_pos = Vector3(3.8, 1.3, -11.4)
-	bot.net_yaw = PI
-	bot.grab_item = couch.item_id
-	bot.grab_local = Vector3(0.0, 0.3, 0.0)
-	bot.grab_target = Vector3(3.8, 2.4, -10.4)
-	world._broadcast_say("player", 99, "PIVOT! PIVOT!!", "babble")
-	await _secs(1.8)
-	bot.grab_item = -1
+	# 9. the stairwell
+	await _place_item(couch, Transform3D(Basis(Vector3.UP, PI) * Basis(Vector3.RIGHT, 0.9), Vector3(3.8, 1.9, -9.6)))
+	_bot(97, "Dana", 2, Vector3(3.8, 1.25, -11.2), 0.0)
+	_bot(98, "Kevin", 1, Vector3(3.6, 0.1, -7.6), PI)
+	_bot(99, "Sam", 3, Vector3(2.7, 0.1, -7.2), PI - 0.5)
+	_hold(a, couch, Vector3(0.0, 0.3, 0.0), Vector3(3.8, 2.6, -10.3))
+	_hold(b, couch, Vector3(0.0, -0.3, 0.2), Vector3(3.8, 1.7, -8.9))
+	_scam.global_position = Vector3(4.4, 1.9, -3.6)
+	_scam.look_at(Vector3(3.8, 2.0, -10.0))
+	_scam.fov = 64.0
+	await _secs(0.4)
+	_say(a, "PIVOT!")
+	await _run(1.2, func(t):
+		b.grab_target = Vector3(3.8 + 0.5 * sin(t * 10.0), 1.7, -8.9))
+	_say(b, "PIVOT!!")
+	_say(c, "Have we tried pivoting?")
+	await _run(1.4, func(t):
+		a.grab_target = Vector3(3.8 - 0.5 * sin(t * 12.0), 2.6, -10.3)
+		_scam.global_position = Vector3(4.4, 1.9, -3.6 - t * 0.8)
+		_scam.look_at(Vector3(3.8, 2.0, -10.0)))
+	_scam.fov = 55.0
+	_clear_holds()
 	_put(p, Vector3(1.2, 3.3, -7.6), world.karen.global_position + Vector3(0, 1.4, 0))
-	bot.net_pos = Vector3(-0.6, 3.3, -5.6)
-	await _secs(0.3)
+	_fp(true)
 	world.npc_say(world.karen, "Do you have a PERMIT for that couch?")
-	await _secs(2.0)
+	await _secs(1.8)
 
-	# 9. teamwork
+	# 10. teamwork: catch!
 	_put(p, Vector3(-4.5, 0.1, 9.5), Vector3(-4.5, 1.2, 3.0))
 	p.stun_left = 0.0
-	await _secs(0.5)
+	_bot(98, "Kevin", 1, Vector3(-4.5, 0.1, 3.2), 0.0)
+	await _secs(0.4)
 	var fwd: Vector3 = -p.global_basis.z
 	fwd.y = 0.0
 	fwd = fwd.normalized()
 	await _place_item(couch, Transform3D(Basis(), p.global_position + fwd * 5.0 + Vector3(0, 1.2, 0)))
 	couch.linear_velocity = -fwd * 11.0
-	world._broadcast_say("player", 99, "CATCH!", "babble")
-	await _secs(2.3)
-	print("TR bonks %d, stunned %s" % [world._stats_for(p.peer_id)["bonks"], str(p.stunned)])
+	_say(b, "CATCH!")
+	await _secs(2.2)
 
-	# 10. made it (sort of)
-	await _card("DELIVER IT. SOMEHOW.", "", Color("#3DDC84"), 1.3)
+	# 11. a car learns about trucks (slow motion)
+	_fp(false)
+	_clear_holds()
+	var trf = world.anchors["traffic"]
+	var victim: Dictionary = trf.cars[2]
+	var vb: Node3D = victim["body"]
+	var vpos: Vector3 = vb.global_position
+	var vf: Vector3 = -vb.global_basis.z
+	var vside := vf.cross(Vector3.UP).normalized()
+	truck.place(vpos + vside * 5.5 + Vector3(0, 0.3, 0), atan2(vside.x, vside.z))
+	_scam.global_position = vpos + vf * 11.0 - vside * 3.0 + Vector3(0, 1.8, 0)
+	_scam.look_at(vpos + Vector3(0, 0.6, 0))
+	await _frames(2)
+	trf.on_truck_crash(vpos, -vside * 11.0)
+	var wreck: Node3D = trf.wrecks[-1] if not trf.wrecks.is_empty() else vb
+	Engine.time_scale = 0.35
+	await _run(0.9, func(t):
+		_scam.look_at(_scam.global_position.lerp(wreck.global_position, 0.9) + Vector3(0, 0.4, 0)))
+	Engine.time_scale = 1.0
+	await _run(0.9, func(t):
+		_scam.look_at(_scam.global_position.lerp(wreck.global_position, 0.9) + Vector3(0, 0.4, 0)))
+
+	# 12. delivered (sort of)
 	await _place_item(couch, Transform3D(Basis(Vector3.UP, 0.4), Vector3(-8.5, 3.8, -4.9)))
-	_put(p, Vector3(-5.8, 3.3, -1.6), Vector3(-10.0, 3.8, -7.0))
-	bot.net_pos = Vector3(-7.0, 3.3, -8.2)
+	_bot(97, "Dana", 2, Vector3(-7.0, 3.3, -8.2), 0.5)
+	_bot(98, "Kevin", 1, Vector3(-10.4, 3.3, -3.4), -0.8)
+	_bot(99, "Sam", 3, Vector3(-6.4, 3.3, -3.2), 2.2)
+	c.stunned = true
 	world.client_says("Oh! It's lovely, dears!")
-	await _secs(2.8)
-	await _secs(2.6)
+	await _run(2.4, func(t):
+		_scam.global_position = Vector3(-5.6 + t * 0.4, 5.0 - t * 0.3, -0.9 + t * 0.5)
+		_scam.look_at(Vector3(-8.6, 3.6, -5.2)))
+	_say(a, "Same time next week?")
+	# the end shot: the logo is laid over this in the edit
+	print("TRAILER_LOGO frame %d" % Engine.get_frames_drawn())
+	await _run(4.0, func(t):
+		_scam.global_position = Vector3(-4.6 + t * 0.6, 4.7 + t * 0.3, 0.3 + t * 0.6)
+		_scam.look_at(Vector3(-8.6, 3.6, -5.2)))
+	print("TRAILER_END frame %d" % Engine.get_frames_drawn())
+	await _frames(2)
+	get_tree().quit()
 
-	# 11. the logo
-	_card_bg.color = Color("#17142E")
-	await _card("PIVOT!", "A Fragile Movers Game\nOnline co-op for 1-4 movers  ·  lift with your legs", Color("#FF8A2A"), 4.5, "win")
-	_cards.visible = true
+
+func _go_job(id: int) -> void:
+	world.load_job(id)
+	await _frames(20)
+	world.hud._help_until = 0.0
+	var p = world.local_player()
+	_put(p, Vector3(-60, 0.1, -60), Vector3(-60, 0.1, -65))
+	_fp(false)
+
+
+func _lawn() -> Array:
+	## the pickup front, which way the street is, ground height
+	var into := 1.0 if world.anchors["spawn_yaw"] == PI else -1.0
+	return [world.anchors["pickup"], into, world.anchors["pickup"].y + 0.1]
+
+
+## Trailer 2: The Career. Thirty clients, each worse than the last.
+func _trailer_b() -> void:
+	_trailer_setup()
+	var a = world.players[97]
+	var b = world.players[98]
+	var c = world.players[99]
+	await _go_job(15)  # Midnight Flit (night)
+	await _secs(1.0)
+	print("TRAILER_START frame %d" % Engine.get_frames_drawn())
+
+	# 1. night: headlights roll up to Sid's place
+	var truck = world.truck
+	var p = world.local_player()
+	var L := _lawn()
+	var tpos: Vector3 = truck.global_position
+	var tfwd: Vector3 = -truck.global_basis.z
+	_put(p, truck.door_position(0) + Vector3(0, 0.1, 0), null)
+	await _secs(0.2)
+	p.test_interact = true
+	await _secs(0.4)
+	_fp(false)
+	var side: Vector3 = tfwd.cross(Vector3.UP).normalized()
+	_scam.global_position = tpos + tfwd * 16.0 + side * 3.5 + Vector3(0, 0.8, 0)
+	p.test_drive = Vector3(0.6, 0, 0)
+	await _run(3.2, func(t):
+		_scam.look_at(truck.global_position + Vector3(0, 1.0, 0)))
+	p.test_drive = Vector3(0, 0, 1)
+	await _secs(0.4)
+	p.test_drive = Vector3.ZERO
+	p.test_interact = true
+
+	# 2. night: carrying the old TV past the sleeping neighbours
+	var crt = _item_kind("crt_tv")
+	if crt != null:
+		var cp: Vector3 = crt.global_position
+		var into: float = L[1]
+		var gy: float = L[2]
+		_bot(97, "Dana", 2, Vector3(cp.x - 0.7, gy, cp.z), PI / 2)
+		_bot(98, "Kevin", 1, Vector3(cp.x + 0.7, gy, cp.z), -PI / 2)
+		_bot(99, "Sam", 3, Vector3(cp.x + 1.8, gy, cp.z - 1.5 * into), 0.0)
+		_hold(a, crt, Vector3(-0.25, 0, 0), cp + Vector3(-0.25, 0.7, 0))
+		_hold(b, crt, Vector3(0.25, 0, 0), cp + Vector3(0.25, 0.7, 0))
+		_say(c, "Shhh! QUIETLY!")
+		await _run(1.4, func(t):
+			_scam.global_position = cp + Vector3(2.6, 0.7, -4.6 * into)
+			_scam.look_at(cp + Vector3(0, 0.6, 0)))
+		world.request_honk()
+		_say(a, "WHO HONKED?!")
+		await _run(1.4, func(t):
+			a.grab_target = cp + Vector3(-0.25, 0.7 + t * 0.6, -t * 1.2 * into)
+			b.grab_target = cp + Vector3(0.25, 0.7 + t * 0.2, -t * 1.2 * into)
+			_scam.global_position = cp + Vector3(2.6 - t * 0.6, 0.7, -4.6 * into)
+			_scam.look_at(cp + Vector3(0, 0.6, -t * into)))
+	_clear_holds()
+
+	# 3. the piano: on three
+	await _go_job(10)
+	var piano = _item_kind("piano")
+	if piano != null:
+		L = _lawn()
+		var pp: Vector3 = piano.global_position
+		var into: float = L[1]
+		var gy: float = L[2]
+		_bot(97, "Dana", 2, Vector3(pp.x - 1.3, gy, pp.z - 0.9 * into), _yaw_to(Vector3(pp.x - 1.3, 0, pp.z), Vector3(pp.x, 0, pp.z)))
+		_bot(98, "Kevin", 1, Vector3(pp.x + 1.3, gy, pp.z - 0.9 * into), _yaw_to(Vector3(pp.x + 1.3, 0, pp.z), Vector3(pp.x, 0, pp.z)))
+		_bot(99, "Sam", 3, Vector3(pp.x + 0.2, gy, pp.z - 1.7 * into), 0.0)
+		_scam.global_position = pp + Vector3(2.8, 0.9, -5.2 * into)
+		_scam.look_at(pp + Vector3(0, 0.2, 0))
+		_say(a, "On three. One...")
+		await _secs(0.8)
+		_say(b, "THREE!")
+		_hold(a, piano, Vector3(-0.6, 0.4, 0.2), pp + Vector3(-0.6, 1.4, 0.2))
+		_hold(b, piano, Vector3(0.6, 0.4, 0.2), pp + Vector3(0.6, 1.0, 0.2))
+		await _secs(1.0)
+		_clear_holds()
+		piano.angular_velocity = Vector3(0, 0, 2.0)
+		c.stunned = true
+		_say(c, "my back")
+		await _secs(1.4)
+
+	# 4. gnomes. so many gnomes.
+	await _go_job(2)
+	var gnomes: Array = []
+	for it in world.items:
+		if it.kind == "gnome":
+			gnomes.append(it)
+	if not gnomes.is_empty():
+		var gp: Vector3 = gnomes[0].global_position
+		_bot(97, "Dana", 2, gp + Vector3(0.5, -0.2, 1.5), 0.0)
+		_bot(98, "Kevin", 1, gp + Vector3(-1.8, -0.2, 0.5), 0.0)
+		_bot(99, "Sam", 3, gp + Vector3(1.8, -0.2, -0.6), 0.0)
+		_scam.global_position = gp + Vector3(1.0, 0.6, 5.2)
+		_scam.look_at(gp + Vector3(0, 1.4, 0))
+		await _secs(0.3)
+		var i := 0
+		for g in gnomes:
+			await _place_item(g, Transform3D(Basis(Vector3(1, 0.4, 0.2).normalized(), i * 1.1), gp + Vector3(-1.0 + i * 0.6, 0.7 + (i % 2) * 0.5, 0.3)))
+			g.linear_velocity = Vector3(randf_range(-1.5, 1.5), 5.0 + i * 0.3, randf_range(-1, 1))
+			g.angular_velocity = Vector3(randf_range(-6, 6), randf_range(-6, 6), randf_range(-6, 6))
+			i += 1
+		_say(a, "NOT GERALD!")
+		Engine.time_scale = 0.35
+		await _secs(0.6)
+		Engine.time_scale = 1.0
+		_say(b, "Which one is Gerald?!")
+		await _secs(1.3)
+	_clear_holds()
+
+	# 5. the aquarium (the fish are fine. the fish are FINE.)
+	await _go_job(4)
+	var aq = _item_kind("aquarium")
+	if aq != null:
+		L = _lawn()
+		var ap: Vector3 = aq.global_position
+		var into: float = L[1]
+		_bot(97, "Dana", 2, Vector3(ap.x - 1.0, L[2], ap.z - 1.0 * into), 0.0)
+		_bot(98, "Kevin", 1, Vector3(ap.x + 1.4, L[2], ap.z - 0.6 * into), 0.0)
+		_scam.global_position = ap + Vector3(1.6, 0.6, -3.6 * into)
+		_scam.look_at(ap + Vector3(0, 0.6, 0))
+		await _place_item(aq, Transform3D(Basis(Vector3.FORWARD, 0.4), ap + Vector3(0, 1.8, 0)))
+		_say(b, "I've got it, I've got it...")
+		await _secs(0.25)
+		Engine.time_scale = 0.3
+		await _secs(0.3)
+		aq.condition = 0.0
+		await _secs(0.35)
+		Engine.time_scale = 1.0
+		_say(a, "...he did not have it.")
+		await _secs(1.4)
+	_clear_holds()
+
+	# 6. laundry day: three washing machines, one corner, no brakes
+	await _go_job(18)
+	truck = world.truck
+	p = world.local_player()
+	var k := 0
+	for it in world.items:
+		if it.junk:
+			continue
+		await _place_item(it, truck.global_transform * Transform3D(Basis(), Vector3(-0.6 + (k % 2) * 1.2, 1.4 + (k / 2) * 0.9, -1.0 + (k % 3) * 1.1)))
+		k += 1
+	await _drive_and_tip(p, truck, 4.5, Vector3(-3.0, 3.0, 11.0))
+	_clear_holds()
+
+	# 7. night shift: two arcade cabinets
+	await _go_job(23)
+	var arc = _item_kind("arcade")
+	if arc != null:
+		L = _lawn()
+		var ap2: Vector3 = arc.global_position
+		var ai: float = L[1]
+		_bot(97, "Dana", 2, Vector3(ap2.x - 0.9, L[2], ap2.z - 0.9 * ai), 0.0)
+		_bot(98, "Kevin", 1, Vector3(ap2.x + 0.9, L[2], ap2.z - 0.9 * ai), 0.0)
+		_bot(99, "Sam", 3, Vector3(ap2.x + 2.2, L[2], ap2.z - 2.4 * ai), 0.0)
+		_hold(a, arc, Vector3(-0.35, 0.0, 0.3), ap2 + Vector3(-0.35, 0.5, 0.3))
+		_hold(b, arc, Vector3(0.35, 0.0, 0.3), ap2 + Vector3(0.35, 0.3, 0.3))
+		_say(a, "Why is it so HEAVY")
+		await _run(1.4, func(t):
+			_scam.global_position = ap2 + Vector3(3.0 - t, 0.8, -6.0 * ai)
+			_scam.look_at(ap2 + Vector3(0, 0.3, 0)))
+		_say(c, "Insert coin to continue")
+		await _run(1.4, func(t):
+			b.grab_target = ap2 + Vector3(0.35, 0.3 - t * 0.3, 0.3)
+			_scam.global_position = ap2 + Vector3(2.0 - t, 0.8, -6.0 * ai)
+			_scam.look_at(ap2 + Vector3(0, 0.3, 0)))
+	_clear_holds()
+
+	# 8. Mrs. Higgins moves out: the couch takes the stairs by itself
+	await _go_job(29)
+	var couch2 = _item_kind("couch")
+	if couch2 != null:
+		_bot(97, "Dana", 2, Vector3(3.6, 0.1, -6.8), PI)
+		_bot(98, "Kevin", 1, Vector3(2.6, 0.1, -6.2), PI - 0.4)
+		_scam.global_position = Vector3(4.6, 1.6, -3.4)
+		_scam.look_at(Vector3(3.8, 2.4, -11.0))
+		_scam.fov = 64.0
+		await _place_item(couch2, Transform3D(Basis(Vector3.UP, PI / 2), Vector3(3.8, 3.4, -12.6)))
+		couch2.linear_velocity = Vector3(0, -1.0, 4.5)
+		_say(a, "Incoming!")
+		await _run(1.3, func(t):
+			_scam.look_at(_scam.global_position.lerp(couch2.global_position, 0.9)))
+		_say(b, "Why is it FASTER going down?!")
+		await _run(1.2, func(t):
+			_scam.look_at(_scam.global_position.lerp(couch2.global_position, 0.9)))
+		_scam.fov = 55.0
+	_clear_holds()
+
+	# 9. the end: three movers, one truck, the logo laid over it in the edit
+	await _go_job(1)
+	L = _lawn()
+	truck = world.truck
+	var tp: Vector3 = truck.global_position
+	var into2: float = L[1]
+	var pk: Vector3 = L[0]
+	_bot(97, "Dana", 2, pk + Vector3(-1.5, 0.1, -9.0 * into2), PI if into2 < 0 else 0.0)
+	_bot(98, "Kevin", 1, pk + Vector3(0.0, 0.1, -9.4 * into2), PI if into2 < 0 else 0.0)
+	_bot(99, "Sam", 3, pk + Vector3(1.5, 0.1, -9.0 * into2), PI if into2 < 0 else 0.0)
+	_say(b, "Same time tomorrow?")
+	print("TRAILER_LOGO frame %d" % Engine.get_frames_drawn())
+	await _run(4.0, func(t):
+		_scam.global_position = pk + Vector3(-3.0 + t * 1.5, 1.6 + t * 0.6, -15.5 * into2)
+		_scam.look_at(pk + Vector3(0, 1.2, -9.0 * into2)))
 	print("TRAILER_END frame %d" % Engine.get_frames_drawn())
 	await _frames(2)
 	get_tree().quit()

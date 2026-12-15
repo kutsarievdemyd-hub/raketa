@@ -88,6 +88,7 @@ static func build(root: Node3D) -> Dictionary:
 		"shop_windows": [],
 		"bendables": [],
 		"markers": [],
+		"houses": [],
 	}
 	_ground(c)
 	_roads(c)
@@ -137,7 +138,7 @@ static func build(root: Node3D) -> Dictionary:
 	for i in 4:
 		for j in 4:
 			ppl.add_loop(_block_rect(i, j), 2 + (rng.randi() % 2), rng)
-	return {"markers": c["markers"], "traffic": tr, "people": ppl, "shops": c["shop_windows"], "bendables": c["bendables"]}
+	return {"markers": c["markers"], "houses": c["houses"], "traffic": tr, "people": ppl, "shops": c["shop_windows"], "bendables": c["bendables"]}
 
 
 # ------------------------------------------------------------------ helpers
@@ -1204,6 +1205,7 @@ static func _suburb(c: Dictionary, r: Rect2, has_pickup: bool) -> void:
 			var pickup := has_pickup and side == 0 and k == 1
 			var model: String = "house_old" if pickup else models[rng.randi() % models.size()]
 			var house := _prop(c, model, front, _yaw_model(n), Vector3.ZERO, 220.0)
+			c["houses"].append({"front": front, "into": into, "number": 2 + c["houses"].size() * 2})
 			Art.solid(c["root"], front + Vector3(0, 2.6, into * 3.5), Vector3(8.0, 5.2, 7.0), null, Basis(), false)
 			if pickup:
 				continue
@@ -1569,9 +1571,14 @@ static func _pickup(c: Dictionary) -> void:
 
 
 ## Glowing beams over the pickup and the drop-off, plus floating labels the HUD can't miss.
-static func _markers(c: Dictionary) -> void:
-	var root: Node3D = c["root"]
-	for spec in [[DROPOFF, Color("#3DDC84"), "DROP-OFF\n9 Higgins St"], [PICKUP + Vector3(0, 0, -6.0), Color("#FFC93C"), "PICKUP\n1 Maple Ln"]]:
+static func _markers(_c: Dictionary) -> void:
+	pass  # the world puts up the PICKUP / DROP-OFF beacons for the current job (make_marker)
+
+
+## A tall light beam with a floating label: where to pick up, where to drop off.
+static func make_marker(root: Node3D, pos: Vector3, colr: Color, text: String) -> Array:
+	var out: Array = []
+	for spec in [[pos, colr, text]]:
 		var beam := MeshInstance3D.new()
 		var cm := CylinderMesh.new()
 		cm.top_radius = 0.9
@@ -1596,8 +1603,9 @@ static func _markers(c: Dictionary) -> void:
 		l.pixel_size = 0.0011
 		l.no_depth_test = true
 		l.render_priority = 5
-		c["markers"].append(l)
-		c["markers"].append(beam)
+		out.append(l)
+		out.append(beam)
+	return out
 
 
 # ------------------------------------------------------------------ pigeons
