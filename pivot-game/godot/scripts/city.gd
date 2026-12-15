@@ -487,7 +487,7 @@ static func _on_knock(other: Node, b: RigidBody3D) -> void:
 	if v < 1.5 or not b.is_inside_tree():
 		return
 	var last: float = b.get_meta("last_snd", -10.0)
-	var now := Time.get_ticks_msec() / 1000.0
+	var now := Net.now()
 	if now - last < 0.25:
 		return
 	b.set_meta("last_snd", now)
@@ -882,6 +882,40 @@ static func _roof(c: Dictionary, rect: Rect2, h: float) -> void:
 		Art.mesh_box(root, _v(ctr + Vector2(0, s * (sz * 0.5 - 0.25)), h + 0.25), Vector3(sx, 0.5, 0.5), c["trim"])
 		Art.mesh_box(root, _v(ctr + Vector2(s * (sx * 0.5 - 0.25), 0), h + 0.25), Vector3(0.5, 0.5, sz - 1.0), c["trim"])
 	_flat(c, Rect2(rect.position + Vector2(0.2, 0.2), rect.size - Vector2(0.4, 0.4)), h + 0.02, c["roof"])
+	_roof_bits(c, rect, h)
+
+
+## Small things on flat roofs: a stair hut with a door, vent pipes, skylights.
+## Uses its own rng (seeded by position) so the rest of the city layout doesn't shift.
+static func _roof_bits(c: Dictionary, rect: Rect2, h: float) -> void:
+	if rect.size.x < 6.0 or rect.size.y < 6.0:
+		return
+	var root: Node3D = c["root"]
+	var r := RandomNumberGenerator.new()
+	r.seed = int(rect.position.x * 131.0 + rect.position.y * 17.0 + h * 7.0)
+	var ctr := rect.get_center()
+	var hx := rect.size.x * 0.5 - 1.6
+	var hz := rect.size.y * 0.5 - 1.6
+	if not c.has("roof_hut"):
+		c["roof_hut"] = Art.flat(Color("#B9B4AA"), 0.9)
+		c["roof_door"] = Art.flat(Color("#5B6169"), 0.6, 0.4)
+		c["roof_pipe"] = Art.flat(Color("#8E949C"), 0.5, 0.6)
+		c["roof_glass"] = Art.flat(Color("#8FB8D8"), 0.15, 0.3)
+	if r.randf() < 0.55:
+		var hp := ctr + Vector2(r.randf_range(-hx, hx) * 0.6, r.randf_range(-hz, hz) * 0.6)
+		Art.mesh_box(root, _v(hp, h + 1.2), Vector3(2.2, 2.4, 1.8), c["roof_hut"])
+		Art.mesh_box(root, _v(hp, h + 2.45), Vector3(2.4, 0.1, 2.0), c["trim"])
+		Art.mesh_box(root, _v(hp + Vector2(0, 0.91), h + 1.0), Vector3(0.85, 1.9, 0.04), c["roof_door"])
+	for k in r.randi_range(1, 4):
+		var vp := ctr + Vector2(r.randf_range(-hx, hx), r.randf_range(-hz, hz))
+		var vh := r.randf_range(0.5, 1.2)
+		Art.mesh_box(root, _v(vp, h + vh * 0.5), Vector3(0.18, vh, 0.18), c["roof_pipe"])
+		Art.mesh_box(root, _v(vp, h + vh + 0.05), Vector3(0.32, 0.1, 0.32), c["roof_pipe"])
+	if r.randf() < 0.4:
+		var sp := ctr + Vector2(r.randf_range(-hx, hx) * 0.5, r.randf_range(-hz, hz) * 0.5)
+		for k in r.randi_range(2, 3):
+			Art.mesh_box(root, _v(sp + Vector2(k * 1.4, 0), h + 0.18), Vector3(1.0, 0.3, 1.6), c["trim"])
+			Art.mesh_box(root, _v(sp + Vector2(k * 1.4, 0), h + 0.35), Vector3(0.85, 0.05, 1.45), c["roof_glass"])
 
 
 const ADS := [

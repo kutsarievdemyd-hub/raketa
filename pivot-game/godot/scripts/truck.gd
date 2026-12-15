@@ -150,6 +150,8 @@ func setup(w: Node, host: bool) -> void:
 	add_child(dome)
 	Art.mesh_box(self, Vector3(0, 3.07, 0.2), Vector3(0.35, 0.04, 0.2), Art.glow(Color("#FFF4DC"), 1.2))
 
+	_line_cargo_box()
+
 	# the ramp / tailgate panel (visual), hinged at the cargo floor edge
 	_ramp_pivot = Node3D.new()
 	_ramp_pivot.position = HINGE
@@ -647,3 +649,62 @@ func _bend(node_prefix: String, rot: Vector3) -> void:
 	for n in model.find_children(node_prefix + "*", "Node3D", true, false):
 		n.rotation += rot
 		break
+
+
+## The inside of the cargo box: plywood floor, wooden rub rails, tie-down tracks and
+## a stack of moving blankets in the front corner (it's a movers' truck, after all).
+func _line_cargo_box() -> void:
+	var ply := StandardMaterial3D.new()
+	ply.albedo_color = Color("#D9BD93")
+	ply.normal_enabled = true
+	ply.normal_texture = load("res://assets/textures/wood_normal.png")
+	ply.normal_scale = 0.5
+	ply.roughness = 0.8
+	ply.uv1_triplanar = true  # object space: the grain rides along with the truck
+	ply.uv1_scale = Vector3.ONE / 1.6
+	var inner := W / 2 - 0.06
+	Art.mesh_box(self, Vector3(0, FLOOR_Y + 0.006, -0.02), Vector3(W - 0.14, 0.012, L - 0.16), ply)
+	var slat := StandardMaterial3D.new()
+	slat.albedo_color = Color("#A9825A")
+	slat.normal_enabled = true
+	slat.normal_texture = ply.normal_texture
+	slat.roughness = 0.75
+	slat.uv1_triplanar = true
+	slat.uv1_scale = Vector3.ONE / 1.2
+	var track := Art.flat(Color("#5B6169"), 0.4, 0.7)
+	for side in [-1.0, 1.0]:
+		var x: float = side * inner
+		for k in 4:
+			Art.mesh_box(self, Vector3(x - side * 0.015, FLOOR_Y + 0.3 + k * 0.42, -0.05), Vector3(0.03, 0.15, L - 0.3), slat)
+		# a steel tie-down track with a row of slots
+		Art.mesh_box(self, Vector3(x - side * 0.02, FLOOR_Y + 1.98, -0.05), Vector3(0.025, 0.11, L - 0.3), track)
+		var slots := MultiMesh.new()
+		slots.transform_format = MultiMesh.TRANSFORM_3D
+		var sb := BoxMesh.new()
+		sb.size = Vector3(0.01, 0.05, 0.1)
+		slots.mesh = sb
+		slots.instance_count = 16
+		for i in 16:
+			slots.set_instance_transform(i, Transform3D(Basis(), Vector3(x - side * 0.035, FLOOR_Y + 1.98, -L / 2 + 0.35 + i * 0.25)))
+		var smi := MultiMeshInstance3D.new()
+		smi.multimesh = slots
+		smi.material_override = Art.flat(Color("#1E2126"), 0.8)
+		smi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(smi)
+	# folded blue moving blankets, slightly messy
+	var blanket := Art.surface("fabric", 0.6, Color("#4A6FA5"))
+	blanket = blanket.duplicate()
+	blanket.uv1_world_triplanar = false
+	for b in 4:
+		var bb := Basis(Vector3.UP, randf_range(-0.12, 0.12))
+		Art.mesh_box(self, Vector3(-inner + 0.42 + randf_range(-0.03, 0.03), FLOOR_Y + 0.05 + b * 0.09, -L / 2 + 0.4), Vector3(0.75, 0.085, 0.55), blanket, bb)
+	var roll := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.06
+	cm.bottom_radius = 0.06
+	cm.height = 1.6
+	roll.mesh = cm
+	roll.material_override = Art.flat(Color("#C9B79C"), 0.9)  # a roll of bubble wrap's sad cousin: brown paper
+	roll.position = Vector3(inner - 0.15, FLOOR_Y + 0.8, -L / 2 + 0.2)
+	roll.rotation = Vector3(0.0, 0.0, 0.12)
+	add_child(roll)

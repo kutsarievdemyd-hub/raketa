@@ -24,7 +24,7 @@ func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	theme = UI.theme()
-	_help_until = Time.get_ticks_msec() / 1000.0 + 14.0
+	_help_until = Net.now() + 14.0
 	_build_menu()
 
 
@@ -272,7 +272,7 @@ func _draw() -> void:
 	var sz := get_viewport_rect().size
 	var c := sz * 0.5
 	var me = world.local_player()
-	var now := Time.get_ticks_msec() / 1000.0
+	var now := Net.now()
 	var title := UI.title()
 	var bold := UI.bold()
 	var body := UI.body()

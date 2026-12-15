@@ -27,6 +27,13 @@ var roster: Dictionary = {}
 
 var _args: PackedStringArray
 
+## Game clock in seconds (sums frame deltas, so it also runs right in a fixed-fps recording).
+var clock := 0.0
+
+
+func now() -> float:
+	return clock
+
 
 func _ready() -> void:
 	_args = OS.get_cmdline_user_args()
@@ -202,3 +209,7 @@ func _register(pname: String) -> void:
 func _sync_roster(r: Dictionary) -> void:
 	roster = r
 	roster_changed.emit()
+
+
+func _process(delta: float) -> void:
+	clock += delta

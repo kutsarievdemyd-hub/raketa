@@ -1,6 +1,7 @@
 ## Automated checks and screenshot tours. Not used in normal play.
 ##   --autotest            solo gameplay checks (headless)
 ##   --shots               screenshot tour (needs a display / xvfb), files go to $PIVOT_SHOTS_DIR
+##   --trailer             scripted trailer; record it with --write-movie (see tools/make_trailer.sh)
 ##   --host --net-test     network check, host side
 ##   --join IP --net-test  network check, client side
 extends Node
@@ -13,7 +14,9 @@ var _failed := false
 
 func _ready() -> void:
 	await _frames(20)
-	if Net.has_arg("--shots"):
+	if Net.has_arg("--trailer"):
+		await _trailer()
+	elif Net.has_arg("--shots"):
 		await _shots()
 	elif Net.has_arg("--net-test"):
 		if multiplayer.is_server():
@@ -414,6 +417,22 @@ func _solo() -> void:
 	await _secs(0.8)
 	_check("a heavy slam scuffs the floor", Fx._scuffs.size() > sc0, "scuffs %d -> %d" % [sc0, Fx._scuffs.size()])
 
+	# a broken extinguisher takes off
+	var ext = null
+	for it in world.items:
+		if it.kind == "extinguisher":
+			ext = it
+	if ext != null:
+		var e0: Vector3 = ext.global_position
+		ext.condition = 0.0
+		var far := 0.0
+		for k in 20:
+			await _secs(0.1)
+			far = maxf(far, ext.global_position.distance_to(e0))
+		_check("a broken extinguisher rockets around", ext._broken_shown and far > 1.5, "got %.1f m away" % far)
+	else:
+		_check("a broken extinguisher rockets around", false, "no extinguisher")
+
 	# the truck snaps a hydrant: water everywhere
 	var hyd: RigidBody3D = null
 	for n in world.level_root.find_children("Knock_hydrant*", "RigidBody3D", true, false):
@@ -588,6 +607,9 @@ func _shot(file: String) -> void:
 		dir = "user://"
 	get_viewport().get_texture().get_image().save_png(dir.path_join(file))
 	print("saved " + file)
+	# PIVOT_SHOTS_UNTIL=01b_strapped.png stops the tour early (quick look at one shot)
+	if OS.get_environment("PIVOT_SHOTS_UNTIL") == file:
+		get_tree().quit(0)
 
 
 func _shots() -> void:
@@ -627,13 +649,23 @@ func _shots() -> void:
 	await _secs(0.6)
 	await _shot("01_lift.png")
 	p.test_grab = false
+	p.grab_item = -1
 	bot.grab_item = -1
 	p.test_look_at = null
 
 	# 1b: the truck bed, everything strapped down
-	couch.global_transform = truck.global_transform * Transform3D(Basis(), Vector3(0, 1.3, -1.2))
+	# (Jolt keeps a body that was just being held where it was: park it frozen first)
+	couch.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+	couch.freeze = true
+	await get_tree().physics_frame
+	couch.global_transform = truck.global_transform * Transform3D(Basis(Vector3.UP, PI / 2), Vector3(0.35, 1.3, -0.95))
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	couch.freeze = false
+	couch.linear_velocity = Vector3.ZERO
+	couch.angular_velocity = Vector3.ZERO
 	var bx = world.items[3]
-	bx.global_transform = truck.global_transform * Transform3D(Basis(), Vector3(-0.5, 1.3, 0.9))
+	bx.global_transform = truck.global_transform * Transform3D(Basis(), Vector3(-0.6, 1.3, 0.6))
 	var lampi = world.items[2]
 	lampi.global_transform = truck.global_transform * Transform3D(Basis(), Vector3(0.7, 1.5, 0.9))
 	await _secs(1.5)
@@ -644,6 +676,7 @@ func _shots() -> void:
 	bot.net_pos = truck.global_transform * Vector3(2.2, 0.1, 3.6)
 	bot.net_yaw = truck.global_rotation.y
 	await _secs(1.0)
+	print("STRAPSHOT ", truck.global_transform.affine_inverse() * couch.global_position, " strapped ", couch.strapped, " pgrab ", p.grab_item, " cond ", couch.condition)
 	await _shot("01b_strapped.png")
 	world._unstrap(couch, false)
 	world._unstrap(bx, false)
@@ -752,9 +785,7 @@ func _shots() -> void:
 	await _shot("10_karen.png")
 
 	# 6: the apartment, couch on the rug
-	couch.global_position = Vector3(-8.5, 3.8, -4.9)
-	couch.global_basis = Basis(Vector3.UP, 0.4)
-	couch.linear_velocity = Vector3.ZERO
+	await _place_item(couch, Transform3D(Basis(Vector3.UP, 0.4), Vector3(-8.5, 3.8, -4.9)))
 	_put(p, Vector3(-5.8, 3.3, -1.6), Vector3(-10.0, 3.8, -7.0))
 	bot.net_pos = Vector3(-7.0, 3.3, -8.2)
 	world.client_says("Oh! It's lovely, dears!")
@@ -762,4 +793,293 @@ func _shots() -> void:
 	await _shot("11_apartment.png")
 	await _secs(2.5)
 	await _shot("12_results.png")
+	get_tree().quit()
+
+
+# ---------------------------------------------------------------- trailer
+
+var _cards: CanvasLayer
+var _card_bg: ColorRect
+var _card_title: Label
+var _card_sub: Label
+var _bars: CanvasLayer
+
+
+func _trailer_ui() -> void:
+	var big := load("res://assets/fonts/LilitaOne-Regular.ttf")
+	var round_font := load("res://assets/fonts/Fredoka-Variable.ttf")
+	_bars = CanvasLayer.new()
+	_bars.layer = 90
+	add_child(_bars)
+	for top in [true, false]:
+		var r := ColorRect.new()
+		r.color = Color.BLACK
+		r.anchor_right = 1.0
+		if top:
+			r.anchor_bottom = 0.085
+		else:
+			r.anchor_top = 0.915
+			r.anchor_bottom = 1.0
+		_bars.add_child(r)
+	_bars.visible = false
+	_cards = CanvasLayer.new()
+	_cards.layer = 100
+	add_child(_cards)
+	_card_bg = ColorRect.new()
+	_card_bg.color = Color("#17142E")
+	_card_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_cards.add_child(_card_bg)
+	_card_title = Label.new()
+	_card_title.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_card_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_card_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_card_title.add_theme_font_override("font", big)
+	_card_title.add_theme_font_size_override("font_size", 120)
+	_card_title.add_theme_constant_override("outline_size", 28)
+	_card_title.add_theme_color_override("font_outline_color", Color("#0B0A18"))
+	_card_title.add_theme_constant_override("shadow_offset_y", 10)
+	_card_title.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.5))
+	_cards.add_child(_card_title)
+	_card_sub = Label.new()
+	_card_sub.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_card_sub.offset_top = 190.0
+	_card_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_card_sub.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_card_sub.add_theme_font_override("font", round_font)
+	_card_sub.add_theme_font_size_override("font_size", 44)
+	_card_sub.add_theme_color_override("font_color", Color("#FFF4DC"))
+	_cards.add_child(_card_sub)
+	_card_title.text = ""
+	_card_sub.text = ""
+
+
+## A full-screen title card that pops in.
+func _card(title: String, sub: String, col: Color, secs: float, sound: String = "bonk") -> void:
+	_cards.visible = true
+	_card_title.text = title
+	_card_title.add_theme_color_override("font_color", col)
+	_card_sub.text = sub
+	_card_title.pivot_offset = get_viewport().get_visible_rect().size / 2.0
+	_card_title.scale = Vector2(1.5, 1.5)
+	_card_title.rotation = randf_range(-0.05, 0.05)
+	var tw := create_tween()
+	tw.tween_property(_card_title, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(_card_title, "rotation", 0.0, 0.25)
+	if sound != "":
+		world.sfx.play(sound, -2.0, 0.7)
+	await _secs(secs)
+	_cards.visible = false
+
+
+## A free camera gliding from one place to another.
+func _dolly(cam: Camera3D, p0: Vector3, p1: Vector3, l0: Vector3, l1: Vector3, secs: float) -> void:
+	var n := int(secs * 60.0)
+	for i in n:
+		var t := smoothstep(0.0, 1.0, float(i) / n)
+		cam.global_position = p0.lerp(p1, t)
+		cam.look_at(l0.lerp(l1, t))
+		await get_tree().physics_frame
+
+
+## Move an item that might have just been held (Jolt keeps a held body where it was otherwise).
+func _place_item(it, xf: Transform3D) -> void:
+	if it.strapped:
+		world._unstrap(it, false)
+	it.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+	it.freeze = true
+	await get_tree().physics_frame
+	it.global_transform = xf
+	await get_tree().physics_frame
+	it.freeze = false
+	it.linear_velocity = Vector3.ZERO
+	it.angular_velocity = Vector3.ZERO
+
+
+func _cinema(on: bool, cam: Camera3D, p) -> void:
+	world.hud.visible = not on
+	_bars.visible = on
+	if on:
+		cam.make_current()
+	else:
+		p.camera.make_current()
+
+
+func _trailer() -> void:
+	_trailer_ui()
+	_cards.visible = true
+	var p = world.local_player()
+	var couch = world.items[0]
+	var vase = world.items[1]
+	world.hud._help_until = 0.0
+	world._spawn_player(99, "Kevin", 1, Vector3(2.0, 0.82, 10.4), 0.0)
+	Net.roster[99] = {"name": "Kevin", "color": 1}
+	var bot = world.players[99]
+	var pk: Vector3 = world.anchors["pickup"]
+	var truck = world.truck
+	var cam := Camera3D.new()
+	cam.fov = 55.0
+	world.add_child(cam)
+	await _secs(1.0)
+	print("TRAILER_START frame %d" % Engine.get_frames_drawn())
+
+	# 1. who
+	await _card("FRAGILE MOVERS INC.", "presents", Color("#FF8A2A"), 2.4, "")
+
+	# 2. the city
+	_cinema(true, cam, p)
+	await _dolly(cam, Vector3(-125.0, 58.0, 150.0), Vector3(-95.0, 34.0, 118.0), Vector3(-40.0, 0.0, 20.0), Vector3(-45.0, 0.0, 40.0), 4.0)
+
+	# 3. the job
+	_cinema(false, cam, p)
+	_put(p, couch.global_position + Vector3(0.3, -0.37, 1.6), couch.global_position + Vector3(0, 0.1, 0))
+	bot.net_pos = couch.global_position + Vector3(0.0, -0.37, -1.5)
+	bot.net_yaw = PI
+	await _secs(0.3)
+	p.test_grab = true
+	await _secs(0.2)
+	bot.grab_item = couch.item_id
+	bot.grab_local = Vector3(0.0, 0.3, -0.4)
+	bot.grab_target = couch.global_position + Vector3(0, 0.9, -0.8)
+	p.test_look_at = couch.global_position + Vector3(0, 0.9, -1.5)
+	world.request_shout()
+	await _secs(1.0)
+	world._broadcast_say("player", 99, "Lift with your legs!", "babble")
+	world.client_says("CAREFUL! That couch belonged to my late husband!")
+	await _secs(2.2)
+	p.test_grab = false
+	p.grab_item = -1
+	bot.grab_item = -1
+	p.test_look_at = null
+
+	# 4. the pitch
+	await _card("ONE COUCH.", "", Color("#3DDC84"), 1.0)
+	await _card("ONE PRICELESS VASE.", "", Color("#4D96FF"), 1.0)
+	await _card("ZERO TRAINING.", "", Color("#FF6B9A"), 1.3)
+	await _card("DRIVE CAREFULLY.", "", Color("#FFD23F"), 1.3)
+
+	# 5. the drive (it goes badly)
+	truck.place(Vector3(-150.0, 0.3, 140.0), -PI / 2)
+	await _secs(0.3)
+	await _place_item(couch, truck.global_transform * Transform3D(Basis(Vector3.UP, PI / 2), Vector3(0.35, 1.3, -0.95)))
+	await _place_item(vase, truck.global_transform * Transform3D(Basis(), Vector3(-0.6, 1.2, 0.9)))
+	_put(p, truck.door_position(0) + Vector3(0, 0.1, 0), null)
+	await _secs(0.2)
+	p.test_interact = true
+	await _secs(0.6)
+	_cinema(true, cam, p)
+	var follow := func(off: Vector3, k: float) -> void:
+		var yb := Basis(Vector3.UP, truck.global_rotation.y)
+		var want: Vector3 = truck.global_position + yb * off
+		cam.global_position = cam.global_position.lerp(want, k)
+		cam.look_at(truck.global_position + Vector3(0, 1.4, 0))
+	cam.global_position = truck.global_position + Basis(Vector3.UP, truck.global_rotation.y) * Vector3(3.0, 3.0, 11.0)
+	p.test_drive = Vector3(1, 0, 0)
+	var n := 0
+	while n < 330 and truck.speed < 16.5:
+		follow.call(Vector3(3.0, 3.0, 11.0), 0.15)
+		await get_tree().physics_frame
+		n += 1
+	world.client_says("Are you driving with my vase in there?!")
+	p.test_drive = Vector3(1, -1, 0)
+	for i in 150:
+		follow.call(Vector3(6.0, 3.5, 9.0), 0.05)
+		await get_tree().physics_frame
+	p.test_drive = Vector3.ZERO
+	for i in 120:
+		follow.call(Vector3(7.0, 4.0, 4.0), 0.03)
+		await get_tree().physics_frame
+	print("TR drive: speed reached %.1f, roll %.2f, flipped %s" % [truck.speed, truck.global_basis.x.y, str(truck.flipped)])
+	p.test_interact = true
+	await get_tree().physics_frame
+
+	# 6. the city sends a bill
+	await _card("BREAK EVERYTHING.", "(the city will send you a bill)", Color("#FF7A1A"), 1.6)
+	var shops: Array = world.anchors["shops"]
+	var sh: Dictionary = shops[3 % shops.size()]
+	var sp: Vector3 = sh["pos"]
+	var sn: Vector3 = sh["n"]
+	var st: Vector3 = sh["t"]
+	var base := Vector3(sp.x, 0.0, sp.z)
+	cam.global_position = base + sn * 13.0 - st * 5.0 + Vector3(0, 2.2, 0)
+	cam.look_at(base + sn * 2.0 + Vector3(0, 2.0, 0))
+	var c0 := cam.global_position
+	var c1 := base + sn * 10.0 - st * 2.0 + Vector3(0, 1.8, 0)
+	var done_smash := false
+	var done_geyser := false
+	for i in 210:
+		var t := float(i) / 210.0
+		cam.global_position = c0.lerp(c1, smoothstep(0.0, 1.0, t))
+		cam.look_at(base + sn * 2.0 + Vector3(0, 2.0, 0))
+		if i == 40 and not done_smash:
+			done_smash = true
+			City.smash_shop(world, shops, sp + sn * 1.0)
+		if i == 95 and not done_geyser:
+			done_geyser = true
+			preload("res://scripts/fx.gd").geyser(world.level_root, base + sn * 4.2 + st * 3.0, 30.0)
+			world.sfx.play_at("crash", base + sn * 4.2 + st * 3.0, 0.0, 0.9)
+		await get_tree().physics_frame
+
+	# 7. the fire extinguisher learns to fly
+	var ext = null
+	for it in world.items:
+		if it.kind == "extinguisher":
+			ext = it
+	if ext != null:
+		var ep: Vector3 = ext.global_position
+		cam.global_position = ep + Vector3(3.2, 1.5, 2.6)
+		cam.look_at(ep + Vector3(0, 0.6, 0))
+		for i in 200:
+			if i == 30:
+				ext.condition = 0.0
+			cam.look_at(ext.global_position + Vector3(0, 0.4, 0))
+			await get_tree().physics_frame
+		print("TR ext moved %.1f" % ext.global_position.distance_to(ep))
+
+	# 8. the building
+	_cinema(false, cam, p)
+	await _card("THE ELEVATOR IS BROKEN.", "Mrs. Higgins lives on the \"9th\" floor", Color("#8E6BFF"), 1.6)
+	await _place_item(couch, Transform3D(Basis(Vector3.UP, PI), Vector3(3.8, 1.6, -9.6)))
+	_put(p, Vector3(3.8, 0.1, -6.4), Vector3(3.8, 1.8, -13.0))
+	bot.net_pos = Vector3(3.8, 1.3, -11.4)
+	bot.net_yaw = PI
+	bot.grab_item = couch.item_id
+	bot.grab_local = Vector3(0.0, 0.3, 0.0)
+	bot.grab_target = Vector3(3.8, 2.4, -10.4)
+	world._broadcast_say("player", 99, "PIVOT! PIVOT!!", "babble")
+	await _secs(1.8)
+	bot.grab_item = -1
+	_put(p, Vector3(1.2, 3.3, -7.6), world.karen.global_position + Vector3(0, 1.4, 0))
+	bot.net_pos = Vector3(-0.6, 3.3, -5.6)
+	await _secs(0.3)
+	world.npc_say(world.karen, "Do you have a PERMIT for that couch?")
+	await _secs(2.0)
+
+	# 9. teamwork
+	_put(p, Vector3(-4.5, 0.1, 9.5), Vector3(-4.5, 1.2, 3.0))
+	p.stun_left = 0.0
+	await _secs(0.5)
+	var fwd: Vector3 = -p.global_basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized()
+	await _place_item(couch, Transform3D(Basis(), p.global_position + fwd * 5.0 + Vector3(0, 1.2, 0)))
+	couch.linear_velocity = -fwd * 11.0
+	world._broadcast_say("player", 99, "CATCH!", "babble")
+	await _secs(2.3)
+	print("TR bonks %d, stunned %s" % [world._stats_for(p.peer_id)["bonks"], str(p.stunned)])
+
+	# 10. made it (sort of)
+	await _card("DELIVER IT. SOMEHOW.", "", Color("#3DDC84"), 1.3)
+	await _place_item(couch, Transform3D(Basis(Vector3.UP, 0.4), Vector3(-8.5, 3.8, -4.9)))
+	_put(p, Vector3(-5.8, 3.3, -1.6), Vector3(-10.0, 3.8, -7.0))
+	bot.net_pos = Vector3(-7.0, 3.3, -8.2)
+	world.client_says("Oh! It's lovely, dears!")
+	await _secs(2.8)
+	await _secs(2.6)
+
+	# 11. the logo
+	_card_bg.color = Color("#17142E")
+	await _card("PIVOT!", "A Fragile Movers Game\nOnline co-op for 1-4 movers  ·  lift with your legs", Color("#FF8A2A"), 4.5, "win")
+	_cards.visible = true
+	print("TRAILER_END frame %d" % Engine.get_frames_drawn())
+	await _frames(2)
 	get_tree().quit()

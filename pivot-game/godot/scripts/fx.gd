@@ -460,3 +460,131 @@ static func _scuff_image() -> Image:
 			img.set_pixel(xi, yi, Color(0.05, 0.04, 0.04, 0.8 * fade + 0.2))
 			img.set_pixel(xi + 1, yi, Color(0.05, 0.04, 0.04, 0.4 * fade))
 	return img
+
+
+## Long thin wooden splinters (broken furniture legs and frames).
+static func splinters(parent: Node, pos: Vector3, col: Color, count: int, length: float = 0.35, speed: float = 3.0) -> void:
+	if parent == null or not parent.is_inside_tree():
+		return
+	for i in count:
+		var b := RigidBody3D.new()
+		b.collision_layer = 0
+		b.collision_mask = 1
+		b.mass = 0.08
+		b.angular_damp = 0.4
+		var s := Vector3(randf_range(0.025, 0.05), randf_range(0.02, 0.035), length * randf_range(0.5, 1.2))
+		var cs := CollisionShape3D.new()
+		var sh := BoxShape3D.new()
+		sh.size = s
+		cs.shape = sh
+		b.add_child(cs)
+		var mi := MeshInstance3D.new()
+		var pm := PrismMesh.new()  # one end pointy, like a real splinter
+		pm.size = Vector3(s.x, s.z, s.y)
+		pm.left_to_right = randf()
+		mi.mesh = pm
+		mi.rotation.x = PI / 2
+		mi.material_override = Art.flat(col.lightened(randf_range(-0.1, 0.15)), 0.7)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		b.add_child(mi)
+		var phm := PhysicsMaterial.new()
+		phm.bounce = 0.25
+		phm.friction = 0.8
+		b.physics_material_override = phm
+		parent.add_child(b)
+		b.global_position = pos + Vector3(randf_range(-0.15, 0.15), randf_range(0.0, 0.2), randf_range(-0.15, 0.15))
+		b.rotation = Vector3(randf() * TAU, randf() * TAU, randf() * TAU)
+		var dir := Vector3(randf_range(-1, 1), randf_range(0.5, 1.5), randf_range(-1, 1)).normalized()
+		b.linear_velocity = dir * speed * randf_range(0.5, 1.2)
+		b.angular_velocity = Vector3(randf_range(-20, 20), randf_range(-20, 20), randf_range(-20, 20))
+		_track(b, randf_range(10.0, 15.0))
+
+
+## Balls that roll away (yarn, oranges, tennis balls...).
+static func balls(parent: Node, pos: Vector3, colors: Array, count: int, radius: float = 0.07, speed: float = 2.5) -> void:
+	if parent == null or not parent.is_inside_tree():
+		return
+	for i in count:
+		var b := RigidBody3D.new()
+		b.collision_layer = 0
+		b.collision_mask = 1
+		b.mass = 0.1
+		b.angular_damp = 0.05
+		b.linear_damp = 0.05
+		var r := radius * randf_range(0.8, 1.2)
+		var cs := CollisionShape3D.new()
+		var sh := SphereShape3D.new()
+		sh.radius = r
+		cs.shape = sh
+		b.add_child(cs)
+		var mi := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = r
+		sm.height = r * 2.0
+		sm.radial_segments = 12
+		sm.rings = 6
+		mi.mesh = sm
+		mi.material_override = Art.flat(colors[i % colors.size()], 0.9)
+		b.add_child(mi)
+		var phm := PhysicsMaterial.new()
+		phm.bounce = 0.3
+		phm.friction = 0.6
+		phm.rough = true
+		b.physics_material_override = phm
+		parent.add_child(b)
+		b.global_position = pos + Vector3(randf_range(-0.12, 0.12), randf_range(0.05, 0.2), randf_range(-0.12, 0.12))
+		var dir := Vector3(randf_range(-1, 1), randf_range(0.2, 0.7), randf_range(-1, 1)).normalized()
+		b.linear_velocity = dir * speed * randf_range(0.6, 1.3)
+		_track(b, randf_range(14.0, 20.0))
+
+
+## White foam spraying out of a nozzle (attached to `parent`, so it follows it around).
+static func foam(parent: Node3D, local_pos: Vector3, local_dir: Vector3, seconds: float) -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	p.amount = 90
+	p.lifetime = 1.1
+	p.local_coords = false
+	p.position = local_pos
+	p.direction = local_dir
+	p.spread = 14.0
+	p.initial_velocity_min = 5.0
+	p.initial_velocity_max = 8.0
+	p.gravity = Vector3(0, -3.0, 0)
+	p.damping_min = 3.0
+	p.damping_max = 5.0
+	p.scale_amount_min = 0.6
+	p.scale_amount_max = 1.6
+	var curve := Curve.new()
+	curve.add_point(Vector2(0, 0.3))
+	curve.add_point(Vector2(0.4, 1.0))
+	curve.add_point(Vector2(1, 1.4))
+	p.scale_amount_curve = curve
+	var sm := SphereMesh.new()
+	sm.radius = 0.09
+	sm.height = 0.18
+	sm.radial_segments = 8
+	sm.rings = 4
+	p.mesh = sm
+	var m := StandardMaterial3D.new()
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.vertex_color_use_as_albedo = true
+	m.roughness = 1.0
+	p.material_override = m
+	var g := Gradient.new()
+	g.set_color(0, Color(1, 1, 1, 0.95))
+	g.set_color(1, Color(0.95, 0.97, 1.0, 0.0))
+	p.color_ramp = g
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(p)
+	p.emitting = true
+	var t := p.get_tree().create_timer(seconds)
+	var wp: WeakRef = weakref(p)
+	t.timeout.connect(func() -> void:
+		var n = wp.get_ref()
+		if n != null:
+			n.emitting = false
+			n.get_tree().create_timer(1.5).timeout.connect(func() -> void:
+				var n2 = wp.get_ref()
+				if n2 != null:
+					n2.queue_free()))
+	return p

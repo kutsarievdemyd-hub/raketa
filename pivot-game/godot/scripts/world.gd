@@ -99,7 +99,7 @@ func on_city_damage(kind: String) -> void:
 func _ready() -> void:
 	name = "World"
 	add_to_group("world")
-	test_mode = Net.has_arg("--autotest") or Net.has_arg("--shots") or Net.has_arg("--net-test")
+	test_mode = Net.has_arg("--autotest") or Net.has_arg("--shots") or Net.has_arg("--trailer") or Net.has_arg("--net-test")
 	sfx = SfxScript.new()
 	add_child(sfx)
 	_environment()
@@ -1000,7 +1000,7 @@ func _process(delta: float) -> void:
 	if not multiplayer.is_server() and state == State.PLAYING:
 		time += delta  # smoothed between snapshots
 	# bubbles follow their speakers and fade
-	var now := Time.get_ticks_msec() / 1000.0
+	var now := Net.now()
 	for key in _bubbles.keys():
 		var e: Dictionary = _bubbles[key]
 		var label: Label3D = e["label"]
@@ -1108,7 +1108,7 @@ func on_karen_left() -> void:
 
 func show_center(text: String, seconds: float = 2.0) -> void:
 	center_msg = text
-	center_msg_until = Time.get_ticks_msec() / 1000.0 + seconds
+	center_msg_until = Net.now() + seconds
 
 
 ## A line only the local player sees above their own head isn't useful in first person,
@@ -1146,7 +1146,7 @@ func _bubble(node: Node3D, text: String, color: Color, seconds: float) -> void:
 	label.modulate = color
 	label.visible = true
 	label.global_position = node.global_position + Vector3(0, h, 0)
-	_bubbles[node] = {"label": label, "node": node, "until": Time.get_ticks_msec() / 1000.0 + seconds, "h": h}
+	_bubbles[node] = {"label": label, "node": node, "until": Net.now() + seconds, "h": h}
 
 
 func _hide_bubble(node: Node3D) -> void:

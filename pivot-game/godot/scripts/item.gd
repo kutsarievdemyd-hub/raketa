@@ -39,6 +39,9 @@ var _strap_vis: Node3D
 
 const HIT_SPEED := 2.6
 
+# a broken extinguisher flies around under its own power for a while
+var _rocket_t := 0.0
+
 
 func setup(w: Node, id: int, nm: String, model_name: String, kg: float, worth: float, fragile: float, extents: Vector3) -> void:
 	world = w
@@ -140,6 +143,13 @@ func _physics_process(_delta: float) -> void:
 	if strapped:
 		_prev_vel = linear_velocity
 		return
+	if _rocket_t > 0.0:
+		_rocket_t -= _delta
+		sleeping = false
+		# thrust opposite the nozzle, plus a wobble so it spins around wildly
+		var thrust := global_basis.y * 58.0 - global_basis.x * 34.0
+		apply_force(thrust, -global_basis.y * 0.15)
+		apply_torque(Vector3(1.5 * sin(_rocket_t * 5.0), 5.0 * sin(_rocket_t * 9.0), 1.5 * cos(_rocket_t * 4.0)))
 	var v := linear_velocity
 	# safety: depenetration glitches (item squeezed by a player) must not launch it into orbit
 	if v.length() > 18.0:
@@ -311,6 +321,7 @@ func _shatter() -> void:
 			model.position.y -= half_extents.y * 0.35
 		"couch":
 			Fx.fluff(parent, c + Vector3(0, 0.3, 0), 34)
+			Fx.splinters(parent, c + Vector3(0, 0.1, 0), Color("#8B5A2B"), 6, 0.45, 2.8)  # the frame gave up
 			Fx.shards(parent, c + Vector3(0, 0.2, 0), _colors, 7, 0.16, 2.5)
 			Fx.dust(parent, c, 2.0)
 			model.scale = Vector3(1.0, 0.86, 1.0)
@@ -324,6 +335,36 @@ func _shatter() -> void:
 			Fx.shards(parent, c + Vector3(0, 0.2, 0), [Color("#FFD23F"), Color("#FF6B9A"), Color("#4D96FF"), Color("#FFFFFF")], 8, 0.15, 2.4)
 			Fx.fluff(parent, c, 12, Color("#F3E3C3"))
 			model.scale = Vector3(1.1, 0.6, 1.1)
+		"extinguisher":
+			# the valve snaps: foam everywhere, and it takes off like a rocket
+			Fx.shards(parent, c + Vector3(0, 0.6, 0), [Color("#222222"), Color("#C0C0C0")], 4, 0.05, 3.0)
+			Fx.foam(self, Vector3(0, 0.62, 0), Vector3(1, 0.3, 0).normalized(), 3.2)
+			_rocket_t = 3.0
+			if multiplayer.is_server():
+				apply_central_impulse(Vector3(randf_range(-6, 6), 14.0, randf_range(-6, 6)))
+			if sfx != null:
+				sfx.play_at("hiss", c, -2.0, 1.0)
+		"trash_can":
+			# lid off, trash out
+			Fx.shards(parent, c + Vector3(0, 0.6, 0), [Color("#E8E0CC"), Color("#9AAE6B"), Color("#D9534F"), Color("#F0E6D0"), Color("#6F4E37")], 12, 0.12, 2.6, true)
+			Fx.balls(parent, c + Vector3(0, 0.6, 0), [Color("#E8E8E8"), Color("#3A3A3A")], 3, 0.1, 2.0)  # bin bags
+			Fx.dust(parent, c, 1.0, Color(0.6, 0.6, 0.5))
+			model.rotation.x += 0.12
+			model.scale = Vector3(1.08, 0.9, 1.0)
+		"knitting_basket":
+			Fx.balls(parent, c + Vector3(0, 0.15, 0), [Color("#E63946"), Color("#4D96FF"), Color("#F6C85F"), Color("#8E6BFF"), Color("#3DDC84")], 6, 0.075, 3.0)
+			Fx.splinters(parent, c, Color("#B08850"), 4, 0.25, 2.0)
+			model.scale = Vector3(1.1, 0.7, 1.1)
+		"side_table_phone":
+			Fx.splinters(parent, c + Vector3(0, 0.3, 0), _colors[0] if not _colors.is_empty() else Color("#8B5A2B"), 9, 0.4, 3.2)
+			Fx.shards(parent, c + Vector3(0, 0.7, 0), [Color("#1F1F1F"), Color("#C9A227")], 5, 0.07, 3.0)
+			Fx.dust(parent, c, 1.2)
+			model.rotation += Vector3(0.25, 0, -0.18)
+			model.scale = Vector3(1.0, 0.8, 1.0)
+		"umbrella_stand":
+			Fx.splinters(parent, c + Vector3(0, 0.5, 0), _colors[0] if not _colors.is_empty() else Color("#555555"), 5, 0.5, 2.5)
+			Fx.dust(parent, c, 1.0)
+			model.rotation += Vector3(0.2, 0, -0.1)
 		_:
 			Fx.shards(parent, c, _colors, 12, clampf(minf(half_extents.x, half_extents.z) * 0.4, 0.04, 0.12), 3.0)
 			Fx.dust(parent, c, 1.2)

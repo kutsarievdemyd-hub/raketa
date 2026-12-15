@@ -386,7 +386,7 @@ func _kick_props() -> void:
 		_kick_query.shape = sph
 		_kick_query.collision_mask = 16
 	_kick_query.transform = Transform3D(Basis(), global_position + Vector3(0, 0.5, 0) + hv.normalized() * 0.2)
-	var now := Time.get_ticks_msec() / 1000.0
+	var now := Net.now()
 	for hit in get_world_3d().direct_space_state.intersect_shape(_kick_query, 4):
 		var b = hit["collider"]
 		if not (b is RigidBody3D) or now - float(_kicked.get(b.get_instance_id(), -10.0)) < 0.4:
