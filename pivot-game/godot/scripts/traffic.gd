@@ -135,8 +135,12 @@ func _physics_process(delta: float) -> void:
 
 const CRASH_LINES := ["MY CAR!!", "I JUST GOT IT DETAILED!", "ARE YOU KIDDING ME?!", "INSURANCE! INSURANCE!", "THAT'S A LEASE!"]
 
+var wrecks: Array = []
+
 ## The truck just crashed near here: the nearest car's alarm goes off and its driver yells.
-func on_truck_crash(pos: Vector3) -> void:
+## If the truck actually hit it, the car stops being traffic and becomes a real physics
+## object: it gets shoved, spins, maybe rolls, and stays there steaming.
+func on_truck_crash(pos: Vector3, push: Vector3 = Vector3.ZERO) -> void:
 	var best: Dictionary = {}
 	var best_d := 7.0
 	for car in cars:
@@ -145,6 +149,9 @@ func on_truck_crash(pos: Vector3) -> void:
 			best_d = d
 			best = car
 	if best.is_empty():
+		return
+	if best_d < 4.6 and push.length() > 3.0:
+		_wreck(best, push)
 		return
 	best["alarm"] = 6.0
 	best["lag"] += 2.0
@@ -178,3 +185,63 @@ func _blocked(car: Dictionary, pos: Vector3, fwd: Vector3) -> bool:
 		if other != car and check.call((other["body"] as Node3D).global_position, 0.9):
 			return true
 	return false
+
+
+func _wreck(car: Dictionary, push: Vector3) -> void:
+	cars.erase(car)
+	var old: AnimatableBody3D = car["body"]
+	var xf := old.global_transform
+	var rb := RigidBody3D.new()
+	rb.name = "Wreck"
+	rb.collision_layer = 1
+	rb.collision_mask = 1 | 2
+	rb.mass = 700.0
+	rb.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
+	rb.center_of_mass = Vector3(0, 0.6, 0)
+	var pm := PhysicsMaterial.new()
+	pm.friction = 0.7
+	pm.bounce = 0.15
+	rb.physics_material_override = pm
+	Art.shape_box(rb, Vector3(0, 0.6, 0), Vector3(1.7, 0.9, 3.6))
+	Art.shape_box(rb, Vector3(0, 1.25, 0.2), Vector3(1.4, 0.6, 1.8))
+	var m: Node3D = car["model"]
+	m.rotation = Vector3.ZERO
+	old.remove_child(m)
+	rb.add_child(m)
+	add_child(rb)
+	rb.global_transform = xf
+	old.queue_free()
+	var truck = world.truck if world != null else null
+	if truck != null:
+		rb.add_collision_exception_with(truck)
+		var wr: WeakRef = weakref(rb)
+		var wt: WeakRef = weakref(truck)
+		get_tree().create_timer(0.5).timeout.connect(func() -> void:
+			var a = wr.get_ref()
+			var b = wt.get_ref()
+			if a != null and b != null:
+				a.remove_collision_exception_with(b))
+	var side := randf_range(-1.0, 1.0)
+	rb.linear_velocity = push * 0.9 + Vector3(0, 2.0 + push.length() * 0.12, 0)
+	rb.angular_velocity = Vector3(randf_range(-1.5, 1.5), side * 3.0, randf_range(-2.5, 2.5)) * clampf(push.length() / 8.0, 0.5, 1.6)
+	# a crumpled bonnet: squash the front of the model a little, and steam out of the radiator
+	m.scale = Vector3(1.04, 0.94, 0.9)
+	preload("res://scripts/fx.gd").shards(self, xf * Vector3(0, 0.8, -1.9), [Color("#D0E6F5"), Color("#FFFFFF"), Color(car_color(m))], 14, 0.08, 4.0)
+	var steam := preload("res://scripts/fx.gd")
+	steam.steam(rb, xf * Vector3(0, 1.0, -1.5))
+	if world != null and world.sfx != null:
+		world.sfx.play_at("crash", xf.origin, 2.0, 0.75)
+		world.sfx.play_at("shatter", xf.origin, -2.0, 1.2)
+	if world != null and world.has_method("_bubble"):
+		world._bubble(rb, CRASH_LINES.pick_random(), Color("#FF5A5A"), 3.0)
+	if world != null and world.has_method("on_city_damage"):
+		world.on_city_damage("cars")
+	wrecks.append(rb)
+
+
+func car_color(m: Node3D) -> Color:
+	for mi in m.find_children("*", "MeshInstance3D", true, false):
+		var mat = mi.get_surface_override_material(0)
+		if mat is StandardMaterial3D:
+			return mat.albedo_color
+	return Color("#FF8FB1")

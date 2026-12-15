@@ -7,6 +7,7 @@
 - Онлайн-кооп до 4 гравців (host / join), або гра соло
 - Мова гри: англійська
 - Дизайн-документ: [`GAME_DESIGN.md`](GAME_DESIGN.md)
+- **Трейлер**: [`trailer/trailer.mp4`](trailer/trailer.mp4) (~50 с, записаний із самої гри)
 
 ![Pickup](screenshots/00_pickup.png)
 ![Lift](screenshots/01_lift.png)
@@ -122,6 +123,16 @@ pivot-game/
       sfx.gd            звуки
       autotest.gd       автоматичні тести й скріншоти
 ```
+
+## Трейлер
+
+Трейлер знімається прямо з гри: режим `--trailer` сам веде камеру, грає сцени (підйом дивана, поїздка й перекидання вантажівки, гідрант і вітрина, вогнегасник-ракета, сходи й Karen, диван у голову, доставка) і показує титри. Godot Movie Maker записує кадри й звук гри, а скрипт додає музику (синтезовану з нуля, `tools/trailer_music.py`) і робить MP4:
+
+```bash
+GODOT=/шлях/до/godot tools/make_trailer.sh        # результат: trailer/trailer.mp4
+```
+
+Потрібні ffmpeg, python3 з numpy і дисплей (на сервері підійде `xvfb-run`).
 
 ## Автоматичні тести
 

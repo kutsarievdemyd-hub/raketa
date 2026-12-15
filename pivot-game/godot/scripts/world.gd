@@ -87,8 +87,8 @@ const HIT_LINES := ["That was already broken.", "Character! It adds character!",
 
 
 ## Host: property the movers wrecked on the way (billed at the end).
-var city_damage := {"hydrants": 0, "windows": 0, "poles": 0}
-const CITY_PRICES := {"hydrants": 75, "windows": 150, "poles": 60}
+var city_damage := {"hydrants": 0, "windows": 0, "poles": 0, "cars": 0}
+const CITY_PRICES := {"hydrants": 75, "windows": 150, "poles": 60, "cars": 250}
 
 
 func on_city_damage(kind: String) -> void:
@@ -152,33 +152,38 @@ func _environment() -> void:
 	sky.sky_material = psm
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.55
+	env.ambient_light_energy = 0.42
 	env.ambient_light_color = Color("#FFE2C4")
 	env.ambient_light_sky_contribution = 0.55
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
-	env.tonemap_exposure = 1.1
+	env.tonemap_exposure = 1.15
 	env.ssao_enabled = true
 	env.ssao_radius = 1.2
 	env.ssao_intensity = 2.2
 	env.ssil_enabled = not Net.has_arg("--low")
+	# reflections in windows, the truck's paint, puddles
+	env.ssr_enabled = not Net.has_arg("--low")
+	env.ssr_max_steps = 48
+	env.ssr_fade_in = 0.15
+	env.ssr_fade_out = 2.0
 	env.glow_enabled = true
 	env.glow_intensity = 0.6
 	env.glow_bloom = 0.08
 	env.fog_enabled = true
 	env.fog_light_color = Color("#D9E2F0")
-	env.fog_density = 0.0016
-	env.fog_aerial_perspective = 0.45
+	env.fog_density = 0.0010
+	env.fog_aerial_perspective = 0.3
 	env.fog_sky_affect = 0.12
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.28
-	env.adjustment_contrast = 1.05
+	env.adjustment_saturation = 1.22
+	env.adjustment_contrast = 1.14
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-32.0, 145.0, 0.0)
-	sun.light_color = Color("#FFE0B8")
-	sun.light_energy = 2.0
+	sun.light_color = Color("#FFD9A8")
+	sun.light_energy = 2.5
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 70.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
@@ -312,7 +317,7 @@ func _build_level() -> void:
 	_grip_strain.clear()
 	_grip_block.clear()
 	stats = {"hits": 0, "drills": 0, "sneezes": 0, "fell": 0, "crashes": 0, "flips": 0, "top_speed": 0.0, "per": {}}
-	city_damage = {"hydrants": 0, "windows": 0, "poles": 0}
+	city_damage = {"hydrants": 0, "windows": 0, "poles": 0, "cars": 0}
 	_was_flipped = false
 
 
@@ -1231,7 +1236,7 @@ func _review(stars: int, won: bool) -> String:
 		return "\"Lovely boys. The vase is now a mosaic. I will be framing it. %d/5\"" % stars
 	if results.get("missing", 0) >= 3 or _missing_now() >= 3:
 		return "\"They brought the couch. Just the couch. Where is my VASE? Where are my BOOKS? %d/5\"" % stars
-	if city_damage["hydrants"] + city_damage["windows"] + city_damage["poles"] >= 2:
+	if city_damage["hydrants"] + city_damage["windows"] + city_damage["poles"] + city_damage["cars"] >= 2:
 		return "\"My things arrived fine. The rest of the city did not. %d/5\"" % stars
 	var slips := 0
 	for v in stats["per"].values():

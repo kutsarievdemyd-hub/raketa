@@ -264,6 +264,36 @@ func _damage_fx() -> void:
 		_shatter()
 
 
+## The model's bounding box in this item's space.
+func _model_box() -> AABB:
+	var inv := global_transform.affine_inverse()
+	var box := AABB()
+	var first := true
+	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		if mi.mesh == null:
+			continue
+		var b: AABB = (inv * mi.global_transform) * mi.mesh.get_aabb()
+		box = b if first else box.merge(b)
+		first = false
+	if first:
+		box = AABB(-half_extents, half_extents * 2.0)
+	return box
+
+
+## Whatever is left after something breaks: a small pile of bits you can still pick up.
+func _leave_pile(n: int) -> void:
+	var floor_y := _model_box().position.y
+	for i in n:
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(randf_range(0.06, 0.14), randf_range(0.03, 0.08), randf_range(0.06, 0.14))
+		mi.mesh = bm
+		mi.material_override = Art.flat(_colors[i % _colors.size()], 0.35)
+		mi.position = Vector3(randf_range(-0.14, 0.14), floor_y + 0.03 + randf() * 0.06, randf_range(-0.14, 0.14))
+		mi.rotation = Vector3(randf() * 0.6, randf() * TAU, randf() * 0.6)
+		add_child(mi)
+
+
 func _scuff_below(drop: float) -> void:
 	var space := get_world_3d().direct_space_state
 	var r := maxf(half_extents.x, half_extents.z)
@@ -290,19 +320,12 @@ func _shatter() -> void:
 		sfx.play_at("shatter" if fragility >= 2.0 else "crunch", c, 0.0, randf_range(0.9, 1.1))
 	match kind:
 		"vase":
+			# it really comes apart: a dozen pieces of the actual vase, plus fine bits and dust
+			Fx.fracture(parent, model, global_transform, _model_box(), Vector3i(2, 3, 2), _prev_vel, 3.2)
 			model.visible = false
-			Fx.shards(parent, c, _colors, 24, 0.07, 3.8)
+			Fx.shards(parent, c, _colors, 10, 0.04, 3.8)
 			Fx.dust(parent, c, 1.4, Color(0.95, 0.92, 0.85))
-			# what's left: a sad little pile you still have to deliver
-			for i in 7:
-				var mi := MeshInstance3D.new()
-				var bm := BoxMesh.new()
-				bm.size = Vector3(randf_range(0.06, 0.14), randf_range(0.03, 0.08), randf_range(0.06, 0.14))
-				mi.mesh = bm
-				mi.material_override = Art.flat(_colors[i % _colors.size()], 0.35)
-				mi.position = Vector3(randf_range(-0.12, 0.12), -half_extents.y + 0.03 + randf() * 0.06, randf_range(-0.12, 0.12))
-				mi.rotation = Vector3(randf() * 0.6, randf() * TAU, randf() * 0.6)
-				add_child(mi)
+			_leave_pile(7)  # what's left: a sad little pile you still have to deliver
 		"lamp":
 			Fx.shards(parent, c + Vector3(0, 0.8, 0), [Color("#FFF7D6"), Color("#FFFFFF"), Color("#FFE08A")], 14, 0.04, 3.0)
 			Fx.dust(parent, c, 1.0)
@@ -356,16 +379,21 @@ func _shatter() -> void:
 			Fx.splinters(parent, c, Color("#B08850"), 4, 0.25, 2.0)
 			model.scale = Vector3(1.1, 0.7, 1.1)
 		"side_table_phone":
+			Fx.fracture(parent, model, global_transform, _model_box(), Vector3i(2, 2, 2), _prev_vel, 2.6)
+			model.visible = false
+			_leave_pile(5)
 			Fx.splinters(parent, c + Vector3(0, 0.3, 0), _colors[0] if not _colors.is_empty() else Color("#8B5A2B"), 9, 0.4, 3.2)
 			Fx.shards(parent, c + Vector3(0, 0.7, 0), [Color("#1F1F1F"), Color("#C9A227")], 5, 0.07, 3.0)
 			Fx.dust(parent, c, 1.2)
-			model.rotation += Vector3(0.25, 0, -0.18)
-			model.scale = Vector3(1.0, 0.8, 1.0)
 		"umbrella_stand":
+			Fx.fracture(parent, model, global_transform, _model_box(), Vector3i(1, 3, 1), _prev_vel, 2.0)
+			model.visible = false
+			_leave_pile(4)
 			Fx.splinters(parent, c + Vector3(0, 0.5, 0), _colors[0] if not _colors.is_empty() else Color("#555555"), 5, 0.5, 2.5)
 			Fx.dust(parent, c, 1.0)
-			model.rotation += Vector3(0.2, 0, -0.1)
 		_:
-			Fx.shards(parent, c, _colors, 12, clampf(minf(half_extents.x, half_extents.z) * 0.4, 0.04, 0.12), 3.0)
+			Fx.fracture(parent, model, global_transform, _model_box(), Vector3i(2, 2, 2), _prev_vel, 2.4)
+			model.visible = false
+			_leave_pile(5)
+			Fx.shards(parent, c, _colors, 6, clampf(minf(half_extents.x, half_extents.z) * 0.3, 0.03, 0.08), 3.0)
 			Fx.dust(parent, c, 1.2)
-			model.rotation += Vector3(0.15, 0, -0.1)

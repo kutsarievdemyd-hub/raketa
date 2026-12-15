@@ -588,3 +588,98 @@ static func foam(parent: Node3D, local_pos: Vector3, local_dir: Vector3, seconds
 				if n2 != null:
 					n2.queue_free()))
 	return p
+
+
+static var _frag_shader: Shader = null
+
+## Breaks a model into real pieces: the model is cut into `cells` boxes (with uneven cuts),
+## and every piece is a little rigid body that draws just its part of the original model.
+## `xf` is the item's transform, `box` its local bounding box, `vel` its velocity.
+static func fracture(parent: Node, model: Node3D, xf: Transform3D, box: AABB, cells: Vector3i, vel: Vector3, burst: float = 2.5) -> void:
+	if parent == null or not parent.is_inside_tree() or model == null:
+		return
+	if _frag_shader == null:
+		_frag_shader = load("res://shaders/fragment.gdshader")
+	# the model's meshes, in item space
+	var parts: Array = []
+	var inv := xf.affine_inverse()
+	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		if mi.mesh == null or not mi.is_visible_in_tree():
+			continue
+		var mats: Array = []
+		for s in mi.mesh.get_surface_count():
+			var m = mi.get_surface_override_material(s)
+			if m == null:
+				m = mi.material_override
+			if m == null:
+				m = mi.mesh.surface_get_material(s)
+			mats.append(m)
+		parts.append([mi.mesh, inv * mi.global_transform, mats])
+	if parts.is_empty():
+		return
+	# uneven cuts along each axis
+	var cuts: Array = []
+	for axis in 3:
+		var n: int = cells[axis]
+		var c: Array = [box.position[axis]]
+		for k in range(1, n):
+			c.append(box.position[axis] + box.size[axis] * (float(k) / n + randf_range(-0.12, 0.12) / n))
+		c.append(box.end[axis])
+		cuts.append(c)
+	var centre := box.get_center()
+	for ix in cells.x:
+		for iy in cells.y:
+			for iz in cells.z:
+				var lo := Vector3(cuts[0][ix], cuts[1][iy], cuts[2][iz])
+				var hi := Vector3(cuts[0][ix + 1], cuts[1][iy + 1], cuts[2][iz + 1])
+				var cc := (lo + hi) * 0.5
+				var half := (hi - lo) * 0.5
+				var b := RigidBody3D.new()
+				b.collision_layer = 0
+				b.collision_mask = 1
+				b.mass = 0.15
+				b.angular_damp = 0.5
+				var cs := CollisionShape3D.new()
+				var sh := BoxShape3D.new()
+				sh.size = (hi - lo) * 0.8
+				cs.shape = sh
+				b.add_child(cs)
+				var holder := MeshInstance3D.new()  # one node to shrink away later
+				b.add_child(holder)
+				var seed := Vector3(randf() * 10.0, randf() * 10.0, randf() * 10.0)
+				for part in parts:
+					var mi := MeshInstance3D.new()
+					mi.mesh = part[0]
+					var rel: Transform3D = Transform3D(Basis(), -cc) * part[1]
+					mi.transform = rel
+					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					var mats: Array = part[2]
+					for s in mats.size():
+						var src = mats[s]
+						var sm := ShaderMaterial.new()
+						sm.shader = _frag_shader
+						var col := Color(0.8, 0.8, 0.8)
+						if src is BaseMaterial3D:
+							col = src.albedo_color
+							if src.albedo_texture != null:
+								sm.set_shader_parameter("albedo_tex", src.albedo_texture)
+								sm.set_shader_parameter("use_tex", true)
+							sm.set_shader_parameter("roughness", src.roughness)
+						sm.set_shader_parameter("albedo", col)
+						sm.set_shader_parameter("inner", col.lightened(0.45))
+						sm.set_shader_parameter("to_body", Projection(rel))
+						sm.set_shader_parameter("half_size", half)
+						sm.set_shader_parameter("wobble_seed", seed)
+						mi.set_surface_override_material(s, sm)
+					holder.add_child(mi)
+				var phm := PhysicsMaterial.new()
+				phm.bounce = 0.3
+				phm.friction = 0.7
+				b.physics_material_override = phm
+				parent.add_child(b)
+				b.global_transform = Transform3D(xf.basis, xf * cc)
+				var out := xf.basis * (cc - centre)
+				var dir := (out.normalized() if out.length() > 0.01 else Vector3.UP) + Vector3(0, 0.6, 0)
+				b.linear_velocity = vel * 0.5 + dir.normalized() * burst * randf_range(0.6, 1.3)
+				b.angular_velocity = Vector3(randf_range(-9, 9), randf_range(-9, 9), randf_range(-9, 9))
+				_track(b, randf_range(12.0, 18.0))

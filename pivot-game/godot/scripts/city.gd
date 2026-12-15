@@ -517,6 +517,19 @@ static func _flat(c: Dictionary, rect: Rect2, y: float, m: Material) -> void:
 	c["root"].add_child(mi)
 
 
+static var _win_shader: Shader = null
+
+
+static func _window_mat(lit: float, curtain: float) -> ShaderMaterial:
+	if _win_shader == null:
+		_win_shader = load("res://shaders/window.gdshader")
+	var m := ShaderMaterial.new()
+	m.shader = _win_shader
+	m.set_shader_parameter("lit", lit)
+	m.set_shader_parameter("curtain", curtain)
+	return m
+
+
 static func _mm(c: Dictionary, key: String, mesh: Mesh, m: Material, shadows: bool = false) -> void:
 	var xs: Array = c[key]
 	if xs.is_empty():
@@ -549,10 +562,11 @@ static func _quad(size: Vector2) -> QuadMesh:
 
 static func _flush(c: Dictionary) -> void:
 	_mm(c, "win_frame", _quad(Vector2(1.5, 1.8)), Art.flat(Color("#F4F1EA"), 0.5))
-	_mm(c, "win_lit", _quad(Vector2(1.2, 1.5)), Art.glow(Color("#FFD9A0"), 1.3))
-	_mm(c, "win_dark", _quad(Vector2(1.2, 1.5)), Art.flat(Color("#2C3E55"), 0.08, 0.5))
-	_mm(c, "win_sky", _quad(Vector2(1.2, 1.5)), Art.flat(Color("#9CC7EE"), 0.05, 0.6))
-	_mm(c, "win_curtain", _quad(Vector2(1.2, 1.5)), Art.flat(Color("#F6A6C1"), 0.8))
+	# windows look into little rooms (interior mapping shader), each one a bit different
+	_mm(c, "win_lit", _quad(Vector2(1.2, 1.5)), _window_mat(1.0, 0.0))
+	_mm(c, "win_dark", _quad(Vector2(1.2, 1.5)), _window_mat(0.0, 0.0))
+	_mm(c, "win_sky", _quad(Vector2(1.2, 1.5)), _window_mat(0.15, 0.0))
+	_mm(c, "win_curtain", _quad(Vector2(1.2, 1.5)), _window_mat(0.3, 1.0))
 	var trim: Material = c["trim"]
 	var iron := Art.flat(Color("#2B2F36"), 0.5, 0.6)
 	_mm(c, "sill", _box(Vector3(1.6, 0.08, 0.16)), trim)
@@ -848,6 +862,7 @@ static func _building(c: Dictionary, rect: Rect2, n: Vector3, sides: Array) -> v
 	var ctr := rect.get_center()
 	_roof(c, rect, h)
 	Art.mesh_box(root, _v(ctr, 3.25), Vector3(rect.size.x + 0.16, 0.22, rect.size.y + 0.16), c["trim"])
+	_facade_relief(c, rect, h)
 	# the street facade
 	var f := _facade_base(rect, n)
 	var t := Vector3(-n.z, 0, n.x)
@@ -870,6 +885,24 @@ static func _building(c: Dictionary, rect: Rect2, n: Vector3, sides: Array) -> v
 		_prop(c, "water_tank", _v(ctr + Vector2(rng.randf_range(-2, 2), rng.randf_range(-2, 2)), h + 0.3), rng.randf() * TAU, Vector3.ZERO, 160.0)
 	for k in rng.randi_range(0, 3):
 		_prop(c, "ac_unit", _v(ctr + Vector2(rng.randf_range(-3, 3), rng.randf_range(-3, 3)), h + 0.3), rng.randi_range(0, 3) * PI / 2, Vector3.ZERO, 90.0)
+
+
+## Depth on plain walls: thin string courses at every floor, a dark stone plinth at the
+## bottom and corner pilasters, so a block reads as a building and not as a box.
+static func _facade_relief(c: Dictionary, rect: Rect2, h: float) -> void:
+	var root: Node3D = c["root"]
+	var ctr := rect.get_center()
+	if not c.has("plinth"):
+		c["plinth"] = Art.surface("concrete", 1.5, Color(0.62, 0.6, 0.58))
+	Art.mesh_box(root, _v(ctr, 0.3), Vector3(rect.size.x + 0.1, 0.6, rect.size.y + 0.1), c["plinth"])
+	var y := 6.25
+	while y < h - 1.2:
+		Art.mesh_box(root, _v(ctr, y), Vector3(rect.size.x + 0.09, 0.1, rect.size.y + 0.09), c["trim"])
+		y += 3.0
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			var corner := ctr + Vector2(sx * (rect.size.x * 0.5 - 0.12), sz * (rect.size.y * 0.5 - 0.12))
+			Art.mesh_box(root, _v(corner, 3.4 + (h - 3.4) * 0.5), Vector3(0.36, h - 3.4, 0.36), c["trim"])
 
 
 ## A cream cornice around the top and a grey gravel roof inside it.

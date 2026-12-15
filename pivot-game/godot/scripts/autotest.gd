@@ -408,6 +408,16 @@ func _solo() -> void:
 		stunned_seen = stunned_seen or p.stunned
 	_check("a flying couch flattens a mover", stunned_seen and world._stats_for(p.peer_id)["bonks"] >= 1, "bonks %d" % world._stats_for(p.peer_id)["bonks"])
 
+	# a car the truck slams into becomes a tumbling wreck
+	var trf = world.anchors["traffic"]
+	var n_cars: int = trf.cars.size()
+	var victim: Dictionary = trf.cars[0]
+	var vpos: Vector3 = victim["body"].global_position
+	trf.on_truck_crash(vpos, Vector3(9.0, 0, 0))
+	await _secs(1.2)
+	var wreck_ok: bool = trf.wrecks.size() == 1 and trf.cars.size() == n_cars - 1 and trf.wrecks[0].global_position.distance_to(vpos) > 1.5
+	_check("a car hit by the truck becomes a physical wreck", wreck_ok, "wrecks %d, moved %.1f m" % [trf.wrecks.size(), trf.wrecks[0].global_position.distance_to(vpos) if trf.wrecks.size() > 0 else 0.0])
+
 	# a heavy slam leaves a scuff on the floor
 	var Fx = load("res://scripts/fx.gd")
 	var sc0: int = Fx._scuffs.size()
@@ -752,6 +762,32 @@ func _shots() -> void:
 	bot.net_pos = Vector3(sp.x, 0.1, sp.z) + sn * 5.5 - st * 1.5
 	await _secs(1.6)
 	await _shot("06b_chaos.png")
+
+	# 6c: grandma's vase meets the pavement (real pieces of the vase flying)
+	var vz = world.items[1]
+	var eye: Vector3 = Vector3(sp.x, 0.1, sp.z) + sn * 9.0 + st * 6.0
+	_put(p, eye, eye + Vector3(0, 0.9, 0) - sn * 2.6 + st * 0.8)
+	await _secs(0.4)
+	await _place_item(vz, Transform3D(Basis(), eye - sn * 2.4 + st * 0.8 + Vector3(0, 1.4, 0)))
+	vz.linear_velocity = Vector3(0, -2.0, 0)
+	await _secs(0.08)
+	vz.condition = 0.0
+	await _secs(0.22)
+	await _shot("06c_smash.png")
+	await _secs(1.5)
+	await _shot("06d_pieces.png")
+
+	# 6e: the truck clipped a parked... well, a driving car
+	var trf = world.anchors["traffic"]
+	var victim: Dictionary = trf.cars[2]
+	var vb: Node3D = victim["body"]
+	var vf: Vector3 = -vb.global_basis.z
+	var vside := vf.cross(Vector3.UP).normalized()
+	_put(p, vb.global_position + vf * 9.0 + vside * 6.0 + Vector3(0, 0.1, 0), vb.global_position + Vector3(0, 0.8, 0))
+	await _frames(2)
+	trf.on_truck_crash(vb.global_position, -vside * 9.0)
+	await _secs(0.45)
+	await _shot("06e_wreck.png")
 
 	# 7: made it to 9 Higgins St
 	_put(p, Vector3(-4.5, 0.1, 9.5), Vector3(-6.5, 1.8, 0.0))

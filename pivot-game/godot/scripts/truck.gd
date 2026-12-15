@@ -161,7 +161,7 @@ func setup(w: Node, host: bool) -> void:
 		Art.mesh_box(_ramp_pivot, Vector3(0, 0.005, 0.3 + i * 0.38), Vector3(W - 0.3, 0.02, 0.05), Art.flat(Color("#8E949C"), 0.5, 0.6))
 	var sign := Art.label(_ramp_pivot, Vector3(0, -0.09, 1.2), "HOW'S MY DRIVING?\nCALL 1-800-OOPS", 64, Color("#1B1F3B"), false)
 	sign.outline_size = 0
-	sign.rotation = Vector3(PI / 2, 0, PI)
+	sign.rotation = Vector3(PI / 2, 0, 0)  # reads upright when the tailgate is closed
 	Art.mesh_box(_ramp_pivot, Vector3(0, -0.085, 1.2), Vector3(1.9, 0.01, 0.6), Art.flat(Color("#FFD23F"), 0.6))
 
 	# the ramp's walkable collider lives on its own kinematic body (it only exists while parked)
@@ -527,7 +527,7 @@ func _process(delta: float) -> void:
 		_show_damage(_damage_shown)
 		var tr = world.anchors.get("traffic") if world != null else null
 		if tr != null:
-			tr.on_truck_crash(global_position)
+			tr.on_truck_crash(global_transform * Vector3(0, 0, -3.5), -global_basis.z * signf(speed if speed != 0.0 else 1.0) * maxf(absf(speed), 4.0))
 		get_tree().call_group("flocks", "scare_from", global_position)
 		if world != null and world.anchors.has("shops"):
 			City.smash_shop(world, world.anchors["shops"], global_transform * Vector3(0, 1.2, -4.4))
