@@ -1,4 +1,4 @@
-"""Builds every 3D model of PIVOT! in Blender and exports them as .glb files.
+"""Builds every 3D model of Fragile Movers in Blender and exports them as .glb files.
 
 Run (Blender 4.x):
     blender -b --python pivot-game/tools/make_models.py
@@ -81,11 +81,34 @@ def finish(obj, material=None, bevel=0.0, segments=3, subdiv=0, smooth=True, nam
     return obj
 
 
-def box(size, loc, material, bevel=0.02, name=None, rot=(0, 0, 0), subdiv=0, segments=3):
+def grid_cut(obj, step):
+    """Cuts the mesh into a grid of about `step` metres (flat cuts, so it looks the same),
+    so that the game can dent it: a dent needs vertices in the middle of a panel too."""
+    me = obj.data
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    for axis in range(3):
+        lo = min(v.co[axis] for v in bm.verts)
+        hi = max(v.co[axis] for v in bm.verts)
+        n = int((hi - lo) / step)
+        for k in range(1, n + 1):
+            co = [0.0, 0.0, 0.0]
+            no = [0.0, 0.0, 0.0]
+            co[axis] = lo + (hi - lo) * k / (n + 1)
+            no[axis] = 1.0
+            bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=co, plane_no=no)
+    bm.to_mesh(me)
+    bm.free()
+    me.update()
+
+
+def box(size, loc, material, bevel=0.02, name=None, rot=(0, 0, 0), subdiv=0, segments=3, grid=0.0):
     bpy.ops.mesh.primitive_cube_add(size=1, location=loc, rotation=rot)
     o = bpy.context.object
     o.scale = size
     bpy.ops.object.transform_apply(scale=True)
+    if grid > 0.0:
+        grid_cut(o, grid)
     return finish(o, material, bevel=bevel, segments=segments, subdiv=subdiv, name=name)
 
 
@@ -500,13 +523,13 @@ def truck():
     L, W, H = 4.4, 2.3, 2.4
     z0 = 0.75
     box((W, L, 0.12), (0, 0, z0), white, bevel=0.02, name="CargoFloor")
-    box((0.1, L, H), (-W / 2, 0, z0 + H / 2), white, bevel=0.03, name="CargoWallL")
-    box((0.1, L, H), (W / 2, 0, z0 + H / 2), white, bevel=0.03, name="CargoWallR")
-    box((W, 0.1, H), (0, L / 2, z0 + H / 2), white, bevel=0.03, name="CargoFront")
-    box((W + 0.1, L + 0.1, 0.1), (0, 0, z0 + H), white, bevel=0.03, name="CargoRoof")
+    box((0.1, L, H), (-W / 2, 0, z0 + H / 2), white, bevel=0.03, name="CargoWallL", grid=0.22)
+    box((0.1, L, H), (W / 2, 0, z0 + H / 2), white, bevel=0.03, name="CargoWallR", grid=0.22)
+    box((W, 0.1, H), (0, L / 2, z0 + H / 2), white, bevel=0.03, name="CargoFront", grid=0.22)
+    box((W + 0.1, L + 0.1, 0.1), (0, 0, z0 + H), white, bevel=0.03, name="CargoRoof", grid=0.25)
     # blue stripe + logo on both sides
     for sx in (-1, 1):
-        box((0.02, L, 0.4), (sx * (W / 2 + 0.05), 0, z0 + 0.9), blue, bevel=0.0, name="Stripe")
+        box((0.02, L, 0.4), (sx * (W / 2 + 0.05), 0, z0 + 0.9), blue, bevel=0.0, name="Stripe", grid=0.22)
         t = text("FRAGILE MOVERS INC.", (sx * (W / 2 + 0.07), 0, z0 + 1.6), 0.32, blue,
                  rot=(math.radians(90), 0, math.radians(90 if sx > 0 else -90)), name="Logo")
         text("1.2 stars on Yelp", (sx * (W / 2 + 0.07), 0, z0 + 1.25), 0.16, INK,
@@ -520,38 +543,149 @@ def truck():
     dash = mat("Dashboard", "#2B2F36", 0.6)
     seat = mat("SeatFabric", "#8C3B2E", 0.9)
     box((W, 1.8, 0.1), (0, cyc, 0.5), blue, bevel=0.03, name="CabFloor")
-    box((W, 0.55, 1.0), (0, cy1 - 0.27, 0.95), blue, bevel=0.12, segments=4, name="Hood")
+    box((W, 0.55, 1.0), (0, cy1 - 0.27, 0.95), blue, bevel=0.12, segments=4, name="Hood", grid=0.16)
     for sx in (-1, 1):
-        box((0.07, 1.8, 0.95), (sx * (W / 2 - 0.035), cyc, 0.95), blue, bevel=0.03, name="Door")
-        box((0.03, 1.2, 0.75), (sx * (W / 2 - 0.02), cyc - 0.1, 1.82), glass, bevel=0.01, name="SideWindow")
-        box((0.1, 0.1, 0.95), (sx * (W / 2 - 0.05), cy1 - 0.05, 1.85), blue, bevel=0.03, name="APillar")
+        box((0.07, 1.8, 0.95), (sx * (W / 2 - 0.035), cyc, 0.95), blue, bevel=0.03, name="Door", grid=0.18)
+        box((0.03, 1.2, 0.75), (sx * (W / 2 - 0.02), cyc - 0.1, 1.82), glass, bevel=0.01, name="SideWindow", grid=0.2)
+        box((0.1, 0.1, 0.95), (sx * (W / 2 - 0.05), cy1 - 0.05, 1.85), blue, bevel=0.03, name="APillar", grid=0.2)
         box((0.1, 0.1, 0.95), (sx * (W / 2 - 0.05), cy0 + 0.05, 1.85), blue, bevel=0.03, name="BPillar")
         cyl(0.13, 0.05, (sx * 0.8, cy1 + 0.01, 1.0), mat("Headlight", "#FFF6D8", 0.1, emit="#FFF2C0"),
             rot=(math.radians(90), 0, 0), name="Headlight")
         box((0.06, 0.25, 0.18), (sx * (W / 2 + 0.08), cy1 - 0.2, 2.0), INK, bevel=0.02, name="Mirror")
-    box((W + 0.04, 1.9, 0.12), (0, cyc, 2.36), blue, bevel=0.06, name="CabRoof")
-    box((W, 0.08, 1.0), (0, cy0 + 0.04, 1.85), blue, bevel=0.02, name="CabBack")
-    box((W - 0.2, 0.03, 0.85), (0, cy1 - 0.02, 1.86), glass, bevel=0.01, name="Windshield")
+    box((W + 0.04, 1.9, 0.12), (0, cyc, 2.36), blue, bevel=0.06, name="CabRoof", grid=0.2)
+    box((W, 0.08, 1.0), (0, cy0 + 0.04, 1.85), blue, bevel=0.02, name="CabBack", grid=0.22)
+    box((W - 0.2, 0.03, 0.85), (0, cy1 - 0.02, 1.86), glass, bevel=0.01, name="Windshield", grid=0.15)
     # inside: bench seat, dashboard, steering wheel, a fuzzy die and a coffee cup
     box((W - 0.25, 0.55, 0.22), (0, cy0 + 0.45, 0.75), seat, bevel=0.06, name="Seat")
     box((W - 0.25, 0.15, 0.7), (0, cy0 + 0.17, 1.15), seat, bevel=0.06, name="SeatBack")
-    box((W - 0.15, 0.45, 0.2), (0, cy1 - 0.4, 1.4), dash, bevel=0.05, name="Dash")
+    box((W - 0.15, 0.45, 0.2), (0, cy1 - 0.4, 1.4), dash, bevel=0.05, name="Dash", grid=0.2)
     torus(0.19, 0.025, (-0.5, cy1 - 0.75, 1.5), INK, rot=(math.radians(-55), 0, 0), name="SteeringWheel")
     cyl(0.025, 0.35, (-0.5, cy1 - 0.6, 1.4), INK, rot=(math.radians(-55), 0, 0), name="Column")
     sphere(0.05, (0.2, cy1 - 0.3, 2.05), PINK if "PINK" in globals() else mat("Fuzzy", "#FF8FC7", 0.95), name="FuzzyDie")
     cyl(0.04, 0.1, (0.5, cy1 - 0.45, 1.55), mat("Cup", "#F4F1EA", 0.3), name="Cup")
-    box((W, 0.12, 0.3), (0, cy1 + 0.02, 0.6), mat("Grille", "#C9CED6", 0.3, 0.8), bevel=0.04, name="Bumper")
-    # wheels: one object per wheel (tyre + hub) with its origin at the wheel center, so the game can spin them
-    names = {-1.3: "R", 1.1: "M", L / 2 + 1.0: "F"}
-    for wy in (-1.3, 1.1, L / 2 + 1.0):
+    chrome = mat("Grille", "#C9CED6", 0.3, 0.8)
+    dark = mat("Chassis", "#2A2D33", 0.7, 0.2)
+    amber = mat("Amber", "#FFB020", 0.3, emit="#FF9A00")
+    red = mat("TailRed", "#D7263D", 0.3, emit="#FF2030")
+    box((W, 0.12, 0.3), (0, cy1 + 0.02, 0.6), chrome, bevel=0.04, name="Bumper", grid=0.12)
+    # front: dark grille with chrome slats, turn signals, a plate
+    box((1.25, 0.04, 0.5), (0, cy1 + 0.01, 1.0), dark, bevel=0.02, name="GrilleBack", grid=0.12)
+    for k in range(5):
+        box((1.3, 0.05, 0.045), (0, cy1 + 0.035, 0.8 + k * 0.1), chrome, bevel=0.01, name="GrilleSlat", grid=0.12)
+    for sx in (-1, 1):
+        box((0.14, 0.05, 0.1), (sx * 1.0, cy1 + 0.01, 1.0), amber, bevel=0.01, name="TurnSignal")
+    box((0.5, 0.02, 0.14), (0, cy1 + 0.09, 0.6), mat("Plate", "#FFF7E0", 0.5), bevel=0.01, name="PlateF", grid=0.1)
+    text("OOPS 1", (0, cy1 + 0.105, 0.6), 0.085, INK, rot=(math.radians(90), 0, math.radians(180)), name="PlateText")
+    # roof marker lights on the cab
+    for k in (-1, 0, 1):
+        box((0.12, 0.06, 0.05), (k * 0.3, cy1 - 0.12, 2.44), amber, bevel=0.01, name="RoofMarker")
+    # "mom's attic": the cargo box reaches over the cab, like every rental moving truck
+    box((W, 1.15, 0.72), (0, L / 2 + 0.55, z0 + H - 0.32), white, bevel=0.1, segments=4, name="Attic", grid=0.2)
+    for sx in (-1, 1):
+        box((0.02, 1.0, 0.22), (sx * (W / 2 + 0.01), L / 2 + 0.55, z0 + H - 0.3), blue, bevel=0.0, name="AtticStripe", grid=0.2)
+    # mirrors on arms
+    for sx in (-1, 1):
+        cyl(0.018, 0.32, (sx * (W / 2 + 0.12), cy1 - 0.25, 1.75), chrome, rot=(0, math.radians(90), 0), name="MirrorArm")
+        box((0.05, 0.18, 0.34), (sx * (W / 2 + 0.28), cy1 - 0.25, 1.9), INK, bevel=0.03, name="MirrorHead")
+        box((0.01, 0.15, 0.3), (sx * (W / 2 + 0.25), cy1 - 0.22, 1.9), mat("MirrorGlass", "#CFE6F2", 0.05, 0.9), bevel=0.0, name="MirrorGlass")
+        # step under the door, behind the front wheel
+        box((0.26, 0.34, 0.05), (sx * (W / 2 - 0.08), L / 2 + 0.42, 0.4), chrome, bevel=0.01, name="Step")
+    # chassis rails, fuel tank, battery box, side guard rails
+    for sx in (-1, 1):
+        box((0.14, 6.2, 0.2), (sx * 0.5, 0.9, 0.52), dark, bevel=0.01, name="ChassisRail")
+    cyl(0.25, 0.95, (-0.86, 1.6, 0.5), chrome, rot=(math.radians(90), 0, 0), name="FuelTank", bevel=0.02)
+    for k in (-1, 1):
+        cyl(0.262, 0.04, (-0.86, 1.6 + k * 0.3, 0.5), dark, rot=(math.radians(90), 0, 0), name="TankStrap")
+    box((0.42, 0.6, 0.38), (0.86, 1.6, 0.5), dark, bevel=0.03, name="BatteryBox")
+    for zz in (0.42, 0.62):
+        box((0.04, 1.5, 0.05), (1.1, 1.6, zz), chrome, bevel=0.01, name="SideGuard")
+    # side marker lights + a rub rail along the bottom of the box
+    for sx in (-1, 1):
+        box((0.04, L, 0.1), (sx * (W / 2 + 0.06), 0, z0 + 0.12), mat("RubRail", "#8E949C", 0.4, 0.6), bevel=0.01, name="RubRail", grid=0.25)
+        for yy in (-1.9, 0.0, 1.9):
+            box((0.03, 0.12, 0.06), (sx * (W / 2 + 0.08), yy, z0 + 0.26), amber, bevel=0.005, name="SideMarker")
+    # back: chrome corner posts, red tail lights, amber indicators, top markers (no signs)
+    for sx in (-1, 1):
+        box((0.12, 0.08, 2.4), (sx * (W / 2 - 0.02), -L / 2 - 0.02, z0 + H / 2), chrome, bevel=0.02, name="CornerPost", grid=0.25)
+        box((0.16, 0.06, 0.26), (sx * (W / 2 - 0.14), -L / 2 - 0.06, 0.95), red, bevel=0.02, name="TailLight")
+        box((0.16, 0.06, 0.1), (sx * (W / 2 - 0.14), -L / 2 - 0.06, 1.15), amber, bevel=0.01, name="RearSignal")
+        box((0.08, 0.05, 0.05), (sx * 0.9, -L / 2 - 0.04, z0 + H - 0.08), red, bevel=0.005, name="TopMarker")
+    # wheels: two in front, a tandem pair of axles at the back (four wheels), each with
+    # its origin at the wheel centre so the game can spin them; mudflaps behind
+    rims = {-1.55: "R", -0.55: "M", L / 2 + 1.0: "F"}
+    for wy in (-1.55, -0.55, L / 2 + 1.0):
         for sx in (-1, 1):
-            t = cyl(0.45, 0.32, (sx * (W / 2 - 0.1), wy, 0.45), RUBBER, rot=(0, math.radians(90), 0))
-            h = cyl(0.22, 0.34, (sx * (W / 2 - 0.1), wy, 0.45), METAL, rot=(0, math.radians(90), 0))
-            bolt = box((0.06, 0.06, 0.36), (sx * (W / 2 - 0.1), wy, 0.6), METAL, bevel=0.0, rot=(0, math.radians(90), 0))
-            w = join([t, h, bolt], "Wheel%s_%s" % (names[wy], "L" if sx < 0 else "R"))
-            bpy.context.scene.cursor.location = (sx * (W / 2 - 0.1), wy, 0.45)
+            wx = sx * (W / 2 - 0.1)
+            t = cyl(0.45, 0.32, (wx, wy, 0.45), RUBBER, rot=(0, math.radians(90), 0), bevel=0.07, verts=40)
+            h = cyl(0.25, 0.34, (wx, wy, 0.45), METAL, rot=(0, math.radians(90), 0), bevel=0.02)
+            cap = cyl(0.09, 0.37, (wx, wy, 0.45), chrome, rot=(0, math.radians(90), 0))
+            parts = [t, h, cap]
+            for k in range(6):
+                a = k * math.pi / 3
+                parts.append(cyl(0.025, 0.36, (wx, wy + math.cos(a) * 0.16, 0.45 + math.sin(a) * 0.16), dark,
+                                 rot=(0, math.radians(90), 0), verts=8))
+            join(parts, "Wheel%s_%s" % (rims[wy], "L" if sx < 0 else "R"))
+            bpy.context.scene.cursor.location = (wx, wy, 0.45)
             bpy.ops.object.origin_set(type="ORIGIN_CURSOR")
-    box((W, 0.1, 0.25), (0, -L / 2 - 0.02, 0.6), yellow, bevel=0.02, name="RearBumper")
+    for sx in (-1, 1):
+        box((0.36, 0.02, 0.42), (sx * (W / 2 - 0.1), -2.1, 0.42), INK, bevel=0.01, name="MudFlap")
+    box((W, 0.1, 0.25), (0, -L / 2 - 0.02, 0.6), yellow, bevel=0.02, name="RearBumper", grid=0.12)
+
+    # ---- the little things that make it a real rental truck ----
+    tape_r = mat("TapeRed", "#D7263D", 0.35)
+    tape_w = mat("TapeWhite", "#F7F7F2", 0.3)
+    # red/white reflective tape along the bottom of the box and up the back corners
+    tape = []
+    n_seg = 14
+    for sx in (-1, 1):
+        for k in range(n_seg):
+            yy = -L / 2 + 0.16 + (L - 0.32) * (k + 0.5) / n_seg
+            tape.append(box((0.012, (L - 0.32) / n_seg - 0.01, 0.06), (sx * (W / 2 + 0.056), yy, z0 + 0.4),
+                            tape_r if k % 2 == 0 else tape_w, bevel=0.0))
+        for k in range(8):
+            tape.append(box((0.07, 0.012, 0.24), (sx * (W / 2 - 0.02), -L / 2 - 0.065, z0 + 0.2 + k * 0.28),
+                            tape_r if k % 2 == 0 else tape_w, bevel=0.0))
+    join(tape, "ReflectTape")
+    # rear plate on the bumper
+    box((0.5, 0.02, 0.14), (0.62, -L / 2 - 0.08, 0.6), mat("Plate", "#FFF7E0", 0.5), bevel=0.01, name="PlateR")
+    text("OOPS 1", (0.62, -L / 2 - 0.095, 0.6), 0.085, INK, rot=(math.radians(90), 0, 0), name="PlateRText")
+    # wipers resting on the windshield
+    for wx in (-0.45, 0.25):
+        box((0.62, 0.02, 0.025), (wx, cy1 + 0.005, 1.52), INK, bevel=0.005, rot=(0, math.radians(-8), 0), name="Wiper")
+    # door handles, grab bars by the doors, a sun visor
+    for sx in (-1, 1):
+        box((0.03, 0.17, 0.045), (sx * (W / 2 + 0.005), cy0 + 0.35, 1.28), chrome, bevel=0.01, name="DoorHandle")
+        cyl(0.016, 0.55, (sx * (W / 2 + 0.035), cy0 + 0.09, 1.3), chrome, name="GrabBar")
+        text("USDOT 0000001  FRAGILE MOVERS INC.", (sx * (W / 2 + 0.003), cyc + 0.15, 0.62), 0.05, INK,
+             rot=(math.radians(90), 0, math.radians(90 if sx > 0 else -90)), name="DoorText")
+    box((W - 0.12, 0.28, 0.035), (0, cy1 + 0.1, 2.36), mat("Visor", "#1F2A38", 0.4, 0.2), bevel=0.01,
+        rot=(math.radians(-10), 0, 0), name="Visor")
+    # air horns and a CB antenna on the cab roof
+    for hx in (-0.55, -0.35):
+        cyl(0.035, 0.34, (hx, cy1 - 0.55, 2.47), chrome, rot=(math.radians(90), 0, 0), r2=0.06, name="AirHorn")
+    cyl(0.03, 0.06, (W / 2 - 0.15, cy1 - 0.5, 2.45), INK, name="AntennaBase")
+    cyl(0.007, 1.0, (W / 2 - 0.15, cy1 - 0.5, 2.98), INK, verts=8, name="Antenna")
+    # fenders over the front wheels
+    fender = mat("Fender", "#24272D", 0.6)
+    for sx in (-1, 1):
+        arc = []
+        for k in range(9):
+            a = math.radians(8 + k * 20.5)
+            arc.append(box((0.36, 0.2, 0.045), (sx * (W / 2 - 0.1), L / 2 + 1.0 + math.cos(a) * 0.55, 0.45 + math.sin(a) * 0.55),
+                           fender, bevel=0.01, rot=(a - math.pi / 2, 0, 0)))
+        join(arc, "Fender")
+    # fuel cap, a roof vent, a ladder up the back left corner
+    cyl(0.06, 0.04, (-0.86, 1.95, 0.76), chrome, name="FuelCap")
+    box((0.5, 0.4, 0.12), (0, L / 2 - 0.6, z0 + H + 0.1), mat("Vent", "#D9DCE0", 0.5), bevel=0.04, name="RoofVent")
+    lad = []
+    for ly in (-L / 2 + 0.25, -L / 2 + 0.6):
+        lad.append(cyl(0.018, 2.2, (-W / 2 - 0.09, ly, z0 + 1.25), chrome, verts=10))
+    for k in range(7):
+        lad.append(cyl(0.014, 0.35, (-W / 2 - 0.09, -L / 2 + 0.425, z0 + 0.35 + k * 0.32), chrome, rot=(math.radians(90), 0, 0), verts=8))
+    for ly in (-L / 2 + 0.25, -L / 2 + 0.6):
+        for lz in (z0 + 0.3, z0 + 2.2):
+            lad.append(box((0.1, 0.025, 0.025), (-W / 2 - 0.04, ly, lz), chrome, bevel=0.0))
+    join(lad, "Ladder")
     export("truck.glb")
 
 

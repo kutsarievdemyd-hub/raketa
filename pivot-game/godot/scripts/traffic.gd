@@ -6,7 +6,9 @@
 extends Node3D
 
 const Art = preload("res://scripts/art.gd")
-const COLORS := ["#7FC8A9", "#FF8FB1", "#FFD23F", "#4D96FF", "#E63946", "#F4F1EA", "#8E6BFF", "#FF9F45", "#2DA44E"]
+const Cars = preload("res://scripts/cars.gd")
+const CarBody = preload("res://scripts/car_body.gd")
+const Fx = preload("res://scripts/fx.gd")
 const LANE := 3.4  # lane centre, from the block's curb
 const SPEED := 7.0
 const LOOK := 7.5  # how far ahead a car looks for things in its way
@@ -27,13 +29,13 @@ func add_loop(block: Rect2, count: int, rng: RandomNumberGenerator) -> void:
 		body.sync_to_physics = true
 		body.collision_layer = 1
 		body.collision_mask = 0
-		Art.shape_box(body, Vector3(0, 0.78, 0), Vector3(1.7, 1.55, 3.6))
-		var m := Art.model("car")
-		Art.recolor(m, "CarPaint", Color(COLORS[rng.randi() % COLORS.size()]))
+		var kind := Cars.pick(rng)
+		Cars.shapes(body, kind)
+		var m := Cars.model(kind, Color(Cars.COLORS[rng.randi() % Cars.COLORS.size()]))
 		body.add_child(m)
 		add_child(body)
 		cars.append({
-			"body": body, "model": m, "path": path, "cum": cum, "len": total,
+			"body": body, "model": m, "kind": kind, "wr": float(Cars.KINDS[kind]["wr"]), "path": path, "cum": cum, "len": total,
 			"s0": total * (k + rng.randf_range(0.1, 0.6)) / count, "lag": 0.0, "wait": 0.0, "honk_cd": 0.0,
 			"speed": SPEED * rng.randf_range(0.85, 1.1),
 		})
@@ -98,6 +100,7 @@ func _place(car: Dictionary, t: float) -> void:
 		if across < 6.0 and off < 2.2:
 			lift += 0.12 * (1.0 - off / 2.2)
 	body.global_transform = Transform3D(Basis(Vector3.UP, yaw), p + Vector3(0, lift, 0))
+	Cars.spin_wheels(car["model"], s / float(car["wr"]))
 
 
 func _physics_process(delta: float) -> void:
@@ -133,7 +136,12 @@ func _physics_process(delta: float) -> void:
 		_place(car, t)
 
 
-const CRASH_LINES := ["MY CAR!!", "I JUST GOT IT DETAILED!", "ARE YOU KIDDING ME?!", "INSURANCE! INSURANCE!", "THAT'S A LEASE!"]
+## The driver has opinions about your driving (out loud).
+func _driver_yells(body: Node3D) -> void:
+	if world == null or world.get("voice") == null or body == null:
+		return
+	var v: String = "ped_m" if (body.get_instance_id() % 2) == 0 else "ped_f"
+	world.voice.at(body, v, "driver_crash", world.voice.pick("driver_crash"), "Driver", Color("#FF9A8A"))
 
 var wrecks: Array = []
 
@@ -155,8 +163,7 @@ func on_truck_crash(pos: Vector3, push: Vector3 = Vector3.ZERO) -> void:
 		return
 	best["alarm"] = 6.0
 	best["lag"] += 2.0
-	if world.has_method("_bubble"):
-		world._bubble(best["body"], CRASH_LINES.pick_random(), Color("#FF5A5A"), 3.0)
+	_driver_yells(best["body"])
 
 
 func _blocked(car: Dictionary, pos: Vector3, fwd: Vector3) -> bool:
@@ -184,6 +191,10 @@ func _blocked(car: Dictionary, pos: Vector3, fwd: Vector3) -> bool:
 	for other in cars:
 		if other != car and check.call((other["body"] as Node3D).global_position, 0.9):
 			return true
+	# wrecks and shoved parked cars in the lane
+	for other in get_tree().get_nodes_in_group("cars_moved"):
+		if check.call((other as Node3D).global_position, 0.9):
+			return true
 	return false
 
 
@@ -191,23 +202,15 @@ func _wreck(car: Dictionary, push: Vector3) -> void:
 	cars.erase(car)
 	var old: AnimatableBody3D = car["body"]
 	var xf := old.global_transform
-	var rb := RigidBody3D.new()
+	var kind: String = car.get("kind", "car")
+	# from now on it's a real car body: it flies, rolls, dents where it lands
+	var rb := CarBody.new()
 	rb.name = "Wreck"
-	rb.collision_layer = 1
-	rb.collision_mask = 1 | 2
-	rb.mass = 700.0
-	rb.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
-	rb.center_of_mass = Vector3(0, 0.6, 0)
-	var pm := PhysicsMaterial.new()
-	pm.friction = 0.7
-	pm.bounce = 0.15
-	rb.physics_material_override = pm
-	Art.shape_box(rb, Vector3(0, 0.6, 0), Vector3(1.7, 0.9, 3.6))
-	Art.shape_box(rb, Vector3(0, 1.25, 0.2), Vector3(1.4, 0.6, 1.8))
 	var m: Node3D = car["model"]
 	m.rotation = Vector3.ZERO
 	old.remove_child(m)
-	rb.add_child(m)
+	rb.setup(m, kind)
+	rb._counted = true  # billed below, once
 	add_child(rb)
 	rb.global_transform = xf
 	old.queue_free()
@@ -224,18 +227,20 @@ func _wreck(car: Dictionary, push: Vector3) -> void:
 	var side := randf_range(-1.0, 1.0)
 	rb.linear_velocity = push * 0.9 + Vector3(0, 2.0 + push.length() * 0.12, 0)
 	rb.angular_velocity = Vector3(randf_range(-1.5, 1.5), side * 3.0, randf_range(-2.5, 2.5)) * clampf(push.length() / 8.0, 0.5, 1.6)
-	# a crumpled bonnet: squash the front of the model a little, and steam out of the radiator
-	m.scale = Vector3(1.04, 0.94, 0.9)
-	preload("res://scripts/fx.gd").shards(self, xf * Vector3(0, 0.8, -1.9), [Color("#D0E6F5"), Color("#FFFFFF"), Color(car_color(m))], 14, 0.08, 4.0)
-	var steam := preload("res://scripts/fx.gd")
-	steam.steam(rb, xf * Vector3(0, 1.0, -1.5))
+	# the truck's grille, right in the door: a proper dent where it hit
+	var tp: Vector3 = truck.global_transform * Vector3(0, 0.8, -4.2) if truck != null else xf.origin
+	var spec: Dictionary = Cars.KINDS[kind]
+	var lp := xf.affine_inverse() * tp
+	lp = Vector3(clampf(lp.x, -spec["w"] * 0.5, spec["w"] * 0.5), clampf(lp.y, 0.35, float(spec["body"])), clampf(lp.z, -spec["l"] * 0.5, spec["l"] * 0.5))
+	rb.hit(xf * lp, push * 0.9, clampf(push.length() * 0.9, 4.0, 11.0))
+	rb.add_to_group("cars_moved")
+	Fx.steam(rb, Vector3(0, 1.0, -float(spec["l"]) * 0.5 + 0.5))
 	if world != null and world.sfx != null:
 		world.sfx.play_at("crash", xf.origin, 2.0, 0.75)
-		world.sfx.play_at("shatter", xf.origin, -2.0, 1.2)
-	if world != null and world.has_method("_bubble"):
-		world._bubble(rb, CRASH_LINES.pick_random(), Color("#FF5A5A"), 3.0)
+	_driver_yells(rb)
 	if world != null and world.has_method("on_city_damage"):
 		world.on_city_damage("cars")
+		world.on_car_wrecked(rb)
 	wrecks.append(rb)
 
 

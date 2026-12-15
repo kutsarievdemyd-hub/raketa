@@ -1,6 +1,7 @@
-"""PIVOT! logo: chunky 3D letters with ink + cream sticker outlines, two movers carrying
-the couch across the top, a packing-tape subtitle. Rendered with Cycles on a transparent
-background.
+"""FRAGILE MOVERS logo: chunky 3D letters on two lines (FRAGILE in stamp red, MOVERS in
+the truck's blue), two movers carrying the couch across the top, a vase wobbling on the
+last letter and a packing-tape tagline. Rendered with Cycles on a transparent background;
+tools/logo_post.py turns it into a sticker.
 
     blender -b --python tools/make_logo.py -- OUT.png [WIDTH HEIGHT SAMPLES]
 """
@@ -12,7 +13,7 @@ FONT = os.path.join(ROOT, "godot", "assets", "fonts", "LilitaOne-Regular.ttf")
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 OUT = argv[0] if argv else "/tmp/logo.png"
 W = int(argv[1]) if len(argv) > 1 else 2400
-H = int(argv[2]) if len(argv) > 2 else 1200
+H = int(argv[2]) if len(argv) > 2 else 1640
 SAMPLES = int(argv[3]) if len(argv) > 3 else 96
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -159,34 +160,41 @@ def import_model(name, loc, rot=(0, 0, 0), scale=1.0):
     return root
 
 
-# --- the word, letter by letter, each one bumped and tilted like it's being carried ---
-fill = mat_gradient("fill", "#F24A12", "#FFB21A", 0.0, 1.4)
-bang = mat_gradient("bang", "#E5484D", "#FF8A5B", 0.0, 1.5)
-spec = [("P", 0.10, 6), ("I", 0.30, -5), ("V", 0.0, 3), ("O", 0.22, -6), ("T", 0.04, 5), ("!", 0.26, -10)]
-objs = []
-for ch, y, r in spec:
-    objs.append(letter(ch, 0.0, y, 0.0, 1.25, bang if ch == "!" else fill))
-bpy.context.view_layer.update()
-widths = [o.dimensions.x for o in objs]
-gap = 0.07
-total = sum(widths) + gap * (len(objs) - 1)
-x = -total / 2.0
-LETTER_X = []
-TOPS = []
-for o, wd, (ch, y, r) in zip(objs, widths, spec):
-    o.location.x = x + wd / 2.0
-    o.rotation_euler[1] = math.radians(r)
-    o.location.z = y + o.dimensions.y * 0.5
-    LETTER_X.append(o.location.x)
-    TOPS.append(y + o.dimensions.y)
-    x += wd + gap
-print("LETTERS", [round(v, 2) for v in LETTER_X], round(total, 2))
-CAP = 1.25 * 1.55 * 0.72
+# --- the words, letter by letter, each one bumped and tilted like it's being carried ---
+red = mat_gradient("red", "#C81E1E", "#FF6A3D", 0.0, 1.4)
+blue = mat_gradient("blue", "#1F4FA8", "#4FA3FF", 0.0, 1.2)
 
-# --- two movers hauling the couch over the top of the word ---
+
+def word(spec, scale, base, fill, gap=0.07):
+    """spec: [(letter, bump up, tilt deg)]. Returns (objects, centre xs, tops)."""
+    objs = [letter(ch, 0.0, y, 0.0, scale, fill) for ch, y, r in spec]
+    bpy.context.view_layer.update()
+    widths = [o.dimensions.x for o in objs]
+    total = sum(widths) + gap * (len(objs) - 1)
+    x = -total / 2.0
+    xs, tops = [], []
+    for o, wd, (ch, y, r) in zip(objs, widths, spec):
+        o.location.x = x + wd / 2.0
+        o.rotation_euler[1] = math.radians(r)
+        o.location.z = base + y + o.dimensions.y * 0.5
+        xs.append(o.location.x)
+        tops.append(base + y + o.dimensions.y)
+        x += wd + gap
+    print("WORD", "".join(c for c, _, _ in spec), [round(v, 2) for v in xs], round(total, 2))
+    return objs, xs, tops
+
+
+LINE2 = 0.0
+LINE1 = 1.40
+top_objs, LETTER_X, TOPS = word([("F", 0.10, 5), ("R", 0.26, -4), ("A", 0.0, 3), ("G", 0.20, -5), ("I", 0.06, 4),
+                                  ("L", 0.24, -3), ("E", 0.04, 6)], 1.25, LINE1, red)
+low_objs, LOW_X, LOW_TOPS = word([("M", 0.0, -3), ("O", 0.12, 4), ("V", 0.02, -2), ("E", 0.14, 5), ("R", 0.0, -4),
+                                  ("S", 0.10, 3)], 1.06, LINE2, blue)
+
+# --- two movers hauling the couch over the top of FRAGILE ---
 MS = 0.7
-m1x, m2x = LETTER_X[1] - 0.05, LETTER_X[3] + 0.25
-m1z, m2z = TOPS[1] - 0.03, TOPS[3] - 0.10
+m1x, m2x = LETTER_X[2] - 0.05, LETTER_X[4] + 0.1
+m1z, m2z = TOPS[2] - 0.03, TOPS[4] - 0.08
 import_model("mover", (m1x, -0.1, m1z), (0, 0, 180 + 16), MS)
 import_model("mover", (m2x, -0.1, m2z), (0, 0, 180 - 16), MS)
 span = (m2x - m1x) + 0.25
@@ -194,23 +202,23 @@ cs = span / 2.0
 head1, head2 = m1z + 1.64 * MS - 0.16, m2z + 1.64 * MS - 0.16
 tilt = math.degrees(math.atan2(head2 - head1, m2x - m1x))
 import_model("couch", ((m1x + m2x) / 2, 0.25, (head1 + head2) / 2 + 0.41 * cs), (0, -tilt, 0), cs)
-import_model("vase", (LETTER_X[5] + 0.02, -0.1, TOPS[5] + 0.30 * 0.75 - 0.04), (0, -16, 0), 0.75)   # wobbling on the "!"
-import_model("box", (LETTER_X[0] - 0.08, -0.05, TOPS[0] + 0.2), (0, 8, 14), 1.1)
+import_model("vase", (LETTER_X[6] + 0.05, -0.1, TOPS[6] + 0.30 * 0.75 - 0.04), (0, -18, 0), 0.75)   # wobbling on the E
+import_model("box", (LETTER_X[0] - 0.05, -0.05, TOPS[0] + 0.2), (0, 8, 14), 1.1)
 
-# --- packing-tape subtitle ---
+# --- packing-tape tagline ---
 tape = mat_basic("tape", "#C98B4A", 0.35)
-bpy.ops.mesh.primitive_plane_add(size=1, location=(0.05, 0.02, -0.62), rotation=(math.radians(90), math.radians(-1.5), 0))
+bpy.ops.mesh.primitive_plane_add(size=1, location=(0.05, 0.02, -0.55), rotation=(math.radians(90), math.radians(-1.5), 0))
 strip = bpy.context.object
-strip.scale = (6.4, 0.62, 1)
+strip.scale = (6.6, 0.6, 1)
 strip.data.materials.append(tape)
 sol = strip.modifiers.new("thick", "SOLIDIFY")
 sol.thickness = 0.03
 outline(strip, 0.035, 0.09)
-bpy.ops.object.text_add(location=(0.05, -0.02, -0.76), rotation=(math.radians(90), math.radians(-1.5), 0))
+bpy.ops.object.text_add(location=(0.05, -0.02, -0.68), rotation=(math.radians(90), math.radians(-1.5), 0))
 sub = bpy.context.object
-sub.data.body = "A FRAGILE MOVERS GAME"
+sub.data.body = "A CO-OP MOVING DISASTER"
 sub.data.font = font
-sub.data.size = 0.36
+sub.data.size = 0.34
 sub.data.extrude = 0.01
 sub.data.align_x = "CENTER"
 sub.data.space_character = 1.12
@@ -221,8 +229,8 @@ cam_data = bpy.data.cameras.new("cam")
 cam_data.lens = 58
 cam = bpy.data.objects.new("cam", cam_data)
 sc.collection.objects.link(cam)
-cam.location = (0.0, -16.5, 0.95)
-cam.rotation_euler = (math.radians(92.6), 0, 0)
+cam.location = (0.0, -17.0, 1.6)  # looking a touch up at it (x > 90 deg tilts the view up)
+cam.rotation_euler = (math.radians(91.6), 0, 0)
 sc.camera = cam
 
 key = bpy.data.lights.new("key", "SUN")

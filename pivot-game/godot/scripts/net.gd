@@ -26,6 +26,9 @@ var job_id: int = 0
 var mouse_sensitivity: float = 0.0022
 var sfx_volume: float = 0.8
 var music_volume: float = 0.6
+var subtitles: bool = true
+## what Dot from dispatch has already taught this player (she only explains things once)
+var tutorial: Dictionary = {}
 const SETTINGS := "user://settings.cfg"
 ## peer id -> {"name": String, "color": int}
 var roster: Dictionary = {}
@@ -247,7 +250,7 @@ func take_photo() -> void:
 	var img := get_viewport().get_texture().get_image()
 	DirAccess.make_dir_recursive_absolute("user://screenshots")
 	var t := Time.get_datetime_dict_from_system()
-	var path := "user://screenshots/pivot_%04d-%02d-%02d_%02d-%02d-%02d.png" % [t.year, t.month, t.day, t.hour, t.minute, t.second]
+	var path := "user://screenshots/fragile_movers_%04d-%02d-%02d_%02d-%02d-%02d.png" % [t.year, t.month, t.day, t.hour, t.minute, t.second]
 	img.save_png(path)
 	_shutter()
 	var layer := CanvasLayer.new()
@@ -420,6 +423,8 @@ func _load_settings() -> void:
 		mouse_sensitivity = c.get_value("input", "mouse", mouse_sensitivity)
 		sfx_volume = c.get_value("audio", "sfx", sfx_volume)
 		music_volume = c.get_value("audio", "music", music_volume)
+		subtitles = c.get_value("audio", "subtitles", subtitles)
+		tutorial = c.get_value("player", "tutorial", tutorial)
 		if c.get_value("video", "fullscreen", false) and not has_arg("--autotest"):
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 	apply_audio()
@@ -435,5 +440,7 @@ func save_settings() -> void:
 	c.set_value("input", "mouse", mouse_sensitivity)
 	c.set_value("audio", "sfx", sfx_volume)
 	c.set_value("audio", "music", music_volume)
+	c.set_value("audio", "subtitles", subtitles)
+	c.set_value("player", "tutorial", tutorial)
 	c.set_value("video", "fullscreen", DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN)
 	c.save(SETTINGS)

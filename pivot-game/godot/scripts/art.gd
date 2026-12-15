@@ -34,6 +34,94 @@ static func surface(tex: String, tile: float = 2.0, tint: Color = Color.WHITE) -
 	return m
 
 
+# ------------------------------------------------------------ holes in walls
+# Materials that can have holes knocked into them (the truck went through the wall).
+# They all share the same list of holes: set_holes() updates every one of them.
+static var _holed: Dictionary = {}     # original material's instance id -> holed copy
+static var _hole_mats: Array = []      # every material that takes the hole list
+static var _holes: Array = []          # [centre on the wall, outward normal, radius, depth]
+static var _wall_shader: Shader
+const MAX_HOLES := 16
+
+
+## The same look as `m` (a flat colour or world-triplanar textures, maybe glowing), but it
+## can have holes knocked into it. One copy per material, so batching still works.
+static func holed(m: Material) -> Material:
+	if m == null:
+		return null
+	if m is ShaderMaterial:
+		register_holed(m)
+		return m
+	var id := m.get_instance_id()
+	if _holed.has(id):
+		return _holed[id]
+	var sm := m as StandardMaterial3D
+	if sm == null:
+		return m
+	if _wall_shader == null:
+		_wall_shader = load("res://shaders/wall.gdshader")
+	var h := ShaderMaterial.new()
+	h.shader = _wall_shader
+	h.resource_name = sm.resource_name
+	var tex := sm.albedo_texture != null
+	h.set_shader_parameter("textured", tex)
+	h.set_shader_parameter("tint", sm.albedo_color)
+	h.set_shader_parameter("roughness", sm.roughness)
+	h.set_shader_parameter("metallic", sm.metallic)
+	if tex:
+		h.set_shader_parameter("albedo_tex", sm.albedo_texture)
+		h.set_shader_parameter("normal_tex", sm.normal_texture)
+		h.set_shader_parameter("rough_tex", sm.roughness_texture)
+		h.set_shader_parameter("normal_scale", sm.normal_scale)
+		h.set_shader_parameter("tile", 1.0 / maxf(sm.uv1_scale.x, 0.001))
+	if sm.emission_enabled:
+		h.set_shader_parameter("emission", sm.emission)
+		h.set_shader_parameter("emission_energy", sm.emission_energy_multiplier)
+	h.set_meta("solid", sm)  # the plain version: for chunks of rubble (they must not vanish)
+	_holed[id] = h
+	register_holed(h)
+	return h
+
+
+## The plain material behind a holed one (or the material itself).
+static func solid_of(m: Material) -> Material:
+	if m != null and m.has_meta("solid"):
+		return m.get_meta("solid")
+	return m
+
+
+static func register_holed(m: ShaderMaterial) -> void:
+	if not _hole_mats.has(m):
+		_hole_mats.append(m)
+		_apply_holes(m)
+
+
+static func set_holes(list: Array) -> void:
+	_holes = list.slice(maxi(0, list.size() - MAX_HOLES))
+	for m in _hole_mats:
+		_apply_holes(m)
+
+
+static func clear_holes() -> void:
+	set_holes([])
+
+
+static func _apply_holes(m: ShaderMaterial) -> void:
+	var a := PackedVector4Array()
+	var b := PackedVector4Array()
+	a.resize(MAX_HOLES)
+	b.resize(MAX_HOLES)
+	for i in _holes.size():
+		var h: Array = _holes[i]
+		var c: Vector3 = h[0]
+		var n: Vector3 = h[1]
+		a[i] = Vector4(c.x, c.y, c.z, h[2])
+		b[i] = Vector4(n.x, n.y, n.z, h[3])
+	m.set_shader_parameter("holes", a)
+	m.set_shader_parameter("hole_n", b)
+	m.set_shader_parameter("hole_count", _holes.size())
+
+
 static func flat(c: Color, rough: float = 0.7, metal: float = 0.0) -> StandardMaterial3D:
 	var key := "flat_%s_%s_%s" % [c.to_html(), rough, metal]
 	if _mats.has(key):

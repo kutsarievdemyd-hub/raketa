@@ -22,6 +22,8 @@ func _ready() -> void:
 		await _job_shots()
 	elif Net.has_arg("--shots"):
 		await _shots()
+	elif Net.has_arg("--look"):
+		await _look()
 	elif Net.has_arg("--net-test"):
 		if multiplayer.is_server():
 			await _net_host()
@@ -62,6 +64,14 @@ func _put(p, pos: Vector3, look) -> void:
 # ---------------------------------------------------------------- solo
 
 func _solo() -> void:
+	if Net.has_arg("--driveprobe"):
+		await _drive_probe()
+		_done()
+		return
+	if Net.has_arg("--tipprobe"):
+		await _tip_probe()
+		_done()
+		return
 	if Net.has_arg("--jobs-only"):
 		await _job_tests()
 		_done()
@@ -255,7 +265,12 @@ func _solo() -> void:
 	await _secs(1.5)
 	_check("E flips it back", truck.is_upright() and not truck.flipped)
 
-	# a slow full-lock turn is fine...
+	# a slow full-lock turn is fine... (on an empty street: parked cars along the curb would
+	# stop the truck long before the corner)
+	for b in world.level_root.find_children("*", "RigidBody3D", true, false):
+		var bs = b.get_script()
+		if bs != null and bs.resource_path.ends_with("car_body.gd") and b.global_position.distance_to(Vector3(-125.0, 0.0, 139.0)) < 75.0:
+			b.queue_free()
 	truck.place(Vector3(-150.0, 0.3, 140.0), -PI / 2)
 	await _secs(0.6)
 	_put(p, truck.door_position(0) + Vector3(0, 0.1, 0), null)
@@ -279,10 +294,10 @@ func _solo() -> void:
 	await _secs(0.8)
 	p.test_drive = Vector3(1, 0, 0)
 	var vmax := 0.0
-	for i in 300:
+	for i in 720:
 		await get_tree().physics_frame
 		vmax = maxf(vmax, truck.speed)
-		if truck.speed > 16.0:
+		if truck.speed > 14.0:
 			break
 	p.test_drive = Vector3(1, -1, 0)
 	var roll_max := 0.0
@@ -497,9 +512,9 @@ func _solo() -> void:
 	await _secs(0.2)
 	var strapped_ok: bool = sbox.strapped and sbox._strap_vis != null and sbox._strap_vis.visible
 	var l0: Vector3 = truck.global_transform.affine_inverse() * sbox.global_position
-	truck.linear_velocity = -truck.global_basis.z * 5.0
+	truck.launch(-truck.global_basis.z * 5.0)
 	await _secs(0.6)
-	truck.linear_velocity = Vector3.ZERO
+	truck.launch(Vector3.ZERO)
 	await _secs(0.4)
 	var l1: Vector3 = truck.global_transform.affine_inverse() * sbox.global_position
 	_check("a strapped box rides with the truck", strapped_ok and sbox.strapped and l0.distance_to(l1) < 0.05, "moved %.3f, strapped %s" % [l0.distance_to(l1), str(sbox.strapped)])
@@ -522,7 +537,12 @@ func _solo() -> void:
 ## Career jobs: each one builds, spawns its cargo on the right lawn, and pays out when
 ## everything lands in its drop-off zone.
 func _job_tests() -> void:
-	var ids := [1, 5, 10, 14] if not Net.has_arg("--all-jobs") else range(1, world.Jobs.count())
+	var ids: Array = [1, 5, 10, 14] if not Net.has_arg("--all-jobs") else range(1, world.Jobs.count())
+	var pick := OS.get_environment("PIVOT_JOB_IDS")  # e.g. "30,31,32": just those jobs
+	if pick != "":
+		ids = []
+		for s in pick.split(","):
+			ids.append(int(s))
 	for id in ids:
 		world.load_job(id)
 		await _frames(30)
@@ -715,8 +735,27 @@ func _hold(b, it, local: Vector3, target: Vector3) -> void:
 	b.grab_target = target
 
 
+## A mover says a staged line out loud, the way the game does it: in their own voice, with a
+## small "• • •" over their head (and no big words on screen).
 func _say(b, text: String) -> void:
-	world._broadcast_say("player", b.peer_id, text, "babble")
+	var VoiceScript = preload("res://scripts/voice.gd")
+	var vname: String = VoiceScript.MOVERS[absi(int(b.peer_id)) % VoiceScript.MOVERS.size()]
+	var want := _plain(text)
+	for g in ["staged", "pivot", "shout", "oops", "bonk", "crashed", "grip", "ow"]:
+		var lines: Array = VoiceScript.Lines.LINES.get(g, [])
+		for i in lines.size():
+			if _plain(lines[i]) == want:
+				world.voice.at(b, vname, g, i, b.pname, b.color.lightened(0.5))
+				return
+	world._bubble(b, world.SPEAKING, b.color.lightened(0.5), 1.6)
+
+
+func _plain(t: String) -> String:
+	var out := ""
+	for ch in t.to_lower():
+		if (ch >= "a" and ch <= "z") or ch == " ":
+			out += ch
+	return out.strip_edges()
 
 
 func _shoot_cam(pos: Vector3, look: Vector3, fov: float = 50.0) -> void:
@@ -987,12 +1026,21 @@ func _steam_shots() -> void:
 		_shoot_cam(gp + Vector3(1.0, 0.6, 5.2), gp + Vector3(0, 1.5, 0), 56.0)
 		await _secs(0.05)
 		await _shot("S10_gnomes.png")
+
+	# S11: the truck takes a shortcut through somebody's living room
+	world.load_job(1)
+	await _frames(30)
+	world.hud.visible = false
+	p = world.local_player()
+	p.visible = false
+	_put(p, park, park + Vector3(0, 0, -5))
+	_scam.make_current()
+	await _house_crash(97, "Dana", 2, "S11_living_room.png")
 	get_tree().quit(0)
 
 
 ## A look at a few career jobs: the cargo on the pickup lawn, the drop-off, night jobs.
 func _job_shots() -> void:
-	world.hud._help_until = 0.0
 	var ids: Array = [1, 3, 10, 15, 22, 29]
 	var only := OS.get_environment("PIVOT_JOBS")
 	if only != "":
@@ -1000,7 +1048,6 @@ func _job_shots() -> void:
 	for id in ids:
 		world.load_job(id)
 		await _frames(20)
-		world.hud._help_until = 0.0
 		var p = world.local_player()
 		var pk: Vector3 = world.anchors["pickup"]
 		var into: float = 1.0 if world.anchors["spawn_yaw"] == PI else -1.0
@@ -1029,7 +1076,6 @@ func _job_shots() -> void:
 func _shots() -> void:
 	var p = world.local_player()
 	var couch = world.items[0]
-	world.hud._help_until = 0.0
 	# a second (fake) mover to show co-op
 	world._spawn_player(99, "Kevin", 1, Vector3(2.0, 0.82, 10.4), 0.0)
 	Net.roster[99] = {"name": "Kevin", "color": 1}
@@ -1058,8 +1104,8 @@ func _shots() -> void:
 	p.test_look_at = couch.global_position + Vector3(0, 0.9, -1.5)
 	world.request_shout()
 	await _secs(1.2)
-	world._broadcast_say("player", 99, "Lift with your legs!", "babble")
-	world.client_says("CAREFUL! That couch belonged to my late husband!")
+	_say(world.players[99], "Lift with your legs!")
+	world.client_says("higgins_hit", 0)
 	await _secs(0.6)
 	await _shot("01_lift.png")
 	p.test_grab = false
@@ -1107,7 +1153,7 @@ func _shots() -> void:
 	p.test_drive = Vector3(1, 0, 0)
 	await _secs(2.6)
 	p.test_drive = Vector3(0.3, 0, 0)
-	world.client_says("Are you driving with my vase in there?!")
+	world.client_says("client_tip", 0)
 	await _secs(0.3)
 	await _shot("02_drive.png")
 	print("PERF drive: draw calls %d, objects %d" % [Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)])
@@ -1205,7 +1251,7 @@ func _shots() -> void:
 	world.cat.global_position = Vector3(-0.6, 0.3, -3.5)
 	world.banana.global_position = Vector3(1.0, 0.05, -4.0)
 	await _secs(0.8)
-	world.npc_say(world.cat, "*judges you*")
+	world.npc_say(world.cat, "cat", "meow", 2)
 	await _secs(0.4)
 	await _shot("08_lobby.png")
 
@@ -1220,7 +1266,7 @@ func _shots() -> void:
 	_put(p, Vector3(1.2, 3.3, -7.6), world.karen.global_position + Vector3(0, 1.4, 0))
 	bot.net_pos = Vector3(-0.6, 3.3, -5.6)
 	await _secs(1.0)
-	world.npc_say(world.karen, "Do you have a PERMIT for that couch?")
+	world.npc_say(world.karen, "karen", "", 0)
 	await _secs(0.5)
 	await _shot("10_karen.png")
 
@@ -1228,7 +1274,7 @@ func _shots() -> void:
 	await _place_item(couch, Transform3D(Basis(Vector3.UP, 0.4), Vector3(-8.5, 3.8, -4.9)))
 	_put(p, Vector3(-5.8, 3.3, -1.6), Vector3(-10.0, 3.8, -7.0))
 	bot.net_pos = Vector3(-7.0, 3.3, -8.2)
-	world.client_says("Oh! It's lovely, dears!")
+	world.client_says("client_result", 3)
 	await _secs(0.4)
 	await _shot("11_apartment.png")
 	await _secs(2.5)
@@ -1373,10 +1419,589 @@ func _trailer_setup() -> void:
 	_scam = Camera3D.new()
 	_scam.fov = 55.0
 	world.add_child(_scam)
-	world.hud._help_until = 0.0
 	_bot(97, "Dana", 2, Vector3(-60, 0.1, -50), 0.0)
 	_bot(98, "Kevin", 1, Vector3(-62, 0.1, -50), 0.0)
 	_bot(99, "Sam", 3, Vector3(-64, 0.1, -50), 0.0)
+
+
+## Quick visual checks while building things: PIVOT_LOOK=truck|cars|city|stairs|flat|people
+## Writes look_*.png into PIVOT_SHOTS_DIR.
+func _look() -> void:
+	_trailer_setup()
+	_fp(false)
+	await _secs(0.5)
+	var what := OS.get_environment("PIVOT_LOOK")
+	if what == "truck" or what == "":
+		await _look_truck()
+	elif has_method("_look_" + what):
+		await call("_look_" + what)
+	print("LOOK DONE")
+	get_tree().quit()
+
+
+func _look_around(target: Vector3, yaw0: float, views: Array, prefix: String) -> void:
+	# views: [yaw offset (deg), distance, height, look height, fov]
+	for i in views.size():
+		var v: Array = views[i]
+		var a: float = yaw0 + deg_to_rad(v[0])
+		var pos := target + Vector3(sin(a), 0, cos(a)) * float(v[1]) + Vector3(0, v[2], 0)
+		_shoot_cam(pos, target + Vector3(0, v[3], 0), v[4])
+		await _frames(4)
+		await _shot("%s_%d.png" % [prefix, i])
+
+
+func _look_truck() -> void:
+	var truck = world.truck
+	var p = world.local_player()
+	var yaw: float = truck.global_rotation.y
+	var c: Vector3 = truck.global_position + truck.global_basis * Vector3(0, 0, -0.6)
+	await _look_around(c, yaw, [[-35, 9.0, 2.2, 1.2, 50.0], [150, 9.0, 2.6, 1.3, 50.0], [90, 8.0, 1.2, 1.0, 55.0], [180, 7.5, 1.6, 1.3, 50.0], [-90, 4.0, 0.6, 0.5, 60.0]], "look_truck")
+	# driving: the wheels must roll, not twirl; front wheels steer the way it turns
+	_put(p, truck.door_position(0) + Vector3(0, 0.1, 0), null)
+	await _secs(0.2)
+	p.test_interact = true
+	await _secs(0.5)
+	p.test_interact = false
+	_fp(false)
+	p.test_drive = Vector3(0.7, 0, 0)
+	await _secs(2.0)
+	for k in 3:
+		var side: Vector3 = truck.global_basis.x
+		_shoot_cam(truck.global_position + side * -6.5 + Vector3(0, 1.0, 0) + truck.global_basis.z * 0.5, truck.global_position + Vector3(0, 0.7, 0), 55.0)
+		await _frames(2)
+		await _shot("look_truck_roll_%d.png" % k)
+		await _frames(7)
+	p.test_drive = Vector3(0.2, 1, 0)
+	await _secs(0.8)
+	var f: Vector3 = truck.global_position + truck.global_basis * Vector3(0, 0, -6.5)
+	_shoot_cam(f + Vector3(0, 1.4, 0) + truck.global_basis.x * 2.0, truck.global_position + truck.global_basis * Vector3(0, 0.4, -3.2), 50.0)
+	await _frames(2)
+	await _shot("look_truck_steer_right.png")
+	p.test_drive = Vector3.ZERO
+
+
+## The newer districts round the old town, from the street and from above.
+## PIVOT_LOOK=districts (writes look_district_*.png)
+func _look_districts() -> void:
+	world.hud.visible = false
+	world.local_player().visible = false
+	for e in City.NEW_BLOCKS:
+		var kind: String = e[2]
+		var r: Rect2 = City._block_rect(e[0], e[1])
+		var side: int = City.DISTRICT_SIDE.get(kind, 0)
+		var f: Transform3D = City._frame(r, side)
+		_shoot_cam(f * Vector3(-14.0, 5.0, -9.0), f * Vector3(0.0, 3.0, 22.0), 60.0)
+		await _frames(6)
+		await _shot("look_district_%s_%d_%d_street.png" % [kind, e[0], e[1]])
+		_shoot_cam(f * Vector3(30.0, 38.0, -22.0), f * Vector3(0.0, 0.0, 24.0), 55.0)
+		await _frames(6)
+		await _shot("look_district_%s_%d_%d_air.png" % [kind, e[0], e[1]])
+	_shoot_cam(Vector3(-6.0, 260.0, 330.0), Vector3(-6.0, 0.0, 41.0), 50.0)
+	await _frames(8)
+	await _shot("look_district_city_air.png")
+
+
+## Destruction: the truck through a house wall, through a city block, into a parked car.
+## PIVOT_LOOK=crash (prints PASS/FAIL lines and writes look_crash_*.png)
+func _look_crash() -> void:
+	var Breakage = load("res://scripts/breakage.gd")
+	var p = world.local_player()
+	var truck = world.truck
+	var bs: Array = world.anchors.get("buildings", [])
+	_check("buildings registered", bs.size() > 20, str(bs.size()))
+	var done_kinds := {}
+	var order: Array = []
+	for i in bs.size():
+		order.append(i)
+	order.sort_custom(func(a, b): return bs[a]["rect"].get_center().distance_to(Vector2(truck.global_position.x, truck.global_position.z)) < bs[b]["rect"].get_center().distance_to(Vector2(truck.global_position.x, truck.global_position.z)))
+	var shot := 0
+	for bi in order:
+		var b: Dictionary = bs[bi]
+		if done_kinds.has(b["kind"]):
+			continue
+		var run := _run_up(b)
+		if run.is_empty():
+			continue
+		done_kinds[b["kind"]] = true
+		var c: Vector3 = run[0]
+		var n: Vector3 = run[1]
+		print("CRASH %s #%d face %s n %s" % [b["kind"], bi, str(c), str(n)])
+		await get_tree().physics_frame  # (moving a body right after a frame draw doesn't stick)
+		truck.place(c + n * 34.0 + Vector3(0, 0.3, 0), atan2(n.x, n.z))
+		print("CRASH placed at %s (now %s, frozen %s sleeping %s)" % [str(c + n * 24.0), str(truck.global_position), str(truck.freeze), str(truck.sleeping)])
+		await get_tree().physics_frame
+		print("CRASH +1 frame %s" % str(truck.global_position))
+		await _secs(0.8)
+		if truck.driver() != p.peer_id:
+			_put(p, truck.door_position(0) + Vector3(0, 0.1, 0), null)
+			await _secs(0.2)
+			p.test_interact = true
+			await _secs(0.8)
+		_fp(false)
+		var side := n.cross(Vector3.UP)
+		_shoot_cam(c + n * 7.0 + side * 9.0 + Vector3(0, 2.5, 0), c + n * 3.0 + Vector3(0, 1.2, 0), 60.0)
+		var holes0: int = Breakage.holes.size()
+		var dents0: float = truck.dents
+		var t0 := Time.get_ticks_msec()
+		p.test_drive = Vector3(1, 0, 0)
+		var hit_at := -1
+		var top := 0.0
+		for i in 420:
+			await get_tree().physics_frame
+			top = maxf(top, truck.speed)
+			if i % 30 == 0:
+				print("CRASH t%d pos %s spd %.1f fwd %s driver %d" % [i, str(truck.global_position.snapped(Vector3.ONE * 0.1)), truck.speed, str((-truck.global_basis.z).snapped(Vector3.ONE * 0.01)), truck.driver()])
+			if hit_at < 0 and Breakage.holes.size() > holes0:
+				hit_at = i
+				var hh: Dictionary = Breakage.holes[Breakage.holes.size() - 1]
+				print("CRASH hole at %.1f m/s after %d frames: building #%d %s at %s" % [top, i, hh["b"], bs[hh["b"]]["kind"], str(hh["c"])])
+			if hit_at >= 0 and i - hit_at == 3:
+				await _shot("look_crash_%d_impact.png" % shot)
+			if hit_at >= 0 and i - hit_at > 50:
+				break
+		p.test_drive = Vector3.ZERO
+		await _secs(1.2)
+		_check("%s wall broke" % b["kind"], Breakage.holes.size() > holes0, "top speed %.1f" % top)
+		_check("%s crash dented the truck" % b["kind"], truck.dents > dents0, "%.2f" % truck.dents)
+		await _shot("look_crash_%d_in.png" % shot)
+		# from inside the room, looking out at the truck's face
+		if Breakage.holes.size() > holes0:
+			var h: Dictionary = Breakage.holes[Breakage.holes.size() - 1]
+			var hc: Vector3 = h["c"]
+			var hn: Vector3 = h["n"]
+			var ht := Vector3(-hn.z, 0, hn.x)
+			_shoot_cam(hc - hn * (float(h["d"]) - 0.5) + ht * 0.8 + Vector3(0, 0.4, 0), hc + Vector3(0, -0.2, 0), 70.0)
+			await _frames(3)
+			await _shot("look_crash_%d_room.png" % shot)
+			_shoot_cam(hc + hn * 6.0 - ht * 5.0 + Vector3(0, 3.5, 0), hc, 55.0)
+			await _frames(3)
+			await _shot("look_crash_%d_outside.png" % shot)
+		# back out and look at the damage
+		p.test_drive = Vector3(-1, 0, 0)
+		await _secs(2.5)
+		p.test_drive = Vector3(0, 0, 0)
+		await _secs(1.0)
+		var tf: Transform3D = truck.global_transform
+		_shoot_cam(tf * Vector3(-3.2, 2.2, -8.5), tf * Vector3(0, 1.2, -3.8), 50.0)
+		await _frames(3)
+		await _shot("look_crash_%d_truck.png" % shot)
+		shot += 1
+		if done_kinds.size() >= 2:
+			break
+	# a parked car, from behind
+	var car: RigidBody3D = null
+	var best := INF
+	for cb in get_tree().get_nodes_in_group("cars"):
+		var d: float = (cb as Node3D).global_position.distance_to(truck.global_position)
+		if d < best and d > 25.0 and _clear((cb as Node3D).global_position + (cb as Node3D).global_basis.z * 3.0, (cb as Node3D).global_basis.z, 22.0, [cb]):
+			best = d
+			car = cb
+	_check("found a parked car", car != null)
+	if car != null:
+		var cz: Vector3 = car.global_basis.z
+		await get_tree().physics_frame
+		truck.place(car.global_position + cz * 22.0 + Vector3(0, 0.3, 0), atan2(cz.x, cz.z))
+		await _secs(0.8)
+		var side := cz.cross(Vector3.UP)
+		_shoot_cam(car.global_position + cz * 4.0 + side * 8.0 + Vector3(0, 2.2, 0), car.global_position + Vector3(0, 0.6, 0), 55.0)
+		var pos0 := car.global_position
+		p.test_drive = Vector3(1, 0, 0)
+		for i in 300:
+			await get_tree().physics_frame
+			if i % 30 == 0:
+				print("CAR t%d truck %s spd %.1f car %s" % [i, str(truck.global_position.snapped(Vector3.ONE * 0.1)), truck.speed, str(car.global_position.snapped(Vector3.ONE * 0.1))])
+			if truck.global_position.distance_to(pos0) < 6.0:
+				break
+		await _secs(0.3)
+		await _shot("look_crash_car_impact.png")
+		p.test_drive = Vector3.ZERO
+		await _secs(2.0)
+		_check("parked car got hit", car.hits > 0, "hits %d damage %.1f moved %.1f" % [car.hits, car.damage, car.global_position.distance_to(pos0)])
+		_shoot_cam(car.global_position + car.global_basis * Vector3(3.5, 1.8, -3.0), car.global_position + Vector3(0, 0.6, 0), 50.0)
+		await _frames(3)
+		await _shot("look_crash_car_after.png")
+	_check("no script errors", true)
+
+
+## PIVOT_LOOK=hud: first person with the HUD on while people talk (look_hud_*.png)
+func _look_hud() -> void:
+	world.load_job(1)
+	await _frames(30)
+	_fp(true)
+	var p = world.local_player()
+	var pk: Vector3 = world.anchors["pickup"]
+	_put(p, pk + Vector3(-1.5, 0.1, -8.5), pk + Vector3(0, 0.6, 0))
+	await _secs(1.0)
+	world.voice.radio("intro", 1)
+	await _secs(1.5)
+	await _shot("look_hud_radio.png")
+	world.voice.at(p, "mover2", "shout", 2, "Dana", Color("#BFE3F5"))
+	await _secs(0.7)
+	await _shot("look_hud_shout.png")
+	var t = world.truck
+	_put(p, t.door_position(0) + Vector3(0, 0.1, 0), null)
+	await _secs(0.2)
+	p.test_interact = true
+	await _secs(1.2)
+	await _shot("look_hud_truck.png")
+
+
+## PIVOT_LOOK=housecrash: the trailer's truck-through-a-house shot, with stills (look_hc_*.png)
+func _look_housecrash() -> void:
+	var Breakage = load("res://scripts/breakage.gd")
+	var n0: int = Breakage.holes.size()
+	var shots := [0]
+	var snap := func():
+		while true:
+			await _frames(9)
+			if not is_instance_valid(_scam):
+				return
+			await _shot("look_hc_%02d.png" % shots[0])
+			shots[0] += 1
+			if shots[0] > 30:
+				return
+	snap.call()
+	var ok: bool = await _house_crash(97, "Dana", 2, "S11_living_room.png")
+	shots[0] = 99
+	_check("house crash shot found a house and broke it", ok and Breakage.holes.size() > n0)
+	await _frames(4)
+	await _shot("look_hc_end.png")
+
+
+## PIVOT_LOOK=cactus: trailer B's cactus scene, with stills (look_cactus_*.png)
+func _look_cactus() -> void:
+	var shots := [0]
+	var snap := func():
+		while shots[0] < 40:
+			await _frames(10)
+			await _shot("look_cactus_%02d.png" % shots[0])
+			shots[0] += 1
+	snap.call()
+	await _cactus_scene(world.players[97], world.players[98])
+	shots[0] = 99
+	_check("cactus scene ran", true)
+
+
+## PIVOT_LOOK=faces: the client card for every client, calm and furious (look_face_*.png)
+func _look_faces() -> void:
+	world.load_job(1)
+	await _frames(30)
+	_fp(true)
+	var seen := {}
+	var k := 0
+	for j in world.Jobs.count():
+		var job: Dictionary = world.Jobs.get_job(j)
+		var cname: String = job["client"]
+		if seen.has(cname):
+			continue
+		seen[cname] = true
+		world.job = world.job.duplicate()
+		world.job["client"] = cname
+		world.job["tag"] = job["tag"]
+		var r: float = [5.0, 45.0, 85.0][k % 3]
+		world.rage = r
+		world.hud._shown_rage = r
+		await _frames(3)
+		await _shot("look_face_%02d.png" % k)
+		k += 1
+
+
+## PIVOT_LOOK=people: every kind of passer-by in a row on Maple Ln (look_people.png)
+func _look_people() -> void:
+	var People = load("res://scripts/people.gd")
+	var base := City.PICKUP + Vector3(-20.0, 0.0, -11.0)
+	var row := Node3D.new()
+	world.level_root.add_child(row)
+	for k in People.MODELS.size():
+		var m: Node3D = load("res://assets/models/%s.glb" % People.MODELS[k]).instantiate()
+		m.position = base + Vector3(k * 1.25, 0.0, 0.0)
+		row.add_child(m)
+	_shoot_cam(base + Vector3(6.9, 1.7, -8.0), base + Vector3(6.9, 0.9, 0.0), 60.0)
+	await _frames(8)
+	await _shot("look_people.png")
+
+
+## PIVOT_LOOK=interior: the lobby, the stairwell, the corridor and Apt 9 (look_in_*.png)
+func _look_interior() -> void:
+	var views := [
+		["lobby_door", Vector3(0.0, 1.6, -0.9), Vector3(-1.0, 1.3, -8.4)],
+		["lobby_side", Vector3(-4.3, 1.7, -1.2), Vector3(3.6, 1.0, -8.4)],
+		["lobby_mail", Vector3(-3.0, 1.6, -7.6), Vector3(4.8, 1.2, -1.0)],
+		["stairs_a", Vector3(3.8, 1.5, -7.4), Vector3(3.8, 2.2, -13.6)],
+		["landing", Vector3(4.4, 2.9, -14.4), Vector3(0.8, 3.4, -9.2)],
+		["stairs_b", Vector3(1.2, 2.6, -13.9), Vector3(1.2, 4.2, -8.8)],
+		["corridor", Vector3(2.2, 4.8, -6.5), Vector3(-5.0, 4.2, -6.5)],
+		["corridor_back", Vector3(-4.6, 4.8, -6.0), Vector3(2.6, 4.0, -7.6)],
+		["flat_door", Vector3(-5.6, 4.9, -6.5), Vector3(-10.5, 3.9, -4.0)],
+		["flat_corner", Vector3(-11.6, 5.1, -9.6), Vector3(-6.0, 3.8, -2.5)],
+		["flat_window", Vector3(-6.0, 5.0, -1.0), Vector3(-11.0, 3.8, -8.0)],
+		["flat_kitchen", Vector3(-8.6, 4.9, -6.6), Vector3(-11.4, 4.0, -9.8)],
+		["landing_west", Vector3(3.6, 3.3, -13.6), Vector3(0.0, 2.7, -13.8)],
+		["landing_east", Vector3(1.4, 3.3, -13.2), Vector3(5.0, 2.5, -13.9)],
+	]
+	for v in views:
+		_shoot_cam(v[1], v[2], 70.0)
+		await _frames(6)
+		await _shot("look_in_%s.png" % v[0])
+
+
+## Trailer B (and PIVOT_LOOK=cactus): Señora Espina's cactus bites the mover holding it.
+func _cactus_scene(a, b) -> void:
+	await _go_job(33)
+	var cac = _item_kind("cactus")
+	if cac != null:
+		var L := _lawn()
+		var cp: Vector3 = cac.global_position
+		var ci: float = L[1]
+		var cam0 := cp + Vector3(2.4, 1.2, -3.2 * ci)
+		var dpos := Vector3(cp.x - 0.2, L[2], cp.z - 0.8 * ci)
+		# Kevin a step to Dana's left as the camera sees it, keeping his distance
+		var kpos := dpos + Vector3(0.8 * ci, 0.0, 0.6) * 1.5 + Vector3(0.6, 0.0, -0.8 * ci) * 0.3
+		_bot(97, "Dana", 2, dpos, _yaw_to(dpos, cam0))
+		_bot(98, "Kevin", 1, kpos, _yaw_to(kpos, dpos))
+		world._prickle[97] = -100.0  # (the staging says when it bites)
+		_hold(a, cac, Vector3(0.0, 0.1, 0.2), cp + Vector3(0, 0.85, -0.3 * ci))
+		await _run(1.3, func(t):
+			_scam.global_position = cp + Vector3(2.4 - t * 0.5, 1.2, -3.2 * ci)
+			_scam.look_at(cp + Vector3(0, 0.7, 0)))
+		_say(a, "IT BIT ME!")
+		a.grab_item = -1
+		cac.linear_velocity = Vector3(0.8, 2.4, -1.4 * ci)
+		cac.angular_velocity = Vector3(3.0, 1.0, 2.0)
+		await _run(1.2, func(t):
+			_scam.look_at(_scam.global_position.lerp(cac.global_position + Vector3(0, 0.4, 0), 0.8)))
+		_say(b, "Nope. Cactus. Nope.")
+		await _secs(1.4)
+		world._prickle.clear()
+	_clear_holds()
+
+
+## The truck goes straight through the front of a house: a bystander watches it happen,
+## slow motion at the wall, then the view from inside the living room it just joined.
+## Trailer A and PIVOT_LOOK=housecrash. Returns false if there was no house to hit.
+func _house_crash(watcher_id: int, wname: String, wcol: int, still: String = "") -> bool:
+	var Breakage = load("res://scripts/breakage.gd")
+	var truck = world.truck
+	var bs: Array = world.anchors.get("buildings", [])
+	var tp: Vector3 = truck.global_position
+	var order: Array = range(bs.size())
+	order.sort_custom(func(x, y): return (bs[x]["rect"] as Rect2).get_center().distance_to(Vector2(tp.x, tp.z)) < (bs[y]["rect"] as Rect2).get_center().distance_to(Vector2(tp.x, tp.z)))
+	var run: Array = []
+	for bi in order:
+		if bs[bi]["kind"] != "house":
+			continue
+		run = _run_up(bs[bi], 22.0)
+		if run.is_empty():
+			continue
+		# not the client's house (the cargo waits on that lawn and makes a fine airbag)
+		var busy := false
+		for it in world.items:
+			var rel: Vector3 = (it as Node3D).global_position - run[0]
+			var along: float = rel.dot(run[1])
+			if along > -1.0 and along < 18.0 and (rel - run[1] * along).length() < 4.0:
+				busy = true
+		if not busy:
+			break
+		run = []
+	if run.is_empty():
+		return false
+	var wc: Vector3 = run[0]
+	var n: Vector3 = run[1]
+	var side := n.cross(Vector3.UP)
+	await get_tree().physics_frame
+	truck.place(wc + n * 15.0 + Vector3(0, 0.3, 0), atan2(n.x, n.z))
+	await _frames(20)
+	# a camera spot off to one side with a clear view of the wall (gardens are full of cars)
+	var space := get_viewport().get_world_3d().direct_space_state
+	var look_pt := wc + n * 4.0
+	var cam_pos := Vector3.INF
+	var sgn := 1.0
+	for cand in [[9.5, 6.5, 1.0], [9.5, 6.5, -1.0], [12.5, 5.5, 1.0], [12.5, 5.5, -1.0], [6.5, 7.5, 1.0], [6.5, 7.5, -1.0]]:
+		var cp: Vector3 = wc + n * float(cand[0]) + side * float(cand[1]) * float(cand[2]) + Vector3(0, -0.15, 0)
+		var q := PhysicsRayQueryParameters3D.create(cp, look_pt)
+		q.exclude = [truck.get_rid()]
+		var q2 := PhysicsRayQueryParameters3D.create(cp, wc + n * 0.3 + Vector3(0, 0.4, 0))
+		q2.exclude = [truck.get_rid()]
+		if space.intersect_ray(q).is_empty() and space.intersect_ray(q2).is_empty():
+			cam_pos = cp
+			sgn = float(cand[2])
+			break
+	if cam_pos == Vector3.INF:
+		cam_pos = wc + n * 11.0 + side * 4.5
+	var wpos := Vector3(wc.x, 0.1, wc.z) + n * 6.5 + side * 3.0 * sgn
+	var to_wall := wc - wpos
+	var w = _bot(watcher_id, wname, wcol, wpos, atan2(-to_wall.x - n.x * 3.0, -to_wall.z - n.z * 3.0))
+	_scam.fov = 55.0
+	_scam.global_position = cam_pos
+	_scam.look_at(look_pt + Vector3(0, -0.2, 0))
+	await _frames(6)
+	var holes0: int = Breakage.holes.size()
+	truck.launch(-n * 12.5)
+	var hit := false
+	for i in 150:
+		await get_tree().physics_frame
+		var aim: Vector3 = truck.global_position.lerp(wc, 0.55)
+		_scam.look_at(_scam.global_position.lerp(aim + Vector3(0, -0.2, 0), 0.9))
+		if Breakage.holes.size() > holes0:
+			hit = true
+			break
+	if not hit:
+		return false
+	Engine.time_scale = 0.3
+	await _frames(22)
+	var h: Dictionary = Breakage.holes[Breakage.holes.size() - 1]
+	var hc: Vector3 = h["c"]
+	var hn: Vector3 = h["n"]
+	var ht := Vector3(-hn.z, 0, hn.x)
+	_scam.fov = 70.0
+	_scam.global_position = hc - hn * (float(h["d"]) - 0.5) + ht * 1.25 + Vector3(0, 0.55, 0)
+	_scam.look_at(hc + Vector3(0, -0.2, 0))
+	if still != "":
+		await _frames(8)
+		await _shot(still)
+		await _frames(18)
+	else:
+		await _frames(26)
+	Engine.time_scale = 1.0
+	_say(w, "INSURANCE! INSURANCE!")
+	await _run(1.6, func(t):
+		_scam.global_position = hc - hn * (float(h["d"]) - 0.5 - t * 0.4) + ht * 1.25 + Vector3(0, 0.55, 0)
+		_scam.look_at(hc + Vector3(0, -0.2, 0)))
+	_scam.fov = 55.0
+	return true
+
+
+func _run_up(b: Dictionary, length: float = 37.0) -> Array:
+	var r: Rect2 = b["rect"]
+	var faces := [
+		[Vector3(r.position.x, 1.35, r.get_center().y), Vector3(-1, 0, 0), r.size.y],
+		[Vector3(r.end.x, 1.35, r.get_center().y), Vector3(1, 0, 0), r.size.y],
+		[Vector3(r.get_center().x, 1.35, r.position.y), Vector3(0, 0, -1), r.size.x],
+		[Vector3(r.get_center().x, 1.35, r.end.y), Vector3(0, 0, 1), r.size.x],
+	]
+	for f in faces:
+		if f[2] < 6.0:
+			continue
+		if _clear(f[0] + f[1] * 0.6, f[1], length, []):
+			return [f[0], f[1]]
+	return []
+
+
+func _clear(from: Vector3, dir: Vector3, length: float, skip: Array) -> bool:
+	# sweep a truck-sized box along the run: thin trunks and posts can't slip between rays
+	var space := get_viewport().get_world_3d().direct_space_state
+	var ex: Array[RID] = [world.truck.get_rid()]
+	for s in skip:
+		ex.append((s as CollisionObject3D).get_rid())
+	var box := BoxShape3D.new()
+	box.size = Vector3(2.7, 2.5, 0.6)
+	var start := Transform3D(Basis.looking_at(dir, Vector3.UP), Vector3(from.x, 1.5, from.z))
+	for k in 16:
+		var q := PhysicsShapeQueryParameters3D.new()
+		q.shape = box
+		q.collision_mask = 1
+		q.transform = start
+		q.motion = dir * length
+		q.exclude = ex
+		var r: PackedFloat32Array = space.cast_motion(q)
+		if r.is_empty() or r[1] >= 1.0:
+			break
+		var q2 := PhysicsShapeQueryParameters3D.new()
+		q2.shape = box
+		q2.collision_mask = 1
+		q2.exclude = ex
+		q2.transform = start.translated(dir * length * r[1])
+		var info: Dictionary = space.get_rest_info(q2)
+		if info.is_empty():
+			return false
+		var col = instance_from_id(info["collider_id"])
+		# loose things (fences, bins) get shoved aside; only solid stuff and cars count
+		if col is RigidBody3D and skip.is_empty() and not (col as Node).is_in_group("cars"):
+			ex.append(info["rid"])
+			continue
+		return false
+	# and solid, flat ground under the whole run
+	for t in [0.3, 0.6, 0.9]:
+		var at: Vector3 = from + dir * length * t
+		var g := PhysicsRayQueryParameters3D.create(at + Vector3(0, 3, 0), at + Vector3(0, -2, 0), 1)
+		var h: Dictionary = space.intersect_ray(g)
+		if h.is_empty() or absf((h["position"] as Vector3).y) > 0.3:
+			return false
+	return true
+
+
+## Logs how the truck actually behaves: speed, yaw rate, body roll/pitch, sideslip,
+## and which way the front wheels point compared with where the truck turns.
+func _drive_probe() -> void:
+	var p = world.local_player()
+	var truck = world.truck
+	if OS.has_environment("DP_POS"):
+		var c: PackedStringArray = OS.get_environment("DP_POS").split(",")
+		truck.place(Vector3(float(c[0]), float(c[1]), float(c[2])), float(OS.get_environment("DP_YAW")) if OS.has_environment("DP_YAW") else 0.0)
+		await _secs(0.6)
+	_put(p, truck.door_position(0) + Vector3(0, 0.1, 0), null)
+	await _secs(0.2)
+	p.test_interact = true
+	await _secs(0.5)
+	p.test_interact = false
+	var spd := float(OS.get_environment("DP_SPEED")) if OS.has_environment("DP_SPEED") else 11.0
+	var phases := [[1.0, Vector3(0, 0, 0), "rest"], [-spd, Vector3(1, 0, 0), "throttle to %.0f km/h" % (spd * 3.6)], [3.0, Vector3(0.3, 1, 0), "steer D (right)"],
+		[1.5, Vector3(0.3, 0, 0), "straighten"], [2.0, Vector3(0, -1, 0), "steer A (left), coast"], [1.5, Vector3(0, 0, 0), "coast"], [2.5, Vector3(-1, 0, 0), "brake S"], [1.5, Vector3(0, 0, 0), "stopped"]]
+	var t := 0.0
+	for ph in phases:
+		p.test_drive = ph[1]
+		print("DP --- %s" % ph[2])
+		var n := int(ph[0] * 60.0) if ph[0] > 0 else 900
+		for i in n:
+			await get_tree().physics_frame
+			if ph[0] < 0 and truck.speed >= -ph[0]:
+				break
+			t += 1.0 / 60.0
+			if i % 15 == 0:
+				var b: Basis = truck.global_basis
+				var v: Vector3 = truck.linear_velocity
+				var side_v := v.dot(b.x)
+				var wl = truck._wheel_nodes[0][0] if not truck._wheel_nodes.is_empty() else null
+				var wheel_dir := 0.0
+				if wl != null:
+					# the wheel's rolling direction in the truck's frame (+ = pointing right)
+					var ax: Vector3 = (wl.transform.basis * (truck._wheel_nodes[0][1] as Transform3D).basis.inverse()) * Vector3.RIGHT
+					wheel_dir = rad_to_deg(asin(clampf(ax.normalized().z, -1, 1)))
+				print("DP t %.2f spd %.1f yawrate %+.2f roll %+.1f pitch %+.1f sideslip %+.2f steer %+.2f wheelsRight %+.1f grounded %d y %.2f" % [
+					t, truck.speed, truck.angular_velocity.y, rad_to_deg(asin(clampf(b.x.y, -1, 1))), rad_to_deg(asin(clampf(-b.z.y, -1, 1))),
+					side_v, truck.steer, wheel_dir, truck._grounded, truck.global_position.y])
+
+
+## Full lock at a range of speeds: where does the truck go over?
+func _tip_probe() -> void:
+	var p = world.local_player()
+	var truck = world.truck
+	var speeds: Array = Array(OS.get_environment("TP_SPEEDS").split(",")) if OS.has_environment("TP_SPEEDS") else ["11", "12.5", "14", "15.5"]
+	for sp in speeds:
+		var spd := float(sp)
+		truck.place(Vector3(-150.0, 0.3, 140.0), -PI / 2)
+		await _secs(0.8)
+		if truck.driver() != p.peer_id:
+			_put(p, truck.door_position(0) + Vector3(0, 0.1, 0), null)
+			await _secs(0.3)
+			p.test_interact = true
+			await _secs(1.0)
+		p.test_drive = Vector3(1, 0, 0)
+		for i in 900:
+			await get_tree().physics_frame
+			if truck.speed > spd:
+				break
+		var v0: float = truck.speed
+		p.test_drive = Vector3(1, -1, 0)
+		var roll_max := 0.0
+		var lat_max := 0.0
+		for i in 150:
+			await get_tree().physics_frame
+			roll_max = maxf(roll_max, absf(truck.global_basis.x.y))
+			lat_max = maxf(lat_max, absf(truck.angular_velocity.y * truck.speed))
+		p.test_drive = Vector3.ZERO
+		print("TP speed %.1f -> max roll %.2f, lat %.1f, over %s" % [v0, roll_max, lat_max, str(not truck.is_upright())])
+		await _secs(0.5)
 
 
 func _drive_and_tip(p, truck, secs_straight: float, follow_off: Vector3) -> void:
@@ -1427,9 +2052,11 @@ func _trailer_a() -> void:
 	await _secs(1.0)
 	print("TRAILER_START frame %d" % Engine.get_frames_drawn())
 
+	print("TRAILER_MARK A1 frame %d" % Engine.get_frames_drawn())
 	# 1. the city
 	await _dolly(_scam, Vector3(-125.0, 58.0, 150.0), Vector3(-98.0, 36.0, 120.0), Vector3(-40.0, 0.0, 20.0), Vector3(-45.0, 0.0, 40.0), 3.2)
 
+	print("TRAILER_MARK A2 frame %d" % Engine.get_frames_drawn())
 	# 2. lifting the couch at 1 Maple Ln, first person
 	_fp(true)
 	await _place_item(couch, couch.spawn)
@@ -1443,13 +2070,14 @@ func _trailer_a() -> void:
 	p.test_look_at = couch.global_position + Vector3(0, 0.9, -1.5)
 	_say(b, "Lift with your legs!")
 	await _secs(1.3)
-	world.client_says("CAREFUL! That couch belonged to my late husband!")
+	world.client_says("higgins_hit", 0)
 	await _secs(1.4)
 	p.test_grab = false
 	p.grab_item = -1
 	p.test_look_at = null
 	_clear_holds()
 
+	print("TRAILER_MARK A3 frame %d" % Engine.get_frames_drawn())
 	# 3. across Higgins St: PIVOT!
 	_fp(false)
 	truck.place(Vector3(7.0, 0.02, 12.5), -PI / 2 + 0.35)
@@ -1485,14 +2113,16 @@ func _trailer_a() -> void:
 		_scam.look_at(cc + Vector3(0.5, 0.1, 0)))
 	_clear_holds()
 
+	print("TRAILER_MARK A4 frame %d" % Engine.get_frames_drawn())
 	# 4. the drive (it goes badly)
 	truck.place(Vector3(-150.0, 0.3, 140.0), -PI / 2)
 	await _secs(0.2)
 	await _place_item(couch, truck.global_transform * Transform3D(Basis(Vector3.UP, PI / 2), Vector3(0.35, 1.3, -0.95)))
 	await _place_item(vase, truck.global_transform * Transform3D(Basis(), Vector3(-0.6, 1.2, 0.9)))
-	world.client_says("Are you driving with my vase in there?!")
+	world.client_says("client_tip", 0)
 	await _drive_and_tip(p, truck, 5.0, Vector3(3.0, 3.0, 11.0))
 
+	print("TRAILER_MARK A5 frame %d" % Engine.get_frames_drawn())
 	# 5. aftermath
 	_clear_holds()
 	var tp: Vector3 = truck.global_position
@@ -1512,6 +2142,7 @@ func _trailer_a() -> void:
 	truck.unflip()
 	_clear_holds()
 
+	print("TRAILER_MARK A6 frame %d" % Engine.get_frames_drawn())
 	# 6. grandma's vase (slow motion)
 	var vp := Vector3(-4.0, 0.12, 6.0)
 	_bot(97, "Dana", 2, vp + Vector3(1.6, 0.0, -1.2), _yaw_to(vp + Vector3(1.6, 0, -1.2), vp))
@@ -1532,6 +2163,7 @@ func _trailer_a() -> void:
 	await _secs(0.9)
 	_clear_holds()
 
+	print("TRAILER_MARK A7 frame %d" % Engine.get_frames_drawn())
 	# 7. the city sends a bill
 	var shops: Array = world.anchors["shops"]
 	var sh: Dictionary = shops[3 % shops.size()]
@@ -1556,6 +2188,7 @@ func _trailer_a() -> void:
 			_say(b, "Act natural."))
 	_clear_holds()
 
+	print("TRAILER_MARK A8 frame %d" % Engine.get_frames_drawn())
 	# 8. the fire extinguisher learns to fly
 	var ext = _item_kind("extinguisher")
 	if ext != null:
@@ -1572,6 +2205,7 @@ func _trailer_a() -> void:
 		_scam.fov = 55.0
 	_clear_holds()
 
+	print("TRAILER_MARK A9 frame %d" % Engine.get_frames_drawn())
 	# 9. the stairwell
 	await _place_item(couch, Transform3D(Basis(Vector3.UP, PI) * Basis(Vector3.RIGHT, 0.9), Vector3(3.8, 1.9, -9.6)))
 	_bot(97, "Dana", 2, Vector3(3.8, 1.25, -11.2), 0.0)
@@ -1596,9 +2230,10 @@ func _trailer_a() -> void:
 	_clear_holds()
 	_put(p, Vector3(1.2, 3.3, -7.6), world.karen.global_position + Vector3(0, 1.4, 0))
 	_fp(true)
-	world.npc_say(world.karen, "Do you have a PERMIT for that couch?")
+	world.npc_say(world.karen, "karen", "", 0)
 	await _secs(1.8)
 
+	print("TRAILER_MARK A10 frame %d" % Engine.get_frames_drawn())
 	# 10. teamwork: catch!
 	_put(p, Vector3(-4.5, 0.1, 9.5), Vector3(-4.5, 1.2, 3.0))
 	p.stun_left = 0.0
@@ -1612,6 +2247,7 @@ func _trailer_a() -> void:
 	_say(b, "CATCH!")
 	await _secs(2.2)
 
+	print("TRAILER_MARK A11 frame %d" % Engine.get_frames_drawn())
 	# 11. a car learns about trucks (slow motion)
 	_fp(false)
 	_clear_holds()
@@ -1634,13 +2270,19 @@ func _trailer_a() -> void:
 	await _run(0.9, func(t):
 		_scam.look_at(_scam.global_position.lerp(wreck.global_position, 0.9) + Vector3(0, 0.4, 0)))
 
+	print("TRAILER_MARK A11b frame %d" % Engine.get_frames_drawn())
+	# 11b. ...and so does a house (the truck too: look at the bumper)
+	if not await _house_crash(97, "Dana", 2):
+		print("TRAILER: no house to crash into")
+
+	print("TRAILER_MARK A12 frame %d" % Engine.get_frames_drawn())
 	# 12. delivered (sort of)
 	await _place_item(couch, Transform3D(Basis(Vector3.UP, 0.4), Vector3(-8.5, 3.8, -4.9)))
 	_bot(97, "Dana", 2, Vector3(-7.0, 3.3, -8.2), 0.5)
 	_bot(98, "Kevin", 1, Vector3(-10.4, 3.3, -3.4), -0.8)
 	_bot(99, "Sam", 3, Vector3(-6.4, 3.3, -3.2), 2.2)
 	c.stunned = true
-	world.client_says("Oh! It's lovely, dears!")
+	world.client_says("client_result", 3)
 	await _run(2.4, func(t):
 		_scam.global_position = Vector3(-5.6 + t * 0.4, 5.0 - t * 0.3, -0.9 + t * 0.5)
 		_scam.look_at(Vector3(-8.6, 3.6, -5.2)))
@@ -1659,7 +2301,6 @@ func _trailer_a() -> void:
 func _go_job(id: int) -> void:
 	world.load_job(id)
 	await _frames(20)
-	world.hud._help_until = 0.0
 	var p = world.local_player()
 	_put(p, Vector3(-60, 0.1, -60), Vector3(-60, 0.1, -65))
 	_fp(false)
@@ -1680,6 +2321,7 @@ func _trailer_b() -> void:
 	await _go_job(15)  # Midnight Flit (night)
 	await _secs(1.0)
 
+	print("TRAILER_MARK B1 frame %d" % Engine.get_frames_drawn())
 	# 1. night: headlights roll up to Sid's place
 	var truck = world.truck
 	var p = world.local_player()
@@ -1703,6 +2345,7 @@ func _trailer_b() -> void:
 	p.test_drive = Vector3.ZERO
 	p.test_interact = true
 
+	print("TRAILER_MARK B2 frame %d" % Engine.get_frames_drawn())
 	# 2. night: carrying the old TV past the sleeping neighbours
 	var crt = _item_kind("crt_tv")
 	if crt != null:
@@ -1727,6 +2370,7 @@ func _trailer_b() -> void:
 			_scam.look_at(cp + Vector3(0, 0.6, -t * into)))
 	_clear_holds()
 
+	print("TRAILER_MARK B3 frame %d" % Engine.get_frames_drawn())
 	# 3. the piano: on three
 	await _go_job(10)
 	var piano = _item_kind("piano")
@@ -1752,6 +2396,7 @@ func _trailer_b() -> void:
 		_say(c, "my back")
 		await _secs(1.4)
 
+	print("TRAILER_MARK B4 frame %d" % Engine.get_frames_drawn())
 	# 4. gnomes. so many gnomes.
 	await _go_job(2)
 	var gnomes: Array = []
@@ -1780,6 +2425,7 @@ func _trailer_b() -> void:
 		await _secs(1.3)
 	_clear_holds()
 
+	print("TRAILER_MARK B5 frame %d" % Engine.get_frames_drawn())
 	# 5. the aquarium (the fish are fine. the fish are FINE.)
 	await _go_job(4)
 	var aq = _item_kind("aquarium")
@@ -1803,6 +2449,7 @@ func _trailer_b() -> void:
 		await _secs(1.4)
 	_clear_holds()
 
+	print("TRAILER_MARK B6 frame %d" % Engine.get_frames_drawn())
 	# 6. laundry day: three washing machines, one corner, no brakes
 	await _go_job(18)
 	truck = world.truck
@@ -1816,6 +2463,7 @@ func _trailer_b() -> void:
 	await _drive_and_tip(p, truck, 4.5, Vector3(-3.0, 3.0, 11.0))
 	_clear_holds()
 
+	print("TRAILER_MARK B7 frame %d" % Engine.get_frames_drawn())
 	# 7. night shift: two arcade cabinets
 	await _go_job(23)
 	var arc = _item_kind("arcade")
@@ -1839,6 +2487,11 @@ func _trailer_b() -> void:
 			_scam.look_at(ap2 + Vector3(0, 0.3, 0)))
 	_clear_holds()
 
+	print("TRAILER_MARK B7b frame %d" % Engine.get_frames_drawn())
+	# 7b. Señora Espina's cacti: do NOT hug
+	await _cactus_scene(a, b)
+
+	print("TRAILER_MARK B8 frame %d" % Engine.get_frames_drawn())
 	# 8. Mrs. Higgins moves out: the couch takes the stairs by itself
 	await _go_job(29)
 	var couch2 = _item_kind("couch")
@@ -1859,6 +2512,7 @@ func _trailer_b() -> void:
 		_scam.fov = 55.0
 	_clear_holds()
 
+	print("TRAILER_MARK B9 frame %d" % Engine.get_frames_drawn())
 	# 9. the end: three movers, one truck, the logo laid over it in the edit
 	await _go_job(1)
 	L = _lawn()

@@ -10,12 +10,14 @@ const PlayerScript = preload("res://scripts/player.gd")
 const ItemScript = preload("res://scripts/item.gd")
 const NpcScript = preload("res://scripts/npc.gd")
 const SfxScript = preload("res://scripts/sfx.gd")
+const VoiceScript = preload("res://scripts/voice.gd")
 const HudScript = preload("res://scripts/hud.gd")
 const TruckScript = preload("res://scripts/truck.gd")
 const Jobs = preload("res://scripts/jobs.gd")
 const Career = preload("res://scripts/career.gd")
 const Achievements = preload("res://scripts/achievements.gd")
 const City = preload("res://scripts/city.gd")
+const Breakage = preload("res://scripts/breakage.gd")
 
 enum State { PLAYING, WON, LOST }
 
@@ -44,6 +46,7 @@ var truck
 var client_model: Node3D
 var anchors: Dictionary
 var sfx: Node
+var voice: Node
 var hud: Control
 var stats: Dictionary = {}
 var results: Dictionary = {}
@@ -65,40 +68,31 @@ var _jolt_cd: float = 0.0
 var _next_sneeze: float = 0.0
 var _voice_cd: float = 0.0
 var _client_cd: float = 0.0
+var _intro_pending := false    # host: dispatch introduces the job once the level is up
+var _hello_pending := false    # host: then the client calls
+var _late_said := false
+var _rage_said := false
 var _grip_strain: Dictionary = {}
 var _grip_block: Dictionary = {}
+var _prickle: Dictionary = {}  # player id -> seconds spent holding a cactus
 var _client_wobble: float = 0.0
 var _was_flipped := false
 var _crash_cd := 0.0
 
-const CLIENT_HIT_LINES := [
-	"That couch belonged to my late husband!",
-	"CAREFUL!",
-	"I'm writing a review. RIGHT NOW.",
-	"Is that a SCRATCH?!",
-	"My nephew is a lawyer, you know.",
-	"I could hear that from up here!",
-	"Do you people do this on purpose?",
-	"I'm adding that to the bill. Your bill.",
-]
-const CLIENT_FRAGILE_LINES := ["NOT THE VASE!", "That vase survived two wars!", "Grandma is rolling in her grave.", "Was that the LAMP?!"]
-const CLIENT_IDLE_LINES := [
-	"I'm not getting any younger up here!",
-	"The tea is getting cold.",
-	"My last movers were faster. And they were drunk.",
-	"Are you building the couch down there?",
-]
-const SHOUTS := [
-	"PIVOT! PIVOT!", "To me! No, MY me!", "Lift with your legs!", "On three! ...THREE!",
-	"Who's driving this thing?", "Smoke break?", "I'm a professional.", "LEFT! The OTHER left!",
-	"It was like this when I got here.", "Watch the paint!", "Heavy! HEAVY!", "Trust me, I've done this before.",
-]
-const HIT_LINES := ["That was already broken.", "Character! It adds character!", "Nobody saw that.", "Oops.", "The wall started it."]
 
 
 ## Host: property the movers wrecked on the way (billed at the end).
-var city_damage := {"hydrants": 0, "windows": 0, "poles": 0, "cars": 0}
-const CITY_PRICES := {"hydrants": 75, "windows": 150, "poles": 60, "cars": 250}
+var city_damage := {"hydrants": 0, "windows": 0, "poles": 0, "cars": 0, "walls": 0}
+const CITY_PRICES := {"hydrants": 75, "windows": 150, "poles": 60, "cars": 250, "walls": 400}
+const CITY_NAMES := {"hydrants": "hydrant", "windows": "shop window", "poles": "lamp post", "cars": "car", "walls": "wall"}
+var _truck_said := 0   # dispatch has commented on the truck's state (1 = hurt, 2 = totaled)
+
+
+func city_total() -> int:
+	var n := 0
+	for k in city_damage:
+		n += int(city_damage[k])
+	return n
 
 
 func on_city_damage(kind: String) -> void:
@@ -112,6 +106,9 @@ func _ready() -> void:
 	test_mode = Net.has_arg("--autotest") or Net.has_arg("--shots") or Net.has_arg("--jobshots") or Net.has_arg("--steamshots") or Net.has_arg("--trailer") or Net.has_arg("--trailer2") or Net.has_arg("--net-test")
 	sfx = SfxScript.new()
 	add_child(sfx)
+	voice = VoiceScript.new()
+	voice.world = self
+	add_child(voice)
 	_environment()
 	players_root = Node3D.new()
 	players_root.name = "Players"
@@ -368,18 +365,26 @@ func _build_level() -> void:
 	results = {}
 	hint = ""
 	client_line = ""
+	if voice != null:
+		voice.clear()
+	_intro_pending = multiplayer.is_server()
+	_hello_pending = false
+	_late_said = false
+	_rage_said = false
 	_zone_timer = 0.0
 	_next_drill = randf_range(25.0, 35.0)
 	_drill_until = -1.0
 	_next_sneeze = randf_range(40.0, 60.0)
 	_grip_strain.clear()
+	_prickle.clear()
 	_grip_block.clear()
 	stats = {"hits": 0, "drills": 0, "sneezes": 0, "fell": 0, "crashes": 0, "flips": 0, "top_speed": 0.0, "per": {}}
-	city_damage = {"hydrants": 0, "windows": 0, "poles": 0, "cars": 0}
+	city_damage = {"hydrants": 0, "windows": 0, "poles": 0, "cars": 0, "walls": 0}
+	_truck_said = 0
 	_was_flipped = false
 
 
-const STREETS := ["Maple Ln", "Birch Ave", "Willow Way"]
+const STREETS := ["Maple Ln", "Birch Ave", "Willow Way", "Oak Ct", "Cedar Cres"]
 
 
 ## Where this job's stuff is and where it goes, as city positions.
@@ -391,7 +396,7 @@ func _site(v) -> Dictionary:
 	var hs: Array = anchors["houses"]
 	var i := int(v) % hs.size()
 	var h: Dictionary = hs[i]
-	return {"front": h["front"], "into": h["into"], "name": "%d %s" % [h["number"], STREETS[mini(i / 8, 2)]], "higgins": false}
+	return {"front": h["front"], "into": h["into"], "name": "%d %s" % [h["number"], STREETS[mini(i / 8, STREETS.size() - 1)]], "higgins": false}
 
 
 func _job_sites() -> void:
@@ -558,7 +563,8 @@ func _server_add_player(id: int) -> void:
 
 func _on_player_joined(id: int) -> void:
 	_server_add_player(id)
-	_broadcast_say("system", 0, "%s joined the crew." % Net.roster.get(id, {"name": "Someone"})["name"], "")
+	_broadcast_say("system", 0, "%s joined the crew." % Net.roster.get(id, {"name": "Someone"})["name"], 0)
+	dispatch("joined", 20.0)
 
 
 func _on_player_left(id: int) -> void:
@@ -663,8 +669,8 @@ func _do_interact(id: int) -> void:
 		return
 	if truck.flipped and p.global_position.distance_to(truck.global_position) < 6.0:
 		truck.unflip()
-		_event_all("center", ["Truck flipped back. Nobody saw that.", 2.0])
-		client_says(["Did you just FLIP my furniture?!", "I heard a CRUNCH on the phone!", "Is that my wardrobe in the street?!"].pick_random())
+		dispatch("flipped_back")
+		client_says("client_flip")
 		return
 	for i in 2:
 		if truck.seats[i] == 0 and p.global_position.distance_to(truck.door_position(i)) < 2.6 and truck.is_upright():
@@ -674,7 +680,7 @@ func _do_interact(id: int) -> void:
 			_event_all("sfx", ["door", truck.door_position(i), -6.0, 1.0, 0.0])
 			if i == 0 and stats.get("drove_once", false) == false:
 				stats["drove_once"] = true
-				_broadcast_say("player", id, ["I have a license! Probably.", "Seatbelts are for quitters.", "Who taught me to drive? Nobody!"].pick_random(), "babble")
+				_broadcast_say("player", id, "drive")
 			return
 
 
@@ -716,16 +722,90 @@ func _do_honk(id: int) -> void:
 		return
 	_event_all("sfx", ["honk", truck.global_position + Vector3(0, 1.0, 0), 0.0, 1.0, 0.0])
 	if karen != null and not karen.gone and truck.global_position.distance_to(karen.global_position) < 15.0:
-		npc_say(karen, "Was that a HORN? At THIS hour?!")
+		npc_say(karen, "karen_horn")
 
 
-## Host: the truck hit something hard.
-func on_truck_crash(dv: float) -> void:
+## Host: the truck hit something hard. `pre`: its velocity just before, `dvec`: how much
+## that changed, `obj`/`at`: what it hit and where (when the physics could tell).
+func on_truck_crash(dv: float, pre: Vector3 = Vector3.ZERO, dvec: Vector3 = Vector3.ZERO, obj: Object = null, at: Vector3 = Vector3.INF) -> void:
 	stats["crashes"] += 1
 	_event_all("sfx", ["crunch", truck.global_position, clampf(-14.0 + dv * 1.5, -14.0, 3.0), randf_range(0.8, 1.1), minf(0.5, dv * 0.05)])
-	if dv > 7.0 and _crash_cd <= 0.0:
+	var wall := _truck_wall(pre, obj, at)
+	if (dv > 7.0 or wall) and _crash_cd <= 0.0:
 		_crash_cd = 4.0
-		_event_all("center", [["CRUNCH!", "That's coming out of your pay.", "Insurance won't cover THAT.", "WHO PUT A WALL THERE?!"].pick_random(), 1.8])
+		dispatch("house_hit" if wall else "crash")
+		if truck.driver() != 0 and randf() < 0.35:
+			_broadcast_say("player", truck.driver(), "crashed")
+	_truck_dent(dv, dvec, at)
+
+
+## Host: did the truck just go through a wall? Then every peer gets the same hole, and the
+## truck carries on (slower) into whoever's living room that is.
+func _truck_wall(pre: Vector3, obj: Object, at: Vector3) -> bool:
+	var buildings: Array = anchors.get("buildings", [])
+	var speed := Vector3(pre.x, 0, pre.z).length()
+	if buildings.is_empty() or speed < Breakage.MIN_SPEED_HOUSE:
+		return false
+	var bi := -1
+	if obj is Node and (obj as Node).has_meta("building"):
+		bi = int((obj as Node).get_meta("building"))
+	if bi < 0 or at == Vector3.INF:
+		# the physics didn't say: look ahead of the truck, the way it was going
+		var hit := _probe_wall(pre)
+		if hit.is_empty():
+			return false
+		bi = hit[0]
+		at = hit[1]
+	var plan := Breakage.plan(buildings, bi, at, pre, speed)
+	if plan.is_empty():
+		return false
+	var seed := randi()
+	_event_all("hole", [plan, pre.normalized(), speed, seed])
+	truck.linear_velocity = pre * 0.5
+	on_city_damage("walls")
+	return true
+
+
+func _probe_wall(pre: Vector3) -> Array:
+	var dir := Vector3(pre.x, 0, pre.z).normalized()
+	if dir == Vector3.ZERO:
+		return []
+	var space: PhysicsDirectSpaceState3D = truck.get_world_3d().direct_space_state
+	var side := dir.cross(Vector3.UP)
+	for off in [0.0, -0.9, 0.9]:
+		var from: Vector3 = truck.global_position + Vector3(0, 1.35, 0) + side * off
+		var q := PhysicsRayQueryParameters3D.create(from, from + dir * 6.5, 1)
+		q.exclude = truck._ray_exclude
+		var h: Dictionary = space.intersect_ray(q)
+		if not h.is_empty() and h["collider"] is Node and (h["collider"] as Node).has_meta("building"):
+			return [int(h["collider"].get_meta("building")), h["position"]]
+	return []
+
+
+## Host: the truck gets a dent where it hit (every peer makes the same one).
+func _truck_dent(dv: float, dvec: Vector3, at: Vector3) -> void:
+	if dvec == Vector3.ZERO:
+		return
+	var inv: Transform3D = truck.global_transform.affine_inverse()
+	var push: Vector3 = (inv.basis * dvec).normalized()
+	var p: Vector3 = truck.into_hull(inv * at) if at != Vector3.INF else truck.hull_point(-push)
+	var depth := clampf((dv - 3.0) * 0.045, 0.05, 0.36)
+	var radius := clampf(0.7 + dv * 0.06, 0.9, 1.6)
+	_event_all("tdent", [p, push * depth, radius, dv, randi()])
+	# dispatch notices when the truck starts looking like a crumpled can
+	truck.limp = clampf((truck.dents - 0.5) * 0.4, 0.0, 0.35)
+	if truck.dents > 1.1 and _truck_said < 2:
+		_truck_said = 2
+		dispatch("truck_wrecked")
+	elif truck.dents > 0.45 and _truck_said < 1:
+		_truck_said = 1
+		dispatch("truck_hurt")
+
+
+## A parked car (or one from traffic) got properly wrecked.
+func on_car_wrecked(_car: Node) -> void:
+	if multiplayer.is_server() and is_playing():
+		dispatch("car_wreck", 25.0)
 
 
 # ---------------------------------------------------------------- straps
@@ -824,7 +904,7 @@ func _do_shout(id: int) -> void:
 		return
 	var p = players[id]
 	_stats_for(id)["shouts"] += 1
-	_broadcast_say("player", id, SHOUTS.pick_random(), "babble")
+	_broadcast_say("player", id, "shout")
 	if not karen.gone and p.global_position.distance_to(karen.global_position) < 4.5:
 		karen.on_shouted()
 
@@ -836,17 +916,37 @@ func _peers_rpc(method: StringName, args: Array) -> void:
 		callv("rpc_id", [peer, method] + args)
 
 
-func _broadcast_say(kind: String, key: int, text: String, sound: String) -> void:
-	_s_say(kind, key, text, sound)
-	_peers_rpc("_s_say", [kind, key, text, sound])
+## Host: someone says a line from a voice group (see voice_lines.gd); everybody hears the
+## same one. idx < 0 picks one at random. For "system", group is the raw text (subtitle only).
+func _broadcast_say(kind: String, key: int, group: String, idx: int = -1, sound: String = "") -> void:
+	if idx < 0:
+		idx = voice.pick(group)
+	_s_say(kind, key, group, idx, sound)
+	_peers_rpc("_s_say", [kind, key, group, idx, sound])
 
 
-func npc_say(npc: Node, text: String, sound: String = "") -> void:
-	_broadcast_say("npc", npcs.find(npc), text, sound)
+func npc_say(npc: Node, group: String, sound: String = "", idx: int = -1) -> void:
+	_broadcast_say("npc", npcs.find(npc), group, idx, sound)
 
 
-func client_says(text: String) -> void:
-	_broadcast_say("client", 0, text, "babble_old")
+func client_says(group: String, idx: int = -1) -> void:
+	_broadcast_say("client", 0, group, idx)
+
+
+## Host: Dot from dispatch says something on the radio (unless she said it recently).
+func dispatch(group: String, cooldown: float = 0.0, urgent: bool = false, idx: int = -1) -> void:
+	if cooldown > 0.0 and voice.since(group) < cooldown:
+		return
+	_broadcast_say("dispatch", 1 if urgent else 0, group, idx)
+
+
+## The voice a client speaks with: by name, or by the look of their model.
+func client_voice() -> String:
+	var cname: String = job.get("client", "Mrs. Higgins")
+	var VL = VoiceScript.Lines
+	if VL.CLIENT_VOICE.has(cname):
+		return VL.CLIENT_VOICE[cname]
+	return {"client": "granny", "ped_granny": "oldman", "ped_kid": "young", "ped_jogger": "young"}.get(job.get("look", ""), "man")
 
 
 func _event_all(ev: String, args: Array) -> void:
@@ -857,46 +957,57 @@ func _event_all(ev: String, args: Array) -> void:
 func _event_to(id: int, ev: String, args: Array) -> void:
 	if id == multiplayer.get_unique_id():
 		_s_event(ev, args)
-	else:
+	elif id in multiplayer.get_peers():
 		_s_event.rpc_id(id, ev, args)
+	# (anyone else is a test bot with no connection: nothing to send)
 
 
 @rpc("authority", "reliable")
-func _s_say(kind: String, key: int, text: String, sound: String) -> void:
+func _s_say(kind: String, key: int, group: String, idx: int, sound: String) -> void:
+	match kind:
+		"dispatch":
+			voice.radio(group, idx, key == 1)
+			return
+		"system":
+			voice.subtitle("", group, Color("#C9D3DE"), 3.0)
+			return
+		"client":
+			client_line = voice.text(group, idx)
+			client_line_time = time
+			voice.client(client_voice(), group, idx, String(job.get("client", "Mrs. Higgins")), client_model)
+			return
 	var node: Node3D = null
+	var who := ""
+	var vname := ""
 	var color := Color.WHITE
-	var pitch := 1.0
 	match kind:
 		"player":
 			node = players.get(key)
 			if node != null:
-				color = node.color.lightened(0.5)
-				pitch = node.voice_pitch
+				color = node.color.lightened(0.45)
+				who = String(Net.roster.get(key, {"name": "Mover"}).get("name", "Mover"))
+				vname = VoiceScript.MOVERS[absi(key) % VoiceScript.MOVERS.size()]
 		"npc":
 			if key >= 0 and key < npcs.size():
 				node = npcs[key]
+				who = String(npcs[key].kind).capitalize()
+				vname = "karen" if npcs[key].kind == "karen" else ""
 				color = Color("#FFB3E1") if npcs[key].kind == "karen" else Color("#FFD7A8")
-				pitch = 0.8 if npcs[key].kind == "karen" else 1.0
-		"client":
-			node = client_model
-			color = Color("#E2D6FF")
-			pitch = 1.35
-			client_line = text
-			client_line_time = time
-		"system":
-			show_center(text, 2.5)
-			return
 	if node == null:
 		return
-	if text == "":
+	if group == "":
 		_hide_bubble(node)
 		return
-	_bubble(node, text, color, 3.2)
-	var syll := clampi(text.length() / 5, 2, 8)
-	if sound == "babble" or sound == "babble_old":
-		sfx.babble(node.global_position + Vector3(0, 1.5, 0), pitch, syll)
-	elif sound != "":
+	if sound != "" and sound != "babble" and sound != "babble_old":
 		sfx.play_at(sound, node.global_position + Vector3(0, 0.5, 0), -4.0, randf_range(0.9, 1.15))
+	if vname != "" and voice.has_voice(group, vname):
+		voice.at(node, vname, group, idx, who, color)
+	else:
+		# no recording (the cat, a sneeze): just the subtitle, if you're close
+		voice.talking[node] = Net.now() + 1.6
+		var cam := get_viewport().get_camera_3d()
+		if cam != null and cam.global_position.distance_to(node.global_position) < voice.SUB_RANGE:
+			voice.subtitle(who, voice.text(group, idx), color, 1.6)
 
 
 @rpc("authority", "reliable")
@@ -921,7 +1032,7 @@ func _s_event(ev: String, args: Array) -> void:
 				sit.show_strap(args[1])
 				sfx.play_at("clang" if args[2] else "grab", sit.global_position, -2.0 if args[2] else -6.0, 0.7 if args[2] else 1.3)
 				if args[2]:
-					show_center("STRAP SNAPPED!", 1.5)
+					voice.radio("strap_snap", voice.pick("strap_snap"), true)
 		"force_release":
 			if me != null:
 				me.force_release(args[0])
@@ -934,8 +1045,8 @@ func _s_event(ev: String, args: Array) -> void:
 		"drill":
 			sfx.play_at("drill", anchors["drill_pos"], 2.0)
 			_shake = maxf(_shake, 0.25)
-			show_center("Drill Guy (1B) is renovating. Again.", 2.2)
-			_bubble_at(anchors["drill_pos"], "BRRRRRRRRRRRR", Color("#FFB86B"))
+			if voice.since("drill") > 50.0:
+				voice.radio("drill", voice.pick("drill"))
 		"karen_gone":
 			karen.visible = false
 		"teleport":
@@ -955,9 +1066,18 @@ func _s_event(ev: String, args: Array) -> void:
 			_build_level()
 			_shake = 0.0
 		"center":
-			show_center(args[0], args[1])
+			voice.subtitle("", args[0], Color("#C9D3DE"), args[1])
 		"sound2d":
 			sfx.play(args[0], args[1])
+		"hole":
+			var t0 := Time.get_ticks_usec()
+			Breakage.apply(self, anchors.get("buildings", []), args[0], args[1], args[2], args[3])
+			if test_mode:
+				print("hole built in %.1f ms" % ((Time.get_ticks_usec() - t0) / 1000.0))
+			_hole_voices(args[0], args[3])
+		"tdent":
+			if truck != null:
+				truck.dent(args[0], args[1], args[2], args[3], args[4])
 
 
 @rpc("authority", "reliable")
@@ -1079,7 +1199,18 @@ func _apply_grabs(delta: float) -> void:
 			_grip_strain[id] = 0.0
 			_grip_block[id] = p.grab_item
 			_stats_for(id)["grips_lost"] += 1
-			_event_to(id, "force_release", [["MY HANDS!", "It's slipping!", "Nope. Nope.", "I've lost it!", "Why is it so HEAVY?"].pick_random()])
+			_event_to(id, "force_release", [""])
+			_broadcast_say("player", id, "grip")
+		# nobody holds a cactus for long
+		if it.kind == "cactus":
+			_prickle[id] = _prickle.get(id, 0.0) + delta
+			if _prickle[id] > 3.2:
+				_prickle[id] = 0.0
+				_grip_block[id] = p.grab_item
+				_event_to(id, "force_release", [""])
+				_broadcast_say("player", id, "ow")
+		else:
+			_prickle.erase(id)
 	for it in items:
 		it.set_meta("holders", holders_by_item.get(it, []))
 
@@ -1100,15 +1231,32 @@ func _rules(delta: float) -> void:
 		if truck.flipped and not _was_flipped:
 			stats["flips"] += 1
 			rage = minf(100.0, rage + 6.0)
-			_event_all("center", ["THE TRUCK TIPPED OVER!\nStand next to it and press E to flip it back.", 3.5])
-			client_says(["What was that noise?! Is my furniture alright?!", "My neighbour says you're ON YOUR SIDE?!", "I'm calling my nephew."].pick_random())
+			dispatch("tipped", 0.0, true)
+			client_says("client_tip")
 		_was_flipped = truck.flipped
 
+	# the radio: Dot introduces the job, then the client calls
+	if _intro_pending and time > 0.8:
+		_intro_pending = false
+		_hello_pending = true
+		dispatch("intro", 0.0, false, clampi(job_id, 0, VoiceScript.count("intro") - 1))
+		for t in job.get("twists", []).slice(0, 2):
+			if VoiceScript.count("twist_" + String(t)) > 0:
+				dispatch("twist_" + String(t))
+	elif _hello_pending and time > 3.0 and not voice.radio_busy():
+		_hello_pending = false
+		client_says("higgins_hello" if job.get("client", "") == "Mrs. Higgins" and job_id == 0 else "client_hello")
+	if time > par_time and not _late_said:
+		_late_said = true
+		dispatch("late")
+	if rage > 70.0 and not _rage_said:
+		_rage_said = true
+		dispatch("rage")
 	if time > par_time:
 		rage = minf(100.0, rage + delta * 0.5)
 		if _client_cd <= 0.0 and randf() < delta * 0.08:
 			_client_cd = 5.0
-			client_says(CLIENT_IDLE_LINES.pick_random())
+			client_says("client_idle")
 	if rage >= 100.0:
 		_finish(false)
 		return
@@ -1141,7 +1289,7 @@ func _rules(delta: float) -> void:
 			var id: int = holding.pick_random()
 			stats["sneezes"] += 1
 			_event_to(id, "sneeze", [])
-			_broadcast_say("player", id, "ACHOO!", "achoo")
+			_broadcast_say("player", id, "achoo", 0, "achoo")
 			_next_sneeze = time + randf_range(45.0, 70.0)
 
 	# automatic shouting while carrying the couch
@@ -1149,14 +1297,14 @@ func _rules(delta: float) -> void:
 	if _voice_cd <= 0.0 and not ch.is_empty():
 		if absf(couch.angular_velocity.y) > 1.6:
 			_voice_cd = 5.0
-			_broadcast_say("player", ch.pick_random(), "PIVOT! PIVOT! PIVOOOT!", "babble")
+			_broadcast_say("player", ch.pick_random(), "pivot")
 		elif ch.size() >= 2:
 			var a = players[ch[0]]
 			var b = players[ch[1]]
 			if a.global_position.distance_to(b.global_position) > 3.2:
 				_voice_cd = 5.0
-				_broadcast_say("player", ch[0], "To me!", "babble")
-				_broadcast_say("player", ch[1], "No, MY me!", "babble")
+				_broadcast_say("player", ch[0], "to_me")
+				_broadcast_say("player", ch[1], "my_me")
 
 	# delivery
 	hint = ""
@@ -1250,7 +1398,7 @@ func _do_hand_over() -> void:
 		if not it.junk and is_delivered(it):
 			_finish(true)
 			return
-	_event_all("center", ["Nothing's at the drop-off yet!", 1.5])
+	dispatch("nothing_here", 4.0)
 
 
 func _on_rug(it) -> bool:
@@ -1340,12 +1488,15 @@ func on_item_hit(it, dmg: float, speed: float) -> void:
 		_stats_for(id)["damage"] += dmg / blame.size()
 	if _client_cd <= 0.0 and dmg > 2.0:
 		_client_cd = 3.0
-		client_says((CLIENT_FRAGILE_LINES if fragile else CLIENT_HIT_LINES).pick_random())
+		if job.get("client", "") == "Mrs. Higgins" and randf() < 0.35:
+			client_says("higgins_hit")
+		else:
+			client_says("client_fragile" if fragile else "client_hit")
 	if dmg > 5.0 and not blame.is_empty() and randf() < 0.4 and players.has(blame[0]):
-		_broadcast_say("player", blame[0], HIT_LINES.pick_random(), "babble")
+		_broadcast_say("player", blame[0], "oops")
 	if it.is_broken() and not it.has_meta("announced"):
 		it.set_meta("announced", true)
-		_event_all("center", ["%s is now modern art." % it.item_name, 2.5])
+		dispatch("broke", 4.0)
 	if rage >= 100.0:
 		_finish(false)
 
@@ -1353,13 +1504,13 @@ func on_item_hit(it, dmg: float, speed: float) -> void:
 func on_item_lost(it) -> void:
 	stats["fell"] += 1
 	rage = minf(100.0, rage + 15.0)
-	_event_all("center", ["%s fell into the void. -30%%" % it.item_name, 2.5])
+	dispatch("void", 6.0)
 
 
 func on_slip(p) -> void:
 	_stats_for(p.peer_id)["slips"] += 1
 	_event_to(p.peer_id, "slip", [])
-	_broadcast_say("player", p.peer_id, ["WHOA—BANANA!", "WHO LEFT A BANANA HERE?!", "MY BACK!"].pick_random(), "slip")
+	_broadcast_say("player", p.peer_id, "slip", -1, "slip")
 
 
 func on_player_hit(p, it, speed: float) -> void:
@@ -1369,11 +1520,11 @@ func on_player_hit(p, it, speed: float) -> void:
 	_stats_for(p.peer_id)["bonks"] += 1
 	_event_to(p.peer_id, "bonk", [dir, minf(2.2, 0.6 + speed * 0.12)])
 	_event_all("sfx", ["bonk", p.global_position + Vector3(0, 1.2, 0), 0.0, randf_range(0.6, 0.8), 0.0])
-	_broadcast_say("player", p.peer_id, ["OOF!", "MY SPINE!", "WHO THREW THE %s?!" % it.item_name.to_upper(), "I SEE STARS", "OW OW OW"].pick_random(), "babble")
+	_broadcast_say("player", p.peer_id, "bonk")
 
 
 func on_karen_left() -> void:
-	_event_all("center", ["Karen went to get the manager. The corridor is free!", 2.5])
+	dispatch("karen_gone", 0.0, true)
 	var t := get_tree().create_timer(2.5)
 	t.timeout.connect(func(): _event_all("karen_gone", []))
 
@@ -1386,10 +1537,13 @@ func show_center(text: String, seconds: float = 2.0) -> void:
 ## A line only the local player sees above their own head isn't useful in first person,
 ## so it goes to the HUD instead.
 func local_say(_p, text: String) -> void:
-	show_center(text, 1.5)
+	if text != "":
+		voice.subtitle("", text, Color("#C9D3DE"), 1.5)
 
 
 # ---------------------------------------------------------------- bubbles
+
+const SPEAKING := "• • •"
 
 func _bubble(node: Node3D, text: String, color: Color, seconds: float) -> void:
 	var h := 2.15
@@ -1417,6 +1571,9 @@ func _bubble(node: Node3D, text: String, color: Color, seconds: float) -> void:
 	label.text = text
 	label.modulate = color
 	label.visible = true
+	# "• • •": just a little sign that this person is the one talking (their words are spoken)
+	label.font_size = 40 if text == SPEAKING else 56
+	label.outline_size = 12 if text == SPEAKING else 16
 	label.global_position = node.global_position + Vector3(0, h, 0)
 	_bubbles[node] = {"label": label, "node": node, "until": Net.now() + seconds, "h": h}
 
@@ -1424,6 +1581,27 @@ func _bubble(node: Node3D, text: String, color: Color, seconds: float) -> void:
 func _hide_bubble(node: Node3D) -> void:
 	if _bubbles.has(node):
 		_bubbles[node]["until"] = 0.0
+
+
+## Somebody nobody can see (a shopkeeper inside, a neighbour) says a line from a spot.
+func say_at(pos: Vector3, vname: String, group: String, who: String, color: Color, idx: int = -1) -> void:
+	var anchor := Node3D.new()
+	level_root.add_child(anchor)
+	anchor.global_position = pos
+	if idx < 0:
+		idx = voice.pick(group)
+	var secs: float = voice.at(anchor, vname, group, idx % maxi(1, voice.count(group)), who, color)
+	get_tree().create_timer(secs + 1.0).timeout.connect(anchor.queue_free)
+
+
+## Every peer: whoever lives behind the new hole has something to say about it (the same
+## line everywhere), and people on the street jump.
+func _hole_voices(plan: Array, seed: int) -> void:
+	var c: Vector3 = plan[2]
+	var n: Vector3 = plan[3]
+	if anchors.has("people") and anchors["people"] != null:
+		anchors["people"].on_honk(c)
+	say_at(c - n * 2.0 + Vector3(0, 0.2, 0), "ped_f" if seed % 2 == 0 else "ped_m", "ped_house", "Resident", Color("#FFE7BF"), seed >> 3)
 
 
 func _bubble_at(pos: Vector3, text: String, color: Color) -> void:
@@ -1471,7 +1649,7 @@ func _finish(won: bool) -> void:
 		var n: int = city_damage[k]
 		if n > 0:
 			bill += n * int(CITY_PRICES[k])
-			parts.append("%d %s" % [n, {"hydrants": "hydrant", "windows": "shop window", "poles": "lamp post", "cars": "car"}[k] + ("s" if n > 1 else "")])
+			parts.append("%d %s" % [n, CITY_NAMES[k] + ("s" if n > 1 else "")])
 	if bill > 0:
 		r["city_bill"] = [", ".join(parts), bill]
 		if won:
@@ -1499,7 +1677,12 @@ func _finish(won: bool) -> void:
 	results = r
 	_s_results(r)
 	_peers_rpc("_s_results", [r])
-	client_says(("THAT'S IT. I'm calling Bradley." if job_id == 0 else "You're FIRED!") if not won else ["Finally.", "Well... it's here.", "I suppose that will do.", "Oh! It's lovely, dears!", "Perfect! Have a biscuit!"][clampi(stars - 1, 0, 4)])
+	if won:
+		client_says("client_result", clampi(stars - 1, 0, 4))
+		dispatch("won", 0.0, true)
+	else:
+		client_says("higgins_fired" if job.get("client", "") == "Mrs. Higgins" else "client_fired")
+		dispatch("lost", 0.0, true)
 
 
 func _review(stars: int, won: bool) -> String:
@@ -1514,7 +1697,9 @@ func _review(stars: int, won: bool) -> String:
 		return "\"Lovely boys. The vase is now a mosaic. I will be framing it. %d/5\"" % stars
 	if results.get("missing", 0) >= 3 or _missing_now() >= 3:
 		return "\"They brought the couch. Just the couch. Where is my VASE? Where are my BOOKS? %d/5\"" % stars
-	if city_damage["hydrants"] + city_damage["windows"] + city_damage["poles"] + city_damage["cars"] >= 2:
+	if city_damage["walls"] > 0:
+		return "\"They came in through the neighbour's living room. The WALL of it. %d/5\"" % stars
+	if city_total() >= 2:
 		return "\"My things arrived fine. The rest of the city did not. %d/5\"" % stars
 	var slips := 0
 	for v in stats["per"].values():
@@ -1543,7 +1728,9 @@ func _job_review(stars: int) -> String:
 		return "\"Everything arrived. Mostly. RIP %s. %d/5\"" % [broken[0], stars]
 	if results.get("missing", 0) > 0:
 		return "\"Some of my things are still on the old lawn. %d/5\"" % stars
-	if city_damage["hydrants"] + city_damage["windows"] + city_damage["poles"] + city_damage["cars"] >= 2:
+	if city_damage["walls"] > 0:
+		return "\"There is a truck-shaped hole on my street now. Lovely movers, though. %d/5\"" % stars
+	if city_total() >= 2:
 		return "\"My stuff is fine. The neighbourhood is on the news. %d/5\"" % stars
 	var by_stars := {
 		1: "\"I've seen a tornado move furniture more gently. 1/5\"",
@@ -1631,7 +1818,7 @@ func restart() -> void:
 		_event_to(id, "teleport", [spawns[i % spawns.size()], anchors["spawn_yaw"]])
 		i += 1
 		_stats_for(id)
-	_broadcast_say("client", 0, "Hello? I'm up on the 9th floor, dears!" if job_id == 0 else "Hello? Are you the movers? Be CAREFUL with my things!", "babble_old")
+	pass
 
 
 ## Host: switch everybody to another career job (rebuilds the level).

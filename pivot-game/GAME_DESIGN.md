@@ -1,6 +1,7 @@
-# PIVOT! — A Fragile Movers Game
+# Fragile Movers
 
-> Working title alternatives: *Couch to the 9th Floor*, *Fragile Movers Inc.*, *Lift With Your Back*, *No Refunds*, *The Elevator Is Broken*.
+> Earlier working title: *PIVOT!* (dropped: another moving game on Steam already uses it; "PIVOT!" stays as the thing movers shout).
+> Other alternatives: *Lift With Your Legs!*, *Mostly Intact*, *Couch to the 9th Floor*, *No Refunds*, *The Elevator Is Broken*.
 > Tagline: **"Handle With Care. Or Don't. We're Not Your Mom."**
 
 **Genre:** Physics-based co-op chaos · 1–4 players (local + online)
@@ -120,66 +121,62 @@ Replays export as GIFs for sharing, which gives the game a built-in viral loop.
 
 ## 14. Branding
 
-**Recommended name:** **PIVOT! — A Fragile Movers Game**
-(one word, easy to remember, players shout it during play, streamers put it in clip titles.)
+**Name:** **Fragile Movers**
+It is the company you work for, it says what you do and how it goes, and it is easy to search for. The first title, *PIVOT!*, was dropped because a different moving game on Steam already uses it. "PIVOT! PIVOT!" is still what the movers shout in the game.
 
-### Logo concept
-- **PIVOT!** in big, bold, puffy cartoon letters.
-- The **"O"** is a couch stuck diagonally (45°) in a doorway.
-- The **"!"** is a falling table leg, with a screw as the dot.
-- Above the word: two work gloves pulling in opposite directions, with shake lines.
-- Below, on a strip of tape: *Fragile Movers Inc.*
-- **App icon:** couch in a doorway + "!". Must read at 32×32 px.
+### Logo
+- Two stacked words in puffy 3D letters: **FRAGILE** in red, **MOVERS** in blue.
+- Two little movers stand on the letters and carry a couch across the top line.
+- A vase wobbles on the **E**, a cardboard box sits on the **F**.
+- Underneath, a strip of tape: *A CO-OP MOVING DISASTER*.
+- Made in Blender (`tools/make_logo.py`, then `tools/logo_post.py`). The game menu uses the same logo.
+- **App icon:** the couch-and-movers detail, readable at 32×32 px.
 
 ### Palette
 | Color | Hex | Use |
 |---|---|---|
-| Box / hi-vis orange | `#FF7A1A` | Primary |
-| Tape yellow | `#FFD23F` | Banners, accents |
-| Cardboard brown | `#B5835A` | Backgrounds |
-| Ink navy | `#1E2A3A` | Thick outlines |
+| Fragile red | `#C81E1E` → `#FF6A3D` | "FRAGILE", warnings |
+| Movers blue | `#1F4FA8` → `#4FA3FF` | "MOVERS", the truck |
+| Tape yellow | `#FFD23F` | Tape, accents |
+| Cardboard brown | `#B5835A` | Boxes, backgrounds |
+| Ink navy | `#1E2A3A` | Outlines, text |
 
-**Art style:** bright cartoon, thick outlines, cardboard-and-tape aesthetic.
+**Art style:** bright cartoon, soft rounded shapes, cardboard-and-tape details.
 
 ---
 
 ## 15. Steam Page
 
 ### Short description (≤300 chars)
-The elevator is broken. The couch is huge. Your friends are useless. **PIVOT!** is a chaotic physics co-op game where 1–4 players each control a single arm and try to deliver furniture up endless stairs, mostly in one piece. Mostly.
+The elevator is broken. The couch is huge. The truck tips over. **Fragile Movers** is a first-person physics co-op game for 1–4 players: load the truck, drive across a city you can wreck, and carry everything up the stairs. Mostly in one piece.
 
 ### About This Game
 
 **Welcome to Fragile Movers Inc.** We're the city's lowest-rated moving company (1.2★), and we're hiring! No experience required. No experience preferred, actually.
 
-In **PIVOT!**, you and up to 3 friends haul couches, pianos, fish tanks and one very confused giraffe up narrow stairwells. The catch? **Each player controls only one arm.** Communicate, coordinate, or watch a grand piano fall down six floors to the tune of "Für Elise."
+You and up to 3 friends grab couches, pianos, fish tanks and garden gnomes with physics hands, cram them into a top-heavy truck and drive them across town. Take a corner too fast and the truck goes over, with everything in it.
 
-**ONE ARM. ONE JOB. ZERO TRUST.**
-Real physics, real friction, real friendship-ending moments. Pull in different directions and your couch becomes a helicopter.
+**REAL PHYSICS, REAL CONSEQUENCES**
+Grab anything where you look and drag it on a spring. Heavy things need two people. Vases shatter, boxes burst, couches lose their stuffing, and you get paid only for what survives.
 
-**CLIENTS FROM HELL**
-Every client watches your every move. Fill the Rage Meter and their lawyer nephew shows up. Get paid only for what survives, so even a single table leg counts. Technically.
+**A CITY THAT BREAKS**
+Drive the truck through a shop window, a lamp post or straight through the wall of a house. Hit a parked car and it crumples. The truck dents, loses its mirrors and bumpers, cracks its windshield and starts steaming. The city sends you the bill.
+
+**30 JOBS, 30 CLIENTS FROM HELL**
+A grand piano for Maestro Fortissimo, Captain Gill's aquarium (with the fish), Mr. Pebble's gnome collection, arcade cabinets, night shifts, rush jobs, and Mrs. Higgins, whose Rage Meter ends with "my nephew is a lawyer".
 
 **NEIGHBORS ARE THE REAL BOSSES**
-Drill Guy. Karen from 4B. The Kid With The Ball. The pizza guy who will *not* move. The building itself wants you to fail.
-
-**CURSED CARGO**
-Jelly-like mattresses. 6-foot cacti. A parrot that repeats your swears. 47 tomato seedlings that **must not break**. A flat-pack wardrobe boss fight with instructions split between players, and one screw always left over.
-
-**CHAOS EVENTS**
-Power outages, wasp attacks, socks on hardwood floors, and a mysterious banana. Every run is different. Every run is a disaster.
-
-**INSTANT REPLAY**
-After each job, relive your worst moments with a dramatic sports commentator. Export them as GIFs and ruin your friends' reputations online.
+Karen from 4B blocks the hallway. Drill Guy shakes everything you carry. There is a banana. There is always a banana.
 
 **FEATURES**
-- **1–4 player co-op**, local and online
-- **Sabotage Mode:** one of you secretly works for the competition
-- **Client reviews:** brutally honest feedback, visible to other players
-- **Useless upgrades:** duct tape, a gas station burrito, and a motivational audiobook that does nothing
-- **30+ achievements**, including *"We Still Got Paid"* and *"Friendship Ended"*
+- **1–4 player co-op** online, or solo
+- **An open city** with traffic, pedestrians, shops, a park and a suburb
+- **Breakable everything:** cargo, cars, shop windows, walls, and your own truck
+- **Voiced dispatcher, clients and passers-by** instead of pop-up text
+- **15 achievements**, including *Insurance Fraud* and *Human Crash Mat*
+- **Photo mode** for your worst moments
 
-**PIVOT!**: because "lift with your legs" is just a suggestion.
+**Fragile Movers**: because "lift with your legs" is just a suggestion.
 
 ### Tags
 Co-op · Physics · Funny · Party Game · Local Co-Op · Online Co-Op · Casual · Simulation · Cartoony · Family Friendly
@@ -209,7 +206,9 @@ Co-op · Physics · Funny · Party Game · Local Co-Op · Online Co-Op · Casual
 - [x] Breakage you can see: shards, dust, stuffing; vase shatters, boxes burst, pot plants smash
 - [x] Truck wear: bent bumper, lost mirror, dead headlight, duct tape, cracked windshield, skid marks
 - [x] Heavy flying furniture knocks movers flat ("Human Crash Mat" award); hydrants burst into geysers
-- [ ] Generate logo / key art
-- [ ] 60-second trailer script
+- [x] Logo, Steam capsules and screenshots
+- [x] Two gameplay trailers and three vertical TikTok clips
+- [x] Breakable cars, crumpling truck, walls you can drive through
+- [x] Renamed from PIVOT! to Fragile Movers
 - [ ] Animated characters (walk cycle, ragdoll on banana slip)
 - [ ] More levels (piano, flat-pack wardrobe boss), instant replay, Steam lobbies

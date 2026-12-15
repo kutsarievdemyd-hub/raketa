@@ -371,7 +371,8 @@ func release(play_sound: bool = true) -> void:
 func force_release(line: String) -> void:
 	if grab_item >= 0:
 		release()
-		world.local_say(self, line)
+		if line != "":
+			world.local_say(self, line)
 
 
 var _kick_query: PhysicsShapeQueryParameters3D

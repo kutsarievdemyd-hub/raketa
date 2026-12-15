@@ -1,4 +1,4 @@
-"""Small set-dressing props for PIVOT! (the "lived-in" details).
+"""Small set-dressing props for Fragile Movers (the "lived-in" details).
 
 Run (Blender 4.x):
     blender -b --python pivot-game/tools/make_details.py

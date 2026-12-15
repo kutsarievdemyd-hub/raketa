@@ -63,11 +63,13 @@ static func record(job: int, got_stars: int, pay: int) -> void:
 
 ## The next job worth playing: the first unlocked one without 5 stars.
 static func next_job(after: int) -> int:
-	for k in range(1, Jobs.count() + 1):
-		var j := (after + k) % Jobs.count()
+	var ids: Array = Jobs.order()
+	var at := maxi(0, ids.find(after))
+	for k in range(1, ids.size() + 1):
+		var j: int = ids[(at + k) % ids.size()]
 		if unlocked(j) and stars(j) < 5:
 			return j
-	return (after + 1) % Jobs.count()
+	return ids[(at + 1) % ids.size()]
 
 
 static func reset() -> void:

@@ -69,6 +69,14 @@ func setup(w: Node, id: int, nm: String, model_name: String, kg: float, worth: f
 	add_child(model)
 	_colors = Fx.colors_of(model)
 	add_to_group("items")
+	if model_name == "flamingo":
+		# it's full of air: drifts down, bounces, and wanders off in the wind
+		gravity_scale = 0.22
+		linear_damp = 1.4
+		angular_damp = 2.5
+		pm.bounce = 0.55
+	elif model_name == "disco_ball":
+		pm.bounce = 0.3
 
 
 func setup_network_role(is_host: bool) -> void:
@@ -385,6 +393,45 @@ func _shatter() -> void:
 			Fx.splinters(parent, c + Vector3(0, 0.3, 0), _colors[0] if not _colors.is_empty() else Color("#8B5A2B"), 9, 0.4, 3.2)
 			Fx.shards(parent, c + Vector3(0, 0.7, 0), [Color("#1F1F1F"), Color("#C9A227")], 5, 0.07, 3.0)
 			Fx.dust(parent, c, 1.2)
+		"cake":
+			# frosting everywhere, the top tier lands somewhere else
+			Fx.shards(parent, c + Vector3(0, 0.3, 0), [Color("#FFF8EE"), Color("#FF9EC2"), Color("#FF5C8A"), Color("#F4E1B5")], 14, 0.08, 3.2, true)
+			Fx.fluff(parent, c + Vector3(0, 0.2, 0), 16, Color("#FFF8EE"))
+			model.scale = Vector3(1.25, 0.45, 1.2)  # splat
+			model.position.y -= half_extents.y * 0.4
+		"flamingo":
+			# pop. pfffffff.
+			Fx.shards(parent, c + Vector3(0, 0.3, 0), [Color("#FF7FB0"), Color("#FFB3D1")], 8, 0.1, 2.4)
+			model.scale = Vector3(1.15, 0.22, 1.15)
+			model.position.y -= half_extents.y * 0.6
+			if sfx != null:
+				sfx.play_at("hiss", c, -4.0, 1.6)
+		"lava_lamp":
+			Fx.shards(parent, c + Vector3(0, 0.2, 0), [Color("#FF3D6E"), Color("#FFFFFF")], 10, 0.04, 3.0)
+			Fx.balls(parent, c + Vector3(0, 0.15, 0), [Color("#FFB020"), Color("#FF3D6E")], 5, 0.05, 2.0)
+			Fx.fracture(parent, model, global_transform, _model_box(), Vector3i(1, 3, 1), _prev_vel, 2.0)
+			model.visible = false
+			_leave_pile(4)
+		"disco_ball", "chandelier":
+			# a thousand little mirrors / crystals
+			Fx.shards(parent, c + Vector3(0, 0.2, 0), [Color("#E6F4FF"), Color("#DDE3EA"), Color("#FFFFFF"), Color("#B9C9D9")], 22, 0.035, 3.6)
+			Fx.fracture(parent, model, global_transform, _model_box(), Vector3i(2, 2, 2), _prev_vel, 2.8)
+			model.visible = false
+			_leave_pile(6)
+			Fx.dust(parent, c, 0.8, Color(0.9, 0.95, 1.0))
+		"armor":
+			# it comes apart at the joints with a lot of clanging
+			Fx.fracture(parent, model, global_transform, _model_box(), Vector3i(2, 4, 1), _prev_vel, 2.2)
+			model.visible = false
+			_leave_pile(5)
+			if sfx != null:
+				sfx.play_at("clang", c, 0.0, 0.8)
+				sfx.play_at("clang", c + Vector3(0.3, 0, 0), -3.0, 1.2)
+		"cactus":
+			Fx.shards(parent, c + Vector3(0, 0.4, 0), [Color("#3E8E4E"), Color("#2F6B3B"), Color("#C8643C"), Color("#4A3020")], 12, 0.07, 2.6)
+			Fx.dust(parent, c - Vector3(0, half_extents.y * 0.6, 0), 1.2, Color(0.45, 0.32, 0.2))
+			model.rotation.z += 0.5  # snapped and leaning
+			model.scale = Vector3(1.0, 0.85, 1.0)
 		"umbrella_stand":
 			Fx.fracture(parent, model, global_transform, _model_box(), Vector3i(1, 3, 1), _prev_vel, 2.0)
 			model.visible = false

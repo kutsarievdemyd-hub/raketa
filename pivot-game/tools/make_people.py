@@ -1,4 +1,4 @@
-"""City folk for PIVOT!: pedestrians on the sidewalks (same bean style as the movers).
+"""City folk for Fragile Movers: pedestrians on the sidewalks (same bean style as the movers).
 
 Run (Blender 4.x):
     blender -b --python pivot-game/tools/make_people.py
@@ -98,7 +98,144 @@ def dog_walker():
     export("ped_dog.glb")
 
 
+def worker():
+    """Builder from the Oops Construction site: hi-vis, hard hat, a plank on the shoulder."""
+    reset()
+    shirt = mat("WorkShirt", "#3D6FB6", 0.7)
+    bean("Body", shirt, height=1.6, radius=0.44)
+    vest = mat("HiVis", "#FFB81C", 0.45)
+    bean("Vest", vest, height=0.62, radius=0.455)
+    import bpy
+    bpy.data.objects["Vest"].location.z = 0.55
+    for z in (0.75, 0.95):
+        torus(0.43, 0.018, (0, 0, z), mat("Reflect", "#E8EEF2", 0.2, 0.6), name="Stripe")
+    sphere(0.3, (0, 0.03, 1.32), SKIN, scale=(1, 0.95, 0.95), name="Face")
+    sphere(0.33, (0, -0.02, 1.5), mat("HardHat", "#FFD23F", 0.35), scale=(1, 1, 0.62), name="HardHat")
+    cyl(0.38, 0.03, (0, 0.0, 1.47), mat("HardHat", "#FFD23F", 0.35), name="HatBrim")
+    box((0.22, 0.04, 0.05), (0, 0.3, 1.22), mat("Moustache", "#5A3420", 0.8), bevel=0.02, name="Moustache")
+    eyes(1.36, 0.27, 0.1, 0.07, 0.03)
+    box((0.14, 2.2, 0.06), (0.36, 0.0, 1.62), mat("Plank", "#C49A6C", 0.8), bevel=0.01, name="Plank")
+    export("ped_worker.glb")
+
+
+def tourist():
+    """Flowery shirt, a camera, a map the wrong way up."""
+    reset()
+    shirt = mat("Aloha", "#21A88F", 0.6)
+    bean("Body", shirt, height=1.55, radius=0.43)
+    flowers = [mat("AlohaA", "#FFD23F", 0.6), mat("AlohaB", "#FF6B9A", 0.6), mat("AlohaC", "#FFFFFF", 0.6)]
+    for k in range(14):
+        a = k * 2.4
+        z = 0.35 + (k % 5) * 0.16
+        sphere(0.05, (math.cos(a) * 0.43, math.sin(a) * 0.4, z), flowers[k % 3], scale=(1, 1, 0.6), name="Flower")
+    sphere(0.3, (0, 0.03, 1.27), SKIN, scale=(1, 0.95, 0.95), name="Face")
+    cyl(0.42, 0.02, (0, 0, 1.47), mat("Straw", "#E9C46A", 0.8), name="SunHat")
+    cyl(0.22, 0.14, (0, 0, 1.55), mat("Straw", "#E9C46A", 0.8), name="SunHatTop")
+    torus(0.22, 0.02, (0, 0, 1.5), mat("HatBand", "#E63946", 0.6), name="HatBand")
+    for sx in (-1, 1):
+        sphere(0.075, (sx * 0.1, 0.27, 1.32), mat("Shades", "#1B1F3B", 0.1, 0.4), scale=(1, 0.4, 0.8), name="Shades")
+    box((0.18, 0.1, 0.12), (0, 0.42, 0.95), INK, bevel=0.02, name="Camera")
+    cyl(0.04, 0.06, (0, 0.49, 0.95), mat("LensRing", "#59606A", 0.2, 0.8), rot=(R90, 0, 0), name="Lens")
+    box((0.5, 0.02, 0.36), (0.45, 0.25, 0.85), mat("Map", "#F6EAD2", 0.9), rot=(0, 0, 0.4), bevel=0.0, name="Map")
+    export("ped_tourist.glb")
+
+
+def skater():
+    """Beanie, hoodie, a skateboard under one arm. Has never landed a trick."""
+    reset()
+    hood = mat("SkaterHoodie", "#2B2D42", 0.8)
+    bean("Body", hood, height=1.5, radius=0.39)
+    sphere(0.28, (0, 0.03, 1.22), SKIN2, scale=(1, 0.95, 0.95), name="Face")
+    sphere(0.29, (0, -0.02, 1.36), mat("Beanie", "#E63946", 0.9), scale=(1, 1, 0.75), name="Beanie")
+    sphere(0.07, (0, -0.02, 1.58), mat("Pompom", "#FFFFFF", 0.95), name="Pompom")
+    eyes(1.25, 0.26, 0.1, 0.065, 0.03)
+    deck = mat("Deck", "#FF7A1A", 0.5)
+    box((0.22, 0.8, 0.03), (0.42, 0.05, 0.75), deck, rot=(0, math.radians(-75), 0), bevel=0.012, name="Deck")
+    for dy in (-0.28, 0.28):
+        for dx in (-0.07, 0.07):
+            cyl(0.035, 0.03, (0.47 + dx * 0.25, 0.05 + dy, 0.75 + dx), mat("SkateWheel", "#FFE680", 0.4), rot=(R90, 0, R90), name="Wheel")
+    export("ped_skater.glb")
+
+
+def courier():
+    """Food courier with a huge insulated backpack. Your order is in there. Somewhere."""
+    reset()
+    jacket = mat("CourierJacket", "#2E86AB", 0.6)
+    bean("Body", jacket, height=1.55, radius=0.4)
+    sphere(0.29, (0, 0.03, 1.27), SKIN, scale=(1, 0.95, 0.95), name="Face")
+    sphere(0.3, (0, -0.01, 1.42), mat("Helmet", "#F4F1EA", 0.3), scale=(1.02, 1.05, 0.7), name="Helmet")
+    eyes(1.3, 0.27, 0.1, 0.07, 0.03)
+    bag = mat("ThermoBag", "#3DDC84", 0.5)
+    box((0.62, 0.48, 0.6), (0, -0.55, 1.0), bag, bevel=0.04, name="Bag")
+    box((0.5, 0.02, 0.18), (0, -0.8, 1.05), mat("BagLabel", "#FFFFFF", 0.6), bevel=0.0, name="BagLabel")
+    for sx in (-1, 1):
+        box((0.06, 0.4, 0.04), (sx * 0.22, -0.2, 1.15), mat("Strap", "#1B1F3B", 0.6), bevel=0.01, name="Strap")
+    export("ped_courier.glb")
+
+
+def parent():
+    """Pushing a stroller, holding a coffee, running on four hours of sleep."""
+    reset()
+    cardigan = mat("Cardigan", "#E8A0A0", 0.9)
+    bean("Body", cardigan, height=1.55, radius=0.41)
+    sphere(0.29, (0, 0.03, 1.27), SKIN2, scale=(1, 0.95, 0.95), name="Face")
+    sphere(0.31, (0, -0.06, 1.38), mat("Bun", "#3B2A1E", 0.7), scale=(1.03, 1, 0.6), name="Hair")
+    sphere(0.12, (0, -0.2, 1.62), mat("Bun", "#3B2A1E", 0.7), name="HairBun")
+    eyes(1.3, 0.27, 0.1, 0.07, 0.03)
+    for sx in (-1, 1):  # the tired eye bags
+        sphere(0.04, (sx * 0.1, 0.29, 1.25), mat("EyeBag", "#C99A8A", 0.8), scale=(1.4, 0.4, 0.5), name="EyeBag")
+    cyl(0.04, 0.12, (-0.42, 0.25, 0.9), mat("Coffee", "#FFFFFF", 0.6), name="Coffee")
+    cyl(0.042, 0.03, (-0.42, 0.25, 0.97), mat("CoffeeLid", "#6B4A2F", 0.6), name="CoffeeLid")
+    # the stroller in front
+    fab = mat("PramBlue", "#7FB3E8", 0.85)
+    sphere(0.3, (0, 0.95, 0.55), fab, scale=(0.75, 1.1, 0.7), name="Pram")
+    sphere(0.28, (0, 0.78, 0.68), mat("PramHood", "#3D5A80", 0.8), scale=(0.78, 0.7, 0.75), name="PramHood")
+    sphere(0.1, (0, 1.05, 0.78), SKIN, name="Baby")
+    sphere(0.03, (0.06, 1.13, 0.86), WHITE, name="BabyEye")
+    cyl(0.015, 0.55, (0, 0.45, 0.85), METAL, rot=(math.radians(-60), 0, 0), name="PramHandle")
+    for (x, y) in ((-0.22, 0.75), (0.22, 0.75), (-0.22, 1.18), (0.22, 1.18)):
+        cyl(0.09, 0.04, (x, y, 0.09), INK, rot=(0, R90, 0), name="PramWheel")
+    export("ped_parent.glb")
+
+
+def chef():
+    """Tall hat, white jacket, a baguette that has seen battle."""
+    reset()
+    whites = mat("ChefWhite", "#FBF7EE", 0.7)
+    bean("Body", whites, height=1.6, radius=0.45)
+    for k in range(3):
+        sphere(0.03, (0.12, 0.4, 0.6 + k * 0.2), mat("ChefButton", "#1B1F3B", 0.5), name="Button")
+    sphere(0.3, (0, 0.03, 1.32), SKIN, scale=(1, 0.95, 0.95), name="Face")
+    cyl(0.24, 0.32, (0, -0.02, 1.68), whites, name="Toque")
+    sphere(0.3, (0, -0.02, 1.88), whites, scale=(1, 1, 0.6), name="ToquePuff")
+    box((0.26, 0.04, 0.05), (0, 0.3, 1.23), mat("ChefMoustache", "#1B1F3B", 0.8), bevel=0.02, name="Moustache")
+    torus(0.38, 0.04, (0, 0, 1.1), mat("Neckerchief", "#E63946", 0.6), name="Neckerchief")
+    eyes(1.36, 0.27, 0.1, 0.07, 0.03)
+    cyl(0.06, 0.75, (0.46, 0.2, 0.9), mat("Baguette", "#D9A05B", 0.7), rot=(math.radians(30), math.radians(15), 0), name="Baguette")
+    export("ped_chef.glb")
+
+
+def mime():
+    """Stripes, white face, beret. Says nothing. Ever. Even when you run him over."""
+    reset()
+    import bpy
+    shirt_w = mat("MimeWhite", "#FBF7EE", 0.7)
+    bean("Body", shirt_w, height=1.55, radius=0.4)
+    for k in range(5):
+        torus(0.41, 0.035, (0, 0, 0.35 + k * 0.17), mat("MimeStripe", "#1B1F3B", 0.6), name="Stripe")
+    sphere(0.3, (0, 0.03, 1.27), mat("MimeFace", "#FFFFFF", 0.4), scale=(1, 0.95, 0.95), name="Face")
+    cyl(0.28, 0.07, (0.05, -0.02, 1.47), mat("Beret", "#1B1F3B", 0.8), rot=(0, 0.25, 0), name="Beret")
+    sphere(0.025, (0.08, -0.02, 1.52), mat("Beret", "#1B1F3B", 0.8), name="BeretNub")
+    box((0.12, 0.02, 0.03), (0, 0.3, 1.16), mat("MimeLips", "#D62828", 0.4), bevel=0.012, name="Lips")
+    for sx in (-1, 1):
+        box((0.012, 0.02, 0.09), (sx * 0.1, 0.29, 1.4), INK, bevel=0.0, name="Tear" if sx > 0 else "Brow")
+    eyes(1.3, 0.27, 0.1, 0.07, 0.03)
+    for sx in (-1, 1):  # white gloves up, against the invisible wall
+        sphere(0.09, (sx * 0.32, 0.38, 1.05), mat("Glove", "#FFFFFF", 0.6), scale=(1, 0.5, 1.2), name="Glove")
+    export("ped_mime.glb")
+
+
 if __name__ == "__main__":
-    for f in [businessman, jogger, granny, kid, dog_walker]:
+    for f in [businessman, jogger, granny, kid, dog_walker, worker, tourist, skater, courier, parent, chef, mime]:
         f()
     print("ALL PEOPLE DONE")

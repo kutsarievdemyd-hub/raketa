@@ -1,12 +1,12 @@
-# PIVOT! у TikTok — план просування
+# Fragile Movers у TikTok — план просування
 
 Готові ролики лежать у `marketing/tiktok/`. Вони вертикальні (1080×1920) і тривають 15–30 секунд, тож підходять для TikTok, YouTube Shorts та Instagram Reels. Їх збирає `tools/make_tiktok.py` із записаного геймплею, а сценарій кожного ролика описано у `marketing/tiktok_spec.json`.
 
 ## Профіль
 
-**Ім'я акаунта:** `PIVOT! Game` · **нік:** `@pivot.the.game` (або `@pivotgame`, `@fragilemovers`, якщо зайнято)
+**Ім'я акаунта:** `Fragile Movers` · **нік:** `@fragilemovers` (або `@fragile.movers`, `@fragilemoversgame`, якщо зайнято)
 
-**Аватарка:** логотип (`steam/store/community_icon.png`) або обрізаний `steam/logo.png`.
+**Аватарка:** логотип (`steam/store/community_icon_184x184.png`) або обрізаний `steam/logo.png`.
 
 **Біо** (TikTok дає до 80 символів; є три варіанти на вибір):
 
@@ -20,7 +20,7 @@
 
 | # | Файл | Хук (перші 2 секунди) | Опис до відео | Хештеги |
 |---|------|-----------------------|---------------|---------|
-| 1 | `tt1_cheapest_movers.mp4` | **POV: you hired the cheapest movers** | `5 stars. would not hire again 💀 #pivot` | `#indiegame #gaming #coop #funnygames #gamingontiktok #physicsgame #movers` |
+| 1 | `tt1_cheapest_movers.mp4` | **POV: you hired the cheapest movers** | `5 stars. would not hire again 💀 #fragilemovers` | `#indiegame #gaming #coop #funnygames #gamingontiktok #physicsgame #movers` |
 | 2 | `tt2_grandmas_vase.mp4` | **Grandma: "be careful with the vase"** | `the vase had 80 years of history. had.` | `#indiedev #gamedev #funny #coopgames #grandma #fail` |
 | 3 | `tt3_night_shift.mp4` | **Moving company night shift be like** | `the fish are fine. the fish are FINE.` | `#indiegame #friends #gamingclips #steam #chaos #fyp` |
 
@@ -47,5 +47,5 @@
 ## Як зробити новий ролик з гри
 
 1. Запиши геймплей: `GODOT=... bash tools/make_trailer.sh 1 OUT`. Можна й своїм OBS у звичайній грі — підійде будь-який 16:9 файл.
-2. Додай кліп у `marketing/tiktok_spec.json`. Для кожного шматка вкажи файл (`src`), секунду початку (`t`), тривалість (`d`), сповільнення (`speed`, наприклад 0.4) і підпис (`cap`).
-3. Запусти з теки `pivot-game/`: `python3 tools/make_tiktok.py marketing/tiktok_spec.json marketing/tiktok [назва]`. Шляхи `trailer/*.raw.avi` у файлі сценарію — це сирі записи з кроку 1 (у репозиторій вони не входять, бо важать сотні МБ).
+2. Додай кліп у `marketing/tiktok_spec.json`. Для кожного шматка вкажи файл (`src`), тривалість (`d`), сповільнення (`speed`, наприклад 0.4) і підпис (`cap`). Початок задається або секундою запису (`t`), або сценою трейлера: `"mark": "A11b", "dt": 1.2` означає «1,2 с від початку сцени 11b першого трейлера». Сцени позначені в `godot/scripts/autotest.gd` рядками `# 11b. ...`. Так нарізка не з'їде, якщо трейлер перезаписати.
+3. Запусти з теки `pivot-game/`: `python3 tools/make_tiktok.py marketing/tiktok_spec.json marketing/tiktok all OUT`, де `OUT` — тека з кроку 1 із сирими записами `*.raw.avi` і їхніми `*.log`. Можна вказати назву одного ролика замість `all`. Сирі записи в репозиторій не входять, бо важать сотні МБ.

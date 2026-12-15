@@ -6,12 +6,16 @@ first-person view reads on a phone), a blurred copy of the same footage fills th
 rest of the 1080x1920 frame, and a short meme caption sits on top. The game audio
 is kept and a bouncy tune plays under it; the logo pops in over the last shot.
 
-Usage: python3 make_tiktok.py spec.json OUTDIR
+Usage: python3 make_tiktok.py spec.json OUTDIR [CLIP|all] [RECORDINGS_DIR]
 spec.json:
   {"clips": [{"name": "tt1_cheap_movers",
               "shots": [{"src": "/path/raw.avi", "t": 12.0, "d": 3.5,
                          "speed": 1.0, "x": 0.5, "zoom": 1.0,
                          "cap": "POV: you hired\\nthe cheapest movers"}]}]}
+  Instead of "t", a shot can name a section of the trailer script: "mark": "A6", "dt": 0.4
+  (seconds after the TRAILER_MARK A6 line in the recording's log), so re-recorded
+  trailers keep their cuts. A plain "src" file name is looked up in RECORDINGS_DIR
+  (default: trailer/, where make_trailer.sh writes).
   x    = horizontal centre of the crop (0..1), zoom >1 crops tighter.
   speed <1 is slow motion.
 Needs ffmpeg with drawtext, python3 + numpy (for the music).
@@ -120,14 +124,37 @@ def make_clip(clip, outdir):
     print("wrote", out, f"{dur:.1f}s")
 
 
+def resolve(shot, base):
+    """A shot's source (relative to the spec file) and start time: either "t" seconds into
+    the recording, or "mark" (a TRAILER_MARK section in the recording's log) plus "dt"."""
+    src = shot["src"]
+    if not os.path.isabs(src):
+        src = os.path.join(base, os.path.basename(src))
+    shot["src"] = src
+    if "mark" in shot:
+        log = src.replace(".raw.avi", ".log")
+        frame = None
+        for line in open(log, errors="replace"):
+            if line.startswith("TRAILER_MARK %s frame " % shot["mark"]):
+                frame = int(line.split()[-1])
+                break
+        if frame is None:
+            raise SystemExit("no TRAILER_MARK %s in %s" % (shot["mark"], log))
+        shot["t"] = round(frame / FPS + float(shot.get("dt", 0.0)), 3)
+
+
 def main():
     spec = json.load(open(sys.argv[1]))
+    # where the raw recordings (and their logs) are: make_trailer.sh's out_dir
+    base = os.path.abspath(sys.argv[4]) if len(sys.argv) > 4 else os.path.join(ROOT, "trailer")
     outdir = sys.argv[2]
     os.makedirs(outdir, exist_ok=True)
-    only = sys.argv[3] if len(sys.argv) > 3 else None
+    only = sys.argv[3] if len(sys.argv) > 3 and sys.argv[3] not in ("", "all") else None
     for c in spec["clips"]:
         if only and c["name"] != only:
             continue
+        for shot in c["shots"]:
+            resolve(shot, base)
         make_clip(c, outdir)
 
 

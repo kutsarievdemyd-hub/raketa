@@ -1,4 +1,4 @@
-"""Generates tileable textures for PIVOT! (albedo, normal, roughness) with numpy + Pillow.
+"""Generates tileable textures for Fragile Movers (albedo, normal, roughness) with numpy + Pillow.
 
 Run:  python3 pivot-game/tools/make_textures.py
 Writes PNGs into pivot-game/godot/assets/textures/.

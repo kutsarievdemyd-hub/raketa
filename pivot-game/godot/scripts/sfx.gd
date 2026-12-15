@@ -54,6 +54,10 @@ func _build() -> void:
 	_sounds["honk"] = _make(0.6, func(t: float) -> float:
 		var v := signf(sin(TAU * 392.0 * t)) * 0.18 + signf(sin(TAU * 494.0 * t)) * 0.18
 		return v * minf(1.0, t * 40.0) * minf(1.0, (0.6 - t) * 20.0))
+	# the truck radio keying up: a click and a burst of hiss
+	_sounds["radio_on"] = _make(0.16, func(t: float) -> float:
+		var click := sin(TAU * 1800.0 * t) * 0.5 * exp(-t * 300.0)
+		return click + randf_range(-1.0, 1.0) * 0.22 * exp(-t * 18.0))
 	_sounds["crunch"] = _make(0.8, func(t: float) -> float:
 		return (randf_range(-1.0, 1.0) * 0.7 + sin(TAU * 90.0 * t) * 0.4) * exp(-t * 6.0))
 	# a loop: rushing water (low-passed noise with a slow swell)

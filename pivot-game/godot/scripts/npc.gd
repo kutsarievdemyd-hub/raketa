@@ -25,20 +25,6 @@ var _slip_cd := 0.0
 var _face := Vector3.FORWARD
 var _wobble := 0.0
 
-const KAREN_LINES := [
-	"Do you have a PERMIT for that couch?",
-	"I'm calling the building manager.",
-	"This is a QUIET building.",
-	"You scuffed the wallpaper. I SAW it.",
-	"In MY day, movers had manners.",
-	"Is that couch even up to code?",
-]
-const KAREN_SHOUTED := [
-	"Did you just RAISE YOUR VOICE at me?",
-	"Unbelievable. UNBELIEVABLE.",
-	"FINE. I'm getting the manager. Don't move.",
-]
-const CAT_LINES := ["Meow.", "MRAOW.", "*judges you*", "*sits exactly where you need to step*", "*knocks something off a shelf*"]
 
 
 func setup(w: Node, k: String, pos: Vector3) -> void:
@@ -154,7 +140,7 @@ func _karen(_delta: float) -> void:
 	if _talk_cd <= 0.0 and world.is_playing():
 		for p in world.players.values():
 			if p.global_position.distance_to(global_position) < 3.2:
-				world.npc_say(self, KAREN_LINES.pick_random())
+				world.npc_say(self, "karen")
 				_talk_cd = 7.0
 				break
 
@@ -164,7 +150,7 @@ func on_shouted() -> void:
 	if kind != "karen" or leaving or gone:
 		return
 	shouted_at += 1
-	world.npc_say(self, KAREN_SHOUTED[mini(shouted_at - 1, 2)])
+	world.npc_say(self, "karen_shouted", "", mini(shouted_at - 1, 2))
 	_talk_cd = 4.0
 	if shouted_at >= 3:
 		leaving = true
@@ -184,7 +170,7 @@ func _cat(delta: float) -> void:
 	_walk_toward(_target, 2.0, 6.0)
 	if _talk_cd <= 0.0 and world.is_playing():
 		_talk_cd = randf_range(8.0, 15.0)
-		world.npc_say(self, CAT_LINES.pick_random(), "meow")
+		world.npc_say(self, "cat", "meow")
 
 
 func _on_banana_touched(body: Node) -> void:

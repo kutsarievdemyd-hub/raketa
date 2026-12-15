@@ -7,6 +7,7 @@ extends RigidBody3D
 const Art = preload("res://scripts/art.gd")
 const City = preload("res://scripts/city.gd")
 const Fx = preload("res://scripts/fx.gd")
+const Crumple = preload("res://scripts/crumple.gd")
 
 const W := 2.3
 const L := 4.4
@@ -14,7 +15,9 @@ const FLOOR_Y := 0.81
 const WHEEL_R := 0.45
 const SUSP_MAX := 0.45          # spring travel from full droop
 const SPRING_K := 29400.0       # holds the empty truck at 0.15 m compression
-const DAMP_C := 2600.0
+const DAMP_C := 4300.0          # ~0.7 of critical: settles after a bump instead of wobbling
+const ARB_K := 20000.0          # anti-roll bar: leans into corners, doesn't flop over
+const WHEELBASE := 4.25
 const MU := 1.05                # tyre grip (times the load on that wheel)
 const LAT_K := 4200.0           # sideways grip stiffness per wheel
 const ENGINE := 7000.0
@@ -25,10 +28,11 @@ const RAMP_OPEN := deg_to_rad(19.7)
 const RAMP_CLOSED := deg_to_rad(-90.0)
 const HINGE := Vector3(0, FLOOR_Y, L / 2)
 
-## Physics wheels (local): front pair steers, rear pair drives.
+## Physics wheels (local): front pair steers, rear pair drives. The model has a tandem
+## of two rear axles (z 0.55 and 1.55); physics treats them as one axle in the middle.
 const WHEELS := [
 	Vector3(-1.05, 0.45, -3.2), Vector3(1.05, 0.45, -3.2),
-	Vector3(-1.05, 0.45, 0.1), Vector3(1.05, 0.45, 0.1),
+	Vector3(-1.05, 0.45, 1.05), Vector3(1.05, 0.45, 1.05),
 ]
 ## Seats (local eye positions): 0 = driver, 1 = passenger.
 const SEATS := [Vector3(-0.5, 1.75, -2.95), Vector3(0.5, 1.75, -2.95)]
@@ -87,6 +91,24 @@ var _steering_wheel: Node3D
 var _steering_base: Transform3D
 var _ray_exclude: Array[RID] = []
 var _damage_shown := 0
+var _comp: Array = [0.0, 0.0, 0.0, 0.0]   # spring compression per physics wheel (for the visuals)
+# crashes: what the body (not the wheels) last bumped into sideways, and where
+var _hit_obj: Object = null
+var _hit_pos := Vector3.INF
+var _hit_frame := -100
+var _pend_dv := 0.0            # a crash waiting a frame for the physics to say what it hit
+var _pend_vel := Vector3.ZERO
+var _pend_dvec := Vector3.ZERO
+var _pend_frame := 0
+var _crash_cd := 0.0
+var dents := 0.0               # how bent the truck is (all the dents' depths added up)
+var limp := 0.0                # host: engine power lost to crashes (0 .. 0.35)
+var _steaming := 0
+var _lights_out: Array = [false, false]   # headlights smashed (left, right)
+
+## The outside of the truck (local): centre and half size, bumpers and mirrors aside.
+const HULL_C := Vector3(0, 1.775, -0.95)
+const HULL_E := Vector3(1.2, 1.425, 3.25)
 
 
 func setup(w: Node, host: bool) -> void:
@@ -96,12 +118,12 @@ func setup(w: Node, host: bool) -> void:
 	mass = 1800.0
 	add_to_group("truck")
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
-	center_of_mass = Vector3(0, 1.65, -1.5)
+	center_of_mass = Vector3(0, 1.65, -1.0)
 	can_sleep = false
 	linear_damp = 0.05
 	angular_damp = 0.4
 	contact_monitor = true
-	max_contacts_reported = 4
+	max_contacts_reported = 8
 	process_physics_priority = -10
 	var pm := PhysicsMaterial.new()
 	pm.friction = 0.6
@@ -136,6 +158,7 @@ func setup(w: Node, host: bool) -> void:
 		Art.shape_box(body, Vector3(0, 3.15, 0), Vector3(W + 0.1, 0.1, L + 0.1))
 		Art.shape_box(body, Vector3(0, 1.45, -3.2), Vector3(W, 1.95, 1.8))
 		Art.shape_box(body, Vector3(0, 0.52, -0.6), Vector3(2.0, 0.34, 6.2))
+		Art.shape_box(body, Vector3(0, 2.83, -2.75), Vector3(W, 0.72, 1.15))  # the box over the cab
 	_tailgate = Art.shape_box(self, Vector3(0, FLOOR_Y + 1.2, L / 2 + 0.05), Vector3(W, 2.4, 0.08))
 	_tailgate_proxy = Art.shape_box(_proxy, Vector3(0, FLOOR_Y + 1.2, L / 2 + 0.05), Vector3(W, 2.4, 0.08))
 
@@ -176,10 +199,6 @@ func setup(w: Node, host: bool) -> void:
 	Art.mesh_box(_ramp_pivot, Vector3(0, -0.04, 1.2), Vector3(W - 0.04, 0.08, 2.4), Art.flat(Color("#C9CED6"), 0.35, 0.7))
 	for i in 6:
 		Art.mesh_box(_ramp_pivot, Vector3(0, 0.005, 0.3 + i * 0.38), Vector3(W - 0.3, 0.02, 0.05), Art.flat(Color("#8E949C"), 0.5, 0.6))
-	var sign := Art.label(_ramp_pivot, Vector3(0, -0.09, 1.2), "HOW'S MY DRIVING?\nCALL 1-800-OOPS", 64, Color("#1B1F3B"), false)
-	sign.outline_size = 0
-	sign.rotation = Vector3(PI / 2, 0, 0)  # reads upright when the tailgate is closed
-	Art.mesh_box(_ramp_pivot, Vector3(0, -0.085, 1.2), Vector3(1.9, 0.01, 0.6), Art.flat(Color("#FFD23F"), 0.6))
 
 	# the ramp's walkable collider lives on its own kinematic body (it only exists while parked)
 	_ramp_body = AnimatableBody3D.new()
@@ -209,7 +228,22 @@ func place(pos: Vector3, yaw: float) -> void:
 	_prev_xform = global_transform
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
+	_forget_speed()
 	_place_ramp_body()
+
+
+## A teleport (or a flip back onto the wheels) is not a crash: the sudden stop doesn't count.
+func _forget_speed() -> void:
+	_prev_vel = Vector3.ZERO
+	_pend_dv = 0.0
+	_crash_cd = 0.2
+
+
+## Tests and trailer shots: send the truck off at `v` without the kick counting as a crash.
+func launch(v: Vector3) -> void:
+	linear_velocity = v
+	_prev_vel = v
+	_pend_dv = 0.0
 
 
 func driver() -> int:
@@ -254,12 +288,25 @@ func _physics_process(delta: float) -> void:
 		ramp_open = _parked_time > 0.6
 		flipped = not is_upright() and linear_velocity.length() < 3.0
 		# crashes: a big change in velocity
-		var dv := (linear_velocity - _prev_vel).length()
+		var dvec := linear_velocity - _prev_vel
+		var dv := dvec.length()
 		last_dv = dv
+		var pre := _prev_vel
 		_prev_vel = linear_velocity
-		if dv > 4.0 and world.is_playing():
+		_crash_cd -= delta
+		if dv > 4.0 and world.is_playing() and _pend_dv <= 0.0 and _crash_cd <= 0.0:
 			crashes += 1
-			world.on_truck_crash(dv)
+			_crash_cd = 0.3
+			_pend_dv = dv
+			_pend_vel = pre
+			_pend_dvec = dvec
+			_pend_frame = Engine.get_physics_frames()
+		if _pend_dv > 0.0 and (_hit_frame >= _pend_frame or Engine.get_physics_frames() - _pend_frame >= 2):
+			var near := _hit_frame >= _pend_frame - 1 and is_instance_valid(_hit_obj)
+			var cdv := _pend_dv
+			_pend_dv = 0.0
+			world.on_truck_crash(cdv, _pend_vel, _pend_dvec, _hit_obj if near else null, _hit_pos if near else Vector3.INF)
+			_prev_vel = linear_velocity  # it may have been sent on through a wall
 	var target := RAMP_OPEN if ramp_open else RAMP_CLOSED
 	ramp_angle = move_toward(ramp_angle, target, delta * 2.2)
 	_ramp_pivot.rotation.x = ramp_angle
@@ -279,16 +326,28 @@ func _place_ramp_body() -> void:
 func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	if not is_host:
 		return
+	_contacts(state)
 	var dt := state.step
 	var xf := state.transform
 	var up := xf.basis.y
 	var fwd_body := -xf.basis.z
 	speed = state.linear_velocity.dot(fwd_body)
-	var max_steer := lerpf(0.6, 0.2, clampf(absf(speed) / MAX_SPEED, 0.0, 1.0))
-	steer = move_toward(steer, steer_input * max_steer, dt * 1.8)
+	# Keyboard steering is all-or-nothing, so the lock shrinks with speed: at town speeds a
+	# full turn stays a sane ~0.4 g. Floor it past ~45 km/h and yank the wheel, though,
+	# and the corner asks for more than a tall box truck can give. Over she goes.
+	var v_abs := absf(speed)
+	var a_lat := lerpf(4.0, 10.0, clampf((v_abs - 10.0) / 4.0, 0.0, 1.0))
+	var max_steer := clampf(atan(WHEELBASE * a_lat / maxf(v_abs * v_abs, 0.01)), 0.12, 0.6)
+	var target := steer_input * max_steer
+	# turning in is gradual (slower at speed), letting go snaps back to centre
+	var rate := lerpf(1.6, 0.7, clampf(v_abs / MAX_SPEED, 0.0, 1.0))
+	if absf(target) < absf(steer) or signf(target) != signf(steer):
+		rate = 2.6
+	steer = move_toward(steer, target, dt * rate)
 	var space := state.get_space_state()
 	var com := xf * center_of_mass
 	_grounded = 0
+	var hits: Array = []
 	for i in WHEELS.size():
 		var wl: Vector3 = WHEELS[i]
 		var mount := xf * (wl + Vector3(0, SUSP_MAX - 0.15, 0))
@@ -296,14 +355,25 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		q.exclude = _ray_exclude
 		var hit := space.intersect_ray(q)
 		if hit.is_empty():
+			_comp[i] = 0.0
+			hits.append(null)
+			continue
+		var spring_len: float = mount.distance_to(hit["position"]) - WHEEL_R
+		_comp[i] = SUSP_MAX - spring_len
+		hits.append([hit["position"], mount])
+	for i in WHEELS.size():
+		if hits[i] == null:
 			continue
 		_grounded += 1
-		var p: Vector3 = hit["position"]
-		var spring_len: float = mount.distance_to(p) - WHEEL_R
-		var x := SUSP_MAX - spring_len
+		var p: Vector3 = hits[i][0]
+		var mount: Vector3 = hits[i][1]
+		var x: float = _comp[i]
 		var r := p - com
 		var v := state.linear_velocity + state.angular_velocity.cross(r)
-		var load := maxf(0.0, SPRING_K * x - DAMP_C * v.dot(up))
+		# anti-roll bar: the wheel on the other end of the axle pushes back
+		var other := i ^ 1
+		var arb: float = ARB_K * (x - float(_comp[other])) if hits[other] != null else 0.0
+		var load := maxf(0.0, SPRING_K * x - DAMP_C * v.dot(up) + arb)
 		state.apply_force(up * load, mount - xf.origin)
 		# tyre
 		var front := i < 2
@@ -315,14 +385,17 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		var f_lat := -v_side * lat_k
 		var f_long := -v_fwd * 25.0
 		if not front:
-			if throttle > 0.0 and speed < MAX_SPEED:
-				f_long += throttle * ENGINE * 0.5
+			if throttle > 0.0 and speed < MAX_SPEED * (1.0 - limp * 0.5):
+				f_long += throttle * ENGINE * 0.5 * (1.0 - limp)
 			elif throttle < 0.0 and speed > -MAX_REVERSE and speed < 1.0:
 				f_long += throttle * ENGINE * 0.35
 		if (throttle < 0.0 and speed > 1.0) or (throttle > 0.0 and speed < -1.0):
 			f_long += -signf(v_fwd) * BRAKE * 0.25
 		if handbrake and not front:
 			f_long += -signf(v_fwd) * minf(BRAKE * 0.4, absf(v_fwd) * mass * 0.25 / dt)
+		if driver() != 0 and throttle == 0.0 and not handbrake and absf(v_fwd) < 0.4:
+			# hill hold: stopped with no pedals, it stays stopped instead of creeping
+			f_long += -v_fwd * mass * 0.25 / dt * 0.5
 		if driver() == 0 and absf(v_fwd) < 3.0:
 			# parking brake: nobody in the seat, the truck stays put
 			f_long += -v_fwd * mass * 0.25 / dt * 0.5
@@ -331,6 +404,53 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		if f.length() > max_f:
 			f = f.normalized() * max_f
 		state.apply_force(f, p - xf.origin)
+
+
+## Remembers what the body is touching sideways (the ground and the cargo don't count):
+## the thing it pushes on hardest, and roughly the middle of that contact.
+func _contacts(state: PhysicsDirectBodyState3D) -> void:
+	var n := state.get_contact_count()
+	if n == 0:
+		return
+	var best := -1.0
+	var obj: Object = null
+	for ci in n:
+		if absf(state.get_contact_local_normal(ci).y) > 0.75:
+			continue
+		var co := state.get_contact_collider_object(ci)
+		if co is Node and (co as Node).is_in_group("items"):
+			continue
+		var imp := state.get_contact_impulse(ci).length()
+		if imp > best:
+			best = imp
+			obj = co
+	if obj == null:
+		return
+	var sum := Vector3.ZERO
+	var wsum := 0.0
+	for ci in n:
+		if state.get_contact_collider_object(ci) != obj or absf(state.get_contact_local_normal(ci).y) > 0.75:
+			continue
+		var w := state.get_contact_impulse(ci).length() + 0.001
+		sum += state.get_contact_collider_position(ci) * w
+		wsum += w
+	_hit_obj = obj
+	_hit_pos = sum / wsum
+	_hit_frame = Engine.get_physics_frames()
+
+
+## The point on the outside of the truck (local) in direction `d` from its middle.
+func hull_point(d: Vector3) -> Vector3:
+	var t := INF
+	for i in 3:
+		if absf(d[i]) > 0.0001:
+			t = minf(t, HULL_E[i] / absf(d[i]))
+	return HULL_C + d * t if t != INF else HULL_C
+
+
+## A local point brought inside the hull's box.
+func into_hull(p: Vector3) -> Vector3:
+	return HULL_C + (p - HULL_C).clamp(-HULL_E, HULL_E)
 
 
 # ---------------------------------------------------------------- visuals
@@ -515,7 +635,7 @@ func _skids(delta: float) -> void:
 		get_parent().add_child(mmi)
 		mmi.global_transform = Transform3D.IDENTITY
 	for side in 2:
-		var local := Vector3(-0.85 if side == 0 else 0.85, 0.0, 1.3)
+		var local := Vector3(-1.05 if side == 0 else 1.05, 0.0, 1.55)
 		var p := global_transform * local
 		p.y = 0.018 + side * 0.001
 		var last: Vector3 = _skid_last[side]
@@ -553,10 +673,15 @@ func _process(delta: float) -> void:
 	for e in _wheel_nodes:
 		var n: Node3D = e[0]
 		var base: Transform3D = e[1]
-		var b := base.basis
+		# roll around the axle (the truck's x axis), steer around the vertical: both in the
+		# truck's frame, so the wheel model's own rotation can't tip the spin axis over
+		var roll := Basis(Vector3.RIGHT, -_spin)
 		if e[2]:
-			b = Basis(Vector3.UP, steer) * b
-		n.transform = Transform3D(b * Basis(Vector3.RIGHT, -_spin), base.origin)
+			roll = Basis(Vector3.UP, -steer) * roll  # same way the physics turns them
+		# wheels follow the springs: 0.15 m is the resting compression
+		var k: int = (0 if e[2] else 2) + (0 if base.origin.x < 0.0 else 1)
+		var lift := clampf(float(_comp[k]) - 0.15, -0.15, 0.06) if is_host else 0.0
+		n.transform = Transform3D(roll * base.basis, base.origin + Vector3(0, lift, 0))
 	if _steering_wheel != null:
 		_steering_wheel.transform = _steering_base * Transform3D(Basis(Vector3.UP, -steer * 4.0), Vector3.ZERO)
 	var driving := driver() != 0
@@ -595,37 +720,114 @@ func unflip() -> void:
 	global_transform = Transform3D(Basis(Vector3.UP, yaw), global_position + Vector3(0, 1.2, 0))
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
+	_forget_speed()
+	_crash_cd = 1.2  # and neither is the drop back onto the road
 
 
 # ---------------------------------------------------------------- dents and bits falling off
 
-## Every crash leaves a mark (every peer does this from the synced crash count).
+## Every crash leaves a mark (every peer does this from the synced crash count). The dents
+## and the bits that fall off come from dent(); this is the movers' "repair" and the frame.
 func _show_damage(level: int) -> void:
-	var front := global_transform * Vector3(0, 0.9, -4.3)
-	Fx.shards(get_parent(), front, [Color("#2E5AAC"), Color("#C9CED6"), Color("#FFF6D8")], 6 + mini(level, 4) * 2, 0.07, 3.0)
-	Fx.dust(get_parent(), front - Vector3(0, 0.6, 0), 1.3)
-	if level == 2 or level == 5 or level == 7:
-		_crack_windshield(level)
-	match level:
-		1:
-			_bend("Bumper", Vector3(0.0, 0.0, 0.12))
-		2:
-			_bend("Mirror", Vector3(0.9, 0.0, 0.4))
-		3:
-			for h in model.find_children("Headlight*", "MeshInstance3D", true, false):
-				h.material_override = Art.flat(Color("#3A3D44"), 0.3)
-				break
-		4:
-			# the "repair"
-			for sx in [-1.0, 1.0]:
-				var tape := Art.mesh_box(self, Vector3(sx * (W / 2 + 0.07), 1.6, 0.6), Vector3(0.02, 0.12, 1.2), Art.flat(Color("#B8BEC6"), 0.8), Basis(Vector3.RIGHT, 0.6 * sx))
-				var tape2 := Art.mesh_box(self, Vector3(sx * (W / 2 + 0.075), 1.6, 0.6), Vector3(0.02, 0.12, 1.2), Art.flat(Color("#B8BEC6"), 0.8), Basis(Vector3.RIGHT, -0.6 * sx))
-		5:
-			_bend("Bumper", Vector3(0.0, 0.3, 0.25))
-			for h in model.find_children("Headlight*", "MeshInstance3D", true, false):
-				h.material_override = Art.flat(Color("#3A3D44"), 0.3)
-		_:
-			model.rotation.z = clampf(model.rotation.z + randf_range(-0.01, 0.01), -0.03, 0.03)  # the frame is bent now
+	if level == 4:
+		# the "repair": duct tape, crossed, on both sides
+		for sx in [-1.0, 1.0]:
+			for k in [-1.0, 1.0]:
+				Art.mesh_box(model, Vector3(sx * (W / 2 + 0.07), 1.6, 0.6), Vector3(0.02, 0.12, 1.2), Art.flat(Color("#B8BEC6"), 0.8), Basis(Vector3.RIGHT, 0.6 * sx * k))
+	elif level >= 6:
+		model.rotation.z = clampf(model.rotation.z + randf_range(-0.01, 0.01), -0.03, 0.03)  # the frame is bent now
+
+
+const LIGHTS := ["Headlight", "Headlight_001", "TurnSignal", "TurnSignal_001", "TailLight", "TailLight_001", "RearSignal", "RearSignal_001"]
+## Bits that can come off: [nodes (moved as one piece), chance, mass].
+const PARTS := [
+	[["Bumper", "PlateF", "PlateText"], 0.7, 25.0],
+	[["RearBumper"], 0.6, 20.0],
+	[["MirrorHead", "MirrorGlass", "MirrorArm", "Mirror"], 0.85, 3.0],
+	[["MirrorHead_001", "MirrorGlass_001", "MirrorArm_001", "Mirror_001"], 0.85, 3.0],
+	[["MudFlap"], 0.5, 2.0],
+	[["MudFlap_001"], 0.5, 2.0],
+	[["Step"], 0.35, 4.0],
+	[["Step_001"], 0.35, 4.0],
+]
+
+
+## Every peer: a crash dents the truck at `p` (truck-local), pushing the panels by `push`
+## (local; its length is how deep). Big ones also break lights, crack the windshield and
+## knock the bumper or a mirror off. `seed`: every peer loses the same bits.
+func dent(p: Vector3, push: Vector3, radius: float, dv: float, seed: int) -> void:
+	if model == null:
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	if p.z < -3.3 and p.y > 0.9 and dv > 6.0:
+		_crack_windshield(crashes + rng.randi() % 9)
+	Crumple.dent(model, self, p, push, radius, ["Wheel", "SteeringWheel", "Column", "Cup", "FuzzyDie", "Seat"])
+	dents += push.length()
+	var parent := get_parent()
+	var at := global_transform * p
+	Fx.shards(parent, at, [Color("#2E5AAC"), Color("#C9CED6"), Color("#FFF6D8")], 6 + mini(int(dv), 10), 0.07, 3.0)
+	Fx.dust(parent, at - Vector3(0, 0.3, 0), 0.8 + dv * 0.08)
+	var sfx = get_tree().get_first_node_in_group("sfx")
+	# lights near the hit pop
+	for nm in LIGHTS:
+		var l := model.find_child(nm, true, false) as MeshInstance3D
+		if l == null or l.has_meta("broken") or _part_center(l).distance_to(p) > radius * 0.9:
+			continue
+		l.set_meta("broken", true)
+		l.material_override = Art.flat(Color("#3A3D44"), 0.3)
+		var head: bool = nm.begins_with("Headlight")
+		Fx.shards(parent, l.global_position, [Color("#FFF7D6") if head else Color("#E63946"), Color("#FFFFFF")], 6, 0.04, 2.5)
+		if head:
+			_lights_out[0 if nm == "Headlight" else 1] = true
+			_apply_lights()
+	# bits come off
+	if dv > 6.0:
+		var vel := linear_velocity if is_host else Vector3.ZERO
+		for g in PARTS:
+			var parts: Array = []
+			for nm in g[0]:
+				var n := model.find_child(nm, true, false) as Node3D
+				if n != null and not n.has_meta("detached"):
+					parts.append(n)
+			if parts.is_empty():
+				continue
+			var c := _part_center(parts[0])
+			var roll := rng.randf()
+			if c.distance_to(p) > radius + 0.3 or roll > float(g[1]) * clampf((dv - 5.0) / 4.0, 0.3, 1.0):
+				continue
+			var piece: Node3D = parts[0] if parts.size() == 1 else _group(parts, c)
+			var away := global_basis * Vector3(signf(c.x) * 0.6, 0.7, signf(c.z + 1.0) * 0.8).normalized()
+			Crumple.detach(piece, parent, vel * 0.6 + away * rng.randf_range(2.0, 4.0), g[2], 60.0)
+			if sfx != null:
+				sfx.play_at("clang", global_transform * c, -3.0, rng.randf_range(0.9, 1.2))
+	# it's had enough: steam from the front
+	if dents > 0.45 and _steaming == 0:
+		_steaming = 1
+		Fx.steam(self, Vector3(0.3, 1.4, -4.0))
+	elif dents > 1.1 and _steaming == 1:
+		_steaming = 2
+		Fx.steam(self, Vector3(-0.4, 1.2, -4.0))
+		Fx.steam(self, Vector3(0, 2.4, -3.0))
+
+
+## The middle of a part, in the truck's frame.
+func _part_center(n: Node3D) -> Vector3:
+	if n is MeshInstance3D and (n as MeshInstance3D).mesh != null:
+		return to_local(n.global_transform * (n as MeshInstance3D).get_aabb().get_center())
+	return to_local(n.global_position)
+
+
+## Several nodes that come off as one piece (a mirror: head, glass and arm).
+func _group(parts: Array, centre: Vector3) -> Node3D:
+	var g := Node3D.new()
+	g.name = String(parts[0].name) + "Piece"
+	model.add_child(g)
+	g.global_transform = Transform3D(global_basis, global_transform * centre)
+	for n in parts:
+		(n as Node).reparent(g, true)
+		n.set_meta("detached", true)
+	return g
 
 
 ## A spider-web crack in the windshield, seen from the driver's seat.
@@ -727,10 +929,19 @@ func _line_cargo_box() -> void:
 	add_child(roll)
 
 
+var _lights_on := false
+
 func headlights(on: bool) -> void:
-	for h in _headlights:
+	_lights_on = on
+	_apply_lights()
+
+
+## Night jobs: lights on (the ones that aren't smashed: _headlights is [left spot, left
+## bulb, right spot, right bulb]).
+func _apply_lights() -> void:
+	for i in _headlights.size():
+		var lit: bool = _lights_on and not _lights_out[0 if i < 2 else 1]
+		var h = _headlights[i]
 		if h is SpotLight3D:
-			h.light_energy = 5.0 if on else 0.0
-			h.visible = on
-		else:
-			h.visible = on
+			h.light_energy = 5.0 if lit else 0.0
+		h.visible = lit

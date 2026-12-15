@@ -40,6 +40,18 @@ const CATALOG := {
 	"globe": ["Globe", "globe", 4.0, 90.0, 2.5],
 	"parcels": ["Parcels", "parcels", 5.0, 30.0, 1.0],
 	"bicycle": ["Bicycle", "bicycle", 12.0, 300.0, 1.0],
+	"cactus": ["6-Foot Cactus (prickly)", "cactus", 8.0, 90.0, 1.0],
+	"disco": ["Disco Ball", "disco_ball", 3.0, 160.0, 3.0],
+	"moose": ["Moose Head (Gerald Sr.)", "moose_head", 14.0, 320.0, 1.4],
+	"rocker": ["Rocking Chair", "rocking_chair", 11.0, 180.0, 1.2],
+	"lava": ["Lava Lamp", "lava_lamp", 2.0, 60.0, 3.5],
+	"toilet": ["Antique Toilet", "toilet", 24.0, 260.0, 2.2],
+	"armor": ["Suit of Armor", "armor", 32.0, 1400.0, 1.0],
+	"cake": ["Wedding Cake", "cake", 5.0, 450.0, 6.0],
+	"flamingo": ["Inflatable Flamingo", "flamingo", 0.6, 25.0, 0.1],
+	"chandelier": ["Crystal Chandelier", "chandelier", 9.0, 950.0, 4.0],
+	"treadmill": ["Treadmill (used twice)", "treadmill", 70.0, 600.0, 1.0],
+	"harp": ["Golden Harp", "harp", 16.0, 1100.0, 2.4],
 }
 
 ## Jobs. pickup / drop: "maple" (1 Maple Ln), "higgins" (Apt 9, 9 Higgins St) or a house
@@ -64,7 +76,7 @@ const JOBS := [
 	 "pickup": 14, "drop": 2, "par": 480.0, "need": 5,
 	 "items": ["fridge", "washer", "microwave", "kitchen", "kitchen", "box"], "twists": ["heavy"],
 	 "blurb": "A fridge, a washing machine and a microwave. Lift with your legs. All four of them."},
-	{"title": "Something Fishy", "client": "Captain Gill", "tag": "aquarium hobbyist · cried at Finding Nemo", "look": "ped_business",
+	{"title": "Something Fishy", "client": "Captain Gill", "tag": "aquarium hobbyist · cried at Finding Nemo", "look": "ped_tourist",
 	 "pickup": 7, "drop": 18, "par": 420.0, "need": 7,
 	 "items": ["aquarium", "plant", "box", "globe", "painting"], "twists": ["fragile"],
 	 "blurb": "The fish are still in the tank. The fish will stay in the tank. Drive like the fish are watching."},
@@ -124,7 +136,7 @@ const JOBS := [
 	 "pickup": 16, "drop": 11, "par": 540.0, "need": 45,
 	 "items": ["washer", "washer", "washer", "box", "box"], "twists": ["heavy"],
 	 "blurb": "Three washing machines. 55 kilos each. They will wobble. They always wobble."},
-	{"title": "Tank You Very Much", "client": "Captain Gill", "tag": "back again · bought a bigger tank", "look": "ped_business",
+	{"title": "Tank You Very Much", "client": "Captain Gill", "tag": "back again · bought a bigger tank", "look": "ped_tourist",
 	 "pickup": 18, "drop": 7, "par": 480.0, "need": 48,
 	 "items": ["aquarium", "aquarium", "plant", "plant", "globe"], "twists": ["fragile", "drill"],
 	 "blurb": "Two aquariums now. The fish have friends. The friends have friends."},
@@ -148,7 +160,7 @@ const JOBS := [
 	 "pickup": 12, "drop": "higgins", "par": 720.0, "need": 64,
 	 "items": ["mirror", "mirror", "mirror", "couch", "plant", "lamp", "painting", "coat_rack"], "twists": ["karen", "fragile", "sneeze"],
 	 "blurb": "Three mirrors up the stairs. That's twenty-one years of bad luck. Content!"},
-	{"title": "Fridge Magnet", "client": "Chef Boulanger", "tag": "opening a bistro · very French", "look": "ped_business",
+	{"title": "Fridge Magnet", "client": "Chef Boulanger", "tag": "opening a bistro · very French", "look": "ped_chef",
 	 "pickup": 3, "drop": 17, "par": 540.0, "need": 68,
 	 "items": ["fridge", "fridge", "microwave", "microwave", "kitchen", "kitchen", "kitchen"], "twists": ["heavy", "rush"],
 	 "blurb": "Two fridges, two microwaves and every plate in France. Vite! VITE!"},
@@ -168,6 +180,35 @@ const JOBS := [
 	 "pickup": "higgins", "drop": 1, "par": 900.0, "need": 90,
 	 "items": ["couch", "vase", "lamp", "clock", "painting", "phone_table", "basket", "books", "kitchen", "mystery"], "twists": ["karen", "sneeze", "night"],
 	 "blurb": "After all that, she's moving out. Down the stairs this time. Everything. Again."},
+	# newer jobs, out in the new districts (they unlock along the way, not after the finale)
+	{"title": "Disco Fever", "client": "DJ Funkmeister", "tag": "night owl · owns three disco balls · this is the good one", "look": "ped_business",
+	 "pickup": 26, "drop": 33, "par": 540.0, "need": 18,
+	 "items": ["disco", "lava", "lava", "crt", "armchair", "drum", "box"], "twists": ["night"],
+	 "blurb": "Saturday night fever, Sunday morning move. The disco ball is older than you."},
+	{"title": "Home Gym", "client": "Chad", "tag": "\"bro, I lift\" · has never lifted", "look": "ped_jogger",
+	 "pickup": 28, "drop": "higgins", "par": 660.0, "need": 30,
+	 "items": ["treadmill", "mirror", "trophy", "trophy", "box", "box"], "twists": ["heavy", "neighbour"],
+	 "blurb": "Chad's treadmill goes up to Apt 9. Chad will supervise. Chad will not lift."},
+	{"title": "The Hunting Lodge", "client": "Big Earl", "tag": "has a beard · has a moose · has opinions", "look": "ped_worker",
+	 "pickup": 35, "drop": 30, "par": 600.0, "need": 42,
+	 "items": ["moose", "rocker", "bookshelf", "armchair", "clock", "box"], "twists": ["drill"],
+	 "blurb": "Big Earl's lodge stuff. The moose is called Gerald Sr. Gerald Sr. has seen things."},
+	{"title": "Desert Dreams", "client": "Señora Espina", "tag": "collects cacti · do NOT hug", "look": "ped_granny",
+	 "pickup": 31, "drop": 26, "par": 540.0, "need": 54,
+	 "items": ["cactus", "cactus", "cactus", "plant", "plant", "lava", "rocker"], "twists": ["sneeze"],
+	 "blurb": "Three big cacti. Carry them in short bursts or bring gloves. You did not bring gloves."},
+	{"title": "The Wedding", "client": "Tiffany", "tag": "the bride · the wedding is in an hour · deep breaths", "look": "ped_business",
+	 "pickup": 38, "drop": 29, "par": 480.0, "need": 66,
+	 "items": ["cake", "chandelier", "vase", "flamingo", "flamingo", "mirror", "painting"], "twists": ["rush", "fragile"],
+	 "blurb": "A five-tier... three-tier wedding cake, a chandelier and two flamingos. Don't ask about the flamingos."},
+	{"title": "Antiques Roadshow", "client": "Lord Fancypants III", "tag": "old money · older furniture · oldest toilet", "look": "ped_business",
+	 "pickup": 34, "drop": "higgins", "par": 840.0, "need": 78,
+	 "items": ["armor", "harp", "chandelier", "toilet", "painting", "clock", "bust"], "twists": ["fragile", "karen"],
+	 "blurb": "A suit of armour, a golden harp and an antique toilet, up to Apt 9. It's priceless. They all are."},
+	{"title": "Pool Party", "client": "Brody", "tag": "has a pool · has a plan · the plan is bad", "look": "ped_skater",
+	 "pickup": 39, "drop": 25, "par": 420.0, "need": 86,
+	 "items": ["flamingo", "flamingo", "flamingo", "disco", "drum", "box", "box", "trophy"], "twists": ["night"],
+	 "blurb": "Flamingos, a disco ball and a drum, to a pool party at midnight. The flamingos will try to fly away."},
 ]
 
 
@@ -177,6 +218,17 @@ static func count() -> int:
 
 static func get_job(i: int) -> Dictionary:
 	return JOBS[clampi(i, 0, JOBS.size() - 1)]
+
+
+## Jobs in the order the career board shows them: by the stars they need, so the newer
+## jobs slot in between the old ones (the finale stays last). Job ids never change.
+static func order() -> Array:
+	var ids: Array = range(JOBS.size())
+	ids.sort_custom(func(a, b):
+		var na: int = JOBS[a]["need"]
+		var nb: int = JOBS[b]["need"]
+		return na < nb or (na == nb and a < b))
+	return ids
 
 
 static func has_twist(job: Dictionary, t: String) -> bool:

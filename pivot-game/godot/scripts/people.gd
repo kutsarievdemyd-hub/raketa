@@ -3,10 +3,18 @@
 ## peer: positions come from the synced clock, so everyone sees roughly the same crowd.
 extends Node3D
 
-const MODELS := ["ped_business", "ped_jogger", "ped_granny", "ped_kid", "ped_dog"]
+const MODELS := ["ped_business", "ped_jogger", "ped_granny", "ped_kid", "ped_dog", "ped_worker", "ped_tourist",
+	"ped_skater", "ped_courier", "ped_parent", "ped_chef", "ped_mime"]
 const INSET := 1.9  # walking line, metres inside the curb
-const BUMP_LINES := ["HEY!", "I'm WALKING here!", "Excuse YOU.", "Watch it, furniture boy!", "My coffee!!", "Rude."]
-const HIT_LINES := ["AAAAAA!", "MY HIP!", "I'M SUING!", "Not again...", "Worth it."]
+## who sounds like whom (voice groups ped_* in voice_lines.gd). The mime has no voice. Obviously.
+const VOICE := {"ped_business": "ped_m", "ped_jogger": "ped_f", "ped_granny": "granny", "ped_kid": "kid",
+	"ped_dog": "woman", "ped_worker": "man", "ped_tourist": "oldman", "ped_skater": "young", "ped_courier": "ped_m",
+	"ped_parent": "woman", "ped_chef": "man", "ped_mime": "mime"}
+## how fast each kind walks (m/s), and what they say when it all goes wrong, on top of the usual
+const SPEED := {"ped_jogger": [2.6, 3.2], "ped_granny": [0.7, 0.7], "ped_skater": [2.2, 2.8], "ped_courier": [1.9, 2.3],
+	"ped_tourist": [0.75, 0.95], "ped_parent": [0.9, 1.1], "ped_worker": [1.0, 1.2]}
+const OWN_LINES := {"ped_chef": "chef_hit", "ped_tourist": "tourist_hit", "ped_courier": "courier_hit",
+	"ped_worker": "worker_hit", "ped_skater": "skater_hit", "ped_parent": "parent_hit"}
 
 var world: Node
 var walkers: Array = []
@@ -27,14 +35,12 @@ func add_loop(block: Rect2, count: int, rng: RandomNumberGenerator) -> void:
 		holder.add_child(m)
 		add_child(holder)
 		var spd := rng.randf_range(1.1, 1.6)
-		if kind == "ped_jogger":
-			spd = rng.randf_range(2.6, 3.2)
-		elif kind == "ped_granny":
-			spd = 0.7
+		if SPEED.has(kind):
+			spd = rng.randf_range(SPEED[kind][0], SPEED[kind][1])
 		walkers.append({
 			"node": holder, "model": m, "path": path, "cum": cum, "len": total,
 			"s0": rng.randf() * total, "dir": 1.0 if rng.randf() < 0.5 else -1.0, "speed": spd,
-			"lag": 0.0, "down": -1.0, "say_cd": 0.0, "phase": rng.randf() * TAU,
+			"lag": 0.0, "down": -1.0, "say_cd": 0.0, "phase": rng.randf() * TAU, "kind": kind,
 		})
 	for w in walkers:
 		_place(w, 0.0, 0.0)
@@ -77,7 +83,6 @@ func _place(w: Dictionary, t: float, delta: float) -> void:
 
 
 var _item_prev: Dictionary = {}
-const THROWN_LINES := ["WHO THREW THAT?!", "I'M CALLING THE COPS!", "WAS THAT A LAMP?!", "MY HIP!", "UNBELIEVABLE.", "THIS CITY, I SWEAR"]
 
 
 static var _star_mat: StandardMaterial3D
@@ -111,7 +116,19 @@ func _stars_for(w: Dictionary) -> Node3D:
 	return ring
 
 
-const HONK_LINES := ["SORRY!", "I'M WALKING HERE!", "YEESH!", "OKAY OKAY!", "RUDE.", "WHAT'S YOUR HURRY?!"]
+## Somebody on the sidewalk says something (out loud, where they stand).
+func _say(w: Dictionary, group: String) -> void:
+	if world == null or world.get("voice") == null:
+		return
+	var kind: String = w.get("kind", "")
+	var v: String = VOICE.get(kind, "")
+	if v == "":
+		return
+	if v == "mime":
+		group = "mime"  # silent outrage, subtitles only
+	elif OWN_LINES.has(kind) and group != "ped_honk" and randf() < 0.6 and world.voice.count(OWN_LINES[kind]) > 0:
+		group = OWN_LINES[kind]
+	world.voice.at(w["node"], v, group, world.voice.pick(group), "Mime" if v == "mime" else "Passer-by", Color("#FFE7BF"))
 
 ## A honk nearby: walkers within earshot jump, and one of them has something to say.
 func on_honk(pos: Vector3) -> void:
@@ -124,9 +141,9 @@ func on_honk(pos: Vector3) -> void:
 		if d < 14.0:
 			w["hop"] = 0.0
 			w["lag"] -= 1.5 * w["speed"]  # a startled little hurry
-			if not said and world.has_method("_bubble"):
+			if not said and VOICE.has(w.get("kind", "")):
 				said = true
-				world._bubble(node, HONK_LINES.pick_random(), Color("#FFE7BF"), 2.0)
+				_say(w, "ped_honk")
 
 
 func _physics_process(delta: float) -> void:
@@ -183,24 +200,22 @@ func _physics_process(delta: float) -> void:
 		if hit_by != Vector3.ZERO:
 			w["down"] = 0.0
 			w["fly"] = Vector3(hit_by.x, 0, hit_by.z).limit_length(4.0) * 0.5
-			if world.has_method("_bubble"):
-				world._bubble(node, THROWN_LINES.pick_random(), Color("#FFB3B3"), 2.4)
+			_say(w, "ped_thrown")
 			if world.sfx != null:
 				world.sfx.play_at("bonk", node.global_position + Vector3(0, 1.0, 0), -2.0, randf_range(1.0, 1.3))
 			continue
 		var blocked := _obstacle(node.global_position, -node.global_basis.z)
 		if blocked == 1:
 			w["lag"] += w["speed"] * delta
-			if w["say_cd"] <= 0.0 and world.has_method("_bubble"):
+			if w["say_cd"] <= 0.0:
 				w["say_cd"] = 6.0
-				world._bubble(node, BUMP_LINES.pick_random(), Color("#FFE7BF"), 2.2)
+				_say(w, "ped_bump")
 		elif blocked == 2:
 			# the truck clipped them
 			w["down"] = 0.0
 			var tv: Vector3 = world.truck.linear_velocity if world.truck != null else Vector3.ZERO
 			w["fly"] = Vector3(tv.x, 0, tv.z).limit_length(5.0) * 0.6
-			if world.has_method("_bubble"):
-				world._bubble(node, HIT_LINES.pick_random(), Color("#FFB3B3"), 2.4)
+			_say(w, "ped_hit")
 			if world.sfx != null:
 				world.sfx.play_at("bonk", node.global_position + Vector3(0, 0.8, 0), -2.0, randf_range(1.3, 1.6))
 			continue

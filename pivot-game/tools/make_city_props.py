@@ -1,4 +1,4 @@
-"""City props for PIVOT! (street furniture, houses, rooftop clutter).
+"""City props for Fragile Movers (street furniture, houses, rooftop clutter).
 
 Run (Blender 4.x):
     blender -b --python pivot-game/tools/make_city_props.py

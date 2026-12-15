@@ -222,8 +222,11 @@ func _page_jobs() -> Control:
 	list.add_theme_constant_override("separation", 6)
 	sc.add_child(list)
 	_job_rows.clear()
-	for i in Jobs.count():
+	_job_rows.resize(Jobs.count())
+	var shown := 0
+	for i: int in Jobs.order():
 		var j: Dictionary = Jobs.get_job(i)
+		shown += 1
 		var open := Career.unlocked(i)
 		var b := _button("", "JobRow")
 		b.custom_minimum_size = Vector2(0, 52)
@@ -233,7 +236,7 @@ func _page_jobs() -> Control:
 		h.offset_right = -12
 		h.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		b.add_child(h)
-		var num := _label("%d" % (i + 1), 16, MUTED if open else LOCK)
+		var num := _label("%d" % shown, 16, MUTED if open else LOCK)
 		num.custom_minimum_size = Vector2(28, 0)
 		num.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		h.add_child(num)
@@ -251,7 +254,7 @@ func _page_jobs() -> Control:
 		var idx := i
 		b.pressed.connect(func(): _pick_job(idx))
 		list.add_child(b)
-		_job_rows.append(b)
+		_job_rows[i] = b
 
 	var card := PanelContainer.new()
 	card.theme_type_variation = "Card"
@@ -303,7 +306,7 @@ func _fill_detail(i: int) -> void:
 	for c in _detail.get_children():
 		c.queue_free()
 	var j: Dictionary = Jobs.get_job(i)
-	var tag := _label("JOB %d" % (i + 1), 15, ACCENT_DARK)
+	var tag := _label("JOB %d" % (Jobs.order().find(i) + 1), 15, ACCENT_DARK)
 	_detail.add_child(tag)
 	_detail.add_child(_label(j["title"], 40, TEXT, UI.title()))
 	var who := _label("%s  ·  %s" % [j["client"], j["tag"]], 17, MUTED)
@@ -441,6 +444,25 @@ func _page_settings() -> Control:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if on else DisplayServer.WINDOW_MODE_WINDOWED)
 		Net.save_settings())
 	v.add_child(fs)
+	var st := CheckButton.new()
+	st.text = "Subtitles (what people say, small, at the bottom)"
+	st.button_pressed = Net.subtitles
+	st.add_theme_color_override("font_color", TEXT)
+	st.add_theme_color_override("font_hover_color", TEXT)
+	st.add_theme_color_override("font_pressed_color", TEXT)
+	st.add_theme_font_size_override("font_size", 20)
+	st.toggled.connect(func(on):
+		Net.subtitles = on
+		Net.save_settings())
+	v.add_child(st)
+	var tut := _button("Hear Dot's tips again", "Seg")
+	tut.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	tut.pressed.connect(func():
+		Net.tutorial = {}
+		Net.save_settings()
+		tut.text = "Dot will explain everything again"
+		sfx.play("clink", -12.0))
+	v.add_child(tut)
 	var reset := _button("Reset career progress", "Seg")
 	reset.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	var armed := [false]

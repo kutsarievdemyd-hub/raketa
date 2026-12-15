@@ -5,6 +5,7 @@ extends RefCounted
 
 const Art = preload("res://scripts/art.gd")
 const City = preload("res://scripts/city.gd")
+const Cars = preload("res://scripts/cars.gd")
 
 const FLOOR2 := 3.2
 const STEP_RISE := 0.16
@@ -48,6 +49,7 @@ static func build(root: Node3D) -> Dictionary:
 	_corridor(root, m)
 	_apartment(root, m)
 	_details(root, m)
+	_interior(root, m)
 	_lights(root)
 	var pk := City.PICKUP
 	return {
@@ -62,6 +64,7 @@ static func build(root: Node3D) -> Dictionary:
 		"traffic": city["traffic"],
 		"people": city["people"],
 		"shops": city["shops"],
+		"buildings": city["buildings"],
 		"houses": city["houses"],
 		"bendables": city["bendables"],
 		"drill_pos": Vector3(-4.8, 1.2, -4.0),
@@ -305,7 +308,11 @@ static func _apartment(root: Node3D, m: Dictionary) -> void:
 	root.add_child(p)
 	for x in [-10.0, -7.0]:
 		Art.mesh_box(root, Vector3(x, y + 1.6, -0.29), Vector3(1.1, 1.4, 0.02), m["window"])
-	_ceiling_lamp(root, Vector3(-8.5, 6.2, -5.0))
+	# a ceiling fan with a light in it, slowly going round
+	var fan := _prop(root, "ceiling_fan", Vector3(-8.5, 6.2, -5.0), 0.0)
+	var blades := fan.find_child("Blades", true, false) as Node3D
+	if blades != null:
+		blades.create_tween().set_loops().tween_property(blades, "rotation:y", TAU, 2.8).as_relative()
 
 
 static func _prop(root: Node3D, model_name: String, pos: Vector3, yaw: float, collider: Vector3 = Vector3.ZERO) -> Node3D:
@@ -405,10 +412,8 @@ static func _details(root: Node3D, m: Dictionary) -> void:
 		Art.solid(root, spec[0] + Vector3(0, 1.4, 0), Vector3(0.3, 2.8, 0.3), null, Basis(), false)
 	_d(root, "bench", Vector3(-10.3, 0, 0.8), PI, Vector3(1.7, 0.48, 0.55))
 	_d(root, "trash_bags", Vector3(-5.9, 0, 0.45), 0.4, Vector3(0.9, 0.5, 0.8))
-	var car := _d(root, "car", Vector3(-8.2, 0, 4.5), -PI / 2, Vector3(1.7, 1.55, 3.6))
-	var car2 := _d(root, "car", Vector3(12.6, 0, 14.1), PI / 2, Vector3(1.7, 1.55, 3.6))
-	Art.recolor(car2, "CarPaint", Color("#FF8FB1"))
-	car.rotation.y = -PI / 2 + 0.06
+	Cars.parked(root, "car", Color("#7FC8A9"), Vector3(-8.2, 0, 4.5), -PI / 2 + 0.06)
+	Cars.parked(root, "car_sedan", Color("#FF8FB1"), Vector3(12.6, 0, 14.1), PI / 2)
 	_d(root, "bicycle", Vector3(9.35, 0, 3.7), 0.0, Vector3(0.2, 1.0, 1.4))
 	_d(root, "news_box", Vector3(-1.7, 0, 0.45), PI, Vector3(0.55, 1.0, 0.45))
 	_d(root, "hydrant", Vector3(-4.0, 0, 2.6), 0.5, Vector3(0.32, 0.76, 0.32))
@@ -495,3 +500,245 @@ static func _details(root: Node3D, m: Dictionary) -> void:
 	_d(root, "photo_frames", Vector3(-11.97, y + 1.7, -7.6), -PI / 2)
 	_d(root, "light_switch", Vector3(-5.33, y + 1.2, -7.6), PI / 2)
 	Art.label(root, Vector3(-5.5, y + 2.3, -6.5), "HOME SWEET HOME\n(shoes off!)", 22, Color("#FF8FC7"), false).rotation.y = -PI / 2
+
+
+# ------------------------------------------------------------------ the lived-in interior
+
+## A strip on an axis-aligned wall: from `a` to `b` along the wall face, `n` points into the
+## room, heights y0..y1, standing `depth` off the wall.
+static func _strip(root: Node3D, a: Vector3, b: Vector3, n: Vector3, y0: float, y1: float, depth: float, mat: Material) -> void:
+	var c := (a + b) * 0.5 + n * (depth * 0.5)
+	c.y = (y0 + y1) * 0.5
+	var along := absf(b.x - a.x) + absf(b.z - a.z)
+	var size := Vector3(along, y1 - y0, depth) if absf(n.z) > 0.5 else Vector3(depth, y1 - y0, along)
+	Art.mesh_box(root, c, size, mat)
+
+
+## Painted lower wall with a wooden rail on top and a skirting board, on a straight wall.
+static func _wainscot(root: Node3D, a: Vector3, b: Vector3, n: Vector3, y0: float, h: float, paint: Material, rail: Material, skirt: Material) -> void:
+	_strip(root, a, b, n, y0, y0 + h, 0.02, paint)
+	_strip(root, a, b, n, y0 + h - 0.03, y0 + h + 0.035, 0.045, rail)
+	_strip(root, a, b, n, y0, y0 + 0.13, 0.035, skirt)
+
+
+## A flat four-cornered patch of paint on a wall (for the walls along the stairs), seen from both sides.
+static func _quad(root: Node3D, pts: Array, n: Vector3, mat: Material) -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for tri in [[0, 1, 2], [0, 2, 3], [0, 2, 1], [0, 3, 2]]:
+		var side := n if tri == [0, 1, 2] or tri == [0, 2, 3] else -n
+		for k in tri:
+			st.set_normal(side)
+			st.add_vertex(pts[k] + n * 0.012)
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = mat
+	root.add_child(mi)
+
+
+## The wooden rail on top of a sloping patch of paint, from `a` to `b` (both on the wall face).
+static func _slope_rail(root: Node3D, a: Vector3, b: Vector3, n: Vector3, mat: Material) -> void:
+	var d := b - a
+	var basis := Basis(Quaternion(Vector3.BACK, d.normalized()))
+	Art.mesh_box(root, (a + b) * 0.5 + n * 0.022, Vector3(0.045, 0.065, d.length()), mat, basis)
+
+
+## A round rod from a to b (handrails, pipes).
+static func _rod(root: Node3D, a: Vector3, b: Vector3, r: float, mat: Material) -> MeshInstance3D:
+	var cm := CylinderMesh.new()
+	cm.top_radius = r
+	cm.bottom_radius = r
+	cm.height = a.distance_to(b)
+	cm.radial_segments = 12
+	var mi := MeshInstance3D.new()
+	mi.mesh = cm
+	mi.material_override = mat
+	mi.transform = Transform3D(Basis(Quaternion(Vector3.UP, (b - a).normalized())), (a + b) * 0.5)
+	root.add_child(mi)
+	return mi
+
+
+## A smoke detector on the ceiling; its little red light blinks every couple of seconds.
+static func _smoke_detector(root: Node3D, pos: Vector3) -> void:
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.075
+	cm.bottom_radius = 0.065
+	cm.height = 0.035
+	var mi := MeshInstance3D.new()
+	mi.mesh = cm
+	mi.material_override = Art.flat(Color("#F4F1EA"), 0.5)
+	mi.position = pos - Vector3(0, 0.018, 0)
+	root.add_child(mi)
+	var sm := SphereMesh.new()
+	sm.radius = 0.008
+	sm.height = 0.016
+	var led := MeshInstance3D.new()
+	led.mesh = sm
+	var sh := Shader.new()
+	sh.code = "shader_type spatial;\nrender_mode unshaded;\nvoid fragment() {\n\tfloat on = step(0.93, fract(TIME * 0.45));\n\tALBEDO = mix(vec3(0.3, 0.04, 0.04), vec3(1.0, 0.12, 0.1), on);\n}\n"
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	led.material_override = mat
+	led.position = pos + Vector3(0.04, -0.038, 0)
+	root.add_child(led)
+
+
+## A marker scribble on a wall. `yaw` turns the text to face out of the wall.
+static func _scribble(root: Node3D, pos: Vector3, yaw: float, text: String, size: int, col: Color, tilt: float = 0.0) -> Label3D:
+	var l := Art.label(root, pos, text, size, col, false)
+	l.outline_size = 0
+	l.rotation = Vector3(0, yaw, tilt)
+	return l
+
+
+static func _interior(root: Node3D, m: Dictionary) -> void:
+	var y := FLOOR2
+	var sage := Art.flat(Color("#8DB8A6"), 0.75)
+	var rail := Art.flat(Color("#6E3B23"), 0.5)
+	var skirt := Art.flat(Color("#5A3420"), 0.55)
+	var cream := Art.flat(Color("#EDE6D6"), 0.5)
+	var panel := Art.flat(Color("#9C6B47"), 0.6)
+	var E := Vector3.RIGHT
+	var W := Vector3.LEFT
+	var N := Vector3.FORWARD  # -z
+	var S := Vector3.BACK     # +z
+
+	# ---------------- lobby: sage-green lower walls, a wooden rail, cornice
+	_wainscot(root, Vector3(-5, 0, -8.5), Vector3(-5, 0, -3.6), E, 0.0, 1.0, sage, rail, skirt)
+	_wainscot(root, Vector3(-5, 0, -2.25), Vector3(-5, 0, -0.3), E, 0.0, 1.0, sage, rail, skirt)
+	_wainscot(root, Vector3(5, 0, -8.5), Vector3(5, 0, -0.3), W, 0.0, 1.0, sage, rail, skirt)
+	_wainscot(root, Vector3(-5, 0, -8.5), Vector3(-2.85, 0, -8.5), S, 0.0, 1.0, sage, rail, skirt)
+	_wainscot(root, Vector3(-1.15, 0, -8.5), Vector3(2.6, 0, -8.5), S, 0.0, 1.0, sage, rail, skirt)
+	_wainscot(root, Vector3(-5, 0, -0.31), Vector3(-0.85, 0, -0.31), N, 0.0, 1.0, sage, rail, skirt)
+	_wainscot(root, Vector3(0.85, 0, -0.31), Vector3(5, 0, -0.31), N, 0.0, 1.0, sage, rail, skirt)
+	for w in [[Vector3(-5, 0, -8.5), Vector3(-5, 0, -0.3), E], [Vector3(5, 0, -8.5), Vector3(5, 0, -0.3), W],
+			[Vector3(-5, 0, -8.5), Vector3(2.6, 0, -8.5), S], [Vector3(-5, 0, -0.31), Vector3(5, 0, -0.31), N]]:
+		_strip(root, w[0], w[1], w[2], 2.92, 3.0, 0.07, cream)
+	# a runner up to the stairs, letters under the mailboxes
+	Art.mesh_box(root, Vector3(3.8, 0.005, -5.5), Vector3(1.4, 0.008, 5.8), Art.flat(Color("#E9C46A"), 0.95))
+	Art.mesh_box(root, Vector3(3.8, 0.009, -5.5), Vector3(1.15, 0.008, 5.55), Art.flat(Color("#9B2C2C"), 0.95))
+	var paper := Art.flat(Color("#FFFDF4"), 0.9)
+	for k in 6:
+		var lp := Vector3(4.35 - 0.12 * (k % 3), 0.013 + 0.002 * k, -2.75 - 0.22 * k + 0.05 * (k % 2))
+		Art.mesh_box(root, lp, Vector3(0.22, 0.004, 0.11), paper, Basis(Vector3.UP, 0.4 + k * 0.9))
+	# the concierge desk (back in 5 minutes since 2009), a stroller, a big plant
+	_d(root, "concierge_desk", Vector3(-3.95, 0, -6.6), -PI / 2, Vector3(1.7, 1.15, 0.72))
+	City._knockable({"root": root}, "stroller", Vector3(-4.35, 0, -4.75), 0.0, Vector3(0.6, 1.0, 1.0), 60.0)
+	City._knockable({"root": root}, "plant", Vector3(-0.85, 0, -8.05), 0.7, Vector3(0.42, 0.85, 0.42), 60.0)
+	# the elevator is taped shut
+	var tape := Art.flat(Color("#FFD23F"), 0.5)
+	for s in [-1.0, 1.0]:
+		var tb := Basis(Vector3.BACK, s * 0.62)
+		Art.mesh_box(root, Vector3(-2.0, 1.1, -8.405 + 0.004 * s), Vector3(1.95, 0.1, 0.006), tape, tb)
+		var tl := Art.label(root, Vector3(-2.0, 1.1, -8.398 + 0.004 * s), "DO NOT USE · DO NOT USE", 13, Color("#1B1F3B"), false)
+		tl.outline_size = 0
+		tl.rotation.z = s * 0.62
+	_d(root, "exit_sign", Vector3(0, 2.96, -0.31), 0.0)
+	_d(root, "intercom", Vector3(-1.05, 1.35, 0.0), PI)
+	for p in [[Vector3(-5.0, 2.0, -7.6), -PI / 2], [Vector3(-5.0, 2.0, -5.6), -PI / 2], [Vector3(5.0, 2.1, -4.3), PI / 2], [Vector3(5.0, 2.1, -8.0), PI / 2]]:
+		_d(root, "wall_sconce", p[0], p[1])
+	_poster(root, Vector3(4.98, 1.65, -7.1), -PI / 2, Vector2(0.46, 0.56), "TENANT OF\nTHE MONTH\n\nMR. WHISKERS\n(the cat)\n12 months running", Color("#FFF3C4"), Color("#1B1F3B"), 20, 0.02)
+	_smoke_detector(root, Vector3(1.0, 3.0, -4.5))
+
+	# ---------------- stairwell: the paint follows the flights up, handrails, a pipe, scribbles
+	var lo := 1.0  # paint height above the steps
+	# flight A (east wall, and the divider's east face)
+	for f in [[5.0, W], [2.6, E]]:
+		var x: float = f[0]
+		_quad(root, [Vector3(x, 0, -8.5), Vector3(x, 1.6, -12.5), Vector3(x, 1.6 + lo, -12.5), Vector3(x, lo, -8.5)], f[1], sage)
+		_slope_rail(root, Vector3(x, lo, -8.5), Vector3(x, 1.6 + lo, -12.5), f[1], rail)
+	# flight B (west wall, and the divider's west face)
+	for f in [[0.0, E], [2.4, W]]:
+		var x: float = f[0]
+		_quad(root, [Vector3(x, 1.6, -12.5), Vector3(x, 3.2, -8.5), Vector3(x, 3.2 + lo, -8.5), Vector3(x, 1.6 + lo, -12.5)], f[1], sage)
+		_slope_rail(root, Vector3(x, 1.6 + lo, -12.5), Vector3(x, 3.2 + lo, -8.5), f[1], rail)
+	# the landing: east, north (behind the window), west, and the end of the divider
+	_wainscot(root, Vector3(5, 0, -12.5), Vector3(5, 0, -15), W, 1.6, lo, sage, rail, skirt)
+	_wainscot(root, Vector3(0, 0, -15), Vector3(0, 0, -12.5), E, 1.6, lo, sage, rail, skirt)
+	_strip(root, Vector3(0, 0, -15), Vector3(5, 0, -15), S, 1.6, 1.6 + lo, 0.02, sage)
+	_strip(root, Vector3(0, 0, -15), Vector3(5, 0, -15), S, 1.6, 1.73, 0.035, skirt)
+	for seg in [[0.0, 1.72], [3.28, 5.0]]:
+		_strip(root, Vector3(seg[0], 0, -15), Vector3(seg[1], 0, -15), S, 1.6 + lo - 0.03, 1.6 + lo + 0.035, 0.045, rail)
+	_strip(root, Vector3(2.4, 0, -12.5), Vector3(2.6, 0, -12.5), N, 1.6, 1.6 + lo, 0.02, sage)
+	# handrails on brackets along the outer walls
+	var brass := Art.flat(Color("#C9A24A"), 0.3, 0.8)
+	var hr := Art.flat(Color("#7A4A2A"), 0.45)
+	for f in [[4.93, -8.5, 0.0, -12.5, 1.6], [0.07, -12.5, 1.6, -8.5, 3.2]]:
+		var a := Vector3(f[0], f[2] + 0.92, f[1])
+		var b := Vector3(f[0], f[4] + 0.92, f[3])
+		_rod(root, a, b, 0.032, hr)
+		for t in [0.12, 0.5, 0.88]:
+			var p: Vector3 = a.lerp(b, t)
+			var wall_x: float = 5.0 if f[0] > 2.0 else 0.0
+			_rod(root, Vector3(wall_x, p.y - 0.07, p.z), p - Vector3(0, 0.03, 0), 0.012, brass)
+	# a heating pipe up the corner, a fuse box, sconces by the window
+	var pipe := Art.flat(Color("#E6E2DA"), 0.4, 0.2)
+	_rod(root, Vector3(4.86, 0.0, -14.86), Vector3(4.86, 6.6, -14.86), 0.045, pipe)
+	for k in 4:
+		_rod(root, Vector3(5.0, 0.8 + k * 1.6, -14.86), Vector3(4.86, 0.8 + k * 1.6, -14.86), 0.012, brass)
+	_d(root, "fuse_box", Vector3(0.0, 3.05, -14.1), -PI / 2)
+	for x in [1.0, 4.0]:
+		_d(root, "wall_sconce", Vector3(x, 3.6, -15.0), PI)
+	_smoke_detector(root, Vector3(2.5, 6.6, -10.4))
+	# scribbles (the building's real history)
+	_scribble(root, Vector3(0.032, 2.25, -13.35), PI / 2, "KEVIN WAS HERE", 26, Color("#2E5BBA"), 0.06)
+	_scribble(root, Vector3(4.968, 2.05, -13.7), -PI / 2, "GARY + LINDA\n4EVER", 24, Color("#D62828"), -0.05)
+	Art.mesh_box(root, Vector3(4.966, 1.96, -13.7), Vector3(0.004, 0.012, 0.42), Art.flat(Color("#1B1F3B"), 0.8), Basis(Vector3.RIGHT, 0.1))
+	_scribble(root, Vector3(4.968, 2.15, -10.6), -PI / 2, "COUCHES DROPPED\nON THESE STAIRS:\nIIII IIII IIII II", 20, Color("#1B1F3B"), 0.03)
+	var plaque := Art.mesh_box(root, Vector3(4.99, 2.95, -14.3), Vector3(0.01, 0.16, 0.34), brass)
+	plaque.name = "Plaque"
+	_scribble(root, Vector3(4.982, 2.95, -14.3), -PI / 2, "FLOOR 1 1/2", 18, Color("#3A2A10"))
+
+	# ---------------- corridor: wood panelling, door 3B, Karen's camera
+	_wainscot(root, Vector3(-5, y, -8.5), Vector3(-1.45, y, -8.5), S, y, 1.0, panel, skirt, skirt)
+	_wainscot(root, Vector3(-0.13, y, -8.5), Vector3(0, y, -8.5), S, y, 1.0, panel, skirt, skirt)
+	_wainscot(root, Vector3(-5, y, -4.5), Vector3(-3.3, y, -4.5), N, y, 1.0, panel, skirt, skirt)
+	_wainscot(root, Vector3(-2.0, y, -4.5), Vector3(2.6, y, -4.5), N, y, 1.0, panel, skirt, skirt)
+	_wainscot(root, Vector3(2.6, y, -8.5), Vector3(2.6, y, -4.5), W, y, 1.0, panel, skirt, skirt)
+	_wainscot(root, Vector3(-5, y, -8.5), Vector3(-5, y, -7.3), E, y, 1.0, panel, skirt, skirt)
+	_wainscot(root, Vector3(-5, y, -5.7), Vector3(-5, y, -4.5), E, y, 1.0, panel, skirt, skirt)
+	_d(root, "door_leaf", Vector3(-0.25, y, -8.47), PI)
+	for jx in [-1.38, -0.2]:
+		Art.mesh_box(root, Vector3(jx, y + 1.1, -8.46), Vector3(0.1, 2.2, 0.06), m["trim"])
+	Art.mesh_box(root, Vector3(-0.79, y + 2.2, -8.46), Vector3(1.28, 0.1, 0.06), m["trim"])
+	Art.label(root, Vector3(-0.79, y + 2.42, -8.45), "3B", 32, Color("#FFFFFF"), false)
+	_d(root, "door_sign_sleep", Vector3(-0.79, y + 1.45, -8.435), PI)
+	_d(root, "security_cam", Vector3(-1.75, y + 2.55, -4.5), -0.6)
+	_d(root, "umbrella_stand", Vector3(-3.6, y, -4.78), 0.3)
+	_d(root, "exit_sign", Vector3(2.6, y + 2.78, -7.9), PI / 2)
+	_d(root, "wall_sconce", Vector3(0.9, y + 1.95, -4.5), 0.0)
+	_d(root, "wall_sconce", Vector3(-2.8, y + 1.95, -8.5), PI)
+	_poster(root, Vector3(2.1, y + 1.7, -4.52), PI, Vector2(0.48, 0.44), "NEIGHBOURHOOD\nWATCH\n\nKaren is\nwatching.", Color("#FFFFFF"), Color("#1B1F3B"), 20, 0.0)
+	_poster(root, Vector3(-3.95, y + 1.6, -4.52), PI, Vector2(0.48, 0.42), "QUIET HOURS\n22:00 - 07:00\n(and also all\nthe other hours)", Color("#FFFDF4"), Color("#C1272D"), 19, -0.03)
+	_smoke_detector(root, Vector3(-1.0, 6.2, -6.5))
+
+	# ---------------- Apt 9: a kitchenette, a cuckoo clock, porcelain cats, a cat bed
+	_d(root, "kitchenette", Vector3(-11.05, y, -9.69), PI, Vector3(1.75, 0.92, 0.6))
+	_d(root, "cuckoo_clock", Vector3(-11.99, y + 2.05, -6.4), -PI / 2)
+	_d(root, "embroidery", Vector3(-11.99, y + 1.95, -8.45), -PI / 2)
+	_d(root, "cat_shelf", Vector3(-8.5, y + 1.75, -0.31), 0.0)
+	_d(root, "mirror_oval", Vector3(-5.31, y + 1.65, -3.6), PI / 2)
+	_d(root, "wall_calendar", Vector3(-6.0, y + 1.55, -9.99), PI)
+	_d(root, "cat_bed", Vector3(-11.4, y, -3.45), 0.6)
+	var white := Art.flat(Color("#F4F1EA"), 0.45)
+	for w in [[Vector3(-12, y, -10), Vector3(-12, y, -0.3), E], [Vector3(-12, y, -10), Vector3(-5.3, y, -10), S],
+			[Vector3(-12, y, -0.31), Vector3(-5.3, y, -0.31), N], [Vector3(-5.3, y, -10), Vector3(-5.3, y, -7.35), W],
+			[Vector3(-5.3, y, -5.65), Vector3(-5.3, y, -0.3), W]]:
+		_strip(root, w[0], w[1], w[2], y, y + 0.13, 0.035, white)
+		_strip(root, w[0], w[1], w[2], y + 2.92, y + 3.0, 0.07, white)
+	# window sills with a couple of pots each
+	var pot := Art.flat(Color("#C96F4A"), 0.8)
+	var leaf := Art.flat(Color("#4C9A4F"), 0.7)
+	for x in [-10.0, -7.0]:
+		Art.mesh_box(root, Vector3(x, y + 0.88, -0.41), Vector3(1.3, 0.04, 0.22), white)
+		for dx in [-0.28, 0.24]:
+			_rod(root, Vector3(x + dx, y + 0.9, -0.42), Vector3(x + dx, y + 1.02, -0.42), 0.06, pot)
+			var lf := MeshInstance3D.new()
+			var lsm := SphereMesh.new()
+			lsm.radius = 0.085
+			lsm.height = 0.13
+			lf.mesh = lsm
+			lf.material_override = leaf
+			lf.position = Vector3(x + dx, y + 1.08, -0.42)
+			root.add_child(lf)
+	_smoke_detector(root, Vector3(-7.0, 6.2, -7.8))
