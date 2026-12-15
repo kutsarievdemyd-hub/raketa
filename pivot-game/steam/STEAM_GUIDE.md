@@ -63,6 +63,10 @@
 
 Зараз друзі з'єднуються за IP. У Steam люди чекають кнопку **«Запросити друга»**. Для цього є безкоштовний плагін **GodotSteam** (godotsteam.com): він дає Steam-лобі, запрошення, досягнення й зв'язок без IP і без відкриття портів. Це окрема робота в коді (замінити ENet на Steam Networking у `net.gd`). Можу це зробити, коли буде App ID.
 
+### Досягнення Steam
+
+У грі вже є 15 трофеїв (`godot/scripts/achievements.gd`). У Steamworks → **Stats & Achievements** створи досягнення з тими самими API-назвами (`hired`, `banana`, `flip`, `modern_art`, `public_enemy`, `fired`, `five_star`, `not_a_scratch`, `speed`, `night_owl`, `regular`, `higgins_out`, `star_collector`, `small_business`, `career_mover`). Назви й описи бери з того ж файлу. Картинки 256×256 (кольорова й сіра) вже готові в `steam/achievements/` (`<id>.png` і `<id>_locked.png`, генерує `tools/make_achievement_icons.py`). Тоді з GodotSteam залишиться в `Achievements.unlock()` дописати один рядок `Steam.setAchievement(id)`.
+
 ## 5. Завантажити збірку (SteamPipe)
 
 1. У Steamworks: **SteamPipe → Depots**. Там уже є depot з номером App ID + 1.

@@ -1,0 +1,80 @@
+"""Steam achievement icons (256x256): a colourful sticker badge per trophy, plus the grey
+'locked' version Steam asks for. Usage: python3 make_achievement_icons.py OUTDIR"""
+import os
+import sys
+
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+FONT = os.path.join(HERE, "../godot/assets/fonts/LilitaOne-Regular.ttf")
+DEJAVU = os.path.join(HERE, "../godot/assets/fonts/DejaVuSans-Bold.ttf")
+INK = (35, 42, 51)
+CREAM = (251, 247, 239)
+# id: (two short lines, colour, symbol)
+ICONS = {
+    "hired": (("YOU'RE", "HIRED!"), (43, 179, 163), "✔"),
+    "banana": (("BANANA", "VICTIM"), (245, 183, 0), "✱"),
+    "flip": (("INSURANCE", "FRAUD"), (229, 72, 77), "↻"),
+    "modern_art": (("MODERN", "ART"), (199, 125, 255), "✂"),
+    "public_enemy": (("PUBLIC", "ENEMY"), (229, 72, 77), "$"),
+    "fired": (("FIRED.", ""), (90, 98, 112), "✘"),
+    "five_star": (("GRANDMA'S", "FAVOURITE"), (245, 183, 0), "★"),
+    "not_a_scratch": (("NOT A", "SCRATCH"), (43, 179, 163), "♥"),
+    "speed": (("SPEED", "DEMON"), (255, 122, 26), "»"),
+    "night_owl": (("NIGHT", "OWL"), (59, 82, 160), "☾"),
+    "regular": (("REGULAR", "CUSTOMER"), (59, 167, 255), "10"),
+    "higgins_out": (("SHE MOVED", "OUT!"), (126, 217, 87), "9"),
+    "star_collector": (("STAR", "COLLECTOR"), (245, 183, 0), "100"),
+    "small_business": (("SMALL", "BUSINESS"), (43, 179, 163), "$$"),
+    "career_mover": (("CAREER", "MOVER"), (255, 122, 26), "♛"),
+}
+
+
+def badge(lines, col, sym):
+    S = 512
+    im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle((16, 16, S - 16, S - 16), 96, fill=INK)
+    d.rounded_rectangle((34, 34, S - 34, S - 34), 80, fill=col)
+    # glossy top half
+    hl = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    ImageDraw.Draw(hl).rounded_rectangle((34, 34, S - 34, S // 2), 80, fill=(255, 255, 255, 40))
+    im = Image.alpha_composite(im, hl)
+    d = ImageDraw.Draw(im)
+    f = ImageFont.truetype(DEJAVU if len(sym) == 1 and not sym.isalnum() and sym != "$" else FONT, 230 if len(sym) == 1 else 170)
+    d.text((S / 2, 205), sym, font=f, anchor="mm", fill=CREAM, stroke_width=14, stroke_fill=INK)
+    ft = ImageFont.truetype(FONT, 62)
+    y = 375 if lines[1] else 400
+    for ln in lines:
+        if not ln:
+            continue
+        size = 62
+        while ft.getlength(ln) > S - 110 and size > 30:
+            size -= 4
+            ft = ImageFont.truetype(FONT, size)
+        d.text((S / 2, y), ln, font=ft, anchor="mm", fill=CREAM, stroke_width=8, stroke_fill=INK)
+        y += 62
+        ft = ImageFont.truetype(FONT, 62)
+    return im.resize((256, 256), Image.LANCZOS)
+
+
+def main():
+    out = sys.argv[1]
+    os.makedirs(out, exist_ok=True)
+    sheet = Image.new("RGBA", (256 * 5, 256 * 6), (240, 236, 228, 255))
+    for i, (k, (lines, col, sym)) in enumerate(ICONS.items()):
+        im = badge(lines, col, sym)
+        im.save(os.path.join(out, f"{k}.png"))
+        g = ImageOps.grayscale(im.convert("RGB"))
+        g = Image.merge("RGBA", (g, g, g, im.split()[3]))
+        g = Image.blend(Image.new("RGBA", g.size, (40, 40, 40, 0)), g, 0.75)
+        g.putalpha(im.split()[3])
+        g.save(os.path.join(out, f"{k}_locked.png"))
+        sheet.alpha_composite(im, ((i % 5) * 256, (i // 5) * 256))
+        if i < 5:
+            sheet.alpha_composite(g, (i * 256, 3 * 256))
+    sheet.save(os.path.join(out, "_sheet.png"))
+
+
+if __name__ == "__main__":
+    main()
