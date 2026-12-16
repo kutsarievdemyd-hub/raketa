@@ -443,8 +443,30 @@ func _page_settings() -> Control:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if on else DisplayServer.WINDOW_MODE_WINDOWED)
 		Net.save_settings())
 	v.add_child(fs)
+	# graphics quality: Low / Medium / High, the chosen one lit
+	var gq := HBoxContainer.new()
+	gq.add_theme_constant_override("separation", 8)
+	var gl := _label("Graphics", 20, TEXT)
+	gl.custom_minimum_size.x = 120
+	gq.add_child(gl)
+	var gbs: Array = []
+	for qi in 3:
+		var gb := _button(["Low", "Medium", "High"][qi], "SegOn" if Net.gfx == qi else "Seg")
+		gq.add_child(gb)
+		gbs.append(gb)
+	for qi in 3:
+		gbs[qi].pressed.connect(func():
+			Net.gfx = qi
+			for k in 3:
+				gbs[k].theme_type_variation = "SegOn" if k == qi else "Seg"
+			Net.save_settings()
+			get_tree().call_group("world", "apply_gfx"))
+	v.add_child(gq)
+	var gh := _label("High: sunbeams, soft far shadows, thick grass (from the next job). Low runs on anything.", 14, MUTED)
+	gh.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(gh)
 	var st := CheckButton.new()
-	st.text = "Subtitles (what people say, small, at the bottom)"
+	st.text = "Street chatter (what passers-by say, in bubbles)"
 	st.button_pressed = Net.subtitles
 	st.add_theme_color_override("font_color", TEXT)
 	st.add_theme_color_override("font_hover_color", TEXT)
@@ -454,7 +476,7 @@ func _page_settings() -> Control:
 		Net.subtitles = on
 		Net.save_settings())
 	v.add_child(st)
-	var tut := _button("Hear Dot's tips again", "Seg")
+	var tut := _button("Show Dot's tips again", "Seg")
 	tut.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	tut.pressed.connect(func():
 		Net.tutorial = {}

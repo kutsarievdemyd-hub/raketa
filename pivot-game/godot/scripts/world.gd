@@ -52,13 +52,10 @@ var stats: Dictionary = {}
 var results: Dictionary = {}
 var client_line: String = ""
 var client_line_time: float = -99.0
-var center_msg: String = ""
-var center_msg_until: float = 0.0
 var hint: String = ""
 var test_mode: bool = false
 
 var _ready_peers: Array = []
-var _bubbles: Dictionary = {}
 var _shake: float = 0.0
 var _snap_tick: int = 0
 var _zone_timer: float = 0.0
@@ -66,7 +63,6 @@ var _next_drill: float = 0.0
 var _drill_until: float = -1.0
 var _jolt_cd: float = 0.0
 var _next_sneeze: float = 0.0
-var _voice_cd: float = 0.0
 var _client_cd: float = 0.0
 var _intro_pending := false    # host: dispatch introduces the job once the level is up
 var _hello_pending := false    # host: then the client calls
@@ -130,7 +126,7 @@ func _ready() -> void:
 
 var _env: Environment
 var _sun: DirectionalLight3D
-var _sky_mat: ProceduralSkyMaterial
+var _sky_mat: ShaderMaterial
 
 
 func _environment() -> void:
@@ -138,32 +134,8 @@ func _environment() -> void:
 	_env = env
 	env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
-	var psm := ProceduralSkyMaterial.new()
-	_sky_mat = psm
-	psm.sky_top_color = Color("#2266DD")
-	psm.sky_horizon_color = Color("#F4D9C0")
-	psm.ground_horizon_color = Color("#C9D6E6")
-	psm.ground_bottom_color = Color("#8FA4BF")
-	psm.sun_angle_max = 20.0
-	# soft clouds: a stretched noise texture as sky cover
-	var noise := FastNoiseLite.new()
-	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	noise.frequency = 0.006
-	noise.fractal_octaves = 5
-	noise.seed = 7
-	var nt := NoiseTexture2D.new()
-	nt.width = 1024
-	nt.height = 512
-	nt.seamless = true
-	nt.noise = noise
-	var ramp := Gradient.new()
-	ramp.set_color(0, Color(0, 0, 0, 1))
-	ramp.add_point(0.55, Color(0, 0, 0, 1))
-	ramp.set_color(ramp.get_point_count() - 1, Color(1, 1, 1, 1))
-	nt.color_ramp = ramp
-	psm.sky_cover = nt
-	psm.sky_cover_modulate = Color(1.0, 0.98, 0.95, 0.85)
-	sky.sky_material = psm
+	_sky_mat = sky_material()
+	sky.sky_material = _sky_mat
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_energy = 0.42
@@ -184,10 +156,10 @@ func _environment() -> void:
 	env.glow_intensity = 0.6
 	env.glow_bloom = 0.08
 	env.fog_enabled = true
-	env.fog_light_color = Color("#D9E2F0")
-	env.fog_density = 0.0010
-	env.fog_aerial_perspective = 0.3
-	env.fog_sky_affect = 0.12
+	env.fog_light_color = Color("#D3E1F2")
+	env.fog_density = 0.0006
+	env.fog_aerial_perspective = 0.15
+	env.fog_sky_affect = 0.0
 	env.adjustment_enabled = true
 	env.adjustment_saturation = 1.22
 	env.adjustment_contrast = 1.14
@@ -199,29 +171,68 @@ func _environment() -> void:
 	sun.light_color = Color("#FFD9A8")
 	sun.light_energy = 2.5
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 70.0
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	sun.directional_shadow_split_1 = 0.25
 	add_child(sun)
 	_sun = sun
+	apply_gfx()
+
+
+static func sky_material() -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/sky.gdshader")
+	return m
+
+
+## Settings > Graphics: what the effects cost. High is for a real graphics card; the tests
+## (software rendering) run on Low.
+func apply_gfx() -> void:
+	if _env == null or _sun == null:
+		return
+	var q: int = Net.gfx
+	_env.ssil_enabled = q >= 2
+	_env.ssr_enabled = q >= 1
+	_env.ssao_enabled = true
+	RenderingServer.environment_set_ssao_quality([RenderingServer.ENV_SSAO_QUALITY_LOW, RenderingServer.ENV_SSAO_QUALITY_MEDIUM,
+		RenderingServer.ENV_SSAO_QUALITY_HIGH][q], q < 2, 0.5, 2, 50.0, 300.0)
+	# a whisper of light in the air: sunbeams between the buildings
+	_env.volumetric_fog_enabled = q >= 2
+	_env.volumetric_fog_density = 0.0012
+	_env.volumetric_fog_albedo = Color("#F2F5FF")
+	_env.volumetric_fog_anisotropy = 0.65
+	_env.volumetric_fog_length = 90.0
+	_env.volumetric_fog_sky_affect = 0.0
+	_env.volumetric_fog_ambient_inject = 0.15
+	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if q >= 1 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	_sun.directional_shadow_max_distance = [60.0, 100.0, 150.0][q]
+	_sun.directional_shadow_split_1 = 0.08 if q >= 1 else 0.25
+	_sun.directional_shadow_split_2 = 0.22
+	_sun.directional_shadow_split_3 = 0.5
+	_sun.directional_shadow_blend_splits = q >= 2
+	RenderingServer.directional_shadow_atlas_set_size(4096 if q >= 1 else 2048, true)
+	var vp := get_viewport()
+	if vp != null:
+		vp.msaa_3d = Viewport.MSAA_2X if q >= 1 else Viewport.MSAA_DISABLED
+		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
 
 
 ## Day, or the "night" twist: moonlight, a dark blue sky, glowing windows and headlights.
 func _time_of_day(night: bool) -> void:
 	if _env == null:
 		return
-	_sky_mat.sky_top_color = Color("#0A1033") if night else Color("#2266DD")
-	_sky_mat.sky_horizon_color = Color("#3A3466") if night else Color("#F4D9C0")
-	_sky_mat.ground_horizon_color = Color("#232A4A") if night else Color("#C9D6E6")
-	_sky_mat.ground_bottom_color = Color("#141A30") if night else Color("#8FA4BF")
-	_sky_mat.sky_cover_modulate = Color(0.35, 0.38, 0.55, 0.6) if night else Color(1.0, 0.98, 0.95, 0.85)
+	_sky_mat.set_shader_parameter("night", 1.0 if night else 0.0)
+	_sky_mat.set_shader_parameter("top_color", Color("#050B26") if night else Color("#1F62DB"))
+	_sky_mat.set_shader_parameter("mid_color", Color("#0E1A44") if night else Color("#5B97EE"))
+	_sky_mat.set_shader_parameter("horizon_color", Color("#2A3563") if night else Color("#D6E5F5"))
+	_sky_mat.set_shader_parameter("ground_color", Color("#141A30") if night else Color("#8496AE"))
+	_sky_mat.set_shader_parameter("cloud_light", Color("#3A4670") if night else Color("#FFFDF6"))
+	_sky_mat.set_shader_parameter("cloud_shade", Color("#1C2445") if night else Color("#A3B5D6"))
+	_sky_mat.set_shader_parameter("cloud_cover", 0.36 if night else 0.46)
 	_env.ambient_light_energy = 0.30 if night else 0.42
 	_env.ambient_light_color = Color("#8EA2E8") if night else Color("#FFE2C4")
 	_env.tonemap_exposure = 1.5 if night else 1.15
 	_env.glow_intensity = 1.1 if night else 0.6
 	_env.glow_bloom = 0.22 if night else 0.08
-	_env.fog_light_color = Color("#1E2648") if night else Color("#D9E2F0")
-	_env.fog_density = 0.0030 if night else 0.0010
+	_env.fog_light_color = Color("#1E2648") if night else Color("#D3E1F2")
+	_env.fog_density = 0.0030 if night else 0.0006
 	_sun.light_color = Color("#A8BCFF") if night else Color("#FFD9A8")
 	_sun.light_energy = 0.55 if night else 2.5
 	_sun.rotation_degrees = Vector3(-48.0, 70.0, 0.0) if night else Vector3(-32.0, 145.0, 0.0)
@@ -230,7 +241,6 @@ func _time_of_day(night: bool) -> void:
 func _build_level() -> void:
 	if level_root != null:
 		level_root.free()
-	_bubbles.clear()
 	items.clear()
 	npcs.clear()
 	level_root = Node3D.new()
@@ -385,7 +395,8 @@ func _build_level() -> void:
 	_was_flipped = false
 
 
-const STREETS := ["Maple Ln", "Birch Ave", "Willow Way", "Oak Ct", "Cedar Cres"]
+const STREETS := ["Maple Ln", "Birch Ave", "Willow Way", "Oak Ct", "Cedar Cres",
+	"Elm St", "Pine Rd", "Aspen Pl", "Juniper Dr", "Poplar Row", "Hazel Grove", "Alder Ln"]
 
 
 ## Where this job's stuff is and where it goes, as city positions.
@@ -693,9 +704,6 @@ func _do_interact(id: int) -> void:
 			truck.seats[i] = id
 			_event_all("seat", [id, i])
 			_event_all("sfx", ["door", truck.door_position(i), -6.0, 1.0, 0.0])
-			if i == 0 and stats.get("drove_once", false) == false:
-				stats["drove_once"] = true
-				_broadcast_say("player", id, "drive")
 			return
 
 
@@ -749,8 +757,6 @@ func on_truck_crash(dv: float, pre: Vector3 = Vector3.ZERO, dvec: Vector3 = Vect
 	if (dv > 7.0 or wall) and _crash_cd <= 0.0:
 		_crash_cd = 4.0
 		dispatch("house_hit" if wall else "crash")
-		if truck.driver() != 0 and randf() < 0.35:
-			_broadcast_say("player", truck.driver(), "crashed")
 	_truck_dent(dv, dvec, at)
 
 
@@ -919,7 +925,8 @@ func _do_shout(id: int) -> void:
 		return
 	var p = players[id]
 	_stats_for(id)["shouts"] += 1
-	_broadcast_say("player", id, "shout")
+	# the crew doesn't talk: they whistle (two fingers, very loud)
+	_event_all("sfx", ["whistle", p.global_position + Vector3(0, 1.6, 0), 0.0, randf_range(0.96, 1.05), 0.0])
 	if not karen.gone and p.global_position.distance_to(karen.global_position) < 4.5:
 		karen.on_shouted()
 
@@ -931,8 +938,9 @@ func _peers_rpc(method: StringName, args: Array) -> void:
 		callv("rpc_id", [peer, method] + args)
 
 
-## Host: someone says a line from a voice group (see voice_lines.gd); everybody hears the
-## same one. idx < 0 picks one at random. For "system", group is the raw text (subtitle only).
+## Host: someone says a line from a group in voice_lines.gd (as text: a bubble, or a card in
+## the corner); everybody sees the same one. idx < 0 picks one at random. For "system",
+## group is the raw text (a small note). The crew ("player") never speaks: only `sound` plays.
 func _broadcast_say(kind: String, key: int, group: String, idx: int = -1, sound: String = "") -> void:
 	if idx < 0:
 		idx = voice.pick(group)
@@ -955,15 +963,6 @@ func dispatch(group: String, cooldown: float = 0.0, urgent: bool = false, idx: i
 	_broadcast_say("dispatch", 1 if urgent else 0, group, idx)
 
 
-## The voice a client speaks with: by name, or by the look of their model.
-func client_voice() -> String:
-	var cname: String = job.get("client", "Mrs. Higgins")
-	var VL = VoiceScript.Lines
-	if VL.CLIENT_VOICE.has(cname):
-		return VL.CLIENT_VOICE[cname]
-	return {"client": "granny", "ped_granny": "oldman", "ped_kid": "young", "ped_jogger": "young"}.get(job.get("look", ""), "man")
-
-
 func _event_all(ev: String, args: Array) -> void:
 	_s_event(ev, args)
 	_peers_rpc("_s_event", [ev, args])
@@ -984,45 +983,29 @@ func _s_say(kind: String, key: int, group: String, idx: int, sound: String) -> v
 			voice.radio(group, idx, key == 1)
 			return
 		"system":
-			voice.subtitle("", group, Color("#C9D3DE"), 3.0)
+			voice.note(group, 3.0)
 			return
 		"client":
 			client_line = voice.text(group, idx)
 			client_line_time = time
-			voice.client(client_voice(), group, idx, String(job.get("client", "Mrs. Higgins")), client_model)
+			voice.client(group, idx, String(job.get("client", "Mrs. Higgins")), client_model)
 			return
-	var node: Node3D = null
-	var who := ""
-	var vname := ""
-	var color := Color.WHITE
-	match kind:
 		"player":
-			node = players.get(key)
-			if node != null:
-				color = node.color.lightened(0.45)
-				who = String(Net.roster.get(key, {"name": "Mover"}).get("name", "Mover"))
-				vname = VoiceScript.MOVERS[absi(key) % VoiceScript.MOVERS.size()]
-		"npc":
-			if key >= 0 and key < npcs.size():
-				node = npcs[key]
-				who = String(npcs[key].kind).capitalize()
-				vname = "karen" if npcs[key].kind == "karen" else ""
-				color = Color("#FFB3E1") if npcs[key].kind == "karen" else Color("#FFD7A8")
-	if node == null:
+			# not a word from the crew, just the noise (a sneeze, a slip)
+			var pl = players.get(key)
+			if pl != null and sound != "":
+				sfx.play_at(sound, pl.global_position + Vector3(0, 1.5, 0), -4.0, randf_range(0.9, 1.15))
+			return
+	if kind != "npc" or key < 0 or key >= npcs.size():
 		return
+	var node: Node3D = npcs[key]
 	if group == "":
-		_hide_bubble(node)
+		voice.hide_bubble(node)
 		return
-	if sound != "" and sound != "babble" and sound != "babble_old":
+	if sound != "":
 		sfx.play_at(sound, node.global_position + Vector3(0, 0.5, 0), -4.0, randf_range(0.9, 1.15))
-	if vname != "" and voice.has_voice(group, vname):
-		voice.at(node, vname, group, idx, who, color)
-	else:
-		# no recording (the cat, a sneeze): just the subtitle, if you're close
-		voice.talking[node] = Net.now() + 1.6
-		var cam := get_viewport().get_camera_3d()
-		if cam != null and cam.global_position.distance_to(node.global_position) < voice.SUB_RANGE:
-			voice.subtitle(who, voice.text(group, idx), color, 1.6)
+	var karen_talks: bool = node.kind == "karen"
+	voice.at(node, group, idx, String(node.kind).capitalize(), Color("#FFB3E1") if karen_talks else Color("#FFD7A8"), karen_talks)
 
 
 @rpc("authority", "reliable")
@@ -1056,6 +1039,8 @@ func _s_event(ev: String, args: Array) -> void:
 			if args[0] == "honk" and anchors.has("people") and anchors["people"] != null:
 				anchors["people"].on_honk(args[1])
 				get_tree().call_group("flocks", "scare_from", args[1])
+			elif args[0] == "whistle":
+				get_tree().call_group("flocks", "scare_from", args[1])
 			_shake = maxf(_shake, args[4])
 		"drill":
 			sfx.play_at("drill", anchors["drill_pos"], 2.0)
@@ -1081,7 +1066,7 @@ func _s_event(ev: String, args: Array) -> void:
 			_build_level()
 			_shake = 0.0
 		"center":
-			voice.subtitle("", args[0], Color("#C9D3DE"), args[1])
+			voice.note(args[0], args[1])
 		"sound2d":
 			sfx.play(args[0], args[1])
 		"hole":
@@ -1215,7 +1200,6 @@ func _apply_grabs(delta: float) -> void:
 			_grip_block[id] = p.grab_item
 			_stats_for(id)["grips_lost"] += 1
 			_event_to(id, "force_release", [""])
-			_broadcast_say("player", id, "grip")
 		# nobody holds a cactus for long
 		if it.kind == "cactus":
 			_prickle[id] = _prickle.get(id, 0.0) + delta
@@ -1223,7 +1207,7 @@ func _apply_grabs(delta: float) -> void:
 				_prickle[id] = 0.0
 				_grip_block[id] = p.grab_item
 				_event_to(id, "force_release", [""])
-				_broadcast_say("player", id, "ow")
+				_event_all("sfx", ["bonk", p.global_position + Vector3(0, 1.4, 0), -8.0, randf_range(1.5, 1.7), 0.0])
 		else:
 			_prickle.erase(id)
 	for it in items:
@@ -1236,7 +1220,6 @@ func holders_of(it) -> Array:
 
 func _rules(delta: float) -> void:
 	_client_cd -= delta
-	_voice_cd -= delta
 	_crash_cd -= delta
 	var couch = items[0]
 
@@ -1304,24 +1287,11 @@ func _rules(delta: float) -> void:
 			var id: int = holding.pick_random()
 			stats["sneezes"] += 1
 			_event_to(id, "sneeze", [])
-			_broadcast_say("player", id, "achoo", 0, "achoo")
+			_broadcast_say("player", id, "", 0, "achoo")
 			_next_sneeze = time + randf_range(45.0, 70.0)
 
-	# automatic shouting while carrying the couch
-	var ch := holders_of(couch)
-	if _voice_cd <= 0.0 and not ch.is_empty():
-		if absf(couch.angular_velocity.y) > 1.6:
-			_voice_cd = 5.0
-			_broadcast_say("player", ch.pick_random(), "pivot")
-		elif ch.size() >= 2:
-			var a = players[ch[0]]
-			var b = players[ch[1]]
-			if a.global_position.distance_to(b.global_position) > 3.2:
-				_voice_cd = 5.0
-				_broadcast_say("player", ch[0], "to_me")
-				_broadcast_say("player", ch[1], "my_me")
-
 	# delivery
+	var ch := holders_of(couch)
 	hint = ""
 	if job_id != 0:
 		_rules_delivery(delta)
@@ -1434,18 +1404,6 @@ func _process(delta: float) -> void:
 		sfx.ambience(lp.x > -12.3 and lp.x < 5.3 and lp.z > -15.3 and lp.z < 0.0, delta)
 	if not multiplayer.is_server() and state == State.PLAYING:
 		time += delta  # smoothed between snapshots
-	# bubbles follow their speakers and fade
-	var now := Net.now()
-	for key in _bubbles.keys():
-		var e: Dictionary = _bubbles[key]
-		var label: Label3D = e["label"]
-		if not is_instance_valid(label):
-			_bubbles.erase(key)
-			continue
-		var node = e.get("node")
-		if node != null and is_instance_valid(node):
-			label.global_position = node.global_position + Vector3(0, e["h"], 0)
-		label.visible = now < e["until"]
 	# Mrs. Higgins: shakes her cane when angry, looks at the couch
 	_client_wobble += delta * (2.0 + rage * 0.08)
 	if client_model != null and items.size() > 0:
@@ -1507,8 +1465,6 @@ func on_item_hit(it, dmg: float, speed: float) -> void:
 			client_says("higgins_hit")
 		else:
 			client_says("client_fragile" if fragile else "client_hit")
-	if dmg > 5.0 and not blame.is_empty() and randf() < 0.4 and players.has(blame[0]):
-		_broadcast_say("player", blame[0], "oops")
 	if it.is_broken() and not it.has_meta("announced"):
 		it.set_meta("announced", true)
 		dispatch("broke", 4.0)
@@ -1525,7 +1481,7 @@ func on_item_lost(it) -> void:
 func on_slip(p) -> void:
 	_stats_for(p.peer_id)["slips"] += 1
 	_event_to(p.peer_id, "slip", [])
-	_broadcast_say("player", p.peer_id, "slip", -1, "slip")
+	_broadcast_say("player", p.peer_id, "", 0, "slip")
 
 
 func on_player_hit(p, it, speed: float) -> void:
@@ -1535,7 +1491,6 @@ func on_player_hit(p, it, speed: float) -> void:
 	_stats_for(p.peer_id)["bonks"] += 1
 	_event_to(p.peer_id, "bonk", [dir, minf(2.2, 0.6 + speed * 0.12)])
 	_event_all("sfx", ["bonk", p.global_position + Vector3(0, 1.2, 0), 0.0, randf_range(0.6, 0.8), 0.0])
-	_broadcast_say("player", p.peer_id, "bonk")
 
 
 func on_karen_left() -> void:
@@ -1545,67 +1500,24 @@ func on_karen_left() -> void:
 
 
 func show_center(text: String, seconds: float = 2.0) -> void:
-	center_msg = text
-	center_msg_until = Net.now() + seconds
+	voice.note(text, seconds)
 
 
-## A line only the local player sees above their own head isn't useful in first person,
-## so it goes to the HUD instead.
+## News only the local player needs (a lost grip...): a small note, not speech.
 func local_say(_p, text: String) -> void:
-	if text != "":
-		voice.subtitle("", text, Color("#C9D3DE"), 1.5)
+	voice.note(text, 2.0)
 
 
-# ---------------------------------------------------------------- bubbles
-
-const SPEAKING := "• • •"
-
-func _bubble(node: Node3D, text: String, color: Color, seconds: float) -> void:
-	var h := 2.15
-	if node == client_model:
-		h = 2.3
-	elif node is RigidBody3D and node.get("kind") == "cat":
-		h = 0.9
-	var e: Dictionary = _bubbles.get(node, {})
-	var label: Label3D = e.get("label")
-	if label == null or not is_instance_valid(label):
-		label = Label3D.new()
-		label.font = load("res://scripts/ui.gd").bold()
-		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		label.no_depth_test = true
-		label.render_priority = 10
-		label.outline_render_priority = 9
-		label.font_size = 56
-		label.outline_size = 16
-		label.pixel_size = 0.0055
-		label.width = 900
-		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		label.outline_modulate = Color(0.08, 0.1, 0.15)
-		label.top_level = true
-		level_root.add_child(label)
-	label.text = text
-	label.modulate = color
-	label.visible = true
-	# "• • •": just a little sign that this person is the one talking (their words are spoken)
-	label.font_size = 40 if text == SPEAKING else 56
-	label.outline_size = 12 if text == SPEAKING else 16
-	label.global_position = node.global_position + Vector3(0, h, 0)
-	_bubbles[node] = {"label": label, "node": node, "until": Net.now() + seconds, "h": h}
-
-
-func _hide_bubble(node: Node3D) -> void:
-	if _bubbles.has(node):
-		_bubbles[node]["until"] = 0.0
-
-
-## Somebody nobody can see (a shopkeeper inside, a neighbour) says a line from a spot.
-func say_at(pos: Vector3, vname: String, group: String, who: String, color: Color, idx: int = -1) -> void:
+## Somebody nobody can see (a shopkeeper inside, a neighbour) says a line from a spot: a
+## bubble coming out of the wall. (`_vname` is from when people had voices.)
+func say_at(pos: Vector3, _vname: String, group: String, who: String, color: Color, idx: int = -1) -> void:
 	var anchor := Node3D.new()
+	anchor.set_meta("bubble_h", 0.0)
 	level_root.add_child(anchor)
 	anchor.global_position = pos
 	if idx < 0:
 		idx = voice.pick(group)
-	var secs: float = voice.at(anchor, vname, group, idx % maxi(1, voice.count(group)), who, color)
+	var secs: float = voice.at(anchor, group, idx % maxi(1, voice.count(group)), who, color, group == "ped_house")
 	get_tree().create_timer(secs + 1.0).timeout.connect(anchor.queue_free)
 
 
@@ -1617,13 +1529,6 @@ func _hole_voices(plan: Array, seed: int) -> void:
 	if anchors.has("people") and anchors["people"] != null:
 		anchors["people"].on_honk(c)
 	say_at(c - n * 2.0 + Vector3(0, 0.2, 0), "ped_f" if seed % 2 == 0 else "ped_m", "ped_house", "Resident", Color("#FFE7BF"), seed >> 3)
-
-
-func _bubble_at(pos: Vector3, text: String, color: Color) -> void:
-	var anchor := Node3D.new()
-	level_root.add_child(anchor)
-	anchor.global_position = pos
-	_bubble(anchor, text, color, 2.4)
 
 
 # ---------------------------------------------------------------- endings
@@ -1798,7 +1703,7 @@ func _awards() -> Array:
 		return top
 	var specs := [
 		["damage", "Most Destructive", "%d%% of all damage"],
-		["shouts", "Loudest Mover", "%d shouts"],
+		["shouts", "Loudest Mover", "%d whistles"],
 		["slips", "Banana Victim", "slipped %d times"],
 		["grips_lost", "Butterfingers", "dropped things %d times"],
 		["throws", "Pro Yeeter", "threw things %d times"],
@@ -1816,7 +1721,7 @@ func _awards() -> Array:
 			v = 100.0 * v / maxf(1.0, total_damage)
 		var txt: String = s[2] % int(v)
 		if int(v) == 1:
-			txt = txt.replace(" times", " time").replace(" shouts", " shout")
+			txt = txt.replace(" times", " time").replace(" whistles", " whistle")
 		out.append([s[1], Net.roster[id]["name"], txt])
 	return out
 

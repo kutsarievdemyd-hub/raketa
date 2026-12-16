@@ -1,65 +1,30 @@
-## Voices: people say their lines out loud (clips made by tools/make_voice.py) instead of
-## popping text over the game. Dispatch talks over the truck radio (2D, one line at a time),
-## the client phones in (2D through a phone filter, or in person when you're close), and
-## everybody else is positional. Subtitles are optional and sit small at the bottom.
+## Speech, as text. Nobody's voice is played. People out in the world get a comic speech
+## bubble over their head (the HUD draws it: always readable, kept on screen and out of
+## each other's way); Dot from dispatch and clients on the phone get a small message card in
+## the bottom-left corner. System news ("Sam joined the crew") is a small note at the top.
+## The crew never says a word: they're professionals.
 extends Node
 
 const Lines = preload("res://scripts/voice_lines.gd")
-const MOVERS := ["mover1", "mover2", "mover3", "mover4"]
-const SUB_RANGE := 24.0         # subtitles for people further away than this aren't shown
+const RANGE := 26.0          # bubbles of people further away than this aren't drawn
+const NEAR := 14.0           # a client this close talks to you in person, not on the phone
+const MAX_BUBBLES := 4
+const DOT := Color("#7FE0C8")
+const CLIENT := Color("#FFC4E1")
 
 var world: Node
-## subtitles on screen: {"who", "text", "color", "until"}; the HUD draws them
-var subs: Array = []
-## who is talking right now (node -> until): the HUD/world can show a little speech icon
-var talking: Dictionary = {}
+## speech bubbles: {"node", "who", "text", "color", "t0", "until", "h", "big"}
+var bubbles: Array = []
+## the cards in the corner, one per channel: "radio" (Dot) and "phone" (the client)
+## {"kind": "radio"|"phone"|"near", "who", "text", "color", "t0", "until"}
+var cards: Dictionary = {}
+## small system notes at the top: {"text", "t0", "until"}
+var notes: Array = []
 
-var _radio: AudioStreamPlayer
-var _phone: AudioStreamPlayer
-var _queue: Array = []          # dispatch lines waiting: [group, idx]
-var _p3d: Array = []
-var _follow: Dictionary = {}    # 3D player -> node it follows
-var _n3 := 0
+var _queue: Array = []          # Dot's lines waiting for the radio
 var _last: Dictionary = {}
-var _cache: Dictionary = {}
 var _said: Dictionary = {}      # group -> time last said (for cooldowns)
-
-
-func _ready() -> void:
-	_radio = AudioStreamPlayer.new()
-	_radio.volume_db = -1.0
-	add_child(_radio)
-	_radio.finished.connect(_next_radio)
-	_phone = AudioStreamPlayer.new()
-	_phone.bus = _phone_bus()
-	add_child(_phone)
-	for i in 8:
-		var p := AudioStreamPlayer3D.new()
-		p.unit_size = 7.0
-		p.max_distance = 48.0
-		p.volume_db = 2.0
-		add_child(p)
-		_p3d.append(p)
-
-
-static func _phone_bus() -> StringName:
-	if AudioServer.get_bus_index("Phone") < 0:
-		AudioServer.add_bus()
-		var i := AudioServer.bus_count - 1
-		AudioServer.set_bus_name(i, "Phone")
-		AudioServer.set_bus_send(i, "Master")
-		var hp := AudioEffectHighPassFilter.new()
-		hp.cutoff_hz = 380.0
-		AudioServer.add_bus_effect(i, hp)
-		var lp := AudioEffectLowPassFilter.new()
-		lp.cutoff_hz = 3100.0
-		AudioServer.add_bus_effect(i, lp)
-		var d := AudioEffectDistortion.new()
-		d.mode = AudioEffectDistortion.MODE_CLIP
-		d.drive = 0.12
-		d.post_gain = -2.0
-		AudioServer.add_bus_effect(i, d)
-	return &"Phone"
+var _radio_free_at := 0.0
 
 
 static func text(group: String, idx: int) -> String:
@@ -71,8 +36,9 @@ static func count(group: String) -> int:
 	return Lines.LINES.get(group, []).size()
 
 
-static func has_voice(group: String, voice: String) -> bool:
-	return voice in Lines.VOICES.get(group, [])
+## How long a line stays up: enough to read it twice, never forever.
+static func read_time(line: String, lo: float = 2.2, hi: float = 7.0) -> float:
+	return clampf(1.3 + line.length() * 0.062, lo, hi)
 
 
 ## A random line from a group, never the same one twice in a row.
@@ -92,126 +58,156 @@ func since(group: String) -> float:
 	return Net.now() - float(_said.get(group, -999.0))
 
 
-func clip(voice: String, group: String, idx: int) -> AudioStream:
-	var path := "res://assets/voice/%s/%s_%d.ogg" % [voice, group, idx]
-	if not _cache.has(path):
-		_cache[path] = load(path) if ResourceLoader.exists(path) else null
-	return _cache[path]
-
-
-## Dispatch, over the truck radio. Queued: Dot never talks over herself.
+## Dot from dispatch, over the truck radio. Queued: Dot never talks over herself.
 func radio(group: String, idx: int, urgent: bool = false) -> void:
-	if text(group, idx) == "":
+	var line := text(group, idx)
+	if line == "":
 		return
 	_said[group] = Net.now()
+	var e := {"kind": "radio", "who": "DOT · DISPATCH", "text": line, "color": DOT}
 	if urgent:
-		_queue.push_front([group, idx])
+		_queue.push_front(e)
 	else:
-		_queue.append([group, idx])
+		_queue.append(e)
 	while _queue.size() > 3:
 		_queue.pop_back()
-	if not _radio.playing:
-		_next_radio()
 
 
 func radio_busy() -> bool:
-	return _radio.playing or not _queue.is_empty()
+	return cards.has("radio") or not _queue.is_empty()
 
 
-func _next_radio() -> void:
-	if _queue.is_empty():
-		return
-	var e: Array = _queue.pop_front()
-	var s := clip("dot", e[0], e[1])
-	var secs := 2.5
-	if world != null and world.sfx != null:
-		world.sfx.play("radio_on", -12.0, randf_range(0.95, 1.05))
-	if s != null:
-		_radio.stream = s
-		_radio.play()
-		secs = s.get_length()
-	else:
-		# no clip: still show the line for a moment, then move on
-		get_tree().create_timer(2.5).timeout.connect(_next_radio)
-	subtitle("Dot (dispatch)", text(e[0], e[1]), Color("#7FE0C8"), secs)
-
-
-## The client, on the phone (or right there, if you're standing next to them).
-func client(voice: String, group: String, idx: int, who: String, node: Node3D) -> void:
+## The client: in person if you're standing near them, otherwise on the phone.
+func client(group: String, idx: int, who: String, node: Node3D) -> void:
 	_said[group] = Net.now()
-	var cam := get_viewport().get_camera_3d()
-	if node != null and is_instance_valid(node) and node.is_inside_tree() and cam != null \
-			and cam.global_position.distance_to(node.global_position) < 14.0:
-		at(node, voice, group, idx, who, Color("#FFC4E1"), true)
+	var line := text(group, idx)
+	if line == "":
 		return
-	var s := clip(voice, group, idx)
-	var secs := 2.5
-	if s != null:
-		_phone.stream = s
-		_phone.play()
-		secs = s.get_length()
-	subtitle(who + " (phone)", text(group, idx), Color("#FFC4E1"), secs)
+	var cam := get_viewport().get_camera_3d()
+	if _valid(node) and cam != null and cam.global_position.distance_to(node.global_position) < NEAR:
+		if on_screen(node.global_position + Vector3(0, _head(node), 0)):
+			say(node, line, who, CLIENT, true)
+			return
+		_card("phone", {"kind": "near", "who": who.to_upper(), "text": line, "color": CLIENT})
+		return
+	_card("phone", {"kind": "phone", "who": who.to_upper(), "text": line, "color": CLIENT})
 
 
-## Someone out in the world says a line where they stand (and keeps saying it as they move).
-func at(node: Node3D, voice: String, group: String, idx: int, who: String, color: Color, always_sub: bool = false) -> float:
-	if node == null or not is_instance_valid(node) or not node.is_inside_tree():
+## Someone out in the world says a line from a group. Returns how long the bubble stays up.
+func at(node: Node3D, group: String, idx: int, who: String, color: Color, important: bool = false) -> float:
+	_said[group] = Net.now()
+	return say(node, text(group, idx), who, color, important)
+
+
+## A bubble over `node` (a person, or an empty spot for someone behind a wall).
+## Unimportant chatter respects Settings > Street chatter.
+func say(node: Node3D, line: String, who: String, color: Color, important: bool = false) -> float:
+	if line == "" or not _valid(node):
 		return 0.0
-	_said[group] = Net.now()
-	var s := clip(voice, group, idx)
-	var secs := 1.8
-	if s != null:
-		var p: AudioStreamPlayer3D = _p3d[_n3]
-		_n3 = (_n3 + 1) % _p3d.size()
-		p.stream = s
-		p.pitch_scale = 1.0
-		p.global_position = node.global_position + Vector3(0, 1.5, 0)
-		p.play()
-		_follow[p] = node
-		secs = s.get_length()
-	talking[node] = Net.now() + secs
-	if world != null and world.has_method("_bubble") and node != world.get("client_model"):
-		world._bubble(node, world.SPEAKING, color, secs)
+	if not important and not Net.subtitles:
+		return 0.0
+	var secs := read_time(line)
+	hide_bubble(node)
+	var now := Net.now()
+	bubbles.append({"node": node, "who": who, "text": line, "color": color, "t0": now,
+		"until": now + secs, "h": _head(node), "big": important})
+	while bubbles.size() > MAX_BUBBLES:
+		var drop := 0
+		for i in bubbles.size():
+			if not bubbles[i]["big"]:
+				drop = i
+				break
+		bubbles.remove_at(drop)
 	var cam := get_viewport().get_camera_3d()
-	if always_sub or (cam != null and cam.global_position.distance_to(node.global_position) < SUB_RANGE):
-		subtitle(who, text(group, idx), color, secs)
+	if world != null and world.get("sfx") != null and cam != null \
+			and cam.global_position.distance_to(node.global_position) < RANGE:
+		world.sfx.play("pop", -15.0, randf_range(0.95, 1.12))
 	return secs
 
 
-func subtitle(who: String, line: String, color: Color, secs: float) -> void:
+func is_talking(node: Node) -> bool:
+	for e in bubbles:
+		if e["node"] == node:
+			return true
+	return false
+
+
+func hide_bubble(node: Node) -> void:
+	for i in range(bubbles.size() - 1, -1, -1):
+		if bubbles[i]["node"] == node:
+			bubbles.remove_at(i)
+
+
+## News for the crew, not speech: a small note at the top of the screen.
+func note(line: String, secs: float = 3.0) -> void:
 	if line == "":
 		return
-	# the same speaker saying something new replaces their old line
-	for i in range(subs.size() - 1, -1, -1):
-		if subs[i]["who"] == who:
-			subs.remove_at(i)
-	subs.append({"who": who, "text": line, "color": color, "until": Net.now() + secs + 1.2})
-	while subs.size() > 3:
-		subs.pop_front()
+	for e in notes:
+		if e["text"] == line:
+			e["until"] = Net.now() + secs
+			return
+	notes.append({"text": line, "t0": Net.now(), "until": Net.now() + secs})
+	while notes.size() > 2:
+		notes.pop_front()
+
+
+## (the old name: system lines and anything without a speaker become notes)
+func subtitle(_who: String, line: String, _color: Color, secs: float) -> void:
+	note(line, secs)
 
 
 func clear() -> void:
 	_queue.clear()
-	_radio.stop()
-	_phone.stop()
-	for p in _p3d:
-		p.stop()
-	_follow.clear()
-	subs.clear()
-	talking.clear()
+	cards.clear()
+	bubbles.clear()
+	notes.clear()
+
+
+func on_screen(pos: Vector3, margin: float = 30.0) -> bool:
+	var cam := get_viewport().get_camera_3d()
+	if cam == null or cam.is_position_behind(pos):
+		return false
+	# (the screen centre, in whatever units unproject_position works in, is half its size)
+	var full := cam.unproject_position(cam.global_position - cam.global_basis.z * 10.0) * 2.0
+	return Rect2(Vector2.ZERO, full).grow(-margin).has_point(cam.unproject_position(pos))
+
+
+func _card(channel: String, e: Dictionary) -> void:
+	var now := Net.now()
+	e["t0"] = now
+	e["until"] = now + read_time(e["text"], 3.0, 9.5)
+	cards[channel] = e
+	if world != null and world.get("sfx") != null:
+		world.sfx.play("radio_on" if channel == "radio" else "buzz", -13.0, randf_range(0.95, 1.05))
+
+
+func _valid(node) -> bool:
+	return node != null and is_instance_valid(node) and node.is_inside_tree()
+
+
+## Where a bubble sits over someone (metres above their origin).
+func _head(node: Node3D) -> float:
+	if node.has_meta("bubble_h"):
+		return float(node.get_meta("bubble_h"))
+	if world != null and node == world.get("client_model"):
+		return 2.25
+	if node is RigidBody3D and node.get("kind") == "cat":
+		return 0.8
+	return 2.1
 
 
 func _process(_delta: float) -> void:
 	var now := Net.now()
-	for p in _follow.keys():
-		var n = _follow[p]
-		if not p.playing or n == null or not is_instance_valid(n) or not n.is_inside_tree():
-			_follow.erase(p)
-			continue
-		p.global_position = n.global_position + Vector3(0, 1.5, 0)
-	for i in range(subs.size() - 1, -1, -1):
-		if now > subs[i]["until"]:
-			subs.remove_at(i)
-	for n in talking.keys():
-		if now > talking[n] or not is_instance_valid(n):
-			talking.erase(n)
+	for i in range(bubbles.size() - 1, -1, -1):
+		if now > float(bubbles[i]["until"]) or not _valid(bubbles[i]["node"]):
+			bubbles.remove_at(i)
+	for ch in cards.keys():
+		if now > float(cards[ch]["until"]):
+			cards.erase(ch)
+			if ch == "radio":
+				_radio_free_at = now + 0.35
+	if not cards.has("radio") and not _queue.is_empty() and now >= _radio_free_at:
+		_card("radio", _queue.pop_front())
+	for i in range(notes.size() - 1, -1, -1):
+		if now > float(notes[i]["until"]):
+			notes.remove_at(i)

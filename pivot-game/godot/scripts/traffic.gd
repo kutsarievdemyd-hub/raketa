@@ -140,8 +140,8 @@ func _physics_process(delta: float) -> void:
 func _driver_yells(body: Node3D) -> void:
 	if world == null or world.get("voice") == null or body == null:
 		return
-	var v: String = "ped_m" if (body.get_instance_id() % 2) == 0 else "ped_f"
-	world.voice.at(body, v, "driver_crash", world.voice.pick("driver_crash"), "Driver", Color("#FF9A8A"))
+	body.set_meta("bubble_h", 1.9)
+	world.voice.at(body, "driver_crash", world.voice.pick("driver_crash"), "Driver", Color("#FF9A8A"))
 
 var wrecks: Array = []
 

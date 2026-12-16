@@ -27,6 +27,8 @@ var mouse_sensitivity: float = 0.0022
 var sfx_volume: float = 0.8
 var music_volume: float = 0.6
 var subtitles: bool = true
+## graphics quality: 0 low, 1 medium, 2 high (Settings; --low or PIVOT_GFX override it)
+var gfx: int = 2
 ## what Dot from dispatch has already taught this player (she only explains things once)
 var tutorial: Dictionary = {}
 const SETTINGS := "user://settings.cfg"
@@ -425,8 +427,14 @@ func _load_settings() -> void:
 		music_volume = c.get_value("audio", "music", music_volume)
 		subtitles = c.get_value("audio", "subtitles", subtitles)
 		tutorial = c.get_value("player", "tutorial", tutorial)
+		gfx = clampi(int(c.get_value("video", "quality", gfx)), 0, 2)
 		if c.get_value("video", "fullscreen", false) and not has_arg("--autotest"):
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+	# tests run on a software renderer: keep them quick unless they're there to take pictures
+	if has_arg("--low") or (has_arg("--autotest") and not has_arg("--look") and not has_arg("--menushot")):
+		gfx = 0
+	if OS.get_environment("PIVOT_GFX") != "":
+		gfx = clampi(OS.get_environment("PIVOT_GFX").to_int(), 0, 2)
 	apply_audio()
 
 
@@ -443,4 +451,5 @@ func save_settings() -> void:
 	c.set_value("audio", "subtitles", subtitles)
 	c.set_value("player", "tutorial", tutorial)
 	c.set_value("video", "fullscreen", DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN)
+	c.set_value("video", "quality", gfx)
 	c.save(SETTINGS)

@@ -91,10 +91,8 @@ func _build_menu_scene() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
-	var psm := ProceduralSkyMaterial.new()
-	psm.sky_top_color = Color("#3D7BD9")
-	psm.sky_horizon_color = Color("#F6C89F")
-	psm.ground_horizon_color = Color("#F6C89F")
+	var psm := ShaderMaterial.new()
+	psm.shader = load("res://shaders/sky.gdshader")
 	sky.sky_material = psm
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY

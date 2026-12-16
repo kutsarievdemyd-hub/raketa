@@ -24,6 +24,7 @@ var _talk_cd := 3.0
 var _slip_cd := 0.0
 var _face := Vector3.FORWARD
 var _wobble := 0.0
+var _tag: Label3D  # "Karen (4B)": hidden while her speech bubble is up
 
 
 
@@ -49,8 +50,8 @@ func setup(w: Node, k: String, pos: Vector3) -> void:
 			cs.shape = cap
 			cs.position = Vector3(0, 0.8, 0)
 			model = Art.model("karen")
-			var l := Art.label(self, Vector3(0, 2.05, 0), "Karen (4B)", 36, Color("#FFB3E1"))
-			l.no_depth_test = false
+			_tag = Art.label(self, Vector3(0, 2.05, 0), "Karen (4B)", 36, Color("#FFB3E1"))
+			_tag.no_depth_test = false
 		"cat":
 			mass = 4.0
 			lock_rotation = true
@@ -183,6 +184,8 @@ func _on_banana_touched(body: Node) -> void:
 
 
 func _process(delta: float) -> void:
+	if _tag != null and world != null and world.voice != null:
+		_tag.visible = not world.voice.is_talking(self)
 	if not multiplayer.is_server():
 		var k := minf(1.0, delta * 15.0)
 		global_position = global_position.lerp(net_pos, k)

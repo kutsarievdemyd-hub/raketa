@@ -258,7 +258,12 @@ func _solo() -> void:
 	# tip it over on purpose
 	truck.global_transform = Transform3D(Basis(Vector3.FORWARD, 1.7) * truck.global_basis, truck.global_position + Vector3(0, 1.5, 0))
 	await _secs(2.5)
-	_check("truck can tip over", truck.flipped, "up.y %.2f" % truck.global_basis.y.y)
+	# it may roll on over onto its roof first: give it time to come to rest
+	for i in 14:
+		if truck.flipped:
+			break
+		await _secs(0.25)
+	_check("truck can tip over", truck.flipped, "up.y %.2f, %.1f m/s" % [truck.global_basis.y.y, truck.linear_velocity.length()])
 	_put(p, truck.global_position + Vector3(3.0, 0.2, 0), null)
 	await _secs(0.3)
 	p.test_interact = true
@@ -611,7 +616,8 @@ func _count_debris() -> int:
 
 func _net_host() -> void:
 	var t := 0.0
-	while world.players.size() < 2 and t < 20.0:
+	# (the client builds the whole city before it connects: give a slow machine a minute)
+	while world.players.size() < 2 and t < 60.0:
 		await _secs(0.5)
 		t += 0.5
 	_check("host sees the client join", world.players.size() == 2, "%d players" % world.players.size())
@@ -632,7 +638,7 @@ func _net_host() -> void:
 				shouted = true
 	_check("host sees the client grab the couch", grabbed)
 	_check("host simulates the drag", couch.global_position.distance_to(c0) > 0.8, "moved %.2f m" % couch.global_position.distance_to(c0))
-	_check("host hears the client shout", shouted)
+	_check("host hears the client whistle", shouted)
 	# the client takes the wheel
 	var truck = world.truck
 	t = 0.0
@@ -735,19 +741,9 @@ func _hold(b, it, local: Vector3, target: Vector3) -> void:
 	b.grab_target = target
 
 
-## A mover says a staged line out loud, the way the game does it: in their own voice, with a
-## small "• • •" over their head (and no big words on screen).
-func _say(b, text: String) -> void:
-	var VoiceScript = preload("res://scripts/voice.gd")
-	var vname: String = VoiceScript.MOVERS[absi(int(b.peer_id)) % VoiceScript.MOVERS.size()]
-	var want := _plain(text)
-	for g in ["staged", "pivot", "shout", "oops", "bonk", "crashed", "grip", "ow"]:
-		var lines: Array = VoiceScript.Lines.LINES.get(g, [])
-		for i in lines.size():
-			if _plain(lines[i]) == want:
-				world.voice.at(b, vname, g, i, b.pname, b.color.lightened(0.5))
-				return
-	world._bubble(b, world.SPEAKING, b.color.lightened(0.5), 1.6)
+## (Movers used to say staged lines here. The crew doesn't talk any more: they're professionals.)
+func _say(_b, _text: String) -> void:
+	pass
 
 
 func _plain(t: String) -> String:
@@ -778,8 +774,7 @@ func _item_kind(kind: String):
 
 
 func _clear_holds() -> void:
-	for key in world._bubbles:
-		world._bubbles[key]["until"] = 0.0
+	world.voice.bubbles.clear()
 	for id in world.players:
 		world.players[id].grab_item = -1
 		world.players[id].stunned = false
@@ -1501,6 +1496,86 @@ func _look_districts() -> void:
 	await _shot("look_district_city_air.png")
 
 
+## The outer ring: the lake, the fair, the skate park, and the whole town from above.
+## PIVOT_LOOK=outer (writes look_outer_*.png)
+func _look_outer() -> void:
+	world.hud.visible = false
+	world.local_player().visible = false
+	var shots := {"lake": [3, 5], "fair": [5, 3], "skate": [5, 2]}
+	for kind in shots:
+		var r: Rect2 = City._block_rect(shots[kind][0], shots[kind][1])
+		var ctr := Vector3(r.get_center().x, 0.0, r.get_center().y)
+		_shoot_cam(ctr + Vector3(-6.0, 3.2, 30.0), ctr + Vector3(0.0, 3.0, 0.0), 62.0)
+		await _frames(8)
+		await _shot("look_outer_%s_street.png" % kind)
+		_shoot_cam(ctr + Vector3(34.0, 30.0, 34.0), ctr, 55.0)
+		await _frames(6)
+		await _shot("look_outer_%s_air.png" % kind)
+	var x0: float = City.ROAD_X[0]
+	var x1: float = City.ROAD_X[City.ROAD_X.size() - 1]
+	var z0: float = City.ROAD_Z[0]
+	var z1: float = City.ROAD_Z[City.ROAD_Z.size() - 1]
+	var mid := Vector3((x0 + x1) * 0.5, 0.0, (z0 + z1) * 0.5)
+	_shoot_cam(mid + Vector3(0.0, 330.0, 420.0), mid, 55.0)
+	await _frames(10)
+	await _shot("look_outer_town_air.png")
+	# down Box Spring Blvd from the old town's corner, out to the new edge
+	_shoot_cam(Vector3(150.0, 2.2, City.ROAD_Z[6] + 2.5), Vector3(300.0, 2.0, City.ROAD_Z[6] + 2.5), 65.0)
+	await _frames(8)
+	await _shot("look_outer_avenue.png")
+
+
+## A night job: the night sky (stars, moon), street lights and lit windows, the fair at night.
+## PIVOT_LOOK=night (writes look_night_*.png)
+func _look_night() -> void:
+	world.load_job(15)  # Midnight Flit
+	await _frames(30)
+	world.hud.visible = false
+	var p = world.local_player()
+	var pk: Vector3 = world.anchors["pickup"]
+	_put(p, pk + Vector3(-10.0, 0.2, -20.0), pk + Vector3(12.0, 3.0, 6.0))
+	await _secs(1.0)
+	await _shot("look_night_street.png")
+	_put(p, pk + Vector3(-4.0, 0.2, -18.0), pk + Vector3(40.0, 45.0, 70.0))
+	await _secs(0.6)
+	await _shot("look_night_sky.png")
+	var r: Rect2 = City._block_rect(5, 3)
+	var ctr := Vector3(r.get_center().x, 0.0, r.get_center().y)
+	p.visible = false
+	_shoot_cam(ctr + Vector3(-4.0, 2.0, 34.0), ctr + Vector3(4.0, 8.0, -10.0), 62.0)
+	await _frames(10)
+	await _shot("look_night_fair.png")
+
+
+## The full test's tip-over check, a few times over, printing how the truck settles.
+## PIVOT_LOOK=tip (prints PASS/FAIL lines)
+func _look_tip() -> void:
+	var p = world.local_player()
+	var truck = world.truck
+	var spots := [[world.anchors["truck_pos"], world.anchors["truck_yaw"]], [Vector3(-119.5, 0.3, 77.3), world.anchors["truck_yaw"]],
+		[world.anchors["truck_pos"], float(world.anchors["truck_yaw"]) + PI / 2.0]]
+	for k in spots.size():
+		truck.place(spots[k][0], spots[k][1])
+		await _secs(1.5)
+		truck.global_transform = Transform3D(Basis(Vector3.FORWARD, 1.7) * truck.global_basis, truck.global_position + Vector3(0, 1.5, 0))
+		var trace := ""
+		for i in 10:
+			await _secs(0.25)
+			trace += " %.1f/%.2f" % [truck.linear_velocity.length(), truck.global_basis.y.y]
+		for i in 14:
+			if truck.flipped:
+				break
+			await _secs(0.25)
+		print("TIP %d speed/up.y:%s" % [k, trace])
+		_check("truck can tip over (%d)" % k, truck.flipped, "up.y %.2f, %.1f m/s" % [truck.global_basis.y.y, truck.linear_velocity.length()])
+		_put(p, truck.global_position + Vector3(3.0, 0.2, 0), null)
+		await _secs(0.3)
+		p.test_interact = true
+		await _secs(1.5)
+		_check("E flips it back (%d)" % k, truck.is_upright() and not truck.flipped)
+		p.test_interact = false
+
+
 ## Destruction: the truck through a house wall, through a city block, into a parked car.
 ## PIVOT_LOOK=crash (prints PASS/FAIL lines and writes look_crash_*.png)
 func _look_crash() -> void:
@@ -1647,7 +1722,8 @@ func _look_ending() -> void:
 		await _shot("look_end_logo%d.png" % i)
 
 
-## PIVOT_LOOK=hud: first person with the HUD on while people talk (look_hud_*.png)
+## PIVOT_LOOK=hud: first person with the HUD on while people talk (look_hud_*.png):
+## Dot's radio card, the client on the phone, bubbles over people's heads, a crew note.
 func _look_hud() -> void:
 	world.load_job(1)
 	await _frames(30)
@@ -1657,11 +1733,28 @@ func _look_hud() -> void:
 	_put(p, pk + Vector3(-1.5, 0.1, -8.5), pk + Vector3(0, 0.6, 0))
 	await _secs(1.0)
 	world.voice.radio("intro", 1)
-	await _secs(1.5)
+	await _secs(0.9)
+	world.voice.client("client_hello", 0, "Dave", null)
+	await _secs(1.8)
 	await _shot("look_hud_radio.png")
-	world.voice.at(p, "mover2", "shout", 2, "Dana", Color("#BFE3F5"))
-	await _secs(0.7)
-	await _shot("look_hud_shout.png")
+	# out in the world: bubbles over heads (a passer-by, someone behind a wall, the client)
+	var spots := [pk + Vector3(-3.0, 0.0, -3.5), pk + Vector3(1.8, 0.0, -2.0)]
+	var dummies: Array = []
+	for i in spots.size():
+		var d := Node3D.new()
+		d.set_meta("bubble_h", 1.9)
+		world.level_root.add_child(d)
+		d.global_position = spots[i]
+		dummies.append(d)
+	world.voice.at(dummies[0], "ped_hit", 0, "", Color("#FFE7BF"))
+	await _secs(0.4)
+	world.voice.at(dummies[1], "karen", 0, "Karen", Color("#FFB3E1"), true)
+	world.voice.note("Sam joined the crew.", 4.0)
+	await _secs(1.4)
+	await _shot("look_hud_bubbles.png")
+	world.voice.clear()
+	for d in dummies:
+		d.queue_free()
 	var t = world.truck
 	_put(p, t.door_position(0) + Vector3(0, 0.1, 0), null)
 	await _secs(0.2)

@@ -8,6 +8,7 @@ config_version=5
 config/name="Fragile Movers"
 config/description="First-person physics co-op: deliver the couch. The elevator is broken."
 run/main_scene="res://main.tscn"
+config/icon="res://assets/icon.png"
 config/features=PackedStringArray("4.8", "Forward Plus")
 boot_splash/show_image=false
 boot_splash/bg_color=Color(0.118, 0.165, 0.227, 1)

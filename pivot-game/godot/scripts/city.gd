@@ -12,19 +12,32 @@ const Birds = preload("res://scripts/birds.gd")
 const Litter = preload("res://scripts/litter.gd")
 const Breakage = preload("res://scripts/breakage.gd")
 const Cars = preload("res://scripts/cars.gd")
+const Rides = preload("res://scripts/rides.gd")
 
-const ROAD_X := [-166.0, -102.0, -38.0, 26.0, 90.0, 154.0]  # centres of the roads that run along z
-const ROAD_Z := [-118.7, -54.7, 9.3, 73.3, 137.3, 201.3]  # centres of the roads that run along x
+const ROAD_X := [-166.0, -102.0, -38.0, 26.0, 90.0, 154.0, 218.0, 282.0]  # centres of the roads that run along z
+const ROAD_Z := [-118.7, -54.7, 9.3, 73.3, 137.3, 201.3, 265.3, 329.3]  # centres of the roads that run along x
+## The town grew twice. Its first roads were the first OLD_ROADS of each list: whatever was
+## generated from those keeps being generated the same way, so the old streets stay as they were.
+const OLD_ROADS := 6
 const HW := 6.0  # half a road's width
 const SW := 3.2  # sidewalk width
 const HOLE := Rect2(-12.3, -15.3, 17.6, 15.3)  # the Higgins building has its own floor here
 
-const NAMES_X := ["Bubble Wrap Blvd", "Left Turn Only Rd", "Higgins St", "Maple Ln", "Nope Ave", "Overtime Ave"]  # roads at ROAD_Z
-const NAMES_Z := ["Detour Dr", "Pivot Ave", "Shortcut St", "Couch Ct", "Ramp Rd", "Last Exit Rd"]  # roads at ROAD_X
+const NAMES_X := ["Bubble Wrap Blvd", "Left Turn Only Rd", "Higgins St", "Maple Ln", "Nope Ave", "Overtime Ave",
+	"Box Spring Blvd", "Packing Peanut Pl"]  # roads at ROAD_Z
+const NAMES_Z := ["Detour Dr", "Pivot Ave", "Shortcut St", "Couch Ct", "Ramp Rd", "Last Exit Rd",
+	"Dolly Pkwy", "This Side Up St"]  # roads at ROAD_X
 ## The old town is the first 4x4 blocks. These districts were added round it later: they're
 ## built after it with their own random stream, so the old town keeps its exact layout.
 const NEW_BLOCKS := [[4, 0, "works"], [4, 1, "city"], [4, 2, "market"], [4, 3, "suburb"], [0, 4, "suburb"],
 	[1, 4, "school"], [2, 4, "gas"], [3, 4, "city"], [4, 4, "storage"]]
+## The outer ring, two more streets each way: built last, with a random stream of its own.
+const OUTER_BLOCKS := [
+	[5, 0, "city"], [6, 0, "park"], [5, 1, "market"], [6, 1, "suburb"], [5, 2, "skate"], [6, 2, "suburb"],
+	[5, 3, "fair"], [6, 3, "works"], [5, 4, "city"], [6, 4, "storage"],
+	[0, 5, "works"], [1, 5, "city"], [2, 5, "suburb"], [3, 5, "lake"], [4, 5, "city"], [5, 5, "gas"], [6, 5, "suburb"],
+	[0, 6, "storage"], [1, 6, "suburb"], [2, 6, "market"], [3, 6, "suburb"], [4, 6, "school"], [5, 6, "city"], [6, 6, "suburb"],
+]
 
 ## Mrs. Higgins' old house: front-centre of the house, it faces -z (toward Maple Ln).
 const PICKUP := Vector3(-139.7, 0.0, 91.5)
@@ -60,6 +73,14 @@ const SHOPS2 := [
 	["MOVE IT MOVE IT", "dance studio"], ["CTRL+ALT+DELI", "sandwiches"], ["BUBBLE TROUBLE", "bubble wrap & tea"],
 	["DENT & BUCKLE", "body shop"], ["SCOTCH & TAPE", "office supplies"], ["NO REFUNDS", "electronics"],
 ]
+## ...and for the outer ring.
+const SHOPS3 := [
+	["FLOOR & MORE", "carpets"], ["THE UPPER CRUST", "pies"], ["NICE ICE BABY", "ice cream"], ["DOUGH RE MI", "bakery"],
+	["PANE IN THE GLASS", "windows"], ["FIT HAPPENS", "gym"], ["BOOKED SOLID", "books"], ["THE LOST SOCK", "laundry"],
+	["CURRY ON", "curry house"], ["PHO SHO", "noodle soup"], ["DESK JOCKEY", "office chairs"], ["TOOL TIME", "hardware"],
+	["LAMP SHADY", "lighting"], ["BED HEAD", "mattresses"], ["CLOCK WORK", "watch repair"], ["ROLL WITH IT", "sushi"],
+	["BARK AVENUE", "dog groomer"], ["URBAN LEGEND", "comics"], ["SPACE INVADERS", "self storage"], ["HANDLE IT", "door knobs"],
+]
 const SIGN_COLORS := ["#E63946", "#2A9D8F", "#3D5A80", "#FF7A1A", "#8E6BFF", "#F26CA7", "#2DA44E", "#1B1F3B"]
 
 
@@ -92,7 +113,7 @@ static func build(root: Node3D) -> Dictionary:
 		].map(func(m: Material) -> Material: return Art.holed(m)),
 		# multimesh batches: name -> Array[Transform3D]
 		"win_frame": [], "win_lit": [], "win_dark": [], "win_sky": [], "win_curtain": [],
-		"dash": [], "zebra": [], "tuft": [],
+		"dash": [], "zebra": [], "tuft": [], "lawns": [], "no_grass": [], "no_grass_round": [],
 		"sill": [], "ac": [], "flower": [], "bal_slab": [], "bal_rail": [], "bal_side": [],
 		"fe_plat": [], "fe_rail": [], "fe_stair": [], "line": [],
 		"no_props": [
@@ -122,6 +143,14 @@ static func build(root: Node3D) -> Dictionary:
 	c["shop_i"] = 0
 	for e in NEW_BLOCKS:
 		_block(c, e[0], e[1], e[2])
+	# and the outer ring
+	var orng := RandomNumberGenerator.new()
+	orng.seed = 6464
+	c["rng"] = orng
+	c["shops"] = SHOPS3
+	c["shop_i"] = 0
+	for e in OUTER_BLOCKS:
+		_block(c, e[0], e[1], e[2])
 	c["rng"] = main_rng
 	c.erase("shops")
 	c["shop_i"] = old_shop_i
@@ -146,6 +175,10 @@ static func build(root: Node3D) -> Dictionary:
 	nrng.seed = 5151
 	for e in NEW_BLOCKS:
 		tr.add_loop(_block_rect(e[0], e[1]), 1 + (nrng.randi() % 2), nrng)
+	var orng2 := RandomNumberGenerator.new()
+	orng2.seed = 7272
+	for e in OUTER_BLOCKS:
+		tr.add_loop(_block_rect(e[0], e[1]), 1 + (orng2.randi() % 2), orng2)
 	# newspapers blowing down the sidewalks
 	var lit := Litter.new()
 	lit.name = "Litter"
@@ -162,6 +195,11 @@ static func build(root: Node3D) -> Dictionary:
 	for e in NEW_BLOCKS:
 		var br := _block_rect(e[0], e[1])
 		lspots.append(Vector3(br.position.x + lrng.randf_range(1.0, maxf(2.0, br.size.x - 28.0)), 0, br.position.y + SW * 0.5))
+	var lrng2 := RandomNumberGenerator.new()
+	lrng2.seed = 7373
+	for e in OUTER_BLOCKS:
+		var br := _block_rect(e[0], e[1])
+		lspots.append(Vector3(br.position.x + lrng2.randf_range(1.0, maxf(2.0, br.size.x - 28.0)), 0, br.end.y - SW * 0.5))
 	lit.setup(lspots, lrng)
 	# birds circling over the park, the pickup and downtown
 	var birds := Birds.new()
@@ -174,6 +212,16 @@ static func build(root: Node3D) -> Dictionary:
 	var brng := RandomNumberGenerator.new()
 	brng.seed = 3131
 	birds2.setup([Vector3(112.0, 0, 40.0), Vector3(-70.0, 0, 170.0), Vector3(125.0, 0, 175.0)], brng)
+	var birds3 := Birds.new()
+	birds3.name = "Birds3"
+	root.add_child(birds3)
+	var brng3 := RandomNumberGenerator.new()
+	brng3.seed = 3232
+	var spots3: Array = []
+	for b in [[6, 0], [3, 5], [5, 3], [6, 6]]:
+		var bc := _block_rect(b[0], b[1]).get_center()
+		spots3.append(Vector3(bc.x, 0, bc.y))
+	birds3.setup(spots3, brng3)
 	# people on every block's sidewalk
 	var ppl := People.new()
 	ppl.name = "People"
@@ -185,6 +233,10 @@ static func build(root: Node3D) -> Dictionary:
 	prng.seed = 6161
 	for e in NEW_BLOCKS:
 		ppl.add_loop(_block_rect(e[0], e[1]), 2 + (prng.randi() % 2), prng)
+	var prng2 := RandomNumberGenerator.new()
+	prng2.seed = 6262
+	for e in OUTER_BLOCKS:
+		ppl.add_loop(_block_rect(e[0], e[1]), 2 + (prng2.randi() % 2), prng2)
 	return {"markers": c["markers"], "houses": c["houses"], "traffic": tr, "people": ppl, "shops": c["shop_windows"], "bendables": c["bendables"],
 		"buildings": c["buildings"]}
 
@@ -376,7 +428,7 @@ static func _instance_pass(root: Node) -> void:
 static func _lod_pass(root: Node) -> void:
 	for g in root.find_children("*", "MeshInstance3D", true, false):
 		var mi := g as MeshInstance3D
-		if mi.mesh == null:
+		if mi.mesh == null or mi.has_meta("landmark"):
 			continue
 		var sc := Vector3.ONE
 		var n: Node = mi
@@ -593,6 +645,251 @@ static func _tufts(c: Dictionary, rect: Rect2, per_m2: float) -> void:
 		var p := rect.position + rect.size * Vector2(rng.randf(), rng.randf())
 		var sc := rng.randf_range(0.6, 1.4)
 		c["tuft"].append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, sc * rng.randf_range(0.8, 1.6), sc)), _v(p, 0.02)))
+	# (the thick grass comes later, from its own random numbers: the city's must not shift)
+	c["lawns"].append(rect)
+
+
+## Grass: clumps of curved blades swaying in the wind, thick on Settings > Graphics > High.
+## Grouped in 24 m cells that fade out with distance, so only the lawns near you are drawn.
+static func _grass(c: Dictionary, building_cells: Dictionary) -> void:
+	var per_m2: float = [0.0, 1.1, 2.6][Net.gfx]
+	var xs: Array = c["tuft"].filter(func(t: Transform3D) -> bool: return _grass_ok(c, Vector2(t.origin.x, t.origin.z)))
+	if per_m2 > 0.0:
+		for rect: Rect2 in c["lawns"]:
+			var r := RandomNumberGenerator.new()
+			r.seed = int(rect.position.x * 73.0 + rect.position.y * 19.0 + rect.size.x * 7.0)
+			for i in int(rect.get_area() * per_m2):
+				var q := rect.position + rect.size * Vector2(r.randf(), r.randf())
+				var inside := false
+				for br: Rect2 in building_cells.get(Vector2i(int(floor(q.x / 16.0)), int(floor(q.y / 16.0))), []):
+					if br.has_point(q):
+						inside = true
+						break
+				if inside or not _grass_ok(c, q):
+					continue
+				var sc := r.randf_range(0.7, 1.3)
+				xs.append(Transform3D(Basis(Vector3.UP, r.randf() * TAU).scaled(Vector3(sc, sc * r.randf_range(0.75, 1.35), sc)), _v(q, 0.01)))
+	if xs.is_empty():
+		return
+	var cells := {}
+	for t: Transform3D in xs:
+		var key := Vector2i(int(floor(t.origin.x / 24.0)), int(floor(t.origin.z / 24.0)))
+		if not cells.has(key):
+			cells[key] = []
+		cells[key].append(t)
+	var mesh := _grass_clump()
+	var mat := _grass_material()
+	var far: float = [45.0, 55.0, 70.0][Net.gfx]
+	for key in cells:
+		var list: Array = cells[key]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = mesh
+		mm.instance_count = list.size()
+		for i in list.size():
+			mm.set_instance_transform(i, list[i])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.name = "Grass"
+		mmi.multimesh = mm
+		mmi.material_override = mat
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mmi.visibility_range_end = far
+		mmi.visibility_range_end_margin = 10.0
+		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		c["root"].add_child(mmi)
+	if Net.gfx >= 1:
+		_flowers(c, building_cells)
+
+
+## Not under the lake or the carousel.
+static func _grass_ok(c: Dictionary, q: Vector2) -> bool:
+	for r: Rect2 in c["no_grass"]:
+		if r.has_point(q):
+			return false
+	for r: Rect2 in c["no_grass_round"]:
+		var d := (q - r.get_center()) / (r.size * 0.5)
+		if d.length_squared() < 1.0:
+			return false
+	return true
+
+
+## A few flowers in the grass: daisies, buttercups, a pink one, a blue one.
+static func _flowers(c: Dictionary, building_cells: Dictionary) -> void:
+	var cols := [Color("#FFFFFF"), Color("#FFE066"), Color("#FF9EC4"), Color("#A9C8FF"), Color("#FFB866")]
+	var cells := {}
+	for rect: Rect2 in c["lawns"]:
+		var r := RandomNumberGenerator.new()
+		r.seed = int(rect.position.x * 31.0 + rect.position.y * 57.0) + 99
+		for i in int(rect.get_area() * 0.06):
+			var q := rect.position + rect.size * Vector2(r.randf(), r.randf())
+			var inside := false
+			for br: Rect2 in building_cells.get(Vector2i(int(floor(q.x / 16.0)), int(floor(q.y / 16.0))), []):
+				if br.has_point(q):
+					inside = true
+					break
+			if inside or not _grass_ok(c, q):
+				continue
+			# little patches: a couple more of the same colour nearby
+			var col: Color = cols[r.randi() % cols.size()]
+			for k in r.randi_range(1, 4):
+				var qq := q + Vector2(r.randf_range(-0.5, 0.5), r.randf_range(-0.5, 0.5))
+				var key := Vector2i(int(floor(qq.x / 24.0)), int(floor(qq.y / 24.0)))
+				if not cells.has(key):
+					cells[key] = []
+				cells[key].append([Transform3D(Basis(Vector3.UP, r.randf() * TAU).scaled(Vector3.ONE * r.randf_range(0.8, 1.25)), _v(qq, 0.0)), col])
+	var mesh := _flower_mesh()
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+render_mode cull_disabled, specular_disabled;
+varying vec4 petal;
+varying float part;
+void vertex() {
+	petal = INSTANCE_CUSTOM;
+	part = COLOR.a;
+	vec3 o = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+	float w = sin(TIME * 1.9 + o.x * 0.23 + o.z * 0.19) * 0.5;
+	VERTEX.x += w * 0.03 * VERTEX.y / 0.16;
+}
+void fragment() {
+	vec3 stem = vec3(0.22, 0.45, 0.16);
+	vec3 eye = vec3(1.0, 0.82, 0.25);
+	ALBEDO = part < 0.25 ? stem : (part > 0.75 ? eye : petal.rgb);
+	ROUGHNESS = 0.8;
+	NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+}
+"""
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	for key in cells:
+		var list: Array = cells[key]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_custom_data = true
+		mm.mesh = mesh
+		mm.instance_count = list.size()
+		for i in list.size():
+			mm.set_instance_transform(i, list[i][0])
+			mm.set_instance_custom_data(i, list[i][1])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.name = "Flowers"
+		mmi.multimesh = mm
+		mmi.material_override = mat
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mmi.visibility_range_end = 45.0
+		mmi.visibility_range_end_margin = 8.0
+		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		c["root"].add_child(mmi)
+
+
+## A stem (alpha 0), five petals (alpha 0.5) and a yellow middle (alpha 1).
+static func _flower_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var top := Vector3(0, 0.16, 0)
+	for v in [Vector3(-0.006, 0, 0), Vector3(0.006, 0, 0), top, Vector3(0, 0, -0.006), Vector3(0, 0, 0.006), top]:
+		st.set_color(Color(1, 1, 1, 0.0))
+		st.set_normal(Vector3.UP)
+		st.add_vertex(v)
+	for k in 5:
+		var a := TAU * k / 5.0
+		var d := Vector3(cos(a), 0.0, sin(a))
+		var sd := Vector3(-d.z, 0.0, d.x)
+		var tip := top + d * 0.05 + Vector3(0, 0.008, 0)
+		for v in [top + sd * 0.012, tip + sd * 0.014, tip - sd * 0.014, top + sd * 0.012, tip - sd * 0.014, top - sd * 0.012]:
+			st.set_color(Color(1, 1, 1, 0.5))
+			st.set_normal(Vector3.UP)
+			st.add_vertex(v)
+	for k in 6:
+		var a0 := TAU * k / 6.0
+		var a1 := TAU * (k + 1) / 6.0
+		for v in [top + Vector3(0, 0.012, 0), top + Vector3(cos(a0), 0.0, sin(a0)) * 0.014 + Vector3(0, 0.01, 0), top + Vector3(cos(a1), 0.0, sin(a1)) * 0.014 + Vector3(0, 0.01, 0)]:
+			st.set_color(Color(1, 1, 1, 1.0))
+			st.set_normal(Vector3.UP)
+			st.add_vertex(v)
+	return st.commit()
+
+
+static var _clump: ArrayMesh
+static var _grass_mat: ShaderMaterial
+
+
+## One clump: seven thin curved blades leaning out from the middle (alpha = height, for the wind).
+static func _grass_clump() -> ArrayMesh:
+	if _clump != null:
+		return _clump
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var r := RandomNumberGenerator.new()
+	r.seed = 1234
+	for b in 7:
+		var ang := TAU * float(b) / 7.0 + r.randf_range(-0.3, 0.3)
+		var out := Vector3(cos(ang), 0.0, sin(ang))
+		var side := Vector3(-out.z, 0.0, out.x)
+		var h := r.randf_range(0.16, 0.30)
+		var lean := r.randf_range(0.04, 0.10)
+		var base := out * r.randf_range(0.0, 0.05)
+		var w := r.randf_range(0.018, 0.028)
+		# three segments that narrow and bend outwards: a little arc, not a cone
+		var pts: Array = []
+		for k in 4:
+			var f := float(k) / 3.0
+			pts.append([base + out * lean * f * f + Vector3(0, h * f, 0), w * (1.0 - f * 0.85), f])
+		for k in 3:
+			var a: Array = pts[k]
+			var c2: Array = pts[k + 1]
+			var a0: Vector3 = a[0] - side * a[1]
+			var a1: Vector3 = a[0] + side * a[1]
+			var b0: Vector3 = c2[0] - side * c2[1]
+			var b1: Vector3 = c2[0] + side * c2[1]
+			if k == 2:
+				b0 = c2[0]
+				b1 = c2[0]
+			for v in [[a0, a[2]], [b0, c2[2]], [a1, a[2]], [a1, a[2]], [b0, c2[2]], [b1, c2[2]]]:
+				st.set_color(Color(1, 1, 1, v[1]))
+				st.set_normal(Vector3.UP)
+				st.add_vertex(v[0])
+	_clump = st.commit()
+	return _clump
+
+
+static func _grass_material() -> ShaderMaterial:
+	if _grass_mat != null:
+		return _grass_mat
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+render_mode cull_disabled, specular_disabled;
+uniform vec3 root_col : source_color = vec3(0.16, 0.36, 0.12);
+uniform vec3 tip_col : source_color = vec3(0.55, 0.78, 0.28);
+varying float h;
+varying vec3 wp;
+void vertex() {
+	h = COLOR.a;
+	vec3 origin = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+	wp = origin;
+	float ph = origin.x * 0.23 + origin.z * 0.19;
+	float gust = sin(TIME * 0.7 + origin.x * 0.05) * 0.5 + 0.5;
+	float w = sin(TIME * 1.9 + ph) * (0.5 + gust * 0.6) + sin(TIME * 4.1 + ph * 2.3) * 0.15;
+	VERTEX.x += w * 0.05 * h * h;
+	VERTEX.z += w * 0.03 * h * h;
+}
+void fragment() {
+	// lighter and darker patches across a lawn, and a bit of yellow here and there
+	float patch = sin(wp.x * 0.21 + sin(wp.z * 0.13) * 2.0) * sin(wp.z * 0.17 + 1.3) * 0.5 + 0.5;
+	vec3 c = mix(root_col, tip_col, h);
+	c = mix(c * 0.86, c * 1.12, patch);
+	c = mix(c, vec3(0.78, 0.74, 0.32), 0.18 * smoothstep(0.7, 1.0, patch) * h);
+	ALBEDO = c;
+	ROUGHNESS = 0.92;
+	// lit like the lawn under it (no dark backsides), with light shining through the tips
+	NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+	BACKLIGHT = vec3(0.22, 0.32, 0.08) * h;
+}
+"""
+	_grass_mat = ShaderMaterial.new()
+	_grass_mat.shader = sh
+	return _grass_mat
 
 
 static func _flat(c: Dictionary, rect: Rect2, y: float, m: Material) -> void:
@@ -695,13 +992,7 @@ static func _flush(c: Dictionary) -> void:
 		if not inside:
 			kept.append(t)
 	c["tuft"] = kept
-	var tuft := CylinderMesh.new()
-	tuft.top_radius = 0.0
-	tuft.bottom_radius = 0.07
-	tuft.height = 0.16
-	tuft.radial_segments = 4
-	tuft.rings = 1
-	_mm(c, "tuft", tuft, Art.flat(Color("#4E9A45"), 0.9))
+	_grass(c, cells)
 	var dash := BoxMesh.new()
 	dash.size = Vector3(0.16, 0.01, 3.0)
 	_mm(c, "dash", dash, c["paint"])
@@ -769,10 +1060,41 @@ static func _roads(c: Dictionary) -> void:
 					# across the road that runs along z
 					zebra.append(Transform3D(Basis(), Vector3(xr + k, 0.006, zr + s * (HW + 2.2))))
 					k += 1.1
-	# manholes in the middle of each block-long stretch; some of them steam
-	# (own random stream, so the rest of the city keeps its layout)
+	# manholes in the middle of each block-long stretch, oil stains and patches. The first town's
+	# stretches come from the stream they always had (so nothing there moves), the newer ones after.
+	var sx_old: Array = []  # [road z, x0, x1]: stretches of the roads that run along x
+	var sz_old: Array = []  # [road x, z0, z1]: ...along z
+	var sx_new: Array = []
+	var sz_new: Array = []
+	for b in ROAD_Z.size():
+		for a in ROAD_X.size() - 1:
+			(sx_old if b < OLD_ROADS and a < OLD_ROADS - 1 else sx_new).append([ROAD_Z[b], ROAD_X[a], ROAD_X[a + 1]])
+	for a in ROAD_X.size():
+		for b in ROAD_Z.size() - 1:
+			(sz_old if a < OLD_ROADS and b < OLD_ROADS - 1 else sz_new).append([ROAD_X[a], ROAD_Z[b], ROAD_Z[b + 1]])
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 9001
+	_road_wear(c, sx_old, sz_old, rng)
+	var rng2 := RandomNumberGenerator.new()
+	rng2.seed = 9002
+	_road_wear(c, sx_new, sz_new, rng2)
+	# traffic lights and street-name signs at the intersections
+	var na := ROAD_X.size()
+	var nb := ROAD_Z.size()
+	for a in na:
+		for b in nb:
+			var p := Vector3(ROAD_X[a], 0, ROAD_Z[b])
+			var q := HW + 0.7
+			if a < na - 1 and b > 0:
+				_prop(c, "traffic_light", p + Vector3(q, 0, -q), _yaw_model(Vector3(0, 0, 1)), Vector3(0.25, 4.2, 0.25))
+			if a > 0 and b < nb - 1:
+				_prop(c, "traffic_light", p + Vector3(-q, 0, q), _yaw_model(Vector3(0, 0, -1)), Vector3(0.25, 4.2, 0.25))
+			if a < na - 1 and b < nb - 1:
+				_street_sign(c, p + Vector3(q, 0, q), NAMES_X[b], NAMES_Z[a])
+
+
+## Manholes (some of them steam), oil stains and patched asphalt along the given road stretches.
+static func _road_wear(c: Dictionary, sx: Array, sz: Array, rng: RandomNumberGenerator) -> void:
 	var mh_mesh := CylinderMesh.new()
 	mh_mesh.top_radius = 0.42
 	mh_mesh.bottom_radius = 0.42
@@ -780,12 +1102,12 @@ static func _roads(c: Dictionary) -> void:
 	mh_mesh.radial_segments = 16
 	var mh_mat := Art.flat(Color("#3A3D44"), 0.5, 0.6)
 	var spots: Array = []
-	for zr in ROAD_Z:
-		for a in ROAD_X.size() - 1:
-			spots.append(Vector3((ROAD_X[a] + ROAD_X[a + 1]) * 0.5 + rng.randf_range(-8, 8), 0.007, zr + rng.randf_range(-2.5, 2.5)))
-	for xr in ROAD_X:
-		for b in ROAD_Z.size() - 1:
-			spots.append(Vector3(xr + rng.randf_range(-2.5, 2.5), 0.007, (ROAD_Z[b] + ROAD_Z[b + 1]) * 0.5 + rng.randf_range(-8, 8)))
+	for sg in sx:
+		var zr: float = sg[0]
+		spots.append(Vector3((sg[1] + sg[2]) * 0.5 + rng.randf_range(-8, 8), 0.007, zr + rng.randf_range(-2.5, 2.5)))
+	for sg in sz:
+		var xr: float = sg[0]
+		spots.append(Vector3(xr + rng.randf_range(-2.5, 2.5), 0.007, (sg[1] + sg[2]) * 0.5 + rng.randf_range(-8, 8)))
 	for sp in spots:
 		var mh := MeshInstance3D.new()
 		mh.mesh = mh_mesh
@@ -798,26 +1120,26 @@ static func _roads(c: Dictionary) -> void:
 	# road wear: oil stains in the lanes and darker patched rectangles
 	var stains: Array = []
 	var patches: Array = []
-	for zr in ROAD_Z:
-		for a in ROAD_X.size() - 1:
-			for k in 6:
-				var x := rng.randf_range(ROAD_X[a] + HW + 3.0, ROAD_X[a + 1] - HW - 3.0)
-				var z: float = zr + (2.2 if rng.randf() < 0.5 else -2.2) + rng.randf_range(-0.6, 0.6)
-				var sc := rng.randf_range(0.5, 1.3)
-				stains.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, 1, sc * rng.randf_range(0.6, 1.4))), Vector3(x, 0.008, z)))
-			if rng.randf() < 0.6:
-				var px := rng.randf_range(ROAD_X[a] + HW + 4.0, ROAD_X[a + 1] - HW - 4.0)
-				patches.append(Transform3D(Basis().scaled(Vector3(rng.randf_range(1.5, 4.0), 1, rng.randf_range(1.0, 2.5))), Vector3(px, 0.0065, zr + rng.randf_range(-3.0, 3.0))))
-	for xr in ROAD_X:
-		for b in ROAD_Z.size() - 1:
-			for k in 6:
-				var z := rng.randf_range(ROAD_Z[b] + HW + 3.0, ROAD_Z[b + 1] - HW - 3.0)
-				var x: float = xr + (2.2 if rng.randf() < 0.5 else -2.2) + rng.randf_range(-0.6, 0.6)
-				var sc := rng.randf_range(0.5, 1.3)
-				stains.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, 1, sc * rng.randf_range(0.6, 1.4))), Vector3(x, 0.008, z)))
-			if rng.randf() < 0.6:
-				var pz := rng.randf_range(ROAD_Z[b] + HW + 4.0, ROAD_Z[b + 1] - HW - 4.0)
-				patches.append(Transform3D(Basis().scaled(Vector3(rng.randf_range(1.0, 2.5), 1, rng.randf_range(1.5, 4.0))), Vector3(xr + rng.randf_range(-3.0, 3.0), 0.0065, pz)))
+	for sg in sx:
+		var zr: float = sg[0]
+		for k in 6:
+			var x := rng.randf_range(sg[1] + HW + 3.0, sg[2] - HW - 3.0)
+			var z: float = zr + (2.2 if rng.randf() < 0.5 else -2.2) + rng.randf_range(-0.6, 0.6)
+			var sc := rng.randf_range(0.5, 1.3)
+			stains.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, 1, sc * rng.randf_range(0.6, 1.4))), Vector3(x, 0.008, z)))
+		if rng.randf() < 0.6:
+			var px := rng.randf_range(sg[1] + HW + 4.0, sg[2] - HW - 4.0)
+			patches.append(Transform3D(Basis().scaled(Vector3(rng.randf_range(1.5, 4.0), 1, rng.randf_range(1.0, 2.5))), Vector3(px, 0.0065, zr + rng.randf_range(-3.0, 3.0))))
+	for sg in sz:
+		var xr: float = sg[0]
+		for k in 6:
+			var z := rng.randf_range(sg[1] + HW + 3.0, sg[2] - HW - 3.0)
+			var x: float = xr + (2.2 if rng.randf() < 0.5 else -2.2) + rng.randf_range(-0.6, 0.6)
+			var sc := rng.randf_range(0.5, 1.3)
+			stains.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, 1, sc * rng.randf_range(0.6, 1.4))), Vector3(x, 0.008, z)))
+		if rng.randf() < 0.6:
+			var pz := rng.randf_range(sg[1] + HW + 4.0, sg[2] - HW - 4.0)
+			patches.append(Transform3D(Basis().scaled(Vector3(rng.randf_range(1.0, 2.5), 1, rng.randf_range(1.5, 4.0))), Vector3(xr + rng.randf_range(-3.0, 3.0), 0.0065, pz)))
 	var stain_mesh := CylinderMesh.new()
 	stain_mesh.top_radius = 0.5
 	stain_mesh.bottom_radius = 0.5
@@ -841,19 +1163,6 @@ static func _roads(c: Dictionary) -> void:
 		mmi.material_override = spec[2]
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		c["root"].add_child(mmi)
-	# traffic lights and street-name signs at the intersections
-	var na := ROAD_X.size()
-	var nb := ROAD_Z.size()
-	for a in na:
-		for b in nb:
-			var p := Vector3(ROAD_X[a], 0, ROAD_Z[b])
-			var q := HW + 0.7
-			if a < na - 1 and b > 0:
-				_prop(c, "traffic_light", p + Vector3(q, 0, -q), _yaw_model(Vector3(0, 0, 1)), Vector3(0.25, 4.2, 0.25))
-			if a > 0 and b < nb - 1:
-				_prop(c, "traffic_light", p + Vector3(-q, 0, q), _yaw_model(Vector3(0, 0, -1)), Vector3(0.25, 4.2, 0.25))
-			if a < na - 1 and b < nb - 1:
-				_street_sign(c, p + Vector3(q, 0, q), NAMES_X[b], NAMES_Z[a])
 
 
 static func _street_sign(c: Dictionary, p: Vector3, name_x: String, name_z: String) -> void:
@@ -908,7 +1217,13 @@ static func _block(c: Dictionary, i: int, j: int, want: String = "") -> void:
 		"storage":
 			_storage(c, r)
 		"school":
-			_school(c, r)
+			_school(c, r, "404" if j < 5 else "500")
+		"lake":
+			_lake(c, r)
+		"fair":
+			_fair(c, r)
+		"skate":
+			_skate(c, r)
 	_street_furniture(c, r, kind)
 
 
@@ -923,7 +1238,7 @@ static func _sidewalks(c: Dictionary, r: Rect2, kind: String) -> void:
 		_flat(c, Rect2(r.position.x, HOLE.end.y, r.size.x, r.end.y - HOLE.end.y), 0.012, c["paving"])
 	elif kind == "city":
 		_flat(c, r, 0.012, c["paving"])
-	elif kind in ["market", "gas", "storage", "works", "school"]:
+	elif kind in ["market", "gas", "storage", "works", "school", "skate"]:
 		# a sidewalk ring; the lot inside is the asphalt (or dirt) underneath
 		_flat(c, Rect2(r.position.x, r.position.y, r.size.x, SW), 0.012, c["paving"])
 		_flat(c, Rect2(r.position.x, r.end.y - SW, r.size.x, SW), 0.012, c["paving"])
@@ -1579,34 +1894,59 @@ static func _street_furniture(c: Dictionary, r: Rect2, kind: String) -> void:
 # ------------------------------------------------------------------ outskirts, route, pickup
 
 static func _outskirts(c: Dictionary) -> void:
-	var ex0: float = ROAD_X[0] - HW - SW
-	var ex1: float = ROAD_X[ROAD_X.size() - 1] + HW + SW
-	var ez0: float = ROAD_Z[0] - HW - SW
-	var ez1: float = ROAD_Z[ROAD_Z.size() - 1] + HW + SW
-	var d := 16.0
-	# a ring of buildings facing in, so the city looks like it keeps going
-	_skyline_row(c, Vector2(ex0 - d, ez0 - d), Vector2(1, 0), ex1 - ex0 + 2 * d, d, Vector3(0, 0, 1))
-	_skyline_row(c, Vector2(ex0 - d, ez1), Vector2(1, 0), ex1 - ex0 + 2 * d, d, Vector3(0, 0, -1))
-	_skyline_row(c, Vector2(ex0 - d, ez0), Vector2(0, 1), ez1 - ez0, d, Vector3(1, 0, 0))
-	_skyline_row(c, Vector2(ex1, ez0), Vector2(0, 1), ez1 - ez0, d, Vector3(-1, 0, 0))
-	# hills on the horizon
+	# The skyline ring used to stand round the first town. It's still dealt out from the main
+	# random stream, into a node that's thrown away, so that stream - and the pickup, traffic and
+	# people that come from it later - stays exactly as it was.
 	var root: Node3D = c["root"]
+	var sizes := {}
+	for k in c:
+		if c[k] is Array:
+			sizes[k] = (c[k] as Array).size()
+	var scratch := Node3D.new()
+	c["root"] = scratch
+	_skyline_ring(c, ROAD_X[OLD_ROADS - 1], ROAD_Z[OLD_ROADS - 1])
+	c["root"] = root
+	scratch.free()
+	for k in sizes:
+		(c[k] as Array).resize(sizes[k])
+	# the real ring, round the whole town, from a stream of its own
 	var rng: RandomNumberGenerator = c["rng"]
+	var srng := RandomNumberGenerator.new()
+	srng.seed = 2468
+	c["rng"] = srng
+	_skyline_ring(c, ROAD_X[ROAD_X.size() - 1], ROAD_Z[ROAD_Z.size() - 1])
+	c["rng"] = rng
+	# hills on the horizon, as far out as the town has grown
+	var ctr := Vector2((ROAD_X[0] + ROAD_X[ROAD_X.size() - 1]) * 0.5, (ROAD_Z[0] + ROAD_Z[ROAD_Z.size() - 1]) * 0.5)
+	var grow: float = (ROAD_X[ROAD_X.size() - 1] - ROAD_X[0] + 50.0) / (ROAD_X[OLD_ROADS - 1] - ROAD_X[0] + 50.0)
 	var hill := Art.flat(Color("#6FA86A"), 0.95)
 	for k in 22:
 		var ang := k / 22.0 * TAU + rng.randf_range(-0.05, 0.05)
-		var dist := rng.randf_range(340.0, 400.0)
+		var dist := rng.randf_range(340.0, 400.0) * grow
 		var mi := MeshInstance3D.new()
 		var sm := SphereMesh.new()
-		sm.radius = rng.randf_range(90.0, 130.0)
+		sm.radius = rng.randf_range(90.0, 130.0) * grow
 		sm.height = sm.radius * 2.0
 		mi.mesh = sm
 		mi.scale = Vector3(1.4, 0.5, 1.0)
 		mi.rotation.y = ang
 		mi.material_override = hill
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.position = Vector3(cos(ang) * dist - 6.0, -12.0, sin(ang) * dist + 41.3)
+		mi.position = Vector3(cos(ang) * dist + ctr.x, -12.0 * grow, sin(ang) * dist + ctr.y)
 		root.add_child(mi)
+
+
+## A ring of buildings facing in, just past the outer roads, so the city looks like it keeps going.
+static func _skyline_ring(c: Dictionary, x_last: float, z_last: float) -> void:
+	var ex0: float = ROAD_X[0] - HW - SW
+	var ex1: float = x_last + HW + SW
+	var ez0: float = ROAD_Z[0] - HW - SW
+	var ez1: float = z_last + HW + SW
+	var d := 16.0
+	_skyline_row(c, Vector2(ex0 - d, ez0 - d), Vector2(1, 0), ex1 - ex0 + 2 * d, d, Vector3(0, 0, 1))
+	_skyline_row(c, Vector2(ex0 - d, ez1), Vector2(1, 0), ex1 - ex0 + 2 * d, d, Vector3(0, 0, -1))
+	_skyline_row(c, Vector2(ex0 - d, ez0), Vector2(0, 1), ez1 - ez0, d, Vector3(1, 0, 0))
+	_skyline_row(c, Vector2(ex1, ez0), Vector2(0, 1), ez1 - ez0, d, Vector3(-1, 0, 0))
 
 
 static func _skyline_row(c: Dictionary, start: Vector2, dir: Vector2, length: float, depth: float, n: Vector3) -> void:
@@ -2351,7 +2691,7 @@ static func _storage_unit(c: Dictionary, f: Transform3D, x: float, zf: float, si
 
 ## P.S. 404: a three-storey brick school, a pitch with goals and a running track, bleachers,
 ## a flagpole and the buses waiting in the bay.
-static func _school(c: Dictionary, r: Rect2) -> void:
+static func _school(c: Dictionary, r: Rect2, num: String = "404") -> void:
 	var f := _frame(r, DISTRICT_SIDE["school"])
 	var e := 26.0 - SW
 	var brick := Art.holed(Art.surface("brick", 2.0, Color(1.0, 0.86, 0.8)))
@@ -2373,7 +2713,7 @@ static func _school(c: Dictionary, r: Rect2) -> void:
 		_lbox(c, f, Vector3(px, 2.2, sz0 - 3.0), Vector3(0.45, 4.4, 0.45), trim)
 	_lbox(c, f, Vector3(0, 1.3, sz0 - 0.05), Vector3(2.6, 2.6, 0.1), Art.holed(Art.flat(Color("#2E5AAC"), 0.5)), false)
 	_lbox(c, f, Vector3(0, 6.2, sz0 - 0.08), Vector3(9.0, 1.3, 0.14), Art.holed(Art.flat(Color("#1B1F3B"), 0.5)), false)
-	_llabel(c, f, Vector3(0, 6.35, sz0 - 0.17), "P.S. 404", 96, Color("#FFD23F"), n * 0 + Vector3(0, 0, -1), 0.009, 200.0)
+	_llabel(c, f, Vector3(0, 6.35, sz0 - 0.17), "P.S. " + num, 96, Color("#FFD23F"), n * 0 + Vector3(0, 0, -1), 0.009, 200.0)
 	_llabel(c, f, Vector3(0, 5.8, sz0 - 0.17), "HOME OF THE FIGHTING COUCHES", 40, Color("#FFF6E5"), Vector3(0, 0, -1), 0.006, 90.0)
 	var clock := _lprop(c, f, "wall_clock", 0.0, sz0 - 0.05, Vector3(0, 0, -1), Vector3.ZERO, 120.0)
 	clock.position.y = 8.6
@@ -2383,7 +2723,7 @@ static func _school(c: Dictionary, r: Rect2) -> void:
 	_lbox(c, f, Vector3(9.0, 0.15, sz0 - 3.5), Vector3(0.6, 0.3, 0.6), null)
 	var flag := _lbox(c, f, Vector3(9.85, 8.3, sz0 - 3.5), Vector3(1.6, 1.0, 0.02), Art.flat(Color("#E63946"), 0.8), false)
 	flag.set_meta("keep", true)
-	_llabel(c, f, Vector3(9.85, 8.3, sz0 - 3.52), "404", 64, Color("#FFF6E5"), Vector3(0, 0, -1), 0.006, 80.0)
+	_llabel(c, f, Vector3(9.85, 8.3, sz0 - 3.52), num, 64, Color("#FFF6E5"), Vector3(0, 0, -1), 0.006, 80.0)
 	# the pitch inside a running track
 	var track := Art.surface("paving", 2.0, Color(0.85, 0.45, 0.35))
 	var tr := _lrect(f, -e + 0.5, 8.0, e - 0.5, 33.5)
@@ -2424,3 +2764,599 @@ static func _school(c: Dictionary, r: Rect2) -> void:
 		for sx in [-1.0, 1.0]:
 			var tp := _lp(f, sx * (e - 0.6), tz)
 			_prop(c, "tree", tp, k * 1.3, Vector3(1.1, 0.3, 1.1), 130.0)
+
+
+# ------------------------------------------------------------------ the outer ring's landmarks
+
+## A flat ellipse (a disc squashed to radii `rad`) lying at height y.
+static func _ellipse(parent: Node, ctr: Vector2, rad: Vector2, y: float, m: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 1.0
+	cm.bottom_radius = 1.0
+	cm.height = 0.02
+	cm.radial_segments = 48
+	cm.rings = 1
+	mi.mesh = cm
+	mi.scale = Vector3(rad.x, 1.0, rad.y)
+	mi.position = Vector3(ctr.x, y, ctr.y)
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.set_meta("keep", true)
+	parent.add_child(mi)
+	return mi
+
+
+## A ramp: it rises along its local +x from the ground at one end to `size.y` at the other,
+## where it has a vertical face. Solid, so the truck can use it (it shouldn't).
+static func _wedge(c: Dictionary, foot: Vector3, yaw: float, size: Vector3, m: Material) -> void:
+	var root: Node3D = c["root"]
+	var pm := PrismMesh.new()
+	pm.size = size
+	pm.left_to_right = 1.0
+	var mi := MeshInstance3D.new()
+	mi.mesh = pm
+	mi.material_override = m
+	var b := Basis(Vector3.UP, yaw)
+	mi.transform = Transform3D(b, foot + Vector3(0, size.y * 0.5, 0))
+	root.add_child(mi)
+	var body := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	var sh := ConvexPolygonShape3D.new()
+	var hx := size.x * 0.5
+	var hz := size.z * 0.5
+	sh.points = PackedVector3Array([Vector3(-hx, 0, -hz), Vector3(hx, 0, -hz), Vector3(hx, size.y, -hz),
+		Vector3(-hx, 0, hz), Vector3(hx, 0, hz), Vector3(hx, size.y, hz)])
+	cs.shape = sh
+	body.add_child(cs)
+	body.transform = Transform3D(b, foot)
+	root.add_child(body)
+
+
+## A straight box from a to b (struts, legs, poles), optionally solid.
+static func _beam(root: Node, a: Vector3, b: Vector3, th: float, m: Material, solid: bool) -> void:
+	var d := b - a
+	var length := d.length()
+	var y := d / length
+	var x := y.cross(Vector3(0, 0, 1))
+	if x.length() < 0.01:
+		x = y.cross(Vector3(1, 0, 0))
+	x = x.normalized()
+	var z := x.cross(y).normalized()
+	var basis := Basis(x, y, z)
+	var mid := (a + b) * 0.5
+	if solid:
+		Art.solid(root, mid, Vector3(th, length, th), m, basis)
+	else:
+		Art.mesh_box(root, mid, Vector3(th, length, th), m, basis)
+
+
+static var _water: ShaderMaterial = null
+
+## Pond water: deeper in the middle, little waves, shiny (SSR on High makes it reflect).
+static func _water_mat() -> ShaderMaterial:
+	if _water != null:
+		return _water
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+render_mode specular_schlick_ggx;
+uniform vec3 deep : source_color = vec3(0.09, 0.38, 0.52);
+uniform vec3 shallow : source_color = vec3(0.35, 0.74, 0.78);
+varying vec2 lp;
+varying vec3 wp;
+void vertex() {
+	lp = VERTEX.xz;
+	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+void fragment() {
+	float r = length(lp);
+	float t = TIME * 0.9;
+	vec2 g = vec2(cos(wp.x * 0.9 + t) * 0.5 + cos((wp.x + wp.z) * 1.9 - t * 1.4) * 0.3,
+		cos(wp.z * 1.2 - t * 0.8) * 0.5 + cos((wp.x - wp.z) * 1.4 + t * 1.2) * 0.3);
+	vec3 n = normalize(vec3(-g.x * 0.09, 1.0, -g.y * 0.09));
+	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
+	vec3 col = mix(deep, shallow, smoothstep(0.3, 1.0, r));
+	col = mix(col, vec3(0.92, 0.95, 0.9), smoothstep(0.95, 1.0, r) * 0.45);
+	ALBEDO = col;
+	ROUGHNESS = 0.06;
+	SPECULAR = 0.7;
+}
+"""
+	_water = ShaderMaterial.new()
+	_water.shader = sh
+	return _water
+
+
+## A duck. Faces -z. Not a mover.
+static func _duck(parent: Node3D, pos: Vector3, yaw: float, mallard: bool) -> Node3D:
+	var d := Node3D.new()
+	d.position = pos
+	d.rotation.y = yaw
+	parent.add_child(d)
+	var body_col := Color("#8D6E4A") if mallard else Color("#FFFDF5")
+	var bm := SphereMesh.new()
+	bm.radius = 0.2
+	bm.height = 0.28
+	bm.radial_segments = 12
+	bm.rings = 6
+	var body := MeshInstance3D.new()
+	body.mesh = bm
+	body.scale = Vector3(1.0, 1.0, 1.45)
+	body.material_override = Art.flat(body_col, 0.8)
+	d.add_child(body)
+	var hm := SphereMesh.new()
+	hm.radius = 0.11
+	hm.height = 0.22
+	hm.radial_segments = 10
+	hm.rings = 5
+	var head := MeshInstance3D.new()
+	head.mesh = hm
+	head.position = Vector3(0, 0.2, -0.2)
+	head.material_override = Art.flat(Color("#2E7D4F") if mallard else body_col, 0.6)
+	d.add_child(head)
+	Art.mesh_box(d, Vector3(0, 0.18, -0.33), Vector3(0.09, 0.035, 0.12), Art.flat(Color("#FFA62B"), 0.6))
+	for s in [-1.0, 1.0]:
+		Art.mesh_box(d, Vector3(s * 0.05, 0.24, -0.29), Vector3(0.025, 0.025, 0.01), Art.flat(Color("#1B1F3B"), 0.4))
+	return d
+
+
+## Droppit Lake: a pond big enough for a jetty, a rowing boat and the ducks (who didn't move).
+static func _lake(c: Dictionary, r: Rect2) -> void:
+	var root: Node3D = c["root"]
+	var rng: RandomNumberGenerator = c["rng"]
+	var inner := r.grow(-SW)
+	var ctr := inner.get_center()
+	var lc := ctr + Vector2(0.0, -1.5)
+	var rad := Vector2(15.0, 11.0)
+	# a paved promenade round it, a sandy shore, then the water
+	c["no_grass_round"].append(Rect2(lc - rad - Vector2(4.8, 4.8), (rad + Vector2(4.8, 4.8)) * 2.0))
+	_ellipse(root, lc, rad + Vector2(4.6, 4.6), 0.016, c["paving"])
+	_ellipse(root, lc, rad + Vector2(1.6, 1.6), 0.022, c["grass_dark"])
+	_ellipse(root, lc, rad + Vector2(0.7, 0.7), 0.028, Art.flat(Color("#DCC896"), 0.95))
+	_ellipse(root, lc, rad, 0.036, _water_mat())
+	# paths in from the four sides
+	_flat(c, Rect2(lc.x - 1.6, lc.y + rad.y + 4.0, 3.2, inner.end.y - (lc.y + rad.y + 4.0)), 0.02, c["paving"])
+	_flat(c, Rect2(lc.x - 1.6, inner.position.y, 3.2, lc.y - rad.y - 4.0 - inner.position.y), 0.02, c["paving"])
+	_flat(c, Rect2(inner.position.x, lc.y - 1.6, lc.x - rad.x - 4.0 - inner.position.x, 3.2), 0.02, c["paving"])
+	_flat(c, Rect2(lc.x + rad.x + 4.0, lc.y - 1.6, inner.end.x - (lc.x + rad.x + 4.0), 3.2), 0.02, c["paving"])
+	# the jetty, out from the south shore (a gentle slope up onto it, so you can walk out)
+	var wood := Art.surface("wood", 2.0, Color(0.85, 0.72, 0.55))
+	var post := Art.flat(Color("#5B4632"), 0.9)
+	var jx := lc.x + 5.0
+	var z0 := lc.y + rad.y * 0.92 + 2.6
+	var z1 := lc.y + 2.0
+	var ramp := Basis(Vector3.RIGHT, atan2(0.28, 2.6))
+	Art.solid(root, Vector3(jx, 0.17, z0 + 1.3), Vector3(2.2, 0.12, 2.65), wood, ramp)
+	Art.solid(root, Vector3(jx, 0.34, (z0 + z1) * 0.5), Vector3(2.2, 0.12, z0 - z1), wood)
+	var pz := z1 + 0.3
+	while pz < z0:
+		for s in [-1.0, 1.0]:
+			Art.mesh_box(root, Vector3(jx + s * 1.0, 0.2, pz), Vector3(0.18, 0.55, 0.18), post)
+		pz += 2.2
+	for s in [-1.0, 1.0]:
+		Art.mesh_box(root, Vector3(jx + s * 1.0, 0.75, z1 + 0.1), Vector3(0.14, 0.8, 0.14), post)
+	# a rowing boat tied up at the end
+	var boat := Node3D.new()
+	boat.position = Vector3(jx - 2.4, 0.05, z1 + 1.2)
+	boat.rotation = Vector3(0.0, 0.18, 0.03)
+	root.add_child(boat)
+	var hull := Art.flat(Color("#D64545"), 0.55)
+	Art.mesh_box(boat, Vector3(0, 0.2, 0.2), Vector3(1.3, 0.42, 2.4), hull)
+	var bow := MeshInstance3D.new()
+	var pm := PrismMesh.new()
+	pm.size = Vector3(1.3, 0.9, 0.42)
+	bow.mesh = pm
+	bow.material_override = hull
+	bow.transform = Transform3D(Basis(Vector3.RIGHT, -PI / 2), Vector3(0, 0.2, -1.45))
+	boat.add_child(bow)
+	Art.mesh_box(boat, Vector3(0, 0.415, 0.2), Vector3(1.1, 0.02, 2.2), Art.flat(Color("#6B4A2F"), 0.9))
+	Art.mesh_box(boat, Vector3(0, 0.43, -0.4), Vector3(1.24, 0.05, 0.3), wood)
+	Art.mesh_box(boat, Vector3(0, 0.43, 0.8), Vector3(1.24, 0.05, 0.3), wood)
+	Art.mesh_box(boat, Vector3(0, 0.44, 1.38), Vector3(1.32, 0.06, 0.06), Art.flat(Color("#FFFFFF"), 0.5))
+	for s in [-1.0, 1.0]:
+		Art.mesh_box(boat, Vector3(s * 0.75, 0.5, 0.1), Vector3(0.06, 0.05, 2.1), wood, Basis(Vector3.UP, s * 0.12))
+	# ducks, slowly going round
+	var rides := Rides.new()
+	rides.name = "Ducks"
+	rides.position = Vector3(lc.x, 0.04, lc.y)
+	root.add_child(rides)
+	var ring := Node3D.new()
+	rides.add_child(ring)
+	rides.ducks = ring
+	for k in 7:
+		var a := TAU * k / 7.0 + rng.randf_range(-0.2, 0.2)
+		var rr := rng.randf_range(4.0, 8.5)
+		var dk := _duck(ring, Vector3(cos(a) * rr, 0.06, sin(a) * rr), PI - a, k % 3 == 0)
+		rides.duck_list.append([dk, rng.randf() * TAU])
+	# lily pads
+	var pad := Art.flat(Color("#4E9A4A"), 0.7)
+	for k in 12:
+		var a := rng.randf() * TAU
+		var q := lc + Vector2(cos(a) * rad.x, sin(a) * rad.y) * rng.randf_range(0.55, 0.88)
+		var lpad := _ellipse(root, q, Vector2.ONE * rng.randf_range(0.35, 0.6), 0.046, pad)
+		lpad.remove_meta("keep")
+	# reeds round the shore
+	var stems: Array = []
+	var tops: Array = []
+	for k in 10:
+		var a := TAU * k / 10.0 + rng.randf_range(-0.2, 0.2)
+		var base := lc + Vector2(cos(a) * rad.x, sin(a) * rad.y) * 0.96
+		for i in rng.randi_range(7, 12):
+			var p := base + Vector2(rng.randf_range(-0.8, 0.8), rng.randf_range(-0.8, 0.8))
+			var h := rng.randf_range(0.8, 1.5)
+			var tilt := Basis(Vector3(rng.randf_range(-1, 1), 0, rng.randf_range(-1, 1)).normalized(), rng.randf_range(0.0, 0.12))
+			stems.append(Transform3D(tilt.scaled(Vector3(1, h, 1)), _v(p, h * 0.5)))
+			if rng.randf() < 0.5:
+				tops.append(Transform3D(tilt, _v(p, h) + tilt * Vector3(0, -0.05, 0)))
+	var sm := CylinderMesh.new()
+	sm.top_radius = 0.012
+	sm.bottom_radius = 0.022
+	sm.height = 1.0
+	sm.radial_segments = 4
+	sm.rings = 1
+	var tm := CapsuleMesh.new()
+	tm.radius = 0.045
+	tm.height = 0.3
+	tm.radial_segments = 6
+	tm.rings = 2
+	for spec in [[stems, sm, Art.flat(Color("#5E8C3A"), 0.8)], [tops, tm, Art.flat(Color("#6B4226"), 0.9)]]:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = spec[1]
+		mm.instance_count = spec[0].size()
+		for i in spec[0].size():
+			mm.set_instance_transform(i, spec[0][i])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		mmi.material_override = spec[2]
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mmi.visibility_range_end = 90.0
+		root.add_child(mmi)
+	# benches round the promenade, facing the water; trees round the edge
+	for k in 8:
+		var a := TAU * (k + 0.5) / 8.0
+		if absf(sin(a)) > 0.97 or absf(cos(a)) > 0.97:
+			continue
+		var p := lc + Vector2(cos(a) * (rad.x + 3.4), sin(a) * (rad.y + 3.4))
+		var to_water := Vector3(lc.x - p.x, 0, lc.y - p.y).normalized()
+		_prop(c, "bench", _v(p), _yaw_model(-to_water), Vector3(1.7, 0.48, 0.55), 70.0)
+	var edge := inner.grow(-2.0)
+	for k in 6:
+		for side in 4:
+			var tt := (k + 0.5) / 6.0
+			var p: Vector2
+			match side:
+				0: p = Vector2(edge.position.x + edge.size.x * tt, edge.position.y)
+				1: p = Vector2(edge.position.x + edge.size.x * tt, edge.end.y)
+				2: p = Vector2(edge.position.x, edge.position.y + edge.size.y * tt)
+				_: p = Vector2(edge.end.x, edge.position.y + edge.size.y * tt)
+			if absf(p.x - lc.x) < 3.5 or absf(p.y - lc.y) < 3.5:
+				continue
+			_prop(c, "tree", _v(p), rng.randf() * TAU, Vector3(1.1, 0.3, 1.1), 140.0)
+			Art.solid(root, _v(p, 1.4), Vector3(0.3, 2.8, 0.3), null, Basis(), false)
+	var sign := Art.label(root, _v(Vector2(lc.x - 4.2, lc.y + rad.y + 5.6), 1.6), "DROPPIT LAKE\nno swimming · no couches", 36, Color("#FFF6E5"))
+	_fade(sign, 60.0)
+	_prop(c, "trash_can", _v(Vector2(lc.x + 2.6, inner.end.y - 3.0)), 0.0, Vector3(0.6, 0.96, 0.6), 60.0)
+
+
+## The Fairly Fun Fair: a Ferris wheel you can see from across town, a carousel, snack stands.
+static func _fair(c: Dictionary, r: Rect2) -> void:
+	var root: Node3D = c["root"]
+	var rng: RandomNumberGenerator = c["rng"]
+	var inner := r.grow(-SW)
+	var ctr := inner.get_center()
+	var rides := Rides.new()
+	rides.name = "Fair"
+	rides.position = Vector3(ctr.x, 0, ctr.y)
+	root.add_child(rides)
+	_flat(c, Rect2(inner.position.x, ctr.y - 1.6, inner.size.x, 3.2), 0.022, c["paving"])
+	_flat(c, Rect2(ctr.x - 1.6, inner.position.y, 3.2, inner.size.y), 0.022, c["paving"])
+	var steel := Art.flat(Color("#EEF1F6"), 0.35, 0.5)
+	var bulb := Art.glow(Color("#FFE7A0"), 1.4)
+	# --- the Ferris wheel, in the north half, its face toward the street
+	var hub_pos := Vector3(ctr.x + 6.0, 13.0, inner.position.y + 7.5)
+	for s in [-1.0, 1.0]:
+		for lx in [-1.0, 1.0]:
+			_beam(root, Vector3(hub_pos.x + lx * 5.6, 0.0, hub_pos.z + s * 1.9), Vector3(hub_pos.x, hub_pos.y, hub_pos.z + s * 1.25), 0.4, steel, true)
+		Art.mesh_box(root, Vector3(hub_pos.x, 4.5, hub_pos.z + s * 1.75), Vector3(7.2, 0.25, 0.25), steel)
+	var axle := MeshInstance3D.new()
+	var am := CylinderMesh.new()
+	am.top_radius = 0.45
+	am.bottom_radius = 0.45
+	am.height = 3.0
+	axle.mesh = am
+	axle.material_override = Art.flat(Color("#E63946"), 0.5)
+	axle.rotation.x = PI / 2
+	axle.position = hub_pos
+	root.add_child(axle)
+	var hub := Node3D.new()
+	hub.position = hub_pos - rides.position
+	rides.add_child(hub)
+	var wheel := Node3D.new()
+	hub.add_child(wheel)
+	rides.wheel = wheel
+	rides.wheel_r = 10.4
+	rides.wheel_speed = 0.11
+	var bulbs: Array = []
+	for zs in [-0.75, 0.75]:
+		var rim := MeshInstance3D.new()
+		var tor := TorusMesh.new()
+		tor.inner_radius = 10.25
+		tor.outer_radius = 10.55
+		tor.rings = 48
+		tor.ring_segments = 6
+		rim.mesh = tor
+		rim.rotation.x = PI / 2
+		rim.position.z = zs
+		rim.material_override = steel
+		wheel.add_child(rim)
+		var tor2 := TorusMesh.new()
+		tor2.inner_radius = 6.6
+		tor2.outer_radius = 6.8
+		tor2.rings = 32
+		tor2.ring_segments = 5
+		var rim2 := MeshInstance3D.new()
+		rim2.mesh = tor2
+		rim2.rotation.x = PI / 2
+		rim2.position.z = zs
+		rim2.material_override = steel
+		wheel.add_child(rim2)
+		for k in 16:
+			var a := TAU * k / 16.0
+			var spoke := MeshInstance3D.new()
+			var bm := BoxMesh.new()
+			bm.size = Vector3(10.4, 0.13, 0.13)
+			spoke.mesh = bm
+			spoke.material_override = steel
+			spoke.position = Vector3(cos(a) * 5.2, sin(a) * 5.2, zs)
+			spoke.rotation.z = a
+			wheel.add_child(spoke)
+		for k in 48:
+			var a := TAU * k / 48.0
+			bulbs.append(Transform3D(Basis(), Vector3(cos(a) * 10.4, sin(a) * 10.4, zs * 1.22)))
+	var bmm := MultiMesh.new()
+	bmm.transform_format = MultiMesh.TRANSFORM_3D
+	var bs := SphereMesh.new()
+	bs.radius = 0.13
+	bs.height = 0.26
+	bs.radial_segments = 6
+	bs.rings = 3
+	bmm.mesh = bs
+	bmm.instance_count = bulbs.size()
+	for i in bulbs.size():
+		bmm.set_instance_transform(i, bulbs[i])
+	var bmi := MultiMeshInstance3D.new()
+	bmi.multimesh = bmm
+	bmi.material_override = bulb
+	bmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	wheel.add_child(bmi)
+	var cab_cols := ["#E63946", "#2A9D8F", "#FFC93C", "#3D5A80", "#F26CA7", "#2DA44E"]
+	for k in 12:
+		var cab := Node3D.new()
+		hub.add_child(cab)
+		var col := Art.flat(Color(cab_cols[k % cab_cols.size()]), 0.5)
+		for part in [[Vector3(0, -0.45, 0), Vector3(0.08, 0.9, 0.08), steel], [Vector3(0, -0.95, 0), Vector3(1.6, 0.14, 1.1), col],
+				[Vector3(0, -1.75, 0), Vector3(1.3, 0.9, 0.95), col], [Vector3(0, -1.5, 0), Vector3(1.32, 0.4, 0.8), Art.flat(Color("#BFE3F2"), 0.15)],
+				[Vector3(0, -2.24, 0), Vector3(1.4, 0.1, 1.0), steel]]:
+			# seen from across town, so the far-fade pass leaves these alone
+			Art.mesh_box(cab, part[0], part[1], part[2]).set_meta("landmark", true)
+		rides.cabins.append([cab, TAU * k / 12.0])
+		cab.position = Vector3(cos(TAU * k / 12.0) * 10.4, sin(TAU * k / 12.0) * 10.4, 0.0)
+	# the boarding deck under it
+	Art.solid(root, Vector3(hub_pos.x, 0.15, hub_pos.z), Vector3(3.0, 0.3, 2.6), Art.flat(Color("#3D5A80"), 0.6))
+	var wsign := Art.label(root, Vector3(hub_pos.x + 3.2, 2.6, hub_pos.z + 2.6), "THE BIG WHEEL\nsmaller than it looks", 34, Color("#FFF6E5"))
+	_fade(wsign, 60.0)
+	# --- the carousel, in the south-west quarter
+	var cpos := Vector3(ctr.x - 11.0, 0.0, ctr.y + 11.0)
+	c["no_grass_round"].append(Rect2(cpos.x - 6.0, cpos.z - 6.0, 12.0, 12.0))
+	var base := StaticBody3D.new()
+	var bcs := CollisionShape3D.new()
+	var cyl := CylinderShape3D.new()
+	cyl.radius = 5.6
+	cyl.height = 0.3
+	bcs.shape = cyl
+	base.add_child(bcs)
+	base.position = cpos + Vector3(0, 0.15, 0)
+	root.add_child(base)
+	var bmesh := MeshInstance3D.new()
+	var bcm := CylinderMesh.new()
+	bcm.top_radius = 5.6
+	bcm.bottom_radius = 5.7
+	bcm.height = 0.3
+	bcm.radial_segments = 32
+	bmesh.mesh = bcm
+	bmesh.material_override = Art.flat(Color("#F4F1EA"), 0.6)
+	base.add_child(bmesh)
+	var car := Node3D.new()
+	car.position = cpos - rides.position
+	rides.add_child(car)
+	rides.carousel = car
+	var gold := Art.flat(Color("#E9B949"), 0.3, 0.7)
+	var deck := MeshInstance3D.new()
+	var dcm := CylinderMesh.new()
+	dcm.top_radius = 5.2
+	dcm.bottom_radius = 5.2
+	dcm.height = 0.12
+	dcm.radial_segments = 32
+	deck.mesh = dcm
+	deck.material_override = Art.flat(Color("#B5543C"), 0.7)
+	deck.position.y = 0.36
+	car.add_child(deck)
+	var pole := MeshInstance3D.new()
+	var pcm := CylinderMesh.new()
+	pcm.top_radius = 0.5
+	pcm.bottom_radius = 0.5
+	pcm.height = 4.4
+	pole.mesh = pcm
+	pole.material_override = gold
+	pole.position.y = 2.5
+	car.add_child(pole)
+	var roof := MeshInstance3D.new()
+	var rcm := CylinderMesh.new()
+	rcm.top_radius = 0.3
+	rcm.bottom_radius = 6.0
+	rcm.height = 1.9
+	rcm.radial_segments = 16
+	roof.mesh = rcm
+	roof.material_override = Art.flat(Color("#E63946"), 0.55)
+	roof.position.y = 5.55
+	car.add_child(roof)
+	var val := MeshInstance3D.new()
+	var vcm := CylinderMesh.new()
+	vcm.top_radius = 6.0
+	vcm.bottom_radius = 6.0
+	vcm.height = 0.55
+	vcm.radial_segments = 16
+	val.mesh = vcm
+	val.material_override = Art.flat(Color("#FFF6E5"), 0.6)
+	val.position.y = 4.35
+	car.add_child(val)
+	var fin := MeshInstance3D.new()
+	var fsm := SphereMesh.new()
+	fsm.radius = 0.35
+	fsm.height = 0.7
+	fin.mesh = fsm
+	fin.material_override = gold
+	fin.position.y = 6.7
+	car.add_child(fin)
+	var horse_cols := ["#FFFFFF", "#F2C6A0", "#9FD8E8", "#F7B2C4"]
+	for k in 8:
+		var a := TAU * k / 8.0
+		var hp := Vector3(cos(a) * 3.9, 0.0, sin(a) * 3.9)
+		var hpole := MeshInstance3D.new()
+		var hpm := CylinderMesh.new()
+		hpm.top_radius = 0.05
+		hpm.bottom_radius = 0.05
+		hpm.height = 3.7
+		hpole.mesh = hpm
+		hpole.material_override = gold
+		hpole.position = hp + Vector3(0, 2.25, 0)
+		car.add_child(hpole)
+		var horse := Node3D.new()
+		horse.position = hp + Vector3(0, 1.4, 0)
+		horse.rotation.y = -a  # nose along the way round
+		car.add_child(horse)
+		var hc := Art.flat(Color(horse_cols[k % horse_cols.size()]), 0.5)
+		Art.mesh_box(horse, Vector3(0, 0, 0), Vector3(0.42, 0.5, 1.3), hc)
+		Art.mesh_box(horse, Vector3(0, 0.45, -0.62), Vector3(0.3, 0.55, 0.32), hc, Basis(Vector3.RIGHT, 0.35))
+		Art.mesh_box(horse, Vector3(0, 0.55, -0.86), Vector3(0.24, 0.24, 0.36), hc)
+		Art.mesh_box(horse, Vector3(0, 0.3, -0.48), Vector3(0.08, 0.5, 0.3), Art.flat(Color("#6B4226"), 0.8))
+		Art.mesh_box(horse, Vector3(0, 0.27, 0.05), Vector3(0.46, 0.08, 0.5), Art.flat(Color("#E63946"), 0.5))
+		for lz in [-0.45, 0.45]:
+			Art.mesh_box(horse, Vector3(0, -0.5, lz), Vector3(0.12, 0.6, 0.12), hc, Basis(Vector3.RIGHT, lz * 0.9))
+		rides.horses.append([horse, k * 1.3, 1.4])
+	# --- snack stands down the east side of the south half
+	var stands := [["CORN DOGS", "#FFC93C"], ["COTTON CANDY", "#FF9EC4"], ["HOOK-A-DUCK", "#4FC3F7"], ["DEEP-FRIED BUTTER", "#FF7A1A"]]
+	var counter := Art.flat(Color("#F4F1EA"), 0.6)
+	for k in stands.size():
+		var sp := Vector3(ctr.x + 9.5, 0.0, ctr.y + 5.0 + k * 4.6)
+		var col := Art.flat(Color(stands[k][1]), 0.5)
+		Art.solid(root, sp + Vector3(0, 0.55, 0), Vector3(0.9, 1.1, 3.4), counter)
+		Art.solid(root, sp + Vector3(2.0, 1.3, 0), Vector3(0.2, 2.6, 3.6), col)
+		for s in [-1.0, 1.0]:
+			Art.mesh_box(root, sp + Vector3(1.0, 1.3, s * 1.75), Vector3(2.1, 2.6, 0.12), col)
+			Art.mesh_box(root, sp + Vector3(-0.4, 1.8, s * 1.7), Vector3(0.1, 1.4, 0.1), counter)
+		for st in 4:
+			var stripe := col if st % 2 == 0 else counter
+			Art.mesh_box(root, sp + Vector3(0.95, 2.72, -1.35 + st * 0.9), Vector3(2.9, 0.12, 0.9), stripe, Basis(Vector3.FORWARD, -0.18))
+		var l := Art.label(root, sp + Vector3(-0.47, 1.25, 0), stands[k][0], 32, Color("#1B1F3B"), false)
+		l.rotation.y = -PI / 2
+		l.outline_size = 0
+		_fade(l, 50.0)
+	# --- the high striker: hit the pad, ring the bell (nobody ever does)
+	var hs := Vector3(ctr.x + 4.5, 0.0, ctr.y + 16.0)
+	Art.solid(root, hs + Vector3(0, 2.6, 0), Vector3(0.3, 5.2, 0.3), Art.flat(Color("#FFF6E5"), 0.6))
+	Art.mesh_box(root, hs + Vector3(0, 5.35, 0), Vector3(0.6, 0.35, 0.6), gold)
+	Art.mesh_box(root, hs + Vector3(0, 0.2, 0.55), Vector3(0.8, 0.4, 0.6), Art.flat(Color("#E63946"), 0.5))
+	for k in 5:
+		Art.mesh_box(root, hs + Vector3(0, 1.0 + k * 0.85, 0.16), Vector3(0.34, 0.08, 0.02), Art.flat(Color(["#2DA44E", "#9BD13A", "#FFC93C", "#FF7A1A", "#E63946"][k]), 0.5))
+	# --- the gate on the street side
+	var gz := inner.end.y - 0.4
+	c["no_props"].append(Rect2(ctr.x - 3.5, r.end.y - 4.0, 7.0, 6.0))
+	for s in [-1.0, 1.0]:
+		Art.solid(root, Vector3(ctr.x + s * 2.7, 2.6, gz), Vector3(0.4, 5.2, 0.4), Art.flat(Color("#E63946"), 0.5))
+	Art.mesh_box(root, Vector3(ctr.x, 5.3, gz), Vector3(6.2, 1.0, 0.25), Art.flat(Color("#FFF6E5"), 0.6))
+	for k in 13:
+		Art.mesh_box(root, Vector3(ctr.x - 3.0 + k * 0.5, 5.86, gz), Vector3(0.14, 0.14, 0.14), bulb)
+	var gl := Art.label(root, Vector3(ctr.x, 5.3, gz + 0.14), "FAIRLY FUN FAIR", 48, Color("#E63946"), false)
+	gl.outline_size = 0
+	_fade(gl, 90.0)
+	var gl2 := Art.label(root, Vector3(ctr.x, 5.3, gz - 0.14), "COME AGAIN (PLEASE)", 40, Color("#E63946"), false)
+	gl2.rotation.y = PI
+	gl2.outline_size = 0
+	_fade(gl2, 90.0)
+	# benches and bins along the paths
+	for s in [-1.0, 1.0]:
+		_prop(c, "bench", _v(ctr + Vector2(s * 6.5, -2.4)), 0.0, Vector3(1.7, 0.48, 0.55), 70.0)
+		_prop(c, "trash_can", _v(ctr + Vector2(s * 8.5, 2.4)), 0.0, Vector3(0.6, 0.96, 0.6), 60.0)
+	for k in 4:
+		_prop(c, "tree", _v(Vector2(inner.position.x + 3.0, inner.position.y + 4.0 + k * 6.0)), rng.randf() * TAU, Vector3(1.1, 0.3, 1.1), 140.0)
+
+
+## The skate park: concrete, kickers, a table-top, a rail and quarter pipes. Officially for
+## skateboards. The truck fits. The truck should not fit.
+static func _skate(c: Dictionary, r: Rect2) -> void:
+	var root: Node3D = c["root"]
+	var inner := r.grow(-SW)
+	var ctr := inner.get_center()
+	var conc := Art.surface("concrete", 3.0, Color(0.93, 0.93, 0.95))
+	# painted ramps, so they read from across the park
+	var blue := Art.surface("concrete", 2.0, Color(0.45, 0.66, 1.0))
+	var coral := Art.surface("concrete", 2.0, Color(1.0, 0.5, 0.45))
+	var teal := Art.surface("concrete", 2.0, Color(0.35, 0.85, 0.78))
+	var yellow := Art.surface("concrete", 2.0, Color(1.0, 0.85, 0.35))
+	_flat(c, inner, 0.014, conc)
+	# a painted border and a big tag on the ground
+	var paint := Art.flat(Color("#FFC93C"), 0.6)
+	var b := inner.grow(-1.2)
+	for spec in [[Vector3(b.get_center().x, 0.02, b.position.y), Vector3(b.size.x, 0.01, 0.3)], [Vector3(b.get_center().x, 0.02, b.end.y), Vector3(b.size.x, 0.01, 0.3)],
+			[Vector3(b.position.x, 0.02, b.get_center().y), Vector3(0.3, 0.01, b.size.y)], [Vector3(b.end.x, 0.02, b.get_center().y), Vector3(0.3, 0.01, b.size.y)]]:
+		Art.mesh_box(root, spec[0], spec[1], paint)
+	var tag := Art.label(root, Vector3(ctr.x - 2.0, 0.03, ctr.y + 2.5), "SKATE OR DON'T", 96, Color("#FF4FA3"), false)
+	tag.rotation = Vector3(-PI / 2, 0.0, 0.08)
+	tag.pixel_size = 0.03
+	tag.outline_size = 14
+	tag.outline_modulate = Color("#1B1F3B")
+	_fade(tag, 90.0)
+	# the table-top along x: up, along, down (slow: drive over it; fast: fly)
+	var tz := ctr.y - 9.0
+	_wedge(c, Vector3(ctr.x - 10.0, 0, tz), 0.0, Vector3(7.0, 1.4, 5.0), blue)
+	Art.solid(root, Vector3(ctr.x - 3.0, 0.7, tz), Vector3(7.0, 1.4, 5.0), blue)
+	_wedge(c, Vector3(ctr.x + 4.0, 0, tz), PI, Vector3(7.0, 1.4, 5.0), blue)
+	Art.mesh_box(root, Vector3(ctr.x - 3.0, 1.41, tz), Vector3(7.0, 0.02, 5.0), Art.flat(Color("#E8ECF2"), 0.8))
+	# the mega ramp: in off the east street, a long kicker into the open (the landing is "the ground")
+	_wedge(c, Vector3(ctr.x + 15.5, 0, ctr.y + 6.0), PI, Vector3(9.0, 2.1, 5.0), coral)
+	c["no_props"].append(Rect2(r.end.x - 5.0, ctr.y + 2.0, 7.0, 8.0))
+	# quarter pipes along the back
+	for k in 3:
+		_wedge(c, Vector3(ctr.x - 14.0 + k * 9.0, 0, inner.position.y + 2.2), PI / 2, Vector3(3.6, 2.4, 8.4), teal)
+	# a grind rail and a little pyramid
+	var steel := Art.flat(Color("#C9CDD3"), 0.3, 0.8)
+	Art.solid(root, Vector3(ctr.x - 2.0, 0.55, ctr.y + 15.0), Vector3(10.0, 0.08, 0.08), steel)
+	for s in [-1.0, 1.0]:
+		Art.mesh_box(root, Vector3(ctr.x - 2.0 + s * 4.5, 0.27, ctr.y + 15.0), Vector3(0.08, 0.55, 0.08), steel)
+	var pyr := Vector3(ctr.x - 14.0, 0, ctr.y + 15.0)
+	Art.solid(root, pyr + Vector3(0, 0.45, 0), Vector3(3.0, 0.9, 3.0), yellow)
+	for k in 4:
+		var yaw := PI / 2 * k
+		var out := Basis(Vector3.UP, yaw) * Vector3(-3.0, 0, 0)
+		_wedge(c, pyr + out, yaw, Vector3(3.0, 0.9, 3.0), yellow)
+	# graffiti
+	var tags := [["SEND IT", "#FF4FA3"], ["NO TRUCKS", "#2DD4BF"], ["FRAGILE?", "#FFC93C"], ["LIFT WITH\nYOUR LEGS", "#8BE04E"]]
+	for k in 3:
+		# painted on the slope of each quarter pipe
+		var gx := ctr.x - 14.0 + k * 9.0
+		var g := Art.label(root, Vector3(gx, 1.22, inner.position.y + 2.22), tags[k][0], 72, Color(tags[k][1]), false)
+		g.rotation.x = -atan2(3.6, 2.4)
+		g.pixel_size = 0.016
+		g.outline_size = 10
+		g.outline_modulate = Color("#1B1F3B")
+		_fade(g, 70.0)
+	var g4 := Art.label(root, Vector3(ctr.x - 3.0, 0.7, tz + 2.53), tags[3][0], 44, Color(tags[3][1]), false)
+	g4.pixel_size = 0.012
+	g4.outline_size = 8
+	g4.outline_modulate = Color("#1B1F3B")
+	_fade(g4, 60.0)
+	var sign := Art.label(root, Vector3(ctr.x, 2.4, inner.end.y - 1.0), "SKATE PARK\ntrucks at own risk", 40, Color("#FFF6E5"))
+	_fade(sign, 60.0)

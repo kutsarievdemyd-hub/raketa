@@ -41,7 +41,10 @@ static func build(root: Node3D) -> Dictionary:
 		"metal": Art.flat(Color("#B8BEC6"), 0.35, 0.7),
 		"dark": Art.flat(Color("#2B2F36"), 0.6),
 	}
+	var t0 := Time.get_ticks_msec()
 	var city := City.build(root)
+	if Net.has_arg("--autotest"):
+		print("CITY_BUILD_MS %d" % (Time.get_ticks_msec() - t0))
 	_street(root, m)
 	_facade(root, m)
 	_lobby(root, m)

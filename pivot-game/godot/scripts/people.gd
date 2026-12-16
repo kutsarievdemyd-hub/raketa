@@ -6,7 +6,7 @@ extends Node3D
 const MODELS := ["ped_business", "ped_jogger", "ped_granny", "ped_kid", "ped_dog", "ped_worker", "ped_tourist",
 	"ped_skater", "ped_courier", "ped_parent", "ped_chef", "ped_mime"]
 const INSET := 1.9  # walking line, metres inside the curb
-## who sounds like whom (voice groups ped_* in voice_lines.gd). The mime has no voice. Obviously.
+## who talks like whom (line groups ped_* in voice_lines.gd). The mime only mimes. Obviously.
 const VOICE := {"ped_business": "ped_m", "ped_jogger": "ped_f", "ped_granny": "granny", "ped_kid": "kid",
 	"ped_dog": "woman", "ped_worker": "man", "ped_tourist": "oldman", "ped_skater": "young", "ped_courier": "ped_m",
 	"ped_parent": "woman", "ped_chef": "man", "ped_mime": "mime"}
@@ -33,6 +33,7 @@ func add_loop(block: Rect2, count: int, rng: RandomNumberGenerator) -> void:
 		var holder := Node3D.new()
 		var m: Node3D = load("res://assets/models/%s.glb" % kind).instantiate()
 		holder.add_child(m)
+		holder.set_meta("bubble_h", 1.55 if kind == "ped_kid" else 2.05)
 		add_child(holder)
 		var spd := rng.randf_range(1.1, 1.6)
 		if SPEED.has(kind):
@@ -116,7 +117,7 @@ func _stars_for(w: Dictionary) -> Node3D:
 	return ring
 
 
-## Somebody on the sidewalk says something (out loud, where they stand).
+## Somebody on the sidewalk says something (a speech bubble over their head).
 func _say(w: Dictionary, group: String) -> void:
 	if world == null or world.get("voice") == null:
 		return
@@ -125,10 +126,10 @@ func _say(w: Dictionary, group: String) -> void:
 	if v == "":
 		return
 	if v == "mime":
-		group = "mime"  # silent outrage, subtitles only
+		group = "mime"  # silent outrage, in asterisks
 	elif OWN_LINES.has(kind) and group != "ped_honk" and randf() < 0.6 and world.voice.count(OWN_LINES[kind]) > 0:
 		group = OWN_LINES[kind]
-	world.voice.at(w["node"], v, group, world.voice.pick(group), "Mime" if v == "mime" else "Passer-by", Color("#FFE7BF"))
+	world.voice.at(w["node"], group, world.voice.pick(group), "Mime" if v == "mime" else "", Color("#FFE7BF"))
 
 ## A honk nearby: walkers within earshot jump, and one of them has something to say.
 func on_honk(pos: Vector3) -> void:

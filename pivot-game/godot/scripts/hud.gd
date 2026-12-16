@@ -611,7 +611,7 @@ func _draw() -> void:
 	_card(Rect2(108, 98, mw, 24), INK if rage < 90.0 else UI.RED, 12, 0, 0)
 	_t(bold, Vector2(118, 116), mood, 15, UI.YELLOW if rage < 90.0 else CREAM)
 	_untilt()
-	# on the phone: little sound waves come off the portrait (the words are spoken)
+	# on the phone: little sound waves come off the portrait (the words are in the corner card)
 	if world.client_line != "" and world.time - world.client_line_time < 2.6:
 		# (off the left of the portrait, clear of the name)
 		var pc := Vector2(px + 56 - 40, 20 + 64 - 26)
@@ -640,7 +640,7 @@ func _draw() -> void:
 			var f := fmod(now * 0.9, 1.0)
 			draw_arc(c, 20.0, -PI / 2, -PI / 2 + TAU * f, 32, Color(UI.GREEN, 0.9), 4.0)
 
-	_draw_subtitles(sz)
+	_draw_speech(sz)
 
 	if not world.results.is_empty():
 		_draw_results(sz)
@@ -693,44 +693,241 @@ func _show_keys() -> bool:
 	return world.job_id == 0 or Net.now() - _session_start < 240.0
 
 
-## What people just said, small, at the bottom (Settings: Subtitles).
-func _draw_subtitles(sz: Vector2) -> void:
-	if world.voice == null or not Net.subtitles:
+# ---------------------------------------------------------------- speech
+
+const BUBBLE := Color("#FFFDF8")
+var _wraps: Dictionary = {}
+
+
+## People talking (see voice.gd): a comic bubble over each speaker's head, the cards in the
+## bottom-left corner (Dot on the radio, the client on the phone), small notes at the top.
+func _draw_speech(sz: Vector2) -> void:
+	var v = world.voice
+	if v == null:
 		return
-	var subs: Array = world.voice.subs
-	if subs.is_empty():
-		return
-	var bold := UI.bold()
-	var body := UI.body()
-	var now := Net.now()
-	var y := sz.y - 34.0
-	# in the cab while the key hints are still up, sit above them
-	var me = world.local_player()
-	if me != null and me.seat >= 0 and _show_keys():
-		y -= 34.0
-	var maxw := minf(sz.x * 0.62, 860.0)
-	for i in range(subs.size() - 1, -1, -1):
-		var e: Dictionary = subs[i]
-		var a := clampf((float(e["until"]) - now) / 0.4, 0.0, 1.0)
-		var who: String = e["who"]
-		var name_txt := (who + ":  ") if who != "" else ""
-		var nw := bold.get_string_size(name_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
-		var line: String = e["text"]
-		var tw := body.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
-		var lines := 1 if nw + tw <= maxw else 2
-		var w := minf(nw + tw, maxw) + 28.0
-		var h := 12.0 + lines * 24.0
-		var r := Rect2(sz.x * 0.5 - w * 0.5, y - h, w, h)
-		draw_style_box(UI.card(Color(0.05, 0.06, 0.09, 0.55 * a), 10, 0, 0), r)
-		var tx := r.position.x + 14.0
-		var ty := r.position.y + 25.0
-		if name_txt != "":
-			_t(bold, Vector2(tx, ty), name_txt, 17, Color(e["color"], a))
-		if lines == 1:
-			_t(body, Vector2(tx + nw, ty), line, 18, Color(CREAM, a))
+	_draw_bubbles(sz, v)
+	_draw_cards(sz, v)
+	_draw_notes(sz, v)
+
+
+## Word-wraps a line once (cached), so typing it out letter by letter never reflows it.
+func _wrap(font: Font, text: String, fsize: int, maxw: float) -> PackedStringArray:
+	var key := "%s|%d|%d" % [text, fsize, int(maxw)]
+	if _wraps.has(key):
+		return _wraps[key]
+	var out := PackedStringArray()
+	var line := ""
+	for word in text.split(" ", false):
+		var tryl: String = word if line == "" else line + " " + word
+		if line != "" and font.get_string_size(tryl, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize).x > maxw:
+			out.append(line)
+			line = word
 		else:
-			draw_multiline_string(body, Vector2(tx, ty), " ".repeat(int(nw / 4.6)) + line, HORIZONTAL_ALIGNMENT_LEFT, w - 28.0, 18, 2, Color(CREAM, a))
-		y = r.position.y - 6.0
+			line = tryl
+	if line != "":
+		out.append(line)
+	if _wraps.size() > 300:
+		_wraps.clear()
+	_wraps[key] = out
+	return out
+
+
+func _lines_width(font: Font, lines: PackedStringArray, fsize: int) -> float:
+	var w := 0.0
+	for l in lines:
+		w = maxf(w, font.get_string_size(l, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize).x)
+	return w
+
+
+## Draws wrapped lines, only the first `chars` letters (typed out as they appear).
+func _typed(font: Font, pos: Vector2, lines: PackedStringArray, fsize: int, lh: float, color: Color, chars: int) -> void:
+	var left := chars
+	for i in lines.size():
+		if left <= 0:
+			return
+		var l: String = lines[i]
+		draw_string(font, pos + Vector2(0, i * lh), l.substr(0, left), HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, color)
+		left -= l.length() + 1
+
+
+static func _ease_back(a: float) -> float:
+	var b := a - 1.0
+	return 1.0 + 2.70158 * b * b * b + 1.70158 * b * b
+
+
+func _draw_bubbles(sz: Vector2, v) -> void:
+	var cam := get_viewport().get_camera_3d()
+	if cam == null or v.bubbles.is_empty():
+		return
+	var now := Net.now()
+	var font := UI.bold()
+	# unproject_position's units -> the HUD's (the screen centre is half the screen)
+	var c0 := cam.unproject_position(cam.global_position - cam.global_basis.z * 10.0)
+	var k := Vector2(sz.x * 0.5 / maxf(c0.x, 1.0), sz.y * 0.5 / maxf(c0.y, 1.0))
+	var list: Array = []
+	for e in v.bubbles:
+		var node = e["node"]
+		if not is_instance_valid(node):
+			continue
+		var head: Vector3 = node.global_position + Vector3(0, float(e["h"]), 0)
+		var d := cam.global_position.distance_to(head)
+		if d > v.RANGE or cam.is_position_behind(head):
+			continue
+		var tip := cam.unproject_position(head) * k
+		# chatter from someone well off to the side isn't worth a bubble at the edge
+		if not e["big"] and (tip.x < -sz.x * 0.1 or tip.x > sz.x * 1.1 or tip.y > sz.y * 1.1):
+			continue
+		list.append({"d": d, "e": e, "tip": tip})
+	# the nearest speaker gets the best spot; the others move up out of the way
+	list.sort_custom(func(a, b): return a["d"] < b["d"])
+	var taken: Array = []
+	for b in list:
+		var e: Dictionary = b["e"]
+		var s := clampf(1.0 - (float(b["d"]) - 4.0) / 45.0, 0.8, 1.0)
+		var fsize := int(round(20.0 * s))
+		var lh := fsize * 1.22
+		var lines := _wrap(font, e["text"], fsize, 300.0 * s)
+		var pad := Vector2(15.0, 10.0) * s
+		var tag := 0.0 if e["who"] == "" else 13.0 * s
+		var bsize := Vector2(_lines_width(font, lines, fsize) + pad.x * 2.0, lines.size() * lh + pad.y * 2.0 + 2.0)
+		var tip: Vector2 = b["tip"]
+		var r := Rect2(tip.x - bsize.x * 0.5, tip.y - 15.0 * s - bsize.y, bsize.x, bsize.y)
+		r.position.x = clampf(r.position.x, 14.0, sz.x - 14.0 - r.size.x)
+		r.position.y = clampf(r.position.y, 14.0 + tag, sz.y - 120.0 - r.size.y)
+		for guard in 6:
+			var hit := false
+			for o in taken:
+				if (o as Rect2).grow(6.0).intersects(r):
+					r.position.y = (o as Rect2).position.y - 8.0 - r.size.y - tag
+					hit = true
+			if not hit:
+				break
+		taken.append(Rect2(r.position - Vector2(0, tag), r.size + Vector2(0, tag)))
+		b["r"] = r
+		b["s"] = s
+		b["fsize"] = fsize
+		b["lh"] = lh
+		b["lines"] = lines
+	# far ones first, so the nearest bubble is drawn on top
+	for n in range(list.size() - 1, -1, -1):
+		var b: Dictionary = list[n]
+		if not b.has("r"):
+			continue
+		var e: Dictionary = b["e"]
+		var r: Rect2 = b["r"]
+		var s: float = b["s"]
+		var age := now - float(e["t0"])
+		var alpha := clampf((float(e["until"]) - now) / 0.25, 0.0, 1.0) * clampf((v.RANGE - float(b["d"])) / 4.0, 0.0, 1.0)
+		if alpha <= 0.0:
+			continue
+		var tip: Vector2 = b["tip"]
+		# the tail: from the bottom edge, leaning towards the speaker
+		var bx := clampf(tip.x, r.position.x + 20.0 * s, r.end.x - 20.0 * s)
+		var tx := bx + clampf(tip.x - bx, -12.0 * s, 12.0 * s)
+		var ty := minf(r.end.y + 15.0 * s, maxf(r.end.y + 6.0, tip.y))
+		var pop := 0.62 + 0.38 * _ease_back(clampf(age / 0.17, 0.0, 1.0))
+		var anchor := Vector2(tx, ty)
+		draw_set_transform(anchor * (1.0 - pop), 0.0, Vector2(pop, pop))
+		var bw := 2.6 * s
+		var rad := int(14.0 * s)
+		# shadow, ink outline, paper
+		draw_style_box(UI.flat(Color(0, 0, 0, 0.22 * alpha), rad + 2), Rect2(r.position + Vector2(0, 4.0 * s), r.size).grow(bw))
+		draw_style_box(UI.flat(Color(INK, alpha), rad + 2), r.grow(bw))
+		var tail := PackedVector2Array([Vector2(bx - 10.0 * s, r.end.y - 1.0), Vector2(bx + 10.0 * s, r.end.y - 1.0), Vector2(tx, ty)])
+		var tail_out := PackedVector2Array([Vector2(bx - 10.0 * s - bw * 1.4, r.end.y - 1.0), Vector2(bx + 10.0 * s + bw * 1.4, r.end.y - 1.0), Vector2(tx, ty + bw * 1.8)])
+		draw_colored_polygon(tail_out, Color(INK, alpha))
+		draw_style_box(UI.flat(Color(BUBBLE, alpha), rad), r)
+		draw_colored_polygon(PackedVector2Array([tail[0] + Vector2(0, -3), tail[1] + Vector2(0, -3), tail[2]]), Color(BUBBLE, alpha))
+		var chars := int(age * 75.0) + 1
+		_typed(font, r.position + Vector2(15.0 * s, 10.0 * s + b["fsize"] * 0.98), b["lines"], b["fsize"], b["lh"], Color(INK, alpha), chars)
+		# who's talking, on a little tab over the top-left corner
+		if e["who"] != "":
+			var tsize := int(round(13.0 * s))
+			var label := String(e["who"]).to_upper()
+			var tw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, tsize).x + 16.0 * s
+			var tr := Rect2(r.position.x + 10.0 * s, r.position.y - 13.0 * s, tw, 21.0 * s)
+			draw_style_box(UI.flat(Color(INK, alpha), int(10.0 * s)), tr.grow(2.0 * s))
+			draw_style_box(UI.flat(Color(e["color"], alpha), int(9.0 * s)), tr)
+			draw_string(font, tr.position + Vector2(8.0 * s, 15.5 * s), label, HORIZONTAL_ALIGNMENT_LEFT, -1, tsize, Color(INK, alpha))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## Dot on the radio and the client on the phone: small cards in the bottom-left corner.
+func _draw_cards(sz: Vector2, v) -> void:
+	if v.cards.is_empty():
+		return
+	var now := Net.now()
+	var y := sz.y - 24.0
+	for ch in ["radio", "phone"]:
+		if not v.cards.has(ch):
+			continue
+		var e: Dictionary = v.cards[ch]
+		var h := _draw_card(Vector2(24.0, y), e, now, sz)
+		y -= h + 12.0
+
+
+func _draw_card(bottom_left: Vector2, e: Dictionary, now: float, sz: Vector2) -> float:
+	var body := UI.body()
+	var bold := UI.bold()
+	var age := now - float(e["t0"])
+	var a := clampf(age / 0.22, 0.0, 1.0)
+	var alpha := a * clampf((float(e["until"]) - now) / 0.3, 0.0, 1.0)
+	if alpha <= 0.0:
+		return 0.0
+	var slide := (1.0 - a) * (1.0 - a) * -40.0
+	var maxw := minf(sz.x * 0.33, 460.0)
+	var fsize := 18
+	var lh := 23.0
+	var lines := _wrap(body, e["text"], fsize, maxw)
+	var who: String = e["who"]
+	var sub: String = {"radio": "", "phone": "  ·  ON THE PHONE", "near": "  ·  BEHIND YOU"}.get(e["kind"], "")
+	var w := maxf(_lines_width(body, lines, fsize), bold.get_string_size(who + sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x) + 92.0
+	var h := 44.0 + lines.size() * lh
+	var r := Rect2(bottom_left.x + slide, bottom_left.y - h, w, h)
+	var col: Color = e["color"]
+	draw_style_box(UI.flat(Color(0, 0, 0, 0.25 * alpha), 16), Rect2(r.position + Vector2(0, 4), r.size))
+	draw_style_box(UI.flat(Color(UI.SLATE, 0.93 * alpha), 14, 2, Color(1, 1, 1, 0.08 * alpha)), r)
+	draw_style_box(UI.flat(Color(col, alpha), 2), Rect2(r.position + Vector2(0, 12), Vector2(4, r.size.y - 24)))
+	# who: Dot's radio, or the client's face
+	var ic := r.position + Vector2(40, 34)
+	if e["kind"] == "radio":
+		draw_circle(ic, 22, Color(INK, alpha))
+		draw_circle(ic, 19, Color(col, alpha))
+		var body_r := Rect2(ic + Vector2(-7, -8), Vector2(14, 20))
+		draw_style_box(UI.flat(Color(INK, alpha), 4), body_r)
+		draw_line(ic + Vector2(4, -8), ic + Vector2(4, -16), Color(INK, alpha), 3.0)
+		for g in 3:
+			draw_line(ic + Vector2(-4, -3 + g * 4), ic + Vector2(4, -3 + g * 4), Color(col, alpha), 1.5)
+		# little waves while she's talking
+		if age < float(e["until"]) - float(e["t0"]) - 0.5:
+			for q in 2:
+				var ph := fmod(now * 2.0 + q * 0.5, 1.0)
+				draw_arc(ic + Vector2(4, -16), 5.0 + ph * 8.0, -PI * 0.85, -PI * 0.15, 8, Color(CREAM, alpha * (1.0 - ph)), 2.0)
+	else:
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		_portrait(ic, 19, _shown_rage)
+	_t(bold, r.position + Vector2(78, 25), who, 13, Color(col, alpha))
+	if sub != "":
+		var ww := bold.get_string_size(who, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+		_t(bold, r.position + Vector2(78 + ww, 25), sub, 13, Color(CREAM, 0.55 * alpha))
+	_typed(body, r.position + Vector2(78, 49), lines, fsize, lh, Color(CREAM, alpha), int(age * 70.0) + 1)
+	return h
+
+
+## Crew news ("Sam joined the crew"): a small note at the top, in the middle.
+func _draw_notes(sz: Vector2, v) -> void:
+	if v.notes.is_empty():
+		return
+	var now := Net.now()
+	var font := UI.bold()
+	var y := 22.0
+	for e in v.notes:
+		var a := clampf((now - float(e["t0"])) / 0.2, 0.0, 1.0) * clampf((float(e["until"]) - now) / 0.3, 0.0, 1.0)
+		var tw := font.get_string_size(e["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+		var r := Rect2(sz.x * 0.5 - tw * 0.5 - 16.0, y - 6.0 * (1.0 - a), tw + 32.0, 34.0)
+		draw_style_box(UI.flat(Color(UI.SLATE, 0.88 * a), 17), r)
+		_t(font, r.position + Vector2(16, 23), e["text"], 16, Color(CREAM, a))
+		y += 42.0
 
 
 ## What to do next, with a distance and an arrow that points the way.

@@ -32,13 +32,14 @@ Each player controls **only one arm** of a mover. Teamwork is mandatory. Screami
 | **Big Gary** | 30 years of experience, +10% team morale | Carries nothing, only yells "THAT'S NOT HOW YOU HOLD IT!" |
 | **Ninja Courier** | Very fast | Came to the wrong job; throws everything over his shoulder |
 
-## 4. Voice Lines
+## 4. Lines
 
-- "To me! No, MY me, not YOUR me!"
-- "PIVOT! PIVOT! PIVOOOT!"
+Everyone but the crew talks, in comic speech bubbles (the movers you play never say a word; Q whistles). The dispatcher writes over the radio and the client calls your phone: those come as cards in the corner.
+
 - Client: "That vase belonged to my grandmother." *crash* "...belonged."
-- Idle 10 s: "Smoke break?"
-- After a drop: "That was already broken." (It wasn't.)
+- Karen: "Do you have a PERMIT for that couch?" (whistle at her: "Did you just WHISTLE at me?")
+- A driver, after the truck taps his car: "I JUST GOT IT DETAILED!"
+- Dot, on the radio, after a crash: "Was that the truck? Tell me that wasn't the truck."
 
 ## 5. Neighbor NPCs
 
@@ -122,7 +123,7 @@ Replays export as GIFs for sharing, which gives the game a built-in viral loop.
 ## 14. Branding
 
 **Name:** **Fragile Movers**
-It is the company you work for, it says what you do and how it goes, and it is easy to search for. The first title, *PIVOT!*, was dropped because a different moving game on Steam already uses it. "PIVOT! PIVOT!" is still what the movers shout in the game.
+It is the company you work for, it says what you do and how it goes, and it is easy to search for. The first title, *PIVOT!*, was dropped because a different moving game on Steam already uses it. It lives on in the city: PIVOT PARK, PIVOT PHYSIO ("backs fixed") and a "PIVOT!!" graffiti in the stairwell.
 
 ### Logo
 - Two stacked words in puffy 3D letters: **FRAGILE** in red, **MOVERS** in blue.
@@ -170,9 +171,9 @@ Karen from 4B blocks the hallway. Drill Guy shakes everything you carry. There i
 
 **FEATURES**
 - **1–4 player co-op** online, or solo
-- **An open city** with traffic, pedestrians, shops, a park and a suburb
+- **A big open city**: 49 blocks with traffic, shops, parks, a lake, a fun fair, a skate park and the suburbs
 - **Breakable everything:** cargo, cars, shop windows, walls, and your own truck
-- **Voiced dispatcher, clients and passers-by** instead of pop-up text
+- **Comic speech bubbles**: the dispatcher radios in, clients phone you, passers-by yell at your driving
 - **15 achievements**, including *Insurance Fraud* and *Human Crash Mat*
 - **Photo mode** for your worst moments
 

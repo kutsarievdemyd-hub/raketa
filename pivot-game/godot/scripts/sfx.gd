@@ -143,18 +143,29 @@ func _build() -> void:
 	_sounds["cash"] = _make(0.5, func(t: float) -> float:
 		var f := 1500.0 if t < 0.1 else 2200.0
 		return sin(TAU * f * t) * 0.25 * exp(-fmod(t, 0.1) * 12.0) + randf_range(-1, 1) * 0.1 * exp(-t * 10.0))
-	# gibberish voice syllables ("babble"), Animal Crossing style
-	for i in 8:
-		var base := randf_range(180.0, 260.0)
-		var glide := randf_range(-60.0, 90.0)
-		var form := randf_range(700.0, 1400.0)
-		var dur := randf_range(0.08, 0.13)
-		_sounds["babble%d" % i] = _make(dur, func(t: float) -> float:
-			var k := t / dur
-			var f := base + glide * k
-			var saw := fmod(f * t, 1.0) * 2.0 - 1.0
-			var v := saw * 0.35 + sin(TAU * form * t) * 0.25 * sin(TAU * f * t)
-			return v * sin(PI * k) * 0.6)
+	# two fingers, very loud: what the crew does instead of talking (fweet... FWEEEET)
+	_sounds["whistle"] = _make(0.8, func(t: float) -> float:
+		var ph := 0.0
+		var a := 0.0
+		if t < 0.17:
+			ph = 2300.0 * t + 0.5 * 3800.0 * t * t
+			a = minf(1.0, t * 70.0) * minf(1.0, (0.17 - t) * 45.0)
+		elif t >= 0.23:
+			var u := t - 0.23
+			var r := minf(u, 0.16)
+			ph = 2650.0 * r + 0.5 * 3700.0 * r * r + 3242.0 * maxf(0.0, u - 0.16) + 5.0 * sin(TAU * 7.0 * u) / TAU
+			a = minf(1.0, u * 55.0) * minf(1.0, (0.8 - t) * 11.0)
+		return (sin(TAU * ph) * 0.34 + sin(TAU * ph * 2.0) * 0.04 + randf_range(-1.0, 1.0) * 0.03) * a)
+	# a speech bubble popping up: tiny, soft
+	_sounds["pop"] = _make(0.08, func(t: float) -> float:
+		return sin(TAU * (520.0 * t + 0.5 * 9000.0 * t * t)) * 0.42 * minf(1.0, t * 900.0) * exp(-t * 42.0))
+	# the phone buzzing in your pocket: the client has something to say
+	_sounds["buzz"] = _make(0.48, func(t: float) -> float:
+		var u := t if t < 0.18 else t - 0.27
+		if u < 0.0 or u > 0.18:
+			return 0.0
+		var a := minf(1.0, u * 120.0) * minf(1.0, (0.18 - u) * 120.0)
+		return (signf(sin(TAU * 165.0 * t)) * 0.10 + sin(TAU * 330.0 * t) * 0.08) * (0.75 + 0.25 * sin(TAU * 32.0 * t)) * a)
 
 
 func _make(seconds: float, gen: Callable) -> AudioStreamWAV:
@@ -211,10 +222,3 @@ func play_at(id: String, pos: Vector3, volume_db: float = 0.0, pitch: float = 1.
 	p.pitch_scale = pitch
 	p.global_position = pos
 	p.play()
-
-
-## Gibberish speech: a few random syllables at the speaker's voice pitch.
-func babble(pos: Vector3, pitch: float, syllables: int, volume_db: float = -2.0) -> void:
-	for i in syllables:
-		play_at("babble%d" % randi_range(0, 7), pos, volume_db, pitch * randf_range(0.9, 1.15))
-		await get_tree().create_timer(randf_range(0.07, 0.12)).timeout
