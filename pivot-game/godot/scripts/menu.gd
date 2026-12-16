@@ -39,8 +39,7 @@ var _theme: Theme
 
 
 func _ready() -> void:
-	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	size = get_viewport_rect().size
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)  # (the anchors size it to the window)
 	get_viewport().size_changed.connect(func(): size = get_viewport_rect().size)
 	_theme = _make_theme()
 	theme = _theme
