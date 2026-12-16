@@ -1,5 +1,5 @@
-{"bpm": 118.0, "key": "Bb", "length": 39.73, "seed": 5, "tune": "b",
- "cues": [{"t": 0.0, "part": "intro"}, {"t": 6.4, "part": "verse"}, {"t": 9.93, "part": "groove"},
-          {"t": 19.6, "part": "build"}, {"t": 21.6, "part": "stop"}, {"t": 23.4, "part": "tada"},
-          {"t": 25.17, "part": "groove2"}, {"t": 28.3, "part": "lite"}, {"t": 32.53, "part": "groove"},
-          {"t": 36.03, "part": "sting"}]}
+{"bpm": 119.9, "key": "Bb", "length": 39.73, "seed": 5, "tune": "b",
+ "cues": [{"t": 0.00, "part": "intro"}, {"t": 6.01, "part": "verse"}, {"t": 10.01, "part": "groove"},
+          {"t": 16.01, "part": "groove2"}, {"t": 20.02, "part": "build"}, {"t": 22.02, "part": "stop"},
+          {"t": 24.02, "part": "tada"}, {"t": 26.02, "part": "groove"}, {"t": 28.02, "part": "lite"},
+          {"t": 32.03, "part": "groove2"}, {"t": 36.03, "part": "sting"}]}
