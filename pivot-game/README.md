@@ -25,6 +25,10 @@
 ![Shop](steam/screenshots/06_shop.png)
 ![Night](steam/screenshots/08_night.png)
 ![Job board](steam/screenshots/10_job_board.png)
+![Droppit Lake](steam/screenshots/12_lake.png)
+![Fairly Fun Fair](steam/screenshots/13_fun_fair.png)
+![Skate park](steam/screenshots/14_skate_park.png)
+![The fair at night](steam/screenshots/15_fair_night.png)
 
 Скріншоти від першої особи: папка [`screenshots/`](screenshots).
 
