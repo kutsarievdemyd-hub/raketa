@@ -4,54 +4,69 @@
    "name": "tt1_cheapest_movers",
    "shots": [
     {
-     "src": "trailer/trailer_moving_day.raw.avi",
-     "t": 4.6,
+     "src": "trailer_moving_day.raw.avi",
      "d": 3.2,
-     "cap": "POV: you hired\nthe cheapest movers"
+     "cap": "POV: you hired\nthe cheapest movers",
+     "mark": "A2",
+     "dt": 0.07
     },
     {
-     "src": "trailer/trailer_moving_day.raw.avi",
-     "t": 8.6,
-     "d": 4.0,
-     "x": 0.5,
-     "cap": "\"they're professionals\"\nthey said"
-    },
-    {
-     "src": "trailer/trailer_moving_day.raw.avi",
-     "t": 14.3,
-     "d": 4.6,
-     "x": 0.55,
-     "cap": "\"how's my driving?\""
-    },
-    {
-     "src": "trailer/trailer_moving_day.raw.avi",
-     "t": 18.9,
+     "src": "trailer_moving_day.raw.avi",
      "d": 3.4,
      "x": 0.5,
-     "cap": "..."
+     "cap": "\"they're professionals\"\nthey said",
+     "mark": "A3",
+     "dt": 0.63
     },
     {
-     "src": "trailer/trailer_moving_day.raw.avi",
-     "t": 22.3,
+     "src": "trailer_moving_day.raw.avi",
+     "d": 4.6,
+     "x": 0.55,
+     "cap": "\"I know a shortcut\"",
+     "mark": "A4",
+     "dt": 2.3
+    },
+    {
+     "src": "trailer_moving_day.raw.avi",
+     "d": 3.4,
+     "x": 0.5,
+     "cap": "...",
+     "mark": "A4",
+     "dt": 6.9
+    },
+    {
+     "src": "trailer_moving_day.raw.avi",
      "d": 3.0,
      "x": 0.55,
-     "cap": "WHO WAS DRIVING?!"
+     "cap": "WHO WAS DRIVING?!",
+     "mark": "A5",
+     "dt": 0.17
     },
     {
-     "src": "trailer/trailer_moving_day.raw.avi",
-     "t": 41.0,
-     "d": 1.9,
+     "src": "trailer_moving_day.raw.avi",
+     "mark": "A11b",
+     "dt": 0.5,
+     "d": 1.35,
+     "x": 0.62,
+     "cap": "the shortcut:"
+    },
+    {
+     "src": "trailer_moving_day.raw.avi",
+     "d": 2.0,
      "x": 0.5,
-     "cap": "delivered."
+     "cap": "delivered.",
+     "mark": "A11b",
+     "dt": 1.85
     },
     {
-     "src": "trailer/trailer_moving_day.raw.avi",
-     "t": 42.7,
+     "src": "trailer_moving_day.raw.avi",
      "d": 3.6,
      "speed": 0.55,
      "x": 0.5,
      "cap": "(mostly)",
-     "sub": "Coming soon to Steam"
+     "sub": "Coming soon to Steam",
+     "mark": "A12",
+     "dt": 0.37
     }
    ]
   },
@@ -59,63 +74,71 @@
    "name": "tt2_grandmas_vase",
    "shots": [
     {
-     "src": "trailer/trailer_moving_day.raw.avi",
-     "t": 14.3,
+     "src": "trailer_moving_day.raw.avi",
      "d": 3.6,
      "x": 0.55,
      "size": 84,
-     "cap": "Grandma: \"please be\ncareful with the vase\""
+     "cap": "Grandma: \"please be\ncareful with the vase\"",
+     "mark": "A4",
+     "dt": 2.3
     },
     {
-     "src": "trailer/trailer_moving_day.raw.avi",
-     "t": 18.3,
+     "src": "trailer_moving_day.raw.avi",
      "d": 3.4,
      "x": 0.55,
-     "cap": "us:"
+     "cap": "us:",
+     "mark": "A4",
+     "dt": 6.3
     },
     {
-     "src": "trailer/trailer_moving_day.raw.avi",
-     "t": 25.0,
-     "d": 2.8,
+     "src": "trailer_moving_day.raw.avi",
+     "d": 1.9,
      "x": 0.45,
-     "cap": "the vase:"
+     "cap": "the vase:",
+     "mark": "A6",
+     "dt": 0.0
     },
     {
-     "src": "trailer/trailer_moving_day.raw.avi",
-     "t": 27.6,
+     "src": "trailer_moving_day.raw.avi",
      "d": 2.8,
      "x": 0.5,
-     "cap": "the city:"
+     "cap": "the city:",
+     "mark": "A7",
+     "dt": 0.3
     },
     {
-     "src": "trailer/trailer_moving_day.raw.avi",
-     "t": 30.3,
-     "d": 2.8,
+     "src": "trailer_moving_day.raw.avi",
+     "d": 2.75,
      "x": 0.5,
-     "cap": "the fire\nextinguisher:"
+     "cap": "the fire\nextinguisher:",
+     "mark": "A8",
+     "dt": 0.07
     },
     {
-     "src": "trailer/trailer_moving_day.raw.avi",
-     "t": 36.0,
+     "src": "trailer_moving_day.raw.avi",
      "d": 1.7,
      "x": 0.5,
-     "cap": "grandma:"
+     "cap": "grandma:",
+     "mark": "A9",
+     "dt": 2.97
     },
     {
-     "src": "trailer/trailer_moving_day.raw.avi",
-     "t": 41.0,
-     "d": 1.9,
+     "src": "trailer_moving_day.raw.avi",
+     "d": 2.0,
      "x": 0.5,
-     "cap": "5 stars."
+     "cap": "5 stars.",
+     "mark": "A11b",
+     "dt": 1.85
     },
     {
-     "src": "trailer/trailer_moving_day.raw.avi",
-     "t": 42.7,
+     "src": "trailer_moving_day.raw.avi",
      "d": 3.6,
      "speed": 0.55,
      "x": 0.5,
      "cap": "would move again.",
-     "sub": "Coming soon to Steam"
+     "sub": "Coming soon to Steam",
+     "mark": "A12",
+     "dt": 0.37
     }
    ]
   },
@@ -123,63 +146,87 @@
    "name": "tt3_night_shift",
    "shots": [
     {
-     "src": "trailer/trailer_career.raw.avi",
-     "t": 2.87,
-     "d": 3.0,
-     "x": 0.5,
-     "cap": "moving company\nnight shift be like"
-    },
-    {
-     "src": "trailer/trailer_career.raw.avi",
-     "t": 5.87,
+     "src": "trailer_career.raw.avi",
      "d": 3.4,
      "x": 0.5,
-     "cap": "rule #1: don't\nwake the neighbours"
+     "cap": "moving company\nnight shift be like",
+     "mark": "B1",
+     "dt": 0.7
     },
     {
-     "src": "trailer/trailer_career.raw.avi",
-     "t": 9.07,
-     "d": 3.6,
+     "src": "trailer_career.raw.avi",
+     "d": 2.8,
      "x": 0.5,
-     "cap": "the piano:"
+     "cap": "rule #1: don't\nwake the neighbours",
+     "mark": "B2",
+     "dt": 0.0
     },
     {
-     "src": "trailer/trailer_career.raw.avi",
-     "t": 12.87,
-     "d": 2.6,
+     "src": "trailer_career.raw.avi",
+     "d": 3.5,
+     "x": 0.5,
+     "cap": "the piano:",
+     "mark": "B3",
+     "dt": 0.0
+    },
+    {
+     "src": "trailer_career.raw.avi",
+     "d": 2.7,
      "x": 0.5,
      "cap": "41 gnomes.\nall of them named.",
-     "size": 84
+     "size": 84,
+     "mark": "B4",
+     "dt": 0.0
     },
     {
-     "src": "trailer/trailer_career.raw.avi",
-     "t": 15.67,
+     "src": "trailer_career.raw.avi",
+     "d": 2.65,
+     "x": 0.5,
+     "cap": "\"I've got it,\nI've got it\"",
+     "mark": "B5",
+     "dt": 0.0
+    },
+    {
+     "src": "trailer_career.raw.avi",
+     "mark": "B6",
+     "dt": 5.9,
+     "d": 3.3,
+     "x": 0.5,
+     "cap": "3 washing machines.\n1 corner."
+    },
+    {
+     "src": "trailer_career.raw.avi",
+     "d": 3.1,
+     "x": 0.5,
+     "cap": "insert coin\nto continue",
+     "mark": "B7",
+     "dt": 0.0
+    },
+    {
+     "src": "trailer_career.raw.avi",
+     "mark": "B7b",
+     "dt": 0.6,
      "d": 3.0,
      "x": 0.5,
-     "cap": "\"I've got it,\nI've got it\""
+     "cap": "\"it's just a plant\""
     },
     {
-     "src": "trailer/trailer_career.raw.avi",
-     "t": 27.87,
-     "d": 3.0,
-     "x": 0.5,
-     "cap": "insert coin\nto continue"
-    },
-    {
-     "src": "trailer/trailer_career.raw.avi",
-     "t": 30.67,
-     "d": 2.6,
+     "src": "trailer_career.raw.avi",
+     "d": 2.4,
      "x": 0.5,
      "cap": "\"why is it FASTER\ngoing down?!\"",
-     "size": 80
+     "size": 80,
+     "mark": "B8",
+     "dt": 0.45
     },
     {
-     "src": "trailer/trailer_career.raw.avi",
-     "t": 33.47,
+     "src": "trailer_career.raw.avi",
      "d": 3.4,
      "x": 0.5,
      "cap": "same time\ntomorrow?",
-     "sub": "Coming soon to Steam"
+     "sub": "Coming soon to Steam",
+     "mark": "B9",
+     "dt": 0.4
     }
    ]
   }

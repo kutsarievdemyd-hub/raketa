@@ -148,7 +148,7 @@ pivot-game/
 
 ## TikTok / Shorts / Reels
 
-У `marketing/tiktok/` лежать вертикальні ролики 9:16 (15–25 с) з мемними підписами, а в `marketing/TIKTOK.md` — біо, тексти до відео, хештеги й план публікацій. Нові ролики збирає `tools/make_tiktok.py` із записаного геймплею за описом у `marketing/tiktok_spec.json`.
+У `marketing/tiktok/` лежать вертикальні ролики 9:16 (20–30 с) з мемними підписами, а в `marketing/TIKTOK.md` — біо, тексти до відео, хештеги й план публікацій. Нові ролики збирає `tools/make_tiktok.py` із записаного геймплею за описом у `marketing/tiktok_spec.json`.
 
 ## Трейлери
 
