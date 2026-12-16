@@ -1623,6 +1623,30 @@ func _look_crash() -> void:
 	_check("no script errors", true)
 
 
+## PIVOT_LOOK=ending: trailer A's last shot and the logo's background, as stills (look_end_*.png)
+func _look_ending() -> void:
+	var couch = world.items[0]
+	await _place_item(couch, Transform3D(Basis(Vector3.UP, 0.4), Vector3(-8.5, 3.8, -4.9)))
+	_bot(97, "Dana", 2, Vector3(-7.0, 3.3, -8.2), 0.5)
+	_bot(98, "Kevin", 1, Vector3(-10.4, 3.3, -3.4), -0.8)
+	_bot(99, "Sam", 3, Vector3(-6.4, 3.3, -3.2), 2.2)
+	world.players[99].stunned = true
+	_fp(false)
+	await _secs(0.6)
+	for i in 3:
+		var t := i * 0.5
+		_scam.global_position = Vector3(-5.55 - t * 0.35, 4.8 + t * 0.15, -0.6 - t * 0.4)
+		_scam.look_at(Vector3(-8.6, 3.6, -5.2))
+		await _frames(3)
+		await _shot("look_end_a%d.png" % i)
+	for i in 3:
+		var t := i * 0.5
+		_scam.global_position = Vector3(-5.9 - t * 1.5, 4.95 + t * 0.4, -1.0 + t * 0.2)
+		_scam.look_at(Vector3(-8.6, 3.6, -5.2))
+		await _frames(3)
+		await _shot("look_end_logo%d.png" % i)
+
+
 ## PIVOT_LOOK=hud: first person with the HUD on while people talk (look_hud_*.png)
 func _look_hud() -> void:
 	world.load_job(1)
@@ -2283,15 +2307,16 @@ func _trailer_a() -> void:
 	_bot(99, "Sam", 3, Vector3(-6.4, 3.3, -3.2), 2.2)
 	c.stunned = true
 	world.client_says("client_result", 3)
+	# (the flat is x -12..-5.3, z -10..-0.3, ceiling 6.2: the camera stays inside, by the windows)
 	await _run(2.4, func(t):
-		_scam.global_position = Vector3(-5.6 + t * 0.4, 5.0 - t * 0.3, -0.9 + t * 0.5)
+		_scam.global_position = Vector3(-5.55 - t * 0.35, 4.8 + t * 0.15, -0.6 - t * 0.4)
 		_scam.look_at(Vector3(-8.6, 3.6, -5.2)))
 	_say(a, "Same time next week?")
 	# the end shot: the logo is laid over this in the edit
 	print("TRAILER_LOGO frame %d" % Engine.get_frames_drawn())
 	await _run(4.0, func(t):
-		# drift back the way we came, staying inside the flat
-		_scam.global_position = Vector3(-5.2 - t * 0.35, 4.28 + t * 0.25, 0.3 - t * 0.55)
+		# drift along the front wall and up a little, still inside the flat
+		_scam.global_position = Vector3(-5.9 - t * 1.5, 4.95 + t * 0.4, -1.0 + t * 0.2)
 		_scam.look_at(Vector3(-8.6, 3.6, -5.2)))
 	print("TRAILER_END frame %d" % Engine.get_frames_drawn())
 	await _frames(2)
