@@ -4,7 +4,9 @@ Each clip is a list of shots from raw Movie Maker recordings (see make_trailer.s
 A shot shows the gameplay big in the middle (cropped to 4:3 and zoomed so the
 first-person view reads on a phone), a blurred copy of the same footage fills the
 rest of the 1080x1920 frame, and a short meme caption sits on top. The game audio
-is kept and a bouncy tune plays under it; the logo pops in over the last shot.
+is kept (no voices: nobody in the game talks out loud) and a bouncy tune plays under it,
+composed to fit the cut: it stops dead just before the biggest crash, says "ta-da" after
+it and hits the logo, which pops in over the last shot.
 
 Usage: python3 make_tiktok.py spec.json OUTDIR [CLIP|all] [RECORDINGS_DIR]
 spec.json:
@@ -18,7 +20,9 @@ spec.json:
   (default: trailer/, where make_trailer.sh writes).
   x    = horizontal centre of the crop (0..1), zoom >1 crops tighter.
   speed <1 is slow motion.
-Needs ffmpeg with drawtext, python3 + numpy (for the music).
+  A clip can set "tune": "a" or "b" and "seed" for its music.
+Needs ffmpeg with drawtext, python3 + numpy, and for the music compose_music.py's
+mido + fluidsynth + a GM soundfont (without them it falls back to trailer_music.py).
 """
 import json
 import os
@@ -112,16 +116,66 @@ def make_clip(clip, outdir):
          "-i", lst, "-c", "copy", joined])
     dur = sum(float(s["d"]) for s in shots)
     music = os.path.join(tmp, "music.wav")
-    subprocess.run([sys.executable, os.path.join(HERE, "trailer_music.py"), music, str(dur + 1)], check=True,
-                   capture_output=True)
+    make_music(clip, joined, dur, music, tmp)
     out = os.path.join(outdir, clip["name"] + ".mp4")
+    # the music up front, ducking a little under the loud game moments; TikTok-loud overall
     run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", joined, "-i", music,
          "-filter_complex",
-         f"[1:a]volume=0.42,afade=t=out:st={dur - 1.2}:d=1.2[m];[0:a]volume=1.25[g];"
-         f"[g][m]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[a]",
+         f"[0:a]volume=1.0,asplit=2[g][gk];[1:a]volume=0.85,apad,atrim=0:{dur}[m0];"
+         f"[m0][gk]sidechaincompress=threshold=0.08:ratio=3:attack=6:release=260[m];"
+         f"[g][m]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,"
+         f"afade=t=out:st={dur - 0.6}:d=0.6[a]",
          "-map", "0:v", "-map", "[a]", "-c:v", "libx264", "-preset", "slow", "-crf", "19",
-         "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-c:a", "aac", "-b:a", "192k", out])
+         "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", out])
     print("wrote", out, f"{dur:.1f}s")
+
+
+def biggest_bang(path, lo, hi):
+    """Time (s) of the loudest moment of a file's audio between lo and hi seconds."""
+    import numpy as np
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-vn", "-ac", "1", "-ar", "8000",
+                          "-f", "s16le", "-"], capture_output=True, check=True).stdout
+    a = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
+    win = 400  # 50 ms
+    n = len(a) // win
+    env = np.sqrt((a[: n * win].reshape(n, win) ** 2).mean(axis=1))
+    i0, i1 = int(lo / 0.05), max(int(lo / 0.05) + 1, min(n, int(hi / 0.05)))
+    k = i0 + int(np.argmax(env[i0:i1]))
+    # the start of that bang: walk back while it's still rising
+    while k > i0 and env[k - 1] > env[k] * 0.35 and env[k - 1] < env[k]:
+        k -= 1
+    return k * 0.05
+
+
+def make_music(clip, joined, dur, out, tmp):
+    """The clip's tune: in, groove, a snare build into the biggest crash, silence for the crash
+    itself, a sarcastic "ta-da", and the logo sting. Falls back to the old procedural tune."""
+    logo = max(0.0, float(clip["shots"][-1]["d"]) - 2.4)
+    sting = dur - float(clip["shots"][-1]["d"]) + logo
+    try:
+        bang = biggest_bang(joined, 3.0, sting - 1.0)
+        cues = [{"t": 0.0, "part": "intro"}, {"t": 1.9, "part": "groove"}]
+        if bang - 9.5 > 5.0:
+            cues.append({"t": bang - 9.5, "part": "groove2"})
+        cues.append({"t": max(4.0, bang - 3.4), "part": "build"})
+        cues.append({"t": bang - 0.25, "part": "stop"})
+        if sting - bang > 2.8:
+            cues.append({"t": bang + 1.3, "part": "tada"})
+            if sting - bang > 4.6:
+                cues.append({"t": bang + 2.6, "part": "lite"})
+        cues.append({"t": sting, "part": "sting"})
+        plan = {"bpm": float(clip.get("bpm", 121.08)), "key": clip.get("key", "F"), "length": dur + 0.5,
+                "seed": int(clip.get("seed", 7)), "tune": clip.get("tune", "a"), "cues": cues}
+        pf = os.path.join(tmp, "music_plan.json")
+        with open(pf, "w") as f:
+            json.dump(plan, f, indent=1)
+        subprocess.run([sys.executable, os.path.join(HERE, "compose_music.py"), pf, out], check=True,
+                       capture_output=True)
+        print(f"  music: crash at {bang:.2f}s, logo at {sting:.2f}s")
+    except Exception as e:  # no fluidsynth / soundfont / mido here
+        print("  (composed music unavailable: %s; using trailer_music.py)" % e)
+        subprocess.run([sys.executable, os.path.join(HERE, "trailer_music.py"), out, str(dur + 1)], check=True,
+                       capture_output=True)
 
 
 def resolve(shot, base):
