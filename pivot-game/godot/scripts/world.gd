@@ -246,6 +246,7 @@ func _build_level() -> void:
 	job = Jobs.get_job(job_id)
 	par_time = float(job["par"]) * (0.6 if Jobs.has_twist(job, "rush") else 1.0)
 	_job_sites()
+	_clear_truck_lane()
 	truck = TruckScript.new()
 	truck.setup(self, host)
 	level_root.add_child(truck)
@@ -428,6 +429,20 @@ func _job_sites() -> void:
 		anchors["drop_into"] = di
 		drop_rect = AABB(centre - Vector3(2.9, 0.5, 2.3), Vector3(5.8, 4.0, 4.6))
 		_drop_zone_visual(centre)
+
+
+## Parked cars in the truck's lane, where it parks and down the first stretch it drives off
+## along, go home for the day: a job never starts with the truck boxed in. (Every peer builds
+## the same city and runs this, so they all agree on which cars are gone.)
+func _clear_truck_lane() -> void:
+	var tp: Vector3 = anchors["truck_pos"]
+	var fwd: Vector3 = Basis(Vector3.UP, float(anchors["truck_yaw"])) * Vector3.FORWARD
+	var side := fwd.cross(Vector3.UP)
+	for car in get_tree().get_nodes_in_group("parked_cars"):
+		var d: Vector3 = (car as Node3D).global_position - tp
+		if d.dot(fwd) > -14.0 and d.dot(fwd) < 40.0 and absf(d.dot(side)) < 3.6:
+			car.remove_from_group("parked_cars")
+			car.queue_free()
 
 
 ## A glowing rectangle on the lawn with little flags: put everything here.

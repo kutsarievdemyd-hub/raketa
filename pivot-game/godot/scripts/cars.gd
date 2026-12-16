@@ -42,6 +42,7 @@ static func shapes(body: Node, kind: String) -> void:
 static func parked(root: Node3D, kind: String, col: Color, pos: Vector3, yaw: float) -> RigidBody3D:
 	var b := CarBody.new()
 	b.name = "Parked_" + kind
+	b.add_to_group("parked_cars")
 	b.position = pos + Vector3(0, 0.02, 0)
 	b.rotation.y = yaw
 	var m := model(kind, col)
