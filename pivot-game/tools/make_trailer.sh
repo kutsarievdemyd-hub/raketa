@@ -70,6 +70,7 @@ if ! { [ -f "$PLAN" ] && python3 "$HERE/tools/compose_music.py" "$PLAN" "$OUT/$N
 	python3 "$HERE/tools/trailer_music.py" "$OUT/$NAME.music.wav" "$DUR"
 fi
 FO=$(python3 -c "print(round($DUR - 0.8, 3))")
+# at most 8 Mbit/s (Steam wants 5+; grass and sea at crf 19 alone came to 14, past GitHub's 100 MB a file)
 ffmpeg -y -hide_banner -loglevel warning -ss "$SS" -t "$DUR" -i "$SRC" -i "$OUT/$NAME.music.wav" \
 	-loop 1 -t "$DUR" -i "$HERE/godot/assets/ui/logo.png" \
 	-filter_complex "\
@@ -79,6 +80,6 @@ ffmpeg -y -hide_banner -loglevel warning -ss "$SS" -t "$DUR" -i "$SRC" -i "$OUT/
 [0:a]volume=1.0,asplit=2[g][gk];[1:a]volume=0.85,apad,atrim=0:$DUR[m0];\
 [m0][gk]sidechaincompress=threshold=0.08:ratio=3:attack=6:release=260[m];\
 [g][m]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,afade=t=out:st=$FO:d=0.8[a]" \
-	-map "[v]" -map "[a]" -c:v libx264 -preset slow -crf 19 -pix_fmt yuv420p -r $FPS -c:a aac -b:a 192k -ar 48000 -movflags +faststart \
+	-map "[v]" -map "[a]" -c:v libx264 -preset slow -crf 19 -maxrate 8M -bufsize 16M -pix_fmt yuv420p -r $FPS -c:a aac -b:a 192k -ar 48000 -movflags +faststart \
 	-t "$DUR" "$OUT/$NAME.mp4"
 echo "wrote $OUT/$NAME.mp4 ($DUR s)"
