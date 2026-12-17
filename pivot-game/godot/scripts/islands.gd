@@ -349,7 +349,8 @@ static func _sign(c: Dictionary, p: Vector3, face: Vector3, text: String, sub: S
 static func _hall(c: Dictionary, r: Rect2, h: float, wall: Material, n: Vector3, sign: String = "", sign_col: Color = Color("#2E5AAC")) -> void:
 	var root: Node3D = c["root"]
 	var body := Art.block(root, Vector3(r.position.x, 0, r.position.y), Vector3(r.end.x, h, r.end.y), wall)
-	City._register(c, body, r, h, "city", wall)
+	var reg := City._register(c, body, r, h, "city", wall)
+	reg["interior"] = "terminal"
 	City._roof(c, r, h)
 	var f := City._facade_base(r, n)
 	var t := Vector3(-n.z, 0, n.x)
@@ -824,7 +825,8 @@ static func _hangar(c: Dictionary, r: Rect2) -> void:
 	var metal := Art.holed(Art.surface("metal", 2.0, Color("#C9CED6")))
 	var h := 9.0
 	var body := Art.block(root, Vector3(r.position.x, 0, r.position.y), Vector3(r.end.x, h, r.end.y), metal)
-	City._register(c, body, r, h, "city", metal)
+	var reg := City._register(c, body, r, h, "city", metal)
+	reg["interior"] = "hangar"
 	var roof := City._cyl(root, Vector3(r.get_center().x, h, r.get_center().y), r.size.y * 0.5, r.size.y * 0.5, r.size.x,
 		Art.surface("metal", 2.0, Color("#AEB5BF")), Basis(Vector3.BACK, PI / 2), 32)
 	roof.scale = Vector3(0.3, 1.0, 1.0)

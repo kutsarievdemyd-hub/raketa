@@ -4,6 +4,7 @@
 extends Control
 
 const UI = preload("res://scripts/ui.gd")
+const SettingsUI = preload("res://scripts/settings_ui.gd")
 const Career = preload("res://scripts/career.gd")
 const INK := UI.INK
 const CREAM := UI.CREAM
@@ -12,6 +13,11 @@ var world: Node
 var paused: bool = false
 
 var _menu: PanelContainer
+var _pause_root: Control
+var _menu_body: Control
+var _in_settings := false
+var _fps_label: Label
+var _fps_t := 0.0
 var _session_start: float = 0.0
 var _hint_seen := ""
 var _last_line: String = ""
@@ -26,61 +32,117 @@ func _ready() -> void:
 	theme = UI.theme()
 	_session_start = Net.now()
 	_build_menu()
+	# Settings > Show FPS: a small counter at the top, out of the way of the cards
+	_fps_label = Label.new()
+	_fps_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_fps_label.offset_left = -80
+	_fps_label.offset_right = 80
+	_fps_label.offset_top = 6
+	_fps_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_fps_label.add_theme_font_size_override("font_size", 18)
+	_fps_label.add_theme_color_override("font_color", Color(1, 1, 1, 0.9))
+	_fps_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	_fps_label.add_theme_constant_override("outline_size", 6)
+	_fps_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_fps_label)
 
 
 func _build_menu() -> void:
+	# the pause menu ("coffee break"): the main menu's paper window, centred whatever the screen,
+	# with the settings one click away. Too short a screen and it scrolls; nothing hides past the edge.
+	_pause_root = Control.new()
+	_pause_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_pause_root.mouse_filter = Control.MOUSE_FILTER_STOP
+	_pause_root.theme = SettingsUI.make_theme()
+	add_child(_pause_root)
+	var dim := ColorRect.new()
+	dim.color = Color(0.05, 0.07, 0.1, 0.45)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_pause_root.add_child(dim)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_pause_root.add_child(center)
 	_menu = PanelContainer.new()
-	_menu.set_anchors_preset(Control.PRESET_CENTER)
-	_menu.custom_minimum_size = Vector2(440, 0)
-	_menu.position = Vector2(-220, -250)
-	add_child(_menu)
+	_menu.theme_type_variation = "MenuWindow"
+	center.add_child(_menu)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 12)
+	v.add_theme_constant_override("separation", 10)
 	_menu.add_child(v)
-	var t := Label.new()
-	t.text = "COFFEE BREAK"
-	t.add_theme_font_override("font", UI.title())
-	t.add_theme_font_size_override("font_size", 46)
-	t.add_theme_color_override("font_color", UI.YELLOW)
-	t.add_theme_constant_override("outline_size", 12)
+	var t := SettingsUI.label("Coffee break", 44, SettingsUI.TEXT, UI.title())
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(t)
-	var sub := Label.new()
-	sub.text = "(unpaid, as always)"
-	sub.add_theme_font_size_override("font_size", 16)
-	sub.add_theme_color_override("font_color", UI.PINK)
+	var sub := SettingsUI.label("(unpaid, as always)", 16, SettingsUI.MUTED)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(sub)
-	var info := Label.new()
+	var info := SettingsUI.label("", 16, SettingsUI.MUTED)
 	info.name = "Info"
 	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	info.add_theme_font_size_override("font_size", 16)
 	v.add_child(info)
-	var sl := Label.new()
-	sl.text = "Mouse sensitivity"
-	sl.add_theme_font_size_override("font_size", 17)
-	v.add_child(sl)
-	var slider := HSlider.new()
-	slider.min_value = 0.0006
-	slider.max_value = 0.006
-	slider.step = 0.0001
-	slider.value = Net.mouse_sensitivity
-	slider.value_changed.connect(func(x): Net.mouse_sensitivity = x)
-	v.add_child(slider)
-	for spec in [["Back to work", _resume], ["Restart job (host)", _restart], ["Leave to menu", _leave], ["Quit game", func(): get_tree().quit()]]:
-		var b := Button.new()
-		b.text = spec[0]
-		b.custom_minimum_size = Vector2(0, 50)
+	_menu_body = Control.new()
+	_menu_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(_menu_body)
+	_show_pause_main()
+	get_viewport().size_changed.connect(_fit_pause)
+	_pause_root.visible = false
+
+
+## The list of buttons (what Escape shows).
+func _show_pause_main() -> void:
+	for c in _menu_body.get_children():
+		c.queue_free()
+	_in_settings = false
+	var col := VBoxContainer.new()
+	col.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	col.add_theme_constant_override("separation", 10)
+	_menu_body.add_child(col)
+	var specs := [["Back to work", _resume, "Primary"], ["Settings", _show_pause_settings, "Seg"]]
+	if multiplayer.is_server():
+		specs.append(["Restart job", _restart, "Seg"])
+	specs.append(["Leave to menu", _leave, "Seg"])
+	specs.append(["Quit game", func(): get_tree().quit(), "Seg"])
+	for spec in specs:
+		var b := SettingsUI.button(spec[0], spec[2], world.sfx if world != null else null)
+		b.custom_minimum_size = Vector2(0, 52)
 		b.pressed.connect(spec[1])
-		v.add_child(b)
-	_menu.visible = false
+		col.add_child(b)
+	_fit_pause()
+
+
+## Sound, mouse, screen and graphics, without leaving the job.
+func _show_pause_settings() -> void:
+	for c in _menu_body.get_children():
+		c.queue_free()
+	_in_settings = true
+	var col := VBoxContainer.new()
+	col.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	col.add_theme_constant_override("separation", 10)
+	_menu_body.add_child(col)
+	var back := SettingsUI.button("<  Back", "Seg", world.sfx if world != null else null)
+	back.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	back.pressed.connect(_show_pause_main)
+	col.add_child(back)
+	col.add_child(SettingsUI.build(world.sfx if world != null else null, true))
+	_fit_pause()
+
+
+## However short the window: the panel takes at most the screen less a margin, and its
+## inside scrolls.
+func _fit_pause() -> void:
+	if _menu_body == null:
+		return
+	var vp := get_viewport_rect().size
+	var w := 460.0 if not _in_settings else minf(760.0, vp.x - 80.0)
+	var want_h := 330.0 if not _in_settings else 720.0
+	var h := minf(want_h, vp.y - 260.0)
+	_menu_body.custom_minimum_size = Vector2(w, maxf(200.0, h))
 
 
 func _resume() -> void:
 	paused = false
-	_menu.visible = false
+	_pause_root.visible = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	Net.save_settings()
 
 
 func _restart() -> void:
@@ -97,13 +159,21 @@ func _leave() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("pause"):
+		get_viewport().set_input_as_handled()
+		if paused and _in_settings:
+			# Escape in the settings: back to the list, not straight back to work
+			Net.save_settings()
+			_show_pause_main()
+			return
 		paused = not paused
-		_menu.visible = paused
+		_pause_root.visible = paused
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if paused else Input.MOUSE_MODE_CAPTURED
 		if paused:
+			_show_pause_main()
 			var info: Label = _menu.find_child("Info", true, false)
 			info.text = _session_info()
-		get_viewport().set_input_as_handled()
+		else:
+			Net.save_settings()
 	elif event.is_action_pressed("restart") and multiplayer.is_server():
 		world.restart()
 	elif event is InputEventKey and event.pressed and event.physical_keycode in [KEY_ENTER, KEY_KP_ENTER] and not world.results.is_empty() and multiplayer.is_server():
@@ -147,6 +217,12 @@ func _process(delta: float) -> void:
 					var flat := Vector2(cam.global_position.x - l.global_position.x, cam.global_position.z - l.global_position.z)
 					l.visible = flat.length() > 26.0
 	_line_pop = maxf(0.0, _line_pop - delta * 4.0)
+	_fps_label.visible = Net.show_fps
+	if Net.show_fps:
+		_fps_t -= delta
+		if _fps_t <= 0.0:
+			_fps_t = 0.25
+			_fps_label.text = "%d FPS" % Engine.get_frames_per_second()
 	queue_redraw()
 
 
@@ -179,13 +255,13 @@ func _voice_triggers() -> void:
 			_tutorial("tut_grab")
 		elif me.seat == 0:
 			_tutorial("tut_arrow")
-		elif me.near_truck_prompt() == "enter_driver":
-			_tutorial("tut_truck" if world.truck.kind == "truck" else "tut_" + String(world.truck.kind))
+		elif me.near_truck_prompt() == "enter_driver" and me.prompt_vehicle != null and me.prompt_vehicle.kind in ["truck", "ship", "train", "plane"]:
+			_tutorial("tut_truck" if me.prompt_vehicle.kind == "truck" else "tut_" + String(me.prompt_vehicle.kind))
 		elif world.truck != null and world.anchors.has("dropoff") and world.truck.global_position.distance_to(world.anchors.get("arrive", world.anchors["dropoff"])) < 35.0:
 			_tutorial("tut_couch" if world.job_id == 0 else "tut_zone")
 		elif world.time > 100.0:
 			_tutorial("tut_shout")
-	if me.seat == 0 and world.truck != null and world.truck.kind == "truck":
+	if me.seat == 0 and me.vehicle != null and me.vehicle == world.truck and world.truck.kind == "truck":
 		var t = world.truck
 		if absf(t.angular_velocity.y * t.speed) > 6.2 or absf(t.global_basis.x.y) > 0.2:
 			_radio_once("corners", 25.0)
@@ -935,6 +1011,11 @@ func _objective(me) -> Array:
 	var truck = world.truck
 	if truck == null or not world.anchors.has("dropoff"):
 		return []
+	if world.free_roam:
+		# no job: the sticker just says so, and points back at the company truck
+		if me != null and me.seat >= 0:
+			return []
+		return ["Free roam  ·  E: get in anything with wheels", truck.global_position + Vector3(0, 1.5, 0), UI.TEAL]
 	var drop: Vector3 = world.anchors["dropoff"]
 	var real: Array = []
 	var loaded := 0
@@ -1033,12 +1114,13 @@ func _draw_objective(me) -> void:
 func _draw_truck(sz: Vector2, c: Vector2, me, _now: float) -> void:
 	if me == null or world.truck == null or not world.results.is_empty():
 		return
-	var truck = world.truck
+	var pr: String = me.near_truck_prompt()
+	var truck = me.prompt_vehicle if me.prompt_vehicle != null else world.truck
 	var info: Dictionary = truck.hud_info()
 	var bold := UI.bold()
 	var title := UI.title()
-	var pr: String = me.near_truck_prompt()
-	var labels := {"enter_driver": info["enter"], "enter_passenger": "ride along", "flip": "flip it back"}
+	var labels := {"enter_driver": info["enter"], "enter_passenger": "ride along", "flip": "flip it back",
+		"steal": "take the car", "steal_bike": "ride the bike"}
 	if labels.has(pr) and me.hover_item() == null:
 		_key_row(Vector2(c.x, c.y + 52), [["E", labels[pr]]])
 	if me.seat < 0:

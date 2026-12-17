@@ -23,12 +23,18 @@ const COLORS := [
 var player_name: String = "Mover"
 ## which career job is being played (the host picks; clients get it when they join)
 var job_id: int = 0
+var free_roam := false  # no job: drive (or take) anything, go anywhere
 var mouse_sensitivity: float = 0.0022
 var sfx_volume: float = 0.8
 var music_volume: float = 0.6
 var subtitles: bool = true
-## graphics quality: 0 low, 1 medium, 2 high (Settings; --low or PIVOT_GFX override it)
+## graphics quality: 0 low, 1 medium, 2 high, 3 ultra (Settings; --low or PIVOT_GFX override it)
 var gfx: int = 2
+const GFX_NAMES := ["Low", "Medium", "High", "Ultra"]
+## the 3D picture is drawn at this share of the window's pixels and sharpened back up (FSR)
+var render_scale: float = 1.0
+var vsync: bool = true
+var show_fps: bool = false
 ## what Dot from dispatch has already taught this player (she only explains things once)
 var tutorial: Dictionary = {}
 const SETTINGS := "user://settings.cfg"
@@ -58,6 +64,16 @@ func _ready() -> void:
 
 func has_arg(a: String) -> bool:
 	return a in _args
+
+
+## A test, a screenshot tour or a trailer recording: not a person playing (keep the window as
+## the command line set it, don't touch the player's settings).
+func automated() -> bool:
+	for a in ["--autotest", "--shots", "--jobshots", "--steamshots", "--trailer", "--trailer2", "--trailer3", "--net-test",
+			"--menushot", "--look"]:
+		if a in _args:
+			return true
+	return false
 
 
 func arg_value(a: String, default: String = "") -> String:
@@ -192,12 +208,13 @@ func _on_connected() -> void:
 @rpc("any_peer", "reliable")
 func _hello() -> void:
 	if multiplayer.is_server():
-		_welcome.rpc_id(multiplayer.get_remote_sender_id(), job_id)
+		_welcome.rpc_id(multiplayer.get_remote_sender_id(), job_id, free_roam)
 
 
 @rpc("authority", "reliable")
-func _welcome(job: int) -> void:
+func _welcome(job: int, free: bool = false) -> void:
 	job_id = job
+	free_roam = free
 	session_started.emit()
 	_register.rpc_id(1, player_name)
 
@@ -420,6 +437,7 @@ func _shutter() -> void:
 
 func _load_settings() -> void:
 	var c := ConfigFile.new()
+	var fullscreen := true  # the first time: the whole screen, whatever its size
 	if c.load(SETTINGS) == OK:
 		player_name = c.get_value("player", "name", player_name)
 		mouse_sensitivity = c.get_value("input", "mouse", mouse_sensitivity)
@@ -427,20 +445,68 @@ func _load_settings() -> void:
 		music_volume = c.get_value("audio", "music", music_volume)
 		subtitles = c.get_value("audio", "subtitles", subtitles)
 		tutorial = c.get_value("player", "tutorial", tutorial)
-		gfx = clampi(int(c.get_value("video", "quality", gfx)), 0, 2)
-		if c.get_value("video", "fullscreen", false) and not has_arg("--autotest"):
-			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+		gfx = clampi(int(c.get_value("video", "quality", gfx)), 0, GFX_NAMES.size() - 1)
+		render_scale = clampf(float(c.get_value("video", "render_scale", render_scale)), 0.5, 1.0)
+		vsync = bool(c.get_value("video", "vsync", vsync))
+		show_fps = bool(c.get_value("video", "show_fps", show_fps))
+		fullscreen = bool(c.get_value("video", "fullscreen", fullscreen))
+	if not automated():
+		set_fullscreen(fullscreen)
+		apply_video()
 	# tests run on a software renderer: keep them quick unless they're there to take pictures
 	if has_arg("--low") or (has_arg("--autotest") and not has_arg("--look") and not has_arg("--menushot")):
 		gfx = 0
 	if OS.get_environment("PIVOT_GFX") != "":
-		gfx = clampi(OS.get_environment("PIVOT_GFX").to_int(), 0, 2)
+		gfx = clampi(OS.get_environment("PIVOT_GFX").to_int(), 0, GFX_NAMES.size() - 1)
 	load("res://scripts/art.gd").set_texture_quality(gfx == 0)  # before anything loads a texture
 	apply_audio()
 
 
 func apply_audio() -> void:
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(0.0001, sfx_volume)))
+
+
+## V-Sync and the 3D resolution (FSR 1 sharpens a smaller picture back up to the window).
+func apply_video() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if vsync else DisplayServer.VSYNC_DISABLED)
+	var vp := get_tree().root
+	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if render_scale < 0.99 else Viewport.SCALING_3D_MODE_BILINEAR
+	vp.scaling_3d_scale = render_scale
+	vp.fsr_sharpness = 0.35
+
+
+## Fullscreen is a borderless window over the whole screen; windowed always fits on the screen
+## (a 1600x900 window on a laptop at 150 % scaling would have its bottom under the taskbar).
+func set_fullscreen(on: bool) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	if on:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+		return
+	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+	fit_window()
+
+
+func fit_window() -> void:
+	if DisplayServer.window_get_mode() != DisplayServer.WINDOW_MODE_WINDOWED:
+		return
+	var scr := DisplayServer.window_get_current_screen()
+	var usable := DisplayServer.screen_get_usable_rect(scr)
+	if usable.size.x < 200 or usable.size.y < 200:
+		return
+	var deco: Vector2i = DisplayServer.window_get_size_with_decorations() - DisplayServer.window_get_size()
+	var room: Vector2i = usable.size - deco - Vector2i(32, 32)
+	var want := Vector2(1600, 900)
+	var k := minf(1.0, minf(room.x / want.x, room.y / want.y))
+	var sz := Vector2i(int(want.x * k), int(want.y * k))
+	DisplayServer.window_set_size(sz)
+	# centre the whole window, title bar included, in the part of the screen the taskbar leaves
+	var outer: Vector2i = sz + deco
+	var top_left: Vector2i = usable.position + (usable.size - outer) / 2
+	var inset: Vector2i = DisplayServer.window_get_position() - DisplayServer.window_get_position_with_decorations()
+	DisplayServer.window_set_position(top_left + inset)
 
 
 func save_settings() -> void:
@@ -451,6 +517,9 @@ func save_settings() -> void:
 	c.set_value("audio", "music", music_volume)
 	c.set_value("audio", "subtitles", subtitles)
 	c.set_value("player", "tutorial", tutorial)
-	c.set_value("video", "fullscreen", DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN)
+	c.set_value("video", "fullscreen", DisplayServer.window_get_mode() in [DisplayServer.WINDOW_MODE_FULLSCREEN, DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN])
 	c.set_value("video", "quality", gfx)
+	c.set_value("video", "render_scale", render_scale)
+	c.set_value("video", "vsync", vsync)
+	c.set_value("video", "show_fps", show_fps)
 	c.save(SETTINGS)

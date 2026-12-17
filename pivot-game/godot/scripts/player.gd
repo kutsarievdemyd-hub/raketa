@@ -44,6 +44,14 @@ var test_strap := false
 var _prev_grab := false
 var _shape: CollisionShape3D
 var seat: int = -1
+var vehicle = null            # what they're sitting in (null: on foot)
+var prompt_vehicle = null     # what the E prompt is about (near_truck_prompt)
+var _steal: Dictionary = {}   # free roam: the car or bicycle within reach
+var _steal_t := -1.0
+var _chase_yaw := 0.0         # chase camera: smoothed heading behind the car
+var _chase_pos := Vector3.INF
+var _was_in = null
+var _look_t := -99.0   # when the mouse last moved the view
 var test_interact := false
 var test_drive := Vector3.ZERO  # throttle, steer, handbrake (tests)
 
@@ -154,6 +162,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not is_local or not world.mouse_captured():
 		return
 	if event is InputEventMouseMotion:
+		_look_t = Time.get_ticks_msec() * 0.001
 		yaw -= event.relative.x * Net.mouse_sensitivity
 		pitch = clampf(pitch - event.relative.y * Net.mouse_sensitivity, deg_to_rad(-85), deg_to_rad(85))
 	elif event.is_action_pressed("pull"):
@@ -163,8 +172,16 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	seat = world.truck.seat_of(peer_id) if world.truck != null else -1
+	vehicle = world.vehicle_of(peer_id)
+	seat = vehicle.seat_of(peer_id) if vehicle != null else -1
 	_shape.disabled = seat >= 0
+	if vehicle != _was_in:
+		_was_in = vehicle
+		if vehicle != null and vehicle.chase_cam:
+			# into a car off the street: start looking the way it points, from behind
+			yaw = _yaw_of(vehicle.global_basis)
+			pitch = -0.08
+			_chase_pos = Vector3.INF
 	_sync_held_exception()
 	if is_local:
 		_local_physics(delta)
@@ -204,11 +221,16 @@ func _local_physics(delta: float) -> void:
 		yaw = atan2(-d.x, -d.z)
 		pitch = atan2(d.y, Vector2(d.x, d.z).length())
 
-	var truck = world.truck
 	var interact_pressed: bool = test_interact if world.test_mode else Input.is_action_just_pressed("interact")
 	test_interact = false
 	if interact_pressed and can_act:
 		world.request_interact()
+		# on the host (and solo) that has already happened: out of the seat and by the door this
+		# very frame, so the seat below mustn't pull you back into the cab (you'd drop into the back)
+		vehicle = world.vehicle_of(peer_id)
+		seat = vehicle.seat_of(peer_id) if vehicle != null else -1
+		_shape.disabled = seat >= 0
+	var truck = vehicle
 
 	# sitting in the truck: steer it instead of walking
 	if seat >= 0 and truck != null:
@@ -241,10 +263,12 @@ func _local_physics(delta: float) -> void:
 		world.send_player_state(self)
 		return
 
-	# standing in the back of a moving truck: ride along
-	if truck != null and truck.local_cargo_point(global_position + Vector3(0, 0.3, 0)):
-		global_position = truck.frame_delta * global_position
-		yaw += _yaw_of(truck.frame_delta.basis)
+	# standing in the back of a moving truck (on a boat's deck, in a plane's hold): ride along
+	for v in world.vehicles:
+		if v != null and v.local_cargo_point(global_position + Vector3(0, 0.3, 0)):
+			global_position = v.frame_delta * global_position
+			yaw += _yaw_of(v.frame_delta.basis)
+			break
 
 	var input := Vector2.ZERO
 	if can_act and not stunned:
@@ -370,20 +394,41 @@ static func _yaw_of(b: Basis) -> float:
 	return atan2(-f.x, -f.z)
 
 
+## What E would do here: "drive"/"passenger" (seated), "flip", "enter_driver",
+## "enter_passenger", and in free roam "steal" / "steal_bike". prompt_vehicle: which one.
 func near_truck_prompt() -> String:
-	var truck = world.truck
-	if truck == null:
-		return ""
+	prompt_vehicle = vehicle
 	if seat == 0:
 		return "drive"
-	if seat == 1:
+	if seat >= 1:
 		return "passenger"
-	if truck.flipped and global_position.distance_to(truck.global_position) < 6.0:
-		return "flip"
-	for i in truck.seats.size():
-		if truck.seats[i] == 0 and truck.is_upright() and global_position.distance_to(truck.door_position(i)) < 2.6:
-			return "enter_driver" if i == 0 else "enter_passenger"
-	return ""
+	for v in world.vehicles:
+		if v != null and v.flipped and global_position.distance_to(v.global_position) < 6.0:
+			prompt_vehicle = v
+			return "flip"
+	var best_d := 2.6
+	var res := ""
+	for v in world.vehicles:
+		if v == null or not v.is_upright():
+			continue
+		for i in v.seats.size():
+			if int(v.seats[i]) != 0:
+				continue
+			var d: float = global_position.distance_to(v.door_position(i))
+			if d < best_d:
+				best_d = d
+				prompt_vehicle = v
+				res = "enter_driver" if i == 0 else "enter_passenger"
+	if res != "" or not world.free_roam:
+		return res
+	# (a lot of cars about: looked up a few times a second, not every frame)
+	var now := Time.get_ticks_msec() * 0.001
+	if now - _steal_t > 0.12:
+		_steal_t = now
+		_steal = world.steal_candidate(global_position)
+	if _steal.is_empty():
+		return ""
+	return "steal_bike" if _steal["type"] == "bike" else "steal"
 
 
 func _raycast() -> Dictionary:
@@ -507,15 +552,58 @@ func _update_camera(delta: float) -> void:
 	head.rotation = Vector3.ZERO
 	head.global_basis = Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch) * Basis(Vector3.FORWARD, _roll)
 	var want_fov := 78.0 + (8.0 if hspeed > WALK + 0.5 else 0.0)
-	if seat >= 0 and world.truck != null:
+	var v = vehicle
+	if seat >= 0 and v != null and v.chase_cam:
+		_chase_camera(v, delta, jitter)
+		return
+	_chase_pos = Vector3.INF
+	if seat >= 0 and v != null:
 		# in the cab the view tilts with the truck
-		var tb: Basis = world.truck.global_basis.orthonormalized()
+		var tb: Basis = v.global_basis.orthonormalized()
 		var tyaw := _yaw_of(tb)
 		head.global_basis = tb * Basis(Vector3.UP, yaw - tyaw) * Basis(Vector3.RIGHT, pitch)
-		want_fov = 78.0 + clampf(absf(world.truck.speed) - 8.0, 0.0, 12.0) * 0.8
-		jitter += Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * clampf(absf(world.truck.speed) / 18.0, 0.0, 1.0) * 0.004
-	camera.position = jitter
+		want_fov = 78.0 + clampf(absf(v.speed) - 8.0, 0.0, 12.0) * 0.8
+		jitter += Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * clampf(absf(v.speed) / 18.0, 0.0, 1.0) * 0.004
+	camera.transform = Transform3D(Basis(), jitter)
 	camera.fov = lerpf(camera.fov, want_fov, minf(1.0, delta * 6.0))
+
+
+## A car off the street (a bicycle) has no cab to sit in: the camera follows from behind and a
+## bit above, swinging round after the car; the mouse looks around it. It doesn't go through walls.
+func _chase_camera(v, delta: float, jitter: Vector3) -> void:
+	var vb: Basis = v.global_basis.orthonormalized()
+	var vyaw := _yaw_of(vb)
+	# the mouse turns the view around the car (yaw is kept relative to it, as in the cab);
+	# left alone while it's going somewhere, the view drifts back behind it
+	var look := wrapf(yaw - vyaw, -PI, PI)
+	if absf(v.speed) > 3.0 and Time.get_ticks_msec() * 0.001 - _look_t > 1.2:
+		var k := minf(1.0, delta * 1.6)
+		look = lerpf(look, 0.0, k)
+		pitch = lerpf(pitch, -0.08, k)
+		yaw = vyaw + look
+	var heading := vyaw
+	if v.speed < -1.5:
+		heading += PI  # reversing: look the way it's going
+	_chase_yaw = lerp_angle(_chase_yaw, heading, minf(1.0, delta * 3.5)) if _chase_pos != Vector3.INF else heading
+	var big: float = maxf(v.hull_e.z, 1.0)
+	var dist := 2.6 + big * 1.15 + clampf(absf(v.speed) / 30.0, 0.0, 1.0) * 1.2
+	var high: float = 0.6 + v.hull_e.y * 0.6
+	var target: Vector3 = v.global_position + Vector3(0, v.hull_c.y + v.hull_e.y * 0.6 + 0.3, 0)
+	var dir := Basis(Vector3.UP, _chase_yaw + look) * Basis(Vector3.RIGHT, clampf(pitch * 0.7 - 0.15, -0.95, 0.4)) * Vector3(0, 0, 1)
+	var want := target + dir * dist + Vector3(0, high - 1.0, 0)
+	# walls and lamp posts: pull in in front of them
+	var q := PhysicsRayQueryParameters3D.create(target, want, 1)
+	q.exclude = v._ray_exclude + [v._proxy.get_rid(), get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if not hit.is_empty():
+		want = target + (hit["position"] - target) * 0.9
+	_chase_pos = want if _chase_pos == Vector3.INF else _chase_pos.lerp(want, minf(1.0, delta * 10.0))
+	var up := Vector3.UP
+	var fwd := (target - _chase_pos)
+	if fwd.length() < 0.1:
+		fwd = -vb.z
+	camera.global_transform = Transform3D(Basis.looking_at(fwd.normalized(), up), _chase_pos) * Transform3D(Basis(), jitter)
+	camera.fov = lerpf(camera.fov, 72.0 + clampf(absf(v.speed) - 10.0, 0.0, 20.0) * 0.5, minf(1.0, delta * 4.0))
 
 
 func _update_model(delta: float) -> void:
@@ -525,7 +613,7 @@ func _update_model(delta: float) -> void:
 	_tilt = lerpf(_tilt, deg_to_rad(80) if stunned else 0.0, minf(1.0, delta * 8.0))
 	model.basis = Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, -_tilt) * Basis(Vector3.FORWARD, sin(_wobble) * 0.06 * clampf(hspeed / 3.0, 0.0, 1.0))
 	model.scale = Vector3(1.0 / sqrt(squash), squash, 1.0 / sqrt(squash))
-	model.visible = not is_local
+	model.visible = not is_local or (seat >= 0 and vehicle != null and vehicle.chase_cam)
 	for p in _pupils:
 		var n: Node3D = p["node"]
 		var target: Vector3 = p["rest"] + Vector3(sin(_wobble * 3.1) * 0.02, cos(_wobble * 2.3) * 0.02, 0) * (0.3 + clampf(hspeed, 0.0, 1.0))
@@ -549,6 +637,14 @@ func _idle_hand(i: int) -> Vector3:
 
 func _update_hands(delta: float) -> void:
 	var item = world.item_by_id(grab_item) if grab_item >= 0 else null
+	# behind the car in the chase camera: your own mittens would float in front of the lens
+	var hide: bool = is_local and seat >= 0 and vehicle != null and vehicle.chase_cam
+	for i in 2:
+		(_hands[i] as Node3D).visible = not hide
+		if hide:
+			(_arms[i] as Node3D).visible = false
+	if hide:
+		return
 	for i in 2:
 		var want := _idle_hand(i)
 		if item != null:

@@ -452,7 +452,7 @@ static func _instance_pass(root: Node) -> void:
 ## draw calls a lot. Runs once over everything the city just built.
 ## How much further things stay drawn on Medium and High (Settings > Graphics).
 static func draw_k() -> float:
-	return [1.0, 1.7, 2.6][Net.gfx]
+	return [1.0, 1.5, 2.0, 2.6][Net.gfx]
 
 
 ## The graphics setting changed: stretch (or shrink) every draw distance under `root`.
@@ -619,6 +619,8 @@ static func _knockable(c: Dictionary, model_name: String, pos: Vector3, yaw: flo
 	var m := _knock_node(c, Art.model(model_name), "Knock_" + model_name, KNOCKABLE[model_name], pos, yaw, collider, fade,
 		"clang" if model_name in CLANGY else "bonk")
 	(m.get_parent() as Node).set_meta("kind", model_name)
+	if model_name == "bicycle":
+		(m.get_parent() as Node).add_to_group("bicycles")  # free roam: hop on
 	return m
 
 
@@ -737,7 +739,7 @@ static func _tufts(c: Dictionary, rect: Rect2, per_m2: float) -> void:
 ## Grass: clumps of curved blades swaying in the wind, thick on Settings > Graphics > High.
 ## Grouped in 24 m cells that fade out with distance, so only the lawns near you are drawn.
 static func _grass(c: Dictionary, building_cells: Dictionary) -> void:
-	var per_m2: float = [0.0, 1.1, 2.6][Net.gfx]
+	var per_m2: float = [0.0, 0.9, 1.6, 2.6][Net.gfx]
 	var bare := {}
 	for r: Rect2 in c["no_grass"]:
 		for gx in range(int(floor(r.position.x / 16.0)), int(floor(r.end.x / 16.0)) + 1):
@@ -773,7 +775,7 @@ static func _grass(c: Dictionary, building_cells: Dictionary) -> void:
 		cells[key].append(t)
 	var mesh := _grass_clump()
 	var mat := _grass_material()
-	var far: float = [45.0, 80.0, 115.0][Net.gfx]
+	var far: float = [45.0, 70.0, 90.0, 115.0][Net.gfx]
 	for key in cells:
 		var list: Array = cells[key]
 		var mm := MultiMesh.new()
@@ -1661,9 +1663,11 @@ static func _styled(c: Dictionary, sr: RandomNumberGenerator, style: String, rec
 	var t := Vector3(-n.z, 0, n.x)
 	var shop := rng.randf() < 0.62
 	if shop:
-		_shop(c, f, t, n, width)
+		var spec := _shop(c, f, t, n, width)
 		reg["shop"] = true
 		reg["shop_n"] = n
+		reg["shop_name"] = spec[0]
+		reg["shop_kind"] = spec[1]
 	else:
 		_entrance(c, f, t, n, width)
 	var wsty: Dictionary = sp["win"]
@@ -2015,7 +2019,8 @@ static func _church(c: Dictionary, sr: RandomNumberGenerator, F: Transform3D, w:
 	var slate := Art.surface("shingles", 2.0, Color(0.52, 0.57, 0.66))
 	var nw := minf(w - 1.0, 12.0)
 	var nh := 8.5
-	_lbuilding(c, F, -nw * 0.5, 4.6, nw * 0.5, d, nh, stone)
+	var lreg := _lbuilding(c, F, -nw * 0.5, 4.6, nw * 0.5, d, nh, stone)
+	lreg["interior"] = "church"
 	_prism(root, F * Vector3(0, nh + 2.1, (4.6 + d) * 0.5), Vector3(nw + 0.8, 4.2, d - 4.6 + 0.6), slate, F.basis)
 	# stained glass down both sides of the nave
 	var glass := [Art.glow(Color("#3F6FD8"), 0.9), Art.glow(Color("#D8453F"), 0.9), Art.glow(Color("#F2C14E"), 0.9), Art.glow(Color("#3FAE6A"), 0.9)]
@@ -2031,7 +2036,8 @@ static func _church(c: Dictionary, sr: RandomNumberGenerator, F: Transform3D, w:
 			dia.basis = F.basis * Basis(Vector3.RIGHT, PI * 0.25)
 		z += 2.8
 	# the bell tower over the door
-	_lbuilding(c, F, -2.3, 1.4, 2.3, 6.0, 15.5, stone)
+	var lreg2 := _lbuilding(c, F, -2.3, 1.4, 2.3, 6.0, 15.5, stone)
+	lreg2["interior"] = "church"
 	var dark := Art.flat(Color("#2B2F36"), 0.7)
 	for k in 3:
 		var dz := 0.8 * k
@@ -2073,7 +2079,8 @@ static func _cinema(c: Dictionary, sr: RandomNumberGenerator, F: Transform3D, w:
 	var cols := [Color("#E9C46A"), Color("#E76F51"), Color("#2A9D8F"), Color("#F4A261"), Color("#E4E0D8")]
 	var wall := Art.holed(Art.surface("stucco", 2.0, cols[sr.randi() % cols.size()]))
 	var hh := clampf(h, 10.5, 13.5)
-	_lbuilding(c, F, -w * 0.5, 0.0, w * 0.5, d, hh, wall)
+	var lreg := _lbuilding(c, F, -w * 0.5, 0.0, w * 0.5, d, hh, wall)
+	lreg["interior"] = "cinema"
 	_lbox(c, F, Vector3(0, hh + 0.3, d * 0.5), Vector3(w + 0.3, 0.6, d + 0.3), c["trim"], false)
 	_flat(c, _lrect(F, -w * 0.5 + 0.4, 0.4, w * 0.5 - 0.4, d - 0.4), hh + 0.62, c["roof"])
 	# stripes of coloured tile across the front
@@ -2125,7 +2132,8 @@ static func _fire_station(c: Dictionary, sr: RandomNumberGenerator, F: Transform
 	var root: Node3D = c["root"]
 	var wall := Art.holed(Art.surface("brick", 2.0, Color(0.98, 0.66, 0.58)))
 	var hh := 8.4
-	_lbuilding(c, F, -w * 0.5, 0.0, w * 0.5, d, hh, wall)
+	var lreg := _lbuilding(c, F, -w * 0.5, 0.0, w * 0.5, d, hh, wall)
+	lreg["interior"] = "garage"
 	_lbox(c, F, Vector3(0, hh - 0.1, d * 0.5), Vector3(w + 0.3, 0.45, d + 0.3), c["trim"], false)
 	_flat(c, _lrect(F, -w * 0.5 + 0.3, 0.3, w * 0.5 - 0.3, d - 0.3), hh + 0.14, c["roof"])
 	var bays := 3 if w >= 17.0 else 2
@@ -2149,7 +2157,8 @@ static func _fire_station(c: Dictionary, sr: RandomNumberGenerator, F: Transform
 	var fs := _llabel(c, F, Vector3(0, 5.0, -0.13), "FIRE STATION No. %d" % num, 66, Color("#C62828"), Vector3(0, 0, -1), 0.005, 120.0)
 	fs.outline_size = 0
 	# the hose-drying tower at the back
-	_lbuilding(c, F, w * 0.5 - 3.4, d - 3.4, w * 0.5, d, 15.0, wall)
+	var lreg2 := _lbuilding(c, F, w * 0.5 - 3.4, d - 3.4, w * 0.5, d, 15.0, wall)
+	lreg2["interior"] = "storage"
 	_cyl(root, F * Vector3(w * 0.5 - 1.7, 15.0 + 1.0, d - 1.7), 0.0, 2.5, 2.0, Art.flat(Color("#8E2A2A"), 0.6), F.basis * Basis(Vector3.UP, PI * 0.25), 4)
 	_llabel(c, F, Vector3(w * 0.5 - 1.7, 13.0, d - 3.42), str(num), 120, Color("#F4F1EA"), Vector3(0, 0, -1), 0.005, 160.0)
 	# KEEP CLEAR painted on the pavement in front
@@ -2166,7 +2175,8 @@ static func _hotel(c: Dictionary, sr: RandomNumberGenerator, F: Transform3D, rec
 	var wall := Art.holed(Art.surface("plaster", 3.0, cols[sr.randi() % cols.size()]))
 	var hh := h + 6.0
 	var d := rect.size.x if absf(n.x) > 0.5 else rect.size.y
-	_lbuilding(c, F, -w * 0.5, 0.0, w * 0.5, d, hh, wall)
+	var lreg := _lbuilding(c, F, -w * 0.5, 0.0, w * 0.5, d, hh, wall)
+	lreg["interior"] = "hotel"
 	_roof(c, rect, hh)
 	_facade_relief(c, rect, hh)
 	Art.mesh_box(root, _v(rect.get_center(), 3.25), Vector3(rect.size.x + 0.16, 0.22, rect.size.y + 0.16), c["trim"])
@@ -2211,7 +2221,8 @@ static func _civic(c: Dictionary, sr: RandomNumberGenerator, F: Transform3D, w: 
 	var plain := Art.surface("stone", 2.4, Color(0.97, 0.95, 0.91))
 	var hh := 12.0
 	var rec := 3.2
-	_lbuilding(c, F, -w * 0.5, rec, w * 0.5, d, hh, stone)
+	var lreg := _lbuilding(c, F, -w * 0.5, rec, w * 0.5, d, hh, stone)
+	lreg["interior"] = "office"
 	_lbox(c, F, Vector3(0, hh + 0.3, (rec + d) * 0.5), Vector3(w + 0.3, 0.6, d - rec + 0.3), c["trim"], false)
 	_flat(c, _lrect(F, -w * 0.5 + 0.3, rec + 0.3, w * 0.5 - 0.3, d - 0.3), hh + 0.62, c["roof"])
 	var pw := minf(w - 2.0, 15.0)
@@ -2256,7 +2267,8 @@ static func _diner(c: Dictionary, sr: RandomNumberGenerator, F: Transform3D, w: 
 	var root: Node3D = c["root"]
 	var chrome := Art.holed(Art.surface("metal", 2.0, Color(0.95, 0.96, 0.98)))
 	var hh := 4.6
-	_lbuilding(c, F, -w * 0.5, 0.0, w * 0.5, d, hh, chrome)
+	var lreg := _lbuilding(c, F, -w * 0.5, 0.0, w * 0.5, d, hh, chrome)
+	lreg["interior"] = "restaurant"
 	var stripe_cols := [Color("#E63946"), Color("#2A9D8F"), Color("#3D5A80")]
 	var stripe := Art.holed(Art.flat(stripe_cols[sr.randi() % stripe_cols.size()], 0.4, 0.2))
 	_lbox(c, F, Vector3(0, 0.95, d * 0.5), Vector3(w + 0.08, 0.32, d + 0.08), stripe, false)
@@ -2290,7 +2302,8 @@ static func _garage(c: Dictionary, sr: RandomNumberGenerator, F: Transform3D, re
 	var hh := clampf(h, 10.5, 13.5)
 	var levels := int(hh / 3.0)
 	var body := Art.solid(root, _v(rect.get_center(), hh * 0.5), Vector3(rect.size.x, hh, rect.size.y), null, Basis(), false)
-	_register(c, body, rect, hh, "city", conc)
+	var lreg := _register(c, body, rect, hh, "city", conc)
+	lreg["interior"] = "parking"
 	_lbox(c, F, Vector3(0, hh * 0.5, d - 0.3), Vector3(w, hh, 0.6), Art.flat(Color("#6A6E74"), 0.9), false)
 	for s in [-1.0, 1.0]:
 		_lbox(c, F, Vector3(s * (w * 0.5 - 0.2), hh * 0.5, d * 0.5), Vector3(0.4, hh, d), conc, false)
@@ -2333,7 +2346,8 @@ static func _clock_tower(c: Dictionary, sr: RandomNumberGenerator, F: Transform3
 	var th := h + 12.0
 	var tx := sr.randf_range(-maxf(0.0, w * 0.5 - tw * 0.5 - 0.6), maxf(0.0, w * 0.5 - tw * 0.5 - 0.6))
 	var tz := 0.6 + tw * 0.5
-	_lbuilding(c, F, tx - tw * 0.5, tz - tw * 0.5, tx + tw * 0.5, tz + tw * 0.5, th, brick)
+	var lreg := _lbuilding(c, F, tx - tw * 0.5, tz - tw * 0.5, tx + tw * 0.5, tz + tw * 0.5, th, brick)
+	lreg["interior"] = "storage"
 	_lbox(c, F, Vector3(tx, 0.4, tz), Vector3(tw + 0.3, 0.8, tw + 0.3), stone, false)
 	for y in [th * 0.5, th - 4.0]:
 		_lbox(c, F, Vector3(tx, y, tz), Vector3(tw + 0.2, 0.3, tw + 0.2), stone, false)
@@ -2378,7 +2392,7 @@ static func _facade_relief(c: Dictionary, rect: Rect2, h: float) -> void:
 	var ctr := rect.get_center()
 	if not c.has("plinth"):
 		c["plinth"] = Art.holed(Art.surface("concrete", 1.5, Color(0.62, 0.6, 0.58)))
-	Art.mesh_box(root, _v(ctr, 0.3), Vector3(rect.size.x + 0.1, 0.6, rect.size.y + 0.1), c["plinth"])
+	Art.ring_box(root, _v(ctr, 0.3), Vector3(rect.size.x + 0.1, 0.6, rect.size.y + 0.1), 0.3, c["plinth"])
 	var y := 6.25
 	while y < h - 1.2:
 		Art.mesh_box(root, _v(ctr, y), Vector3(rect.size.x + 0.09, 0.1, rect.size.y + 0.09), c["trim"])
@@ -2560,7 +2574,8 @@ static func _windows(c: Dictionary, base: Vector3, t: Vector3, n: Vector3, width
 		floor_i += 1
 
 
-static func _shop(c: Dictionary, base: Vector3, t: Vector3, n: Vector3, width: float) -> void:
+## A shop front; returns the sign: [name, what it sells].
+static func _shop(c: Dictionary, base: Vector3, t: Vector3, n: Vector3, width: float) -> Array:
 	var root: Node3D = c["root"]
 	var rng: RandomNumberGenerator = c["rng"]
 	var names: Array = c.get("shops", SHOPS)
@@ -2605,6 +2620,7 @@ static func _shop(c: Dictionary, base: Vector3, t: Vector3, n: Vector3, width: f
 	l2.outline_size = 6
 	_fade(l, 120.0)
 	_fade(l2, 60.0)
+	return spec
 
 
 ## The truck crashed at `pos` going along `dir`: a lamp post or traffic light right there bends.
@@ -3027,7 +3043,7 @@ static func _proc_house(c: Dictionary, sr: RandomNumberGenerator, front: Vector3
 		Art.mesh_box(hn, Vector3(0, wh * 0.5, D * 0.5), Vector3(W, wh, D), wall)
 	if not c.has("plinth"):
 		c["plinth"] = Art.holed(Art.surface("concrete", 1.5, Color(0.62, 0.6, 0.58)))
-	Art.mesh_box(hn, Vector3(0, 0.22, D * 0.5), Vector3(W + 0.12, 0.44, D + 0.12), c["plinth"])
+	Art.ring_box(hn, Vector3(0, 0.22, D * 0.5), Vector3(W + 0.12, 0.44, D + 0.12), 0.3, c["plinth"])
 	# white corner boards
 	for sx in [-1.0, 1.0]:
 		for sz in [0.0, 1.0]:
@@ -3874,6 +3890,7 @@ static func _market(c: Dictionary, r: Rect2) -> void:
 	var sz0 := 30.0
 	var h := 8.5
 	var reg := _lbuilding(c, f, -e, sz0, e, 52.0 - SW, h, wall)
+	reg["interior"] = "supermarket"
 	reg["shop"] = true
 	reg["shop_n"] = f.basis * Vector3(0, 0, -1)
 	_roof(c, _lrect(f, -e, sz0, e, 52.0 - SW), h)
@@ -3988,6 +4005,7 @@ static func _gas(c: Dictionary, r: Rect2) -> void:
 	# the shop
 	var wall := Art.holed(Art.surface("plaster", 3.0, Color(0.98, 0.93, 0.85)))
 	var reg := _lbuilding(c, f, -e, 26.0, -3.0, 38.0, 4.6, wall)
+	reg["interior"] = "convenience"
 	reg["shop"] = true
 	reg["shop_n"] = f.basis * Vector3(0, 0, -1)
 	_roof(c, _lrect(f, -e, 26.0, -3.0, 38.0), 4.6)
@@ -4054,7 +4072,8 @@ static func _storage(c: Dictionary, r: Rect2) -> void:
 	var f := _frame(r, DISTRICT_SIDE["storage"])
 	var e := 26.0 - SW
 	var office := Art.holed(Art.surface("plaster", 3.0, Color(1.0, 0.9, 0.75)))
-	_lbuilding(c, f, -e, SW + 1.0, -11.0, SW + 10.0, 4.2, office)
+	var lreg := _lbuilding(c, f, -e, SW + 1.0, -11.0, SW + 10.0, 4.2, office)
+	lreg["interior"] = "office"
 	_roof(c, _lrect(f, -e, SW + 1.0, -11.0, SW + 10.0), 4.2)
 	_lbox(c, f, Vector3((-e - 11.0) * 0.5, 3.6, SW + 0.93), Vector3(11.0, 0.9, 0.14), Art.flat(Color("#F28C28"), 0.5), false)
 	_llabel(c, f, Vector3((-e - 11.0) * 0.5, 3.68, SW + 0.84), "U-STORE-IT-ALL", 72, Color("#FFF6E5"), Vector3(0, 0, -1), 0.007, 160.0)
@@ -4080,7 +4099,8 @@ static func _storage(c: Dictionary, r: Rect2) -> void:
 		var x1 := e
 		var z0: float = rz
 		var z1: float = rz + 6.4
-		_lbuilding(c, f, x0, z0, x1, z1, 3.2, unit_wall)
+		var lreg2 := _lbuilding(c, f, x0, z0, x1, z1, 3.2, unit_wall)
+		lreg2["interior"] = "storage"
 		_lbox(c, f, Vector3((x0 + x1) * 0.5, 3.3, (z0 + z1) * 0.5), Vector3(x1 - x0 + 0.4, 0.2, z1 - z0 + 0.4), trim, false)
 		for side in [-1.0, 1.0]:
 			var zf: float = (z0 if side < 0 else z1) + side * 0.04
@@ -4147,7 +4167,8 @@ static func _school(c: Dictionary, r: Rect2, num: String = "404") -> void:
 	var brick := Art.holed(Art.surface("brick", 2.0, Color(1.0, 0.86, 0.8)))
 	var h := 11.0
 	var sz0 := 37.0
-	_lbuilding(c, f, -e, sz0, e, 52.0 - SW, h, brick)
+	var lreg := _lbuilding(c, f, -e, sz0, e, 52.0 - SW, h, brick)
+	lreg["interior"] = "school"
 	var rect := _lrect(f, -e, sz0, e, 52.0 - SW)
 	_roof(c, rect, h)
 	Art.mesh_box(c["root"], _v(rect.get_center(), 3.25), Vector3(rect.size.x + 0.16, 0.22, rect.size.y + 0.16), c["trim"])

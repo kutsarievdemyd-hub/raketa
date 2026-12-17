@@ -71,7 +71,7 @@ func _build() -> void:
 	ramp_closed_angle = deg_to_rad(-90.0)
 	ramp_angle = ramp_open_angle
 	ramp_fits_ground = true
-	engine_pitch = 0.62
+	engine_kind = "train"
 	engine_pos = Vector3(0, 2.0, -11.0)
 	horn_pitch = 0.62
 	nose_point = Vector3(0, 1.6, T_FRONT)

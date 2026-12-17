@@ -117,13 +117,7 @@ func _build() -> void:
 		return randf_range(-1.0, 1.0) * 0.35 * (0.5 + 0.5 * signf(sin(TAU * 28.0 * t))) * exp(-t * 7.0))
 	_sounds["door"] = _make(0.25, func(t: float) -> float:
 		return (sin(TAU * 110.0 * t) * 0.6 + randf_range(-0.3, 0.3)) * exp(-t * 22.0))
-	# engine: a seamless one-second loop (all partials are whole Hz)
-	var eng := _make(1.0, func(t: float) -> float:
-		var v := sin(TAU * 55.0 * t) * 0.35 + sin(TAU * 110.0 * t) * 0.2 + signf(sin(TAU * 27.0 * t)) * 0.12
-		return v * (0.8 + 0.2 * sin(TAU * 9.0 * t)))
-	eng.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	eng.loop_end = RATE
-	_sounds["engine"] = eng
+	# (engines: scripts/engine_sound.gd plays real loops)
 	_sounds["drill"] = _make(2.4, func(t: float) -> float:
 		var buzz := signf(sin(TAU * 95.0 * t)) * 0.22 + sin(TAU * 1900.0 * t) * 0.07
 		return buzz * (0.6 + 0.4 * sin(TAU * 6.0 * t)) * minf(1.0, (2.4 - t) * 4.0))

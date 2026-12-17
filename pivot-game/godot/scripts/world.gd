@@ -16,10 +16,26 @@ const TruckScript = preload("res://scripts/truck.gd")
 const ShipScript = preload("res://scripts/ship.gd")
 const TrainScript = preload("res://scripts/train.gd")
 const PlaneScript = preload("res://scripts/plane.gd")
+const CarVehicle = preload("res://scripts/car_vehicle.gd")
+const Cars = preload("res://scripts/cars.gd")
 const Fx = preload("res://scripts/fx.gd")
 const Jobs = preload("res://scripts/jobs.gd")
 const Career = preload("res://scripts/career.gd")
 const Achievements = preload("res://scripts/achievements.gd")
+
+## Behind a new hole, by the kind of room: [what they say, who they are].
+const HOLE_PEOPLE := {
+	"bakery": ["ped_food", "Baker"], "cafe": ["ped_food", "Barista"], "restaurant": ["ped_food", "Waiter"],
+	"salon": ["ped_shop", "Hairdresser"], "laundry": ["ped_shop", "Attendant"], "boutique": ["ped_shop", "Shop assistant"],
+	"furniture": ["ped_shop", "Salesman"], "books": ["ped_shop", "Bookseller"], "store": ["ped_shop", "Shopkeeper"],
+	"supermarket": ["ped_shop", "Cashier"], "convenience": ["ped_shop", "Cashier"], "gym": ["ped_shop", "Trainer"],
+	"dance": ["ped_shop", "Dance teacher"], "garage": ["ped_work", "Mechanic"], "office": ["ped_office", "Office worker"],
+	"warehouse": ["ped_work", "Foreman"], "storage": ["ped_work", "Caretaker"], "hangar": ["ped_work", "Mechanic"],
+	"parking": ["ped_work", "Attendant"], "cinema": ["ped_cinema", "Usher"], "church": ["ped_church", "Vicar"],
+	"school": ["ped_school", "Teacher"], "terminal": ["ped_terminal", "Traveller"], "hotel": ["ped_hotel", "Receptionist"],
+}
+const SHOP_ROOMS := ["bakery", "cafe", "restaurant", "salon", "laundry", "boutique", "furniture", "books", "store",
+	"supermarket", "convenience", "gym", "dance", "garage"]
 const City = preload("res://scripts/city.gd")
 const Breakage = preload("res://scripts/breakage.gd")
 
@@ -48,6 +64,11 @@ var karen
 var cat
 var banana
 var truck
+## Everything drivable: [0] is the job's truck (boat, train, plane); free roam adds the rest of
+## the fleet and whatever the crew takes off the street. Same index on every peer (null = gone).
+var vehicles: Array = []
+var free_roam := false
+var _hijack_log: Array = []      # host: every car taken so far (a late joiner gets them too)
 var client_model: Node3D
 var anchors: Dictionary
 var sfx: Node
@@ -193,32 +214,44 @@ static func sky_material() -> ShaderMaterial:
 func apply_gfx() -> void:
 	if _env == null or _sun == null:
 		return
+	# Low / Medium / High / Ultra. The costly screen effects (bounce light, sunbeams) are Ultra
+	# only; High keeps reflections and far shadows; Medium is what a laptop is happy with.
 	var q: int = Net.gfx
-	_env.ssil_enabled = q >= 2
-	_env.ssr_enabled = q >= 1
-	_env.ssao_enabled = true
-	RenderingServer.environment_set_ssao_quality([RenderingServer.ENV_SSAO_QUALITY_LOW, RenderingServer.ENV_SSAO_QUALITY_MEDIUM,
-		RenderingServer.ENV_SSAO_QUALITY_HIGH][q], q < 2, 0.5, 2, 50.0, 300.0)
+	_env.ssil_enabled = q >= 3
+	_env.ssr_enabled = q >= 2
+	_env.ssr_max_steps = 48 if q >= 3 else 32
+	_env.ssao_enabled = q >= 1
+	RenderingServer.environment_set_ssao_quality([RenderingServer.ENV_SSAO_QUALITY_VERY_LOW, RenderingServer.ENV_SSAO_QUALITY_LOW,
+		RenderingServer.ENV_SSAO_QUALITY_MEDIUM, RenderingServer.ENV_SSAO_QUALITY_HIGH][q], q < 3, 0.5, 2, 50.0, 300.0)
 	# a whisper of light in the air: sunbeams between the buildings
-	_env.volumetric_fog_enabled = q >= 2
+	_env.volumetric_fog_enabled = q >= 3
 	_env.volumetric_fog_density = 0.0012
 	_env.volumetric_fog_albedo = Color("#F2F5FF")
 	_env.volumetric_fog_anisotropy = 0.65
 	_env.volumetric_fog_length = 90.0
 	_env.volumetric_fog_sky_affect = 0.0
 	_env.volumetric_fog_ambient_inject = 0.15
-	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if q >= 1 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	_sun.directional_shadow_max_distance = [60.0, 150.0, 250.0][q]
-	_sun.directional_shadow_split_1 = [0.25, 0.07, 0.05][q]
-	_sun.directional_shadow_split_2 = [0.22, 0.18, 0.15][q]
-	_sun.directional_shadow_split_3 = [0.5, 0.42, 0.4][q]
-	_sun.directional_shadow_blend_splits = q >= 2
+	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if q >= 2 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	_sun.directional_shadow_max_distance = [60.0, 110.0, 170.0, 250.0][q]
+	_sun.directional_shadow_split_1 = [0.25, 0.2, 0.06, 0.05][q]
+	_sun.directional_shadow_split_2 = [0.22, 0.2, 0.18, 0.15][q]
+	_sun.directional_shadow_split_3 = [0.5, 0.5, 0.42, 0.4][q]
+	_sun.directional_shadow_blend_splits = q >= 3
 	RenderingServer.directional_shadow_atlas_set_size(4096 if q >= 1 else 2048, true)
 	var vp := get_viewport()
 	if vp != null:
 		# MSAA keeps edges clean; SMAA instead of FXAA, which smeared the textures
-		vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][q]
+		vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_2X, Viewport.MSAA_4X][q]
 		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if q == 0 else Viewport.SCREEN_SPACE_AA_SMAA
+	if OS.has_environment("PIVOT_FAST_FX"):
+		# (tests on a software renderer: this preset's geometry and shadows, none of the screen effects)
+		_env.ssil_enabled = false
+		_env.ssr_enabled = false
+		_env.ssao_enabled = false
+		_env.volumetric_fog_enabled = false
+		if vp != null:
+			vp.msaa_3d = Viewport.MSAA_DISABLED
+			vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 	# the big texture set on Medium and High, the small one on Low
 	Art.set_texture_quality(q == 0)
 	# draw distance: everything already in the level stretches to the new setting
@@ -268,7 +301,8 @@ func _build_level() -> void:
 	if anchors.has("people"):
 		anchors["people"].world = self
 	var host: bool = multiplayer.is_server()
-	job_id = Net.job_id
+	free_roam = Net.free_roam
+	job_id = 0 if free_roam else Net.job_id
 	job = Jobs.get_job(job_id)
 	par_time = float(job["par"]) * (0.6 if Jobs.has_twist(job, "rush") else 1.0)
 	_job_sites()
@@ -292,15 +326,20 @@ func _build_level() -> void:
 	truck.setup(self, host)
 	level_root.add_child(truck)
 	truck.place(anchors["truck_pos"], anchors["truck_yaw"])
+	truck.home = truck.global_transform
+	vehicles = [truck]
+	_hijack_log.clear()
 	var night := Jobs.has_twist(job, "night")
 	_time_of_day(night)
 	truck.headlights(night)
+	if free_roam:
+		_free_roam_fleet(host)
 
 	# things to deliver: waiting on the lawn of Mrs. Higgins' old house on Maple Ln
 	var pk: Vector3 = anchors["pickup"]
 	if job_id != 0:
 		_job_items(host)
-	var specs := [] if job_id != 0 else [
+	var specs := [] if job_id != 0 or free_roam else [
 		# name, model, kg, $, fragility, half extents, position, yaw
 		["Couch", "couch", 30.0, 400.0, 1.0, Vector3(1.0, 0.41, 0.45), pk + Vector3(-1.5, 0.47, -5.8), 0.0],
 		["Grandma's Vase", "vase", 2.0, 150.0, 5.0, Vector3(0.22, 0.3, 0.22), pk + Vector3(2.4, 0.34, -5.0), 0.0],
@@ -338,7 +377,7 @@ func _build_level() -> void:
 		it.setup_network_role(host)
 		items.append(it)
 	# the lamp's origin is at its base: shift so the "closest point" box is centered
-	if job_id == 0:
+	if job_id == 0 and not free_roam:
 		items[2].half_extents = Vector3(0.25, 0.85, 0.25)
 
 	# junk: grab it, throw it, nobody pays for it (and nobody gets angry about it)
@@ -349,7 +388,7 @@ func _build_level() -> void:
 		["Traffic Cone", "cone", 2.0, Vector3(0, 0.36, 0), Vector3(0.36, 0.72, 0.36), Vector3(-2.6, 0.02, 2.2), 1.0],
 		["Somebody's Pizza", "pizza_boxes", 1.0, Vector3(0, 0.1, 0), Vector3(0.44, 0.2, 0.44), Vector3(-10.9, 0.5, 0.75), 0.2],
 		["Trash Can", "trash_can", 8.0, Vector3(0, 0.48, 0), Vector3(0.6, 0.96, 0.6), Vector3(-4.8, 0.02, 0.55), 0.0],
-		["Wet Floor Sign (it's dry)", "wet_floor", 3.0, Vector3(0, 0.31, 0), Vector3(0.45, 0.62, 0.32), Vector3(1.3, 0.02, -2.2), PI],
+		["Wet Floor Sign (it's dry)", "wet_floor", 3.0, Vector3(0, 0.31, 0), Vector3(0.45, 0.62, 0.32), Vector3(-4.45, 0.02, -1.7), PI / 2],
 		["Umbrella Stand", "umbrella_stand", 3.0, Vector3(0, 0.6, 0), Vector3(0.32, 1.2, 0.32), Vector3(-1.1, 0.02, -0.8), 0.0],
 		["Parcels for 4B", "parcels", 5.0, Vector3(0.2, 0.38, 0), Vector3(0.9, 0.76, 0.46), Vector3(4.2, 0.02, -4.6), PI / 2],
 		["Fire Extinguisher", "extinguisher", 4.0, Vector3(0, 0.34, 0), Vector3(0.2, 0.68, 0.2), Vector3(-4.7, 0.02, -7.9), 0.0],
@@ -401,10 +440,11 @@ func _build_level() -> void:
 		client_model.position = anchors["drop_front"] + Vector3(1.6, 0.0, -1.2 * into)
 		client_model.rotation.y = 0.0 if into > 0.0 else PI
 	Art.label(client_model, Vector3(0, 2.0, 0), job["client"], 36, Color("#E2D6FF"))
+	client_model.visible = not free_roam
 	# the beacons for this job
-	anchors["markers"] = City.make_marker(level_root, anchors["dropoff"], Color("#3DDC84"), "DROP-OFF\n" + drop_name) \
+	anchors["markers"] = [] if free_roam else City.make_marker(level_root, anchors["dropoff"], Color("#3DDC84"), "DROP-OFF\n" + drop_name) \
 		+ City.make_marker(level_root, anchors["pickup_mark"], Color("#FFC93C"), "PICKUP\n" + pickup_name)
-	if anchors.has("arrive") and anchors["arrive"].distance_to(anchors["dropoff"]) > 30.0:
+	if not free_roam and anchors.has("arrive") and anchors["arrive"].distance_to(anchors["dropoff"]) > 30.0:
 		# and one where the boat (train, plane) has to get to
 		anchors["markers"] += City.make_marker(level_root, anchors["arrive"], Color("#5BC0EB"), "")
 
@@ -712,6 +752,14 @@ func _server_add_player(id: int) -> void:
 			_s_spawn_player.rpc_id(id, other, p.pname, Net.roster.get(other, {"color": 0})["color"], p.global_position, p.yaw)
 		if karen.gone:
 			_s_event.rpc_id(id, "karen_gone", [])
+		for a in _hijack_log:
+			var b: Array = a.duplicate()
+			var hv = _vehicle_at(int(b[0]))
+			if hv != null:
+				b[3] = hv.global_transform
+			b[6] = -1  # (no one yells twice)
+			_s_event.rpc_id(id, "hijack", b)
+		_fleet_all_until = Time.get_ticks_msec() * 0.001 + 3.0
 		if not results.is_empty():
 			_s_results.rpc_id(id, results)
 	_stats_for(id)
@@ -725,6 +773,13 @@ func _on_player_joined(id: int) -> void:
 
 func _on_player_left(id: int) -> void:
 	_ready_peers.erase(id)
+	for v in vehicles:
+		var k: int = v.seats.find(id) if v != null else -1
+		if k >= 0:
+			v.seats[k] = 0
+			if k == 0:
+				v.throttle = 0.0
+				v.steer_input = 0.0
 	_despawn(id)
 	for peer in _ready_peers:
 		_s_despawn.rpc_id(peer, id)
@@ -808,37 +863,310 @@ func _do_interact(id: int) -> void:
 	if not players.has(id) or truck == null:
 		return
 	var p = players[id]
-	var seat: int = truck.seat_of(id)
-	if seat >= 0:
-		if not truck.can_exit():
+	var cur = vehicle_of(id)
+	if cur != null:
+		var seat: int = cur.seat_of(id)
+		if not cur.can_exit():
 			# (not at 2,000 feet, you don't)
 			dispatch("no_exit", 8.0)
 			return
 		# get out next to the door (or on top if it's lying on its side)
-		truck.seats[seat] = 0
+		cur.seats[seat] = 0
 		if seat == 0:
-			truck.throttle = 0.0
-			truck.steer_input = 0.0
-			truck.handbrake = false
-		var out: Vector3 = truck.door_position(seat) + Vector3(0, 0.3, 0)
-		if not truck.is_upright():
-			out = truck.global_position + Vector3(0, 3.2, 0)
-		_event_all("seat", [id, -1])
+			cur.throttle = 0.0
+			cur.steer_input = 0.0
+			cur.handbrake = false
+		var out: Vector3 = exit_spot(seat, cur)
+		_event_all("seat", [id, -1, vehicles.find(cur)])
 		_event_to(id, "teleport", [out, p.yaw])
 		_event_all("sfx", ["door", out, -6.0, 1.0, 0.0])
 		return
-	if truck.flipped and p.global_position.distance_to(truck.global_position) < 6.0:
-		truck.unflip()
-		dispatch("flipped_back")
-		client_says("client_flip")
-		return
-	for i in truck.seats.size():
-		if truck.seats[i] == 0 and p.global_position.distance_to(truck.door_position(i)) < 2.6 and truck.is_upright():
-			p.release(false)
-			truck.seats[i] = id
-			_event_all("seat", [id, i])
-			_event_all("sfx", ["door", truck.door_position(i), -6.0, 1.0, 0.0])
+	var pos: Vector3 = p.global_position
+	for v in vehicles:
+		if v != null and v.flipped and pos.distance_to(v.global_position) < 6.0:
+			v.unflip()
+			if v == truck and not free_roam:
+				dispatch("flipped_back")
+				client_says("client_flip")
 			return
+	# the nearest free seat by a door
+	var best = null
+	var best_i := -1
+	var best_d := 2.6
+	for v in vehicles:
+		if v == null or not v.is_upright():
+			continue
+		for i in v.seats.size():
+			if int(v.seats[i]) != 0:
+				continue
+			var d: float = pos.distance_to(v.door_position(i))
+			if d < best_d:
+				best_d = d
+				best = v
+				best_i = i
+	if best != null:
+		p.release(false)
+		best.seats[best_i] = id
+		_event_all("seat", [id, best_i, vehicles.find(best)])
+		_event_all("sfx", ["door", best.door_position(best_i), -6.0, 1.0, 0.0])
+		if free_roam and best != truck and best.kind in ["ship", "train", "plane"]:
+			dispatch("fr_vehicle", 300.0, false, {"ship": 0, "plane": 1, "train": 2}[best.kind])
+		return
+	# free roam: anything with wheels nearby is fair game
+	if free_roam:
+		var c := steal_candidate(pos)
+		if not c.is_empty():
+			_hijack(id, c)
+
+
+## The vehicle peer `id` is sitting in (null: on foot).
+func vehicle_of(id: int):
+	for v in vehicles:
+		if v != null and v.seats.has(id):
+			return v
+	return null
+
+
+func _vehicle_at(i: int):
+	return vehicles[i] if i >= 0 and i < vehicles.size() else null
+
+
+## Where a mover lands getting out: on the ground by their own door; if that's blocked (a wall,
+## a car parked alongside, a stack of boxes) a step along the cab, then the other door. A
+## vehicle on its side: on top of it. The boat: by the wheelhouse door, on deck.
+func exit_spot(seat: int, v = null) -> Vector3:
+	if v == null:
+		v = truck
+	if not v.is_upright():
+		return v.global_position + Vector3(0, maxf(v.hull_e.x, v.hull_e.y) * 2.0 + 0.4, 0)
+	if v.kind == "ship" or (v.door_spots.size() < 2 and v.kind != "bike"):
+		return v.door_position(seat) + Vector3(0, 0.3, 0)
+	var own: Vector3 = v.door_spots[seat]
+	var other: Vector3 = v.door_spots[1 - seat] if v.door_spots.size() > 1 else Vector3(-own.x, own.y, own.z)
+	var cands: Array = [own, own + Vector3(0, 0, 0.9), own + Vector3(0, 0, -0.9), other, other + Vector3(0, 0, 0.9),
+		own + Vector3(signf(own.x) * 0.8, 0, 0)]
+	var space := get_world_3d().direct_space_state
+	var skip: Array[RID] = [v.get_rid(), v._proxy.get_rid()]
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.34
+	cap.height = 1.45
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = cap
+	q.collision_mask = 1 | 4
+	q.exclude = skip
+	for lc in cands:
+		var c: Vector3 = v.global_transform * (lc as Vector3)
+		# the ground there (a kerb, a slope): stand on it, not in it
+		var rq := PhysicsRayQueryParameters3D.create(c + Vector3(0, 1.6, 0), c - Vector3(0, 1.6, 0), 1)
+		rq.exclude = skip
+		var hit := space.intersect_ray(rq)
+		var feet := c
+		if not hit.is_empty() and not (hit["collider"] is RigidBody3D):
+			feet = hit["position"]
+		q.transform = Transform3D(Basis(), feet + Vector3(0, 0.14 + cap.height * 0.5, 0))
+		if space.intersect_shape(q, 1).is_empty():
+			return feet + Vector3(0, 0.08, 0)
+	return v.door_position(seat) + Vector3(0, 0.3, 0)
+
+
+# ---------------------------------------------------------------- free roam: the whole fleet, and taking cars
+
+## Free roam: the boat at the port, the train at the platform and the plane on the apron are
+## all there to take out too (every peer builds them, in this order).
+func _free_roam_fleet(host: bool) -> void:
+	var tr: Dictionary = anchors.get("transport", {})
+	var night := Jobs.has_twist(job, "night")
+	for k in ["ship", "train", "plane"]:
+		var hub: String = {"ship": "port", "train": "station", "plane": "airport"}[k]
+		if not tr.has(hub):
+			continue
+		var dock: Dictionary = tr[hub]
+		var v
+		match k:
+			"ship":
+				v = ShipScript.new()
+			"train":
+				v = TrainScript.new()
+				v.x_min = dock["x_min"]
+				v.x_max = dock["x_max"]
+				v.side = 1.0 if (Basis(Vector3.UP, float(dock["yaw"])) * Vector3.RIGHT).dot(dock["away"]) > 0.0 else -1.0
+			"plane":
+				v = PlaneScript.new()
+		v.setup(self, host)
+		level_root.add_child(v)
+		v.place(dock["pos"], dock["yaw"])
+		v.home = v.global_transform
+		v.headlights(night)
+		vehicles.append(v)
+
+
+## Free roam: the car (or bicycle) a mover standing at `pos` could take; {} if there's none.
+func steal_candidate(pos: Vector3) -> Dictionary:
+	var best := {}
+	var best_d := 1.3
+	var tr = anchors.get("traffic")
+	if tr != null:
+		var r: Array = tr.car_near(pos, best_d)
+		var car: Dictionary = r[0]
+		if not car.is_empty():
+			best_d = r[1]
+			best = {"type": "traffic", "key": car["id"], "kind": car["kind"], "color": car["color"], "xform": (car["body"] as Node3D).global_transform}
+	for b in get_tree().get_nodes_in_group("parked_cars"):
+		var bp: Vector3 = (b as Node3D).global_position
+		if bp.distance_squared_to(pos) > 49.0 or not b.has_meta("base"):
+			continue
+		var spec: Dictionary = Cars.KINDS.get(b.kind, Cars.KINDS["car"])
+		var l: Vector3 = (b as Node3D).global_transform.affine_inverse() * pos
+		var d := Vector2(maxf(0.0, absf(l.x) - float(spec["w"]) * 0.5), maxf(0.0, absf(l.z) - float(spec["l"]) * 0.5)).length()
+		if d < best_d and absf(l.y) < 2.5:
+			best_d = d
+			best = {"type": "parked", "key": b.get_meta("base"), "kind": b.kind, "color": b.get_meta("color", Color.WHITE), "xform": (b as Node3D).global_transform}
+	for b in get_tree().get_nodes_in_group("bicycles"):
+		var bp: Vector3 = (b as Node3D).global_position
+		var d := Vector2(bp.x - pos.x, bp.z - pos.z).length() - 0.6
+		if d < best_d and absf(bp.y - pos.y) < 2.0:
+			best_d = d
+			best = {"type": "bike", "key": b.get_meta("base"), "kind": "bicycle", "color": Color.WHITE, "xform": (b as Node3D).global_transform}
+	return best
+
+
+const MAX_TAKEN := 10
+
+## Host: mover `id` takes car `c` (see steal_candidate). Every peer swaps the street's car for a
+## drivable one; the traffic car's driver gets out, loudly.
+func _hijack(id: int, c: Dictionary) -> void:
+	var p = players[id]
+	var vi := vehicles.size()
+	var col: Color = c["color"]
+	var line: int = voice.pick("carjacked") if c["type"] == "traffic" else -1
+	var args := [vi, c["kind"], col.to_html(), c["xform"], c["type"], c["key"], line]
+	_hijack_log.append(args)
+	_event_all("hijack", args)
+	var v = _vehicle_at(vi)
+	if v == null:
+		return
+	p.release(false)
+	v.seats[0] = id
+	_event_all("seat", [id, 0, vi])
+	if c["type"] == "bike":
+		_event_all("sfx", ["ding", v.global_position + Vector3(0, 1.0, 0), -8.0, 1.5, 0.0])
+		dispatch("fr_bike", 120.0)
+	else:
+		_event_all("sfx", ["door", v.door_position(0), -6.0, 1.0, 0.0])
+		dispatch("fr_stole", 60.0)
+	stats["taken"] = int(stats.get("taken", 0)) + 1
+	_tidy_fleet()
+
+
+## Every peer: was it the local player who took it? (the host seats them right after)
+func _hijacker_is_me(a: Array) -> bool:
+	var me = local_player()
+	if me == null:
+		return false
+	var xf: Transform3D = a[3]
+	return (me as Node3D).global_position.distance_to(xf.origin) < 9.0
+
+
+## Every peer: make the taken car (args from _hijack) and take the street's one away.
+func _make_stolen(a: Array) -> void:
+	var vi: int = a[0]
+	while vehicles.size() <= vi:
+		vehicles.append(null)
+	if vehicles[vi] != null:
+		return
+	var xf: Transform3D = a[3]
+	var src: String = a[4]
+	var gone: Array[RID] = []   # (the street's one is freed at the end of the frame: not in the way till then)
+	match src:
+		"traffic":
+			var tr = anchors.get("traffic")
+			if tr != null:
+				tr.take_car(int(a[5]))
+		"parked", "bike":
+			var group := "parked_cars" if src == "parked" else "bicycles"
+			for b in get_tree().get_nodes_in_group(group):
+				if (b.get_meta("base", Vector3.INF) as Vector3).distance_to(a[5]) < 0.3:
+					b.remove_from_group(group)
+					gone.append((b as CollisionObject3D).get_rid())
+					b.queue_free()
+					break
+	var v = CarVehicle.new()
+	v.configure(String(a[1]), Color(String(a[2])))
+	v.setup(self, multiplayer.is_server())
+	level_root.add_child(v)
+	var f := -xf.basis.z
+	f.y = 0.0
+	var yaw := atan2(-f.x, -f.z) if f.length() > 0.01 else 0.0
+	# parked nose-in against a wall (a bike in a rack): it comes out facing the open side
+	if _nose_blocked(v, xf.origin, yaw, gone) and not _nose_blocked(v, xf.origin, yaw + PI, gone):
+		yaw += PI
+	v.place(xf.origin + Vector3(0, 0.06, 0), yaw)
+	v.home = v.global_transform
+	v.headlights(Jobs.has_twist(job, "night"))
+	vehicles[vi] = v
+	if src == "traffic":
+		_flee(xf, int(a[6]) if a.size() > 6 else 0)
+
+
+## Would a vehicle of v's size at `pos` facing `yaw` have something solid right in front of it?
+func _nose_blocked(v, pos: Vector3, yaw: float, skip: Array[RID]) -> bool:
+	var he: Vector3 = v.hull_e
+	var box := BoxShape3D.new()
+	box.size = Vector3(he.x * 2.0 - 0.1, maxf(0.3, he.y * 2.0 - 0.5), 0.9)
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = box
+	q.collision_mask = 1
+	q.exclude = skip
+	var b := Basis(Vector3.UP, yaw)
+	q.transform = Transform3D(b, pos + b * Vector3(0, he.y + 0.25, v.hull_c.z - he.z - 0.25))
+	return not get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
+
+
+## The traffic car's driver: out of the door and off down the pavement, telling everyone.
+func _flee(xf: Transform3D, line: int) -> void:
+	var looks := ["ped_business", "ped_worker", "ped_tourist", "ped_granny", "ped_jogger"]
+	var m := Art.model(looks[absi(line) % looks.size()])
+	var who := Node3D.new()
+	who.add_child(m)
+	level_root.add_child(who)
+	var side := xf.basis.x.normalized()
+	who.global_position = xf.origin - side * 1.4 + Vector3(0, 0.02, 0)
+	var away := (-side + xf.basis.z.normalized() * 0.4).normalized()
+	who.rotation.y = atan2(-away.x, -away.z)
+	who.set_meta("bubble_h", 1.9)
+	if line >= 0 and voice != null:
+		voice.at(who, "carjacked", line, "Driver", Color("#FF9A8A"), true)
+	var tw := who.create_tween()
+	tw.tween_property(who, "global_position", who.global_position + away * 14.0, 4.0)
+	tw.parallel().tween_method(func(t: float) -> void:
+		if is_instance_valid(m):
+			m.position.y = absf(sin(t * 18.0)) * 0.12
+			m.rotation.z = sin(t * 18.0) * 0.12, 0.0, 4.0, 4.0)
+	tw.tween_callback(who.queue_free).set_delay(2.5)
+
+
+## Host: too many taken cars lying about: the oldest ones nobody is near go back to their owners.
+func _tidy_fleet() -> void:
+	var taken: Array = []
+	for i in vehicles.size():
+		if vehicles[i] is CarVehicle:
+			taken.append(i)
+	var extra := taken.size() - MAX_TAKEN
+	for i in taken:
+		if extra <= 0:
+			break
+		var v = vehicles[i]
+		if v.seats.any(func(x): return int(x) != 0):
+			continue
+		var near := false
+		for pid in players:
+			if (players[pid] as Node3D).global_position.distance_to(v.global_position) < 40.0:
+				near = true
+		if near:
+			continue
+		_event_all("unhijack", [i])
+		_hijack_log = _hijack_log.filter(func(a): return int(a[0]) != i)
+		extra -= 1
 
 
 ## The driver sends steering input every frame.
@@ -855,11 +1183,12 @@ func _c_drive(throttle: float, steer: float, handbrake: bool) -> void:
 
 
 func _apply_drive(id: int, throttle: float, steer: float, handbrake: bool) -> void:
-	if truck == null or truck.driver() != id:
+	var v = vehicle_of(id)
+	if v == null or v.driver() != id:
 		return
-	truck.throttle = clampf(throttle, -1.0, 1.0)
-	truck.steer_input = clampf(steer, -1.0, 1.0)
-	truck.handbrake = handbrake
+	v.throttle = clampf(throttle, -1.0, 1.0)
+	v.steer_input = clampf(steer, -1.0, 1.0)
+	v.handbrake = handbrake
 
 
 func request_honk() -> void:
@@ -875,29 +1204,39 @@ func _c_honk() -> void:
 
 
 func _do_honk(id: int) -> void:
-	if truck == null or truck.seat_of(id) < 0:
+	var v = vehicle_of(id)
+	if v == null:
 		return
-	var big: bool = truck.kind != "truck"  # a ship's horn (a train's, a plane's) carries further
-	_event_all("sfx", ["honk", truck.global_position + Vector3(0, 1.0, 0), 4.0 if big else 0.0, truck.horn_pitch, 0.0])
-	if karen != null and not karen.gone and truck.global_position.distance_to(karen.global_position) < 15.0:
+	if v.kind == "bike":
+		_event_all("sfx", ["ding", v.global_position + Vector3(0, 1.0, 0), -4.0, 1.5, 0.0])
+		return
+	var big: bool = v.kind != "truck" and v.kind != "car"  # a ship's horn (a train's, a plane's) carries further
+	_event_all("sfx", ["honk", v.global_position + Vector3(0, 1.0, 0), 4.0 if big else 0.0, v.horn_pitch, 0.0])
+	if karen != null and not karen.gone and v.global_position.distance_to(karen.global_position) < 15.0:
 		npc_say(karen, "karen_horn")
 
 
-## Host: the truck (or the plane) went into the sea. Glug. It's fished out and put back where
-## it started, with whoever was in it; whatever was strapped down comes too. The rest sinks
-## (and turns up back at the pickup, soggy).
-func on_vehicle_sunk() -> void:
-	if truck == null:
+## Host: a vehicle went into the sea. Glug. It's fished out and put back where it started
+## (where it was taken from), with whoever was in it; whatever was strapped down comes too.
+## The rest sinks (and turns up back at the pickup, soggy).
+func on_vehicle_sunk(v = null) -> void:
+	if v == null:
+		v = truck
+	if v == null:
+		return
+	_event_all("splash", [v.global_position + Vector3(0, 1.0, 0), 2.2])
+	v.throttle = 0.0
+	v.steer_input = 0.0
+	var hf: Vector3 = -v.home.basis.z
+	v.place(v.home.origin, atan2(-hf.x, -hf.z))
+	if free_roam:
+		dispatch("sunk", 40.0)
 		return
 	stats["crashes"] += 1
 	stats["sunk"] += 1
 	rage = minf(100.0, rage + 8.0)
-	_event_all("splash", [truck.global_position + Vector3(0, 1.0, 0), 2.2])
 	dispatch("sunk", 0.0, true)
 	client_says("client_tip")
-	truck.throttle = 0.0
-	truck.steer_input = 0.0
-	truck.place(anchors["truck_pos"], anchors["truck_yaw"])
 
 
 ## Host: somebody (or something big) fell in the sea.
@@ -924,21 +1263,26 @@ func _mover_splash(pos: Vector3) -> void:
 	dispatch("splash", 25.0)
 
 
-## Host: the truck hit something hard. `pre`: its velocity just before, `dvec`: how much
+## Host: a vehicle hit something hard. `pre`: its velocity just before, `dvec`: how much
 ## that changed, `obj`/`at`: what it hit and where (when the physics could tell).
-func on_truck_crash(dv: float, pre: Vector3 = Vector3.ZERO, dvec: Vector3 = Vector3.ZERO, obj: Object = null, at: Vector3 = Vector3.INF) -> void:
+func on_truck_crash(dv: float, pre: Vector3 = Vector3.ZERO, dvec: Vector3 = Vector3.ZERO, obj: Object = null, at: Vector3 = Vector3.INF, v = null) -> void:
+	if v == null:
+		v = truck
 	stats["crashes"] += 1
-	_event_all("sfx", ["crunch", truck.global_position, clampf(-14.0 + dv * 1.5, -14.0, 3.0), randf_range(0.8, 1.1), minf(0.5, dv * 0.05)])
-	var wall := _truck_wall(pre, obj, at)
+	_event_all("sfx", ["crunch" if v.kind != "bike" else "clang", v.global_position, clampf(-14.0 + dv * 1.5, -14.0, 3.0), randf_range(0.8, 1.1), minf(0.5, dv * 0.05)])
+	# (a bicycle doesn't go through walls, however fast you pedal)
+	var wall := _truck_wall(pre, obj, at, v) if v.mass > 500.0 else false
 	if (dv > 7.0 or wall) and _crash_cd <= 0.0:
 		_crash_cd = 4.0
 		dispatch("house_hit" if wall else "crash")
-	_truck_dent(dv, dvec, at)
+	_truck_dent(dv, dvec, at, v)
 
 
-## Host: did the truck just go through a wall? Then every peer gets the same hole, and the
-## truck carries on (slower) into whoever's living room that is.
-func _truck_wall(pre: Vector3, obj: Object, at: Vector3) -> bool:
+## Host: did the vehicle just go through a wall? Then every peer gets the same hole, and the
+## vehicle carries on (slower) into whoever's living room that is.
+func _truck_wall(pre: Vector3, obj: Object, at: Vector3, v = null) -> bool:
+	if v == null:
+		v = truck
 	var buildings: Array = anchors.get("buildings", [])
 	var speed := Vector3(pre.x, 0, pre.z).length()
 	if buildings.is_empty() or speed < Breakage.MIN_SPEED_HOUSE:
@@ -947,8 +1291,8 @@ func _truck_wall(pre: Vector3, obj: Object, at: Vector3) -> bool:
 	if obj is Node and (obj as Node).has_meta("building"):
 		bi = int((obj as Node).get_meta("building"))
 	if bi < 0 or at == Vector3.INF:
-		# the physics didn't say: look ahead of the truck, the way it was going
-		var hit := _probe_wall(pre)
+		# the physics didn't say: look ahead of the vehicle, the way it was going
+		var hit := _probe_wall(pre, v)
 		if hit.is_empty():
 			return false
 		bi = hit[0]
@@ -958,39 +1302,46 @@ func _truck_wall(pre: Vector3, obj: Object, at: Vector3) -> bool:
 		return false
 	var seed := randi()
 	_event_all("hole", [plan, pre.normalized(), speed, seed])
-	truck.linear_velocity = pre * 0.5
+	v.linear_velocity = pre * 0.5
 	on_city_damage("walls")
 	return true
 
 
-func _probe_wall(pre: Vector3) -> Array:
+func _probe_wall(pre: Vector3, v = null) -> Array:
+	if v == null:
+		v = truck
 	var dir := Vector3(pre.x, 0, pre.z).normalized()
 	if dir == Vector3.ZERO:
 		return []
-	var space: PhysicsDirectSpaceState3D = truck.get_world_3d().direct_space_state
+	var space: PhysicsDirectSpaceState3D = v.get_world_3d().direct_space_state
 	var side := dir.cross(Vector3.UP)
+	var h: float = clampf(v.hull_c.y, 0.6, 1.35)
 	for off in [0.0, -0.9, 0.9]:
-		var from: Vector3 = truck.global_position + Vector3(0, 1.35, 0) + side * off
-		var q := PhysicsRayQueryParameters3D.create(from, from + dir * 6.5, 1)
-		q.exclude = truck._ray_exclude
-		var h: Dictionary = space.intersect_ray(q)
-		if not h.is_empty() and h["collider"] is Node and (h["collider"] as Node).has_meta("building"):
-			return [int(h["collider"].get_meta("building")), h["position"]]
+		var from: Vector3 = v.global_position + Vector3(0, h, 0) + side * off * minf(1.0, v.hull_e.x / 1.2)
+		var q := PhysicsRayQueryParameters3D.create(from, from + dir * (v.hull_e.z + 3.3), 1)
+		q.exclude = v._ray_exclude
+		var hh: Dictionary = space.intersect_ray(q)
+		if not hh.is_empty() and hh["collider"] is Node and (hh["collider"] as Node).has_meta("building"):
+			return [int(hh["collider"].get_meta("building")), hh["position"]]
 	return []
 
 
-## Host: the truck gets a dent where it hit (every peer makes the same one).
-func _truck_dent(dv: float, dvec: Vector3, at: Vector3) -> void:
+## Host: the vehicle gets a dent where it hit (every peer makes the same one).
+func _truck_dent(dv: float, dvec: Vector3, at: Vector3, v = null) -> void:
+	if v == null:
+		v = truck
 	if dvec == Vector3.ZERO:
 		return
-	var inv: Transform3D = truck.global_transform.affine_inverse()
+	var inv: Transform3D = v.global_transform.affine_inverse()
 	var push: Vector3 = (inv.basis * dvec).normalized()
-	var p: Vector3 = truck.into_hull(inv * at) if at != Vector3.INF else truck.hull_point(-push)
+	var p: Vector3 = v.into_hull(inv * at) if at != Vector3.INF else v.hull_point(-push)
 	var depth := clampf((dv - 3.0) * 0.045, 0.05, 0.36)
-	var radius := clampf(0.7 + dv * 0.06, 0.9, 1.6)
-	_event_all("tdent", [p, push * depth, radius, dv, randi()])
+	var radius := clampf(0.7 + dv * 0.06, 0.9, 1.6) * clampf(v.hull_e.x / 1.2, 0.6, 1.0)
+	_event_all("tdent", [p, push * depth, radius, dv, randi(), vehicles.find(v)])
+	v.limp = clampf((v.dents - 0.5) * 0.4, 0.0, 0.35)
+	if v != truck:
+		return
 	# dispatch notices when the truck starts looking like a crumpled can
-	truck.limp = clampf((truck.dents - 0.5) * 0.4, 0.0, 0.35)
 	if truck.dents > 1.1 and _truck_said < 2:
 		_truck_said = 2
 		dispatch("truck_wrecked")
@@ -1232,12 +1583,22 @@ func _s_event(ev: String, args: Array) -> void:
 				me.velocity = Vector3.ZERO
 				me.release(false)
 		"seat":
-			if truck != null and int(args[1]) >= 0:
-				truck.seats[int(args[1])] = int(args[0])
-			elif truck != null:
-				var k: int = truck.seats.find(int(args[0]))
+			var sv = _vehicle_at(int(args[2]) if args.size() > 2 else 0)
+			if sv != null and int(args[1]) >= 0:
+				sv.seats[int(args[1])] = int(args[0])
+			elif sv != null:
+				var k: int = sv.seats.find(int(args[0]))
 				if k >= 0:
-					truck.seats[k] = 0
+					sv.seats[k] = 0
+		"hijack":
+			_make_stolen(args)
+			if String(args[4]) != "bike" and _hijacker_is_me(args):
+				Achievements.unlock("grand_theft")
+		"unhijack":
+			var gone = _vehicle_at(int(args[0]))
+			if gone != null:
+				vehicles[int(args[0])] = null
+				gone.queue_free()
 		"restart":
 			_build_level()
 			_shake = 0.0
@@ -1252,8 +1613,9 @@ func _s_event(ev: String, args: Array) -> void:
 				print("hole built in %.1f ms" % ((Time.get_ticks_usec() - t0) / 1000.0))
 			_hole_voices(args[0], args[3])
 		"tdent":
-			if truck != null:
-				truck.dent(args[0], args[1], args[2], args[3], args[4])
+			var dvh = _vehicle_at(int(args[5]) if args.size() > 5 else 0)
+			if dvh != null:
+				dvh.dent(args[0], args[1], args[2], args[3], args[4])
 		"splash":
 			Fx.splash(level_root, args[0], args[1])
 			sfx.play_at("splash", args[0], -4.0 + 4.0 * float(args[1]), randf_range(0.85, 1.1))
@@ -1294,7 +1656,7 @@ func _send_snapshot() -> void:
 		var np: Vector3 = n.global_position
 		var nq: Quaternion = n.global_basis.get_rotation_quaternion()
 		ns.append_array([np.x, np.y, np.z, nq.x, nq.y, nq.z, nq.w])
-	var g := [state, time, rage, truck.snapshot(), HINTS.find(hint)]
+	var g := [state, time, rage, truck.snapshot(), HINTS.find(hint), _fleet_snapshot()]
 	for peer in _ready_peers:
 		_s_snapshot.rpc_id(peer, ps, its, ns, g)
 
@@ -1330,6 +1692,31 @@ func _s_snapshot(ps: Array, its: PackedFloat32Array, ns: PackedFloat32Array, g: 
 		truck.apply_snapshot(g[3])
 	if g.size() > 4:
 		hint = HINTS[g[4]] if g[4] >= 0 and g[4] < HINTS.size() else ""
+	if g.size() > 5:
+		var fl: Array = g[5]
+		for k in range(0, fl.size() - 1, 2):
+			var fv = _vehicle_at(int(fl[k]))
+			if fv != null:
+				fv.apply_snapshot(fl[k + 1])
+
+
+var _fleet_all_until := 0.0
+
+## The rest of the fleet: [index, snapshot, index, snapshot...] for the ones that moved lately
+## or have someone in them (a car left at the kerb stops costing bandwidth after a while).
+func _fleet_snapshot() -> Array:
+	var out: Array = []
+	var now := Time.get_ticks_msec() * 0.001
+	for i in range(1, vehicles.size()):
+		var v = vehicles[i]
+		if v == null:
+			continue
+		if v.linear_velocity.length() > 0.05 or v.angular_velocity.length() > 0.05 or v.seats.any(func(x): return int(x) != 0):
+			v.last_active = now
+		if now - v.last_active < 3.0 or now < _fleet_all_until:
+			out.append(i)
+			out.append(v.snapshot())
+	return out
 
 
 # ---------------------------------------------------------------- main loop
@@ -1400,6 +1787,9 @@ func holders_of(it) -> Array:
 func _rules(delta: float) -> void:
 	_client_cd -= delta
 	_crash_cd -= delta
+	if free_roam:
+		_rules_free()
+		return
 	var couch = items[0]
 
 	# the truck: speed record, tipping over
@@ -1499,6 +1889,17 @@ func _rules(delta: float) -> void:
 
 
 var _strap_tips := 0
+
+
+## Free roam: no client, no clock, no rage. Dot says hello and keeps an eye on the speedo.
+func _rules_free() -> void:
+	hint = ""
+	if _intro_pending and time > 0.8:
+		_intro_pending = false
+		dispatch("fr_intro")
+	for v in vehicles:
+		if v != null and v.driver() != 0:
+			stats["top_speed"] = maxf(stats["top_speed"], absf(v.speed))
 const HINTS := ["", "Let go of the couch to deliver it!", "Delivering...", "Tip: look at cargo and press F to strap it down",
 	"Put everything in the drop-off zone!", "Let go to deliver it!", "Press G to hand over what's here"]
 
@@ -1709,7 +2110,20 @@ func _hole_voices(plan: Array, seed: int) -> void:
 	var n: Vector3 = plan[3]
 	if anchors.has("people") and anchors["people"] != null:
 		anchors["people"].on_honk(c)
-	say_at(c - n * 2.0 + Vector3(0, 0.2, 0), "ped_f" if seed % 2 == 0 else "ped_m", "ped_house", "Resident", Color("#FFE7BF"), seed >> 3)
+	# who's in there: the room says what kind of place it is
+	var theme := ""
+	var slot: int = plan[0]
+	if slot >= 0 and slot < Breakage.holes.size() and is_instance_valid(Breakage.holes[slot]["node"]):
+		theme = String((Breakage.holes[slot]["node"] as Node).get_meta("theme", ""))
+	var who: Array = HOLE_PEOPLE.get(theme, ["ped_house", "Resident"])
+	say_at(c - n * 2.0 + Vector3(0, 0.2, 0), "ped_f" if seed % 2 == 0 else "ped_m", who[0], who[1], Color("#FFE7BF"), seed >> 3)
+	# the trophies: the local player was at the wheel of whatever went through
+	var me = local_player()
+	if me != null:
+		for v in vehicles:
+			if v != null and is_instance_valid(v) and v.seats.size() > 0 and v.seats[0] == me.peer_id \
+					and (v as Node3D).global_position.distance_to(c) < 12.0 and theme in SHOP_ROOMS:
+				Achievements.unlock("window_shopping")
 
 
 # ---------------------------------------------------------------- endings
@@ -1928,10 +2342,23 @@ func load_job(id: int) -> void:
 	if not multiplayer.is_server():
 		return
 	Net.job_id = clampi(id, 0, Jobs.count() - 1)
+	Net.free_roam = false
 	_peers_rpc("_s_job", [Net.job_id])
+	restart()
+
+
+## Host: off the clock. Everyone goes to free roam (the same map, no job).
+func load_free_roam() -> void:
+	if not multiplayer.is_server():
+		return
+	Net.free_roam = true
+	_peers_rpc("_s_job", [-1])
 	restart()
 
 
 @rpc("authority", "reliable")
 func _s_job(id: int) -> void:
+	Net.free_roam = id < 0
+	if id < 0:
+		return
 	Net.job_id = id

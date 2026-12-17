@@ -592,15 +592,21 @@ def truck():
     box((W, 0.55, 1.0), (0, cy1 - 0.27, 0.95), blue, bevel=0.12, segments=4, name="Hood", grid=0.16)
     for sx in (-1, 1):
         box((0.07, 1.8, 0.95), (sx * (W / 2 - 0.035), cyc, 0.95), blue, bevel=0.03, name="Door", grid=0.18)
-        box((0.03, 1.2, 0.75), (sx * (W / 2 - 0.02), cyc - 0.1, 1.82), glass, bevel=0.01, name="SideWindow", grid=0.2)
-        box((0.1, 0.1, 0.95), (sx * (W / 2 - 0.05), cy1 - 0.05, 1.85), blue, bevel=0.03, name="APillar", grid=0.2)
-        box((0.1, 0.1, 0.95), (sx * (W / 2 - 0.05), cy0 + 0.05, 1.85), blue, bevel=0.03, name="BPillar")
+        # the side glass fills the whole frame: from pillar to pillar, from the door up into the
+        # roof (it used to stop short, leaving open slits round it you could see the street through)
+        box((0.03, 1.66, 0.95), (sx * (W / 2 - 0.02), cyc, 1.865), glass, bevel=0.005, name="SideWindow", grid=0.2)
+        box((0.1, 0.1, 1.0), (sx * (W / 2 - 0.05), cy1 - 0.05, 1.86), blue, bevel=0.03, name="APillar", grid=0.2)
+        box((0.1, 0.1, 1.0), (sx * (W / 2 - 0.05), cy0 + 0.05, 1.86), blue, bevel=0.03, name="BPillar", grid=0.2)
+        # a rubber seal along the top of the door glass, under the roof's rounded edge
+        box((0.08, 1.8, 0.05), (sx * (W / 2 - 0.04), cyc, 2.31), INK, bevel=0.01, name="WindowSeal", grid=0.2)
         cyl(0.13, 0.05, (sx * 0.8, cy1 + 0.01, 1.0), mat("Headlight", "#FFF6D8", 0.1, emit="#FFF2C0"),
             rot=(math.radians(90), 0, 0), name="Headlight")
         box((0.06, 0.25, 0.18), (sx * (W / 2 + 0.08), cy1 - 0.2, 2.0), INK, bevel=0.02, name="Mirror")
     box((W + 0.04, 1.9, 0.12), (0, cyc, 2.36), blue, bevel=0.06, name="CabRoof", grid=0.2)
     box((W, 0.08, 1.0), (0, cy0 + 0.04, 1.85), blue, bevel=0.02, name="CabBack", grid=0.22)
-    box((W - 0.2, 0.03, 0.85), (0, cy1 - 0.02, 1.86), glass, bevel=0.01, name="Windshield", grid=0.15)
+    # the windshield runs into the pillars, the hood and the roof: no gap round its edges
+    box((W - 0.16, 0.03, 0.93), (0, cy1 - 0.02, 1.865), glass, bevel=0.005, name="Windshield", grid=0.15)
+    box((W - 0.1, 0.07, 0.05), (0, cy1 - 0.04, 2.31), INK, bevel=0.01, name="WindshieldSeal", grid=0.2)
     # inside: bench seat, dashboard, steering wheel, a fuzzy die and a coffee cup
     box((W - 0.25, 0.55, 0.22), (0, cy0 + 0.45, 0.75), seat, bevel=0.06, name="Seat")
     box((W - 0.25, 0.15, 0.7), (0, cy0 + 0.17, 1.15), seat, bevel=0.06, name="SeatBack")
@@ -740,8 +746,10 @@ def sign_out_of_order():
     paper = mat("Paper", "#FFFDF4", 0.9)
     red = mat("RedInk", "#C1272D", 0.7)
     box((0.42, 0.01, 0.3), (0, 0, 0), paper, bevel=0.0, name="Paper")
-    text("OUT OF\nORDER", (0, 0.007, 0.02), 0.08, red, name="Text")
-    text("since 1997", (0, 0.007, -0.1), 0.035, INK, name="Since")
+    # readable from the front (+Y), where the paper is
+    front = (math.radians(90), 0, math.radians(180))
+    text("OUT OF\nORDER", (0, 0.007, 0.02), 0.08, red, rot=front, name="Text")
+    text("since 1997", (0, 0.007, -0.1), 0.035, INK, rot=front, name="Since")
     export("sign_ooo.glb")
 
 

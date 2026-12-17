@@ -87,7 +87,7 @@ func _build() -> void:
 	ramp_closed_angle = deg_to_rad(-90.0)
 	ramp_angle = ramp_open_angle
 	ramp_fits_ground = true
-	engine_pitch = 1.25
+	engine_kind = "plane"
 	engine_pos = Vector3(0, 3.8, -2.5)
 	horn_pitch = 1.5
 	nose_point = Vector3(0, 2.0, NOSE_Z)
@@ -540,8 +540,6 @@ func _physics_process(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	super(delta)
-	if _engine != null:
-		_engine.pitch_scale = 0.8 + clampf(absf(speed) / 40.0, 0.0, 1.0) * 0.55 + absf(throttle) * 0.2
 	if _steering_wheel != null:
 		_steering_wheel.transform = _steering_base * Transform3D(Basis(Vector3.UP, -steer * 1.5), Vector3.ZERO)
 	var spin := 6.0 + absf(throttle) * 30.0 + clampf(absf(speed), 0.0, 40.0) * 0.8

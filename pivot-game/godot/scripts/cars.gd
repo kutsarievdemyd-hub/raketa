@@ -43,6 +43,8 @@ static func parked(root: Node3D, kind: String, col: Color, pos: Vector3, yaw: fl
 	var b := CarBody.new()
 	b.name = "Parked_" + kind
 	b.add_to_group("parked_cars")
+	b.set_meta("base", pos)    # where it was parked (the same on every peer: free roam finds it by this)
+	b.set_meta("color", col)
 	b.position = pos + Vector3(0, 0.02, 0)
 	b.rotation.y = yaw
 	var m := model(kind, col)
@@ -50,7 +52,7 @@ static func parked(root: Node3D, kind: String, col: Color, pos: Vector3, yaw: fl
 	root.add_child(b)
 	b.sleeping = true
 	for g in m.find_children("*", "GeometryInstance3D", true, false):
-		g.visibility_range_end = 150.0 * [1.0, 1.7, 2.6][Net.gfx]
+		g.visibility_range_end = 150.0 * [1.0, 1.5, 2.0, 2.6][Net.gfx]
 		g.visibility_range_end_margin = 6.0
 	return b
 

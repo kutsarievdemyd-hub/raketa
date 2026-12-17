@@ -5,6 +5,7 @@
 extends RigidBody3D
 
 const Art = preload("res://scripts/art.gd")
+const EngineSound = preload("res://scripts/engine_sound.gd")
 const City = preload("res://scripts/city.gd")
 const Fx = preload("res://scripts/fx.gd")
 const Crumple = preload("res://scripts/crumple.gd")
@@ -88,7 +89,7 @@ var _ramp_shape: CollisionShape3D
 var _tailgate: CollisionShape3D
 var _tailgate_proxy: CollisionShape3D
 var _proxy: AnimatableBody3D
-var _engine: AudioStreamPlayer3D
+var _engine: Node3D   # EngineSound
 var _steering_wheel: Node3D
 var _steering_base: Transform3D
 var _ray_exclude: Array[RID] = []
@@ -121,7 +122,14 @@ var ramp_frame := Transform3D(Basis(), HINGE)        # the ramp's hinge; its +z 
 var ramp_size := Vector2(W - 0.04, 2.4)
 var ramp_open_angle := RAMP_OPEN
 var ramp_closed_angle := RAMP_CLOSED
-var engine_pitch := 1.0
+var engine_kind := "truck"   # which engine it sounds like (EngineSound.LOOPS); "" = none (a bicycle)
+var chase_cam := false        # no cab to sit in (a car off the street, a bicycle): the camera follows from behind
+var smashes := true           # ploughs through lamp posts and fences (a bicycle doesn't)
+var skid_spots: Array = [Vector3(-1.05, 0.0, 1.55), Vector3(1.05, 0.0, 1.55)]   # the driven wheels (skid marks)
+var gear_top: Array = GEAR_TOP
+var top_speed := MAX_SPEED
+var home := Transform3D.IDENTITY   # where it's put back if it ends up in the sea
+var last_active := 0.0             # host: when it last moved or had someone in it (snapshots)
 var engine_pos := Vector3(0, 1.0, -3.6)
 var horn_pitch := 1.0
 var nose_point := Vector3(0, 1.2, -4.4)   # the front (what it smashes shop windows and poles with)
@@ -164,12 +172,12 @@ func setup(w: Node, host: bool) -> void:
 	if _ramp_body != null:
 		_ray_exclude.append(_ramp_body.get_rid())
 
-	_engine = AudioStreamPlayer3D.new()
-	_engine.stream = world.sfx._sounds.get("engine")
-	_engine.volume_db = -8.0
-	_engine.unit_size = 6.0
-	_engine.position = engine_pos
-	add_child(_engine)
+	if engine_kind != "":
+		_engine = EngineSound.new()
+		_engine.position = engine_pos
+		add_child(_engine)
+		_engine.setup(engine_kind, {"truck": 6.0, "car": 4.5}.get(engine_kind, 10.0))
+		_engine.volume_db = {"truck": -2.0, "car": -4.0, "train": 0.0, "ship": 0.0, "plane": 1.0}.get(engine_kind, 0.0)
 
 	if not is_host:
 		freeze = true
@@ -370,7 +378,7 @@ func _physics_process(delta: float) -> void:
 			var near := _hit_frame >= _pend_frame - 1 and is_instance_valid(_hit_obj)
 			var cdv := _pend_dv
 			_pend_dv = 0.0
-			world.on_truck_crash(cdv, _pend_vel, _pend_dvec, _hit_obj if near else null, _hit_pos if near else Vector3.INF)
+			world.on_truck_crash(cdv, _pend_vel, _pend_dvec, _hit_obj if near else null, _hit_pos if near else Vector3.INF, self)
 			_prev_vel = linear_velocity  # it may have been sent on through a wall
 	if is_host and kind != "ship":
 		# in the sea: it sinks, slowly, and then the tow boat fishes it out
@@ -380,7 +388,7 @@ func _physics_process(delta: float) -> void:
 			angular_velocity *= 0.9
 			if _sunk > 2.5:
 				_sunk = 0.0
-				world.on_vehicle_sunk()
+				world.on_vehicle_sunk(self)
 		else:
 			_sunk = 0.0
 	if ramp_fits_ground and _ramp_pivot != null and ramp_open:
@@ -704,7 +712,7 @@ func _swing_toys(delta: float) -> void:
 
 
 func _skids(delta: float) -> void:
-	if delta <= 0.0 or not is_inside_tree() or kind != "truck":
+	if delta <= 0.0 or not is_inside_tree() or not (kind == "truck" or kind == "car"):
 		return
 	var v := (global_position - _skid_prev_pos) / delta
 	_skid_prev_pos = global_position
@@ -751,7 +759,7 @@ func _skids(delta: float) -> void:
 		get_parent().add_child(mmi)
 		mmi.global_transform = Transform3D.IDENTITY
 	for side in 2:
-		var local := Vector3(-1.05 if side == 0 else 1.05, 0.0, 1.55)
+		var local: Vector3 = skid_spots[side]
 		var p := global_transform * local
 		p.y = 0.018 + side * 0.001
 		var last: Vector3 = _skid_last[side]
@@ -777,7 +785,7 @@ func _skids(delta: float) -> void:
 ## Trees, lamp posts, fences, bus stops... in the way at speed give way (every peer does this
 ## itself, from where the truck is); the truck loses the speed it took to plough through.
 func _smash_sweep(delta: float) -> void:
-	if world == null:
+	if world == null or not smashes:
 		return
 	var v := linear_velocity
 	if not is_host:
@@ -793,12 +801,17 @@ func _process(delta: float) -> void:
 		_damage_shown += 1
 		_show_damage(_damage_shown)
 		var tr = world.anchors.get("traffic") if world != null else null
-		if tr != null:
-			tr.on_truck_crash(global_transform * Vector3(0, 0, nose_point.z + 0.9), -global_basis.z * signf(speed if speed != 0.0 else 1.0) * maxf(absf(speed), 4.0))
+		if tr != null and smashes:
+			tr.on_truck_crash(global_transform * Vector3(0, 0, nose_point.z + 0.9), -global_basis.z * signf(speed if speed != 0.0 else 1.0) * maxf(absf(speed), 4.0), self)
 		get_tree().call_group("flocks", "scare_from", global_position)
-		if world != null and world.anchors.has("shops"):
+		if world != null and world.anchors.has("shops") and smashes:
 			City.smash_shop(world, world.anchors["shops"], global_transform * nose_point)
 			City.bend_pole(world, world.anchors["bendables"], global_transform * Vector3(0, 0, nose_point.z + 0.1), -global_basis.z)
+	_animate(delta)
+
+
+## The wheels turning, the steering wheel, the exhaust and the engine's sound.
+func _animate(delta: float) -> void:
 	_spin += speed * delta / WHEEL_R
 	for e in _wheel_nodes:
 		var n: Node3D = e[0]
@@ -819,11 +832,59 @@ func _process(delta: float) -> void:
 		_exhaust.emitting = driving and is_upright()
 		_exhaust.speed_scale = 1.0 + absf(throttle) * 1.5
 		_exhaust.initial_velocity_max = 1.4 + absf(throttle) * 1.6
-	if driving and not _engine.playing:
-		_engine.play()
-	elif not driving and _engine.playing:
-		_engine.stop()
-	_engine.pitch_scale = (0.6 + clampf(absf(speed) / 12.0, 0.0, 1.4) + absf(throttle) * 0.15) * engine_pitch
+	_sound_engine(delta, driving)
+
+
+func _sound_engine(delta: float, driving: bool) -> void:
+	if _engine == null:
+		return
+	_engine.running = driving
+	_engine.rpm = engine_rpm(delta)
+	_engine.effort = clampf(absf(throttle) * (1.0 if signf(throttle) == signf(speed) or absf(speed) < 1.0 else 0.4), 0.0, 1.0)
+
+
+## Gearbox for the truck: where each gear runs out (m/s). The rpm climbs through a gear and
+## drops at the shift, like the real thing; the boat, the train and the plane have no gears:
+## their rpm follows the throttle (ENGINE_RPM: idle, flat out, how quickly it gets there).
+const GEAR_TOP := [3.4, 6.8, 10.6, 14.8, 99.0]
+const ENGINE_RPM := {"truck": [650.0, 1950.0, 4.0], "car": [850.0, 5200.0, 6.0], "train": [400.0, 900.0, 0.7], "ship": [320.0, 800.0, 0.9], "plane": [1100.0, 2600.0, 1.4]}
+var _rpm := 650.0
+var _box_gear := 0
+var _shift_t := 0.0
+
+
+func engine_rpm(delta: float) -> float:
+	var spec: Array = ENGINE_RPM.get(engine_kind, ENGINE_RPM["truck"])
+	var idle: float = spec[0]
+	var top: float = spec[1]
+	var want := idle
+	var rate: float = spec[2]
+	var v := absf(speed)
+	if engine_kind == "truck" or engine_kind == "car":
+		var g := _box_gear
+		while g < gear_top.size() - 1 and v > float(gear_top[g]):
+			g += 1
+		while g > 0 and v < float(gear_top[g - 1]) * 0.8:
+			g -= 1
+		if g != _box_gear:
+			_box_gear = g
+			_shift_t = 0.3
+		var lo := 0.0 if _box_gear == 0 else float(gear_top[_box_gear - 1]) * 0.8
+		var hi := top_speed * 1.05 if _box_gear == gear_top.size() - 1 else float(gear_top[_box_gear])
+		var x := clampf((v - lo) / maxf(0.1, hi - lo), 0.0, 1.0)
+		var floor_rpm := idle if _box_gear == 0 else lerpf(idle, top, 0.32)
+		want = lerpf(floor_rpm, top, x)
+		# foot down at a standstill (or the wheels spinning on the spot): it revs
+		want = maxf(want, idle + absf(throttle) * (top - idle) * (0.38 if v < 1.0 else 0.12))
+		_shift_t -= delta
+		if _shift_t > 0.0:
+			rate = 10.0  # the drop at a shift is quick
+		elif want < _rpm:
+			rate = 2.5
+	else:
+		want = lerpf(idle, top, clampf(maxf(absf(throttle), v / 40.0 * 0.6), 0.0, 1.0))
+	_rpm = lerpf(_rpm, want, minf(1.0, delta * rate))
+	return _rpm
 
 
 # ---------------------------------------------------------------- network
@@ -967,21 +1028,30 @@ func _crack_windshield(level: int) -> void:
 	var m := Art.flat(Color(1, 1, 1, 0.85), 0.2)
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	var hit := Vector3(rng.randf_range(-0.7, 0.7), rng.randf_range(1.65, 2.05), -4.06)
+	var hit := Vector3(rng.randf_range(-0.55, 0.55), rng.randf_range(1.7, 2.0), -4.06)
 	var root := Node3D.new()
 	root.position = hit
 	model.add_child(root)
+	# the glass between the pillars, the hood and the roof: no crack runs off it into the air
+	var lo := Vector2(-0.97 - hit.x, 1.48 - hit.y)
+	var hi := Vector2(0.97 - hit.x, 2.27 - hit.y)
 	var n := 7 + level
 	for i in n:
 		var a := TAU * i / n + rng.randf_range(-0.25, 0.25)
-		var length := rng.randf_range(0.12, 0.38)
-		var seg := Art.mesh_box(root, Vector3(cos(a), sin(a), 0) * length * 0.5, Vector3(length, 0.006, 0.004), m, Basis(Vector3.BACK, a))
+		var dir := Vector2(cos(a), sin(a))
+		var length := minf(rng.randf_range(0.12, 0.38), _to_edge(Vector2.ZERO, dir, lo, hi))
+		if length < 0.03:
+			continue
+		var seg := Art.mesh_box(root, Vector3(dir.x, dir.y, 0) * length * 0.5, Vector3(length, 0.006, 0.004), m, Basis(Vector3.BACK, a))
 		seg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		# a kink halfway
 		var b := a + rng.randf_range(-0.6, 0.6)
-		var l2 := length * rng.randf_range(0.4, 0.8)
-		var tip := Vector3(cos(a), sin(a), 0) * length
-		var seg2 := Art.mesh_box(root, tip + Vector3(cos(b), sin(b), 0) * l2 * 0.5, Vector3(l2, 0.005, 0.004), m, Basis(Vector3.BACK, b))
+		var dir2 := Vector2(cos(b), sin(b))
+		var tip := dir * length
+		var l2 := minf(length * rng.randf_range(0.4, 0.8), _to_edge(tip, dir2, lo, hi))
+		if l2 < 0.03:
+			continue
+		var seg2 := Art.mesh_box(root, Vector3(tip.x, tip.y, 0) + Vector3(dir2.x, dir2.y, 0) * l2 * 0.5, Vector3(l2, 0.005, 0.004), m, Basis(Vector3.BACK, b))
 		seg2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# rings of the web
 	for r in [0.06, 0.15]:
@@ -992,6 +1062,20 @@ func _crack_windshield(level: int) -> void:
 	var sfx = get_tree().get_first_node_in_group("sfx")
 	if sfx != null:
 		sfx.play_at("shatter", global_transform * hit, -6.0, 1.4)
+
+
+## How far from `o` along `d` before leaving the box lo..hi (2D, in the glass), less a hair.
+static func _to_edge(o: Vector2, d: Vector2, lo: Vector2, hi: Vector2) -> float:
+	var t := INF
+	if d.x > 0.0001:
+		t = minf(t, (hi.x - o.x) / d.x)
+	elif d.x < -0.0001:
+		t = minf(t, (lo.x - o.x) / d.x)
+	if d.y > 0.0001:
+		t = minf(t, (hi.y - o.y) / d.y)
+	elif d.y < -0.0001:
+		t = minf(t, (lo.y - o.y) / d.y)
+	return maxf(0.0, t - 0.01)
 
 
 func _bend(node_prefix: String, rot: Vector3) -> void:

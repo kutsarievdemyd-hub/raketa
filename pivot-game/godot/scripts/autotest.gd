@@ -86,6 +86,10 @@ func _solo() -> void:
 		await _trip_tests()
 		_done()
 		return
+	if world.free_roam:
+		await _free_roam_tests()
+		_done()
+		return
 	if OS.has_environment("PIVOT_DEBUG_LOD"):
 		var by := {}
 		for g in world.find_children("*", "GeometryInstance3D", true, false):
@@ -263,6 +267,11 @@ func _solo() -> void:
 	p.test_interact = true
 	await _secs(0.4)
 	_check("gets out of the truck", truck.driver() == 0 and p.seat < 0, "pos %s" % str(p.global_position.snapped(Vector3.ONE * 0.1)))
+	# by the driver's door on the ground, not dropped back through the cab into the cargo box
+	await _secs(1.0)
+	var out_l: Vector3 = truck.global_transform.affine_inverse() * p.global_position
+	_check("gets out by the driver's door, outside", absf(out_l.x) > 1.3 and out_l.z < -1.5 and out_l.y < 0.9
+		and not truck.local_cargo_point(p.global_position + Vector3(0, 0.3, 0)), "local %s" % str(out_l.snapped(Vector3.ONE * 0.1)))
 	await _secs(1.2)
 	_check("ramp opens when parked", truck.ramp_open, "speed %.2f" % truck.speed)
 	# tip it over on purpose
@@ -1703,11 +1712,14 @@ func _look() -> void:
 	_trailer_setup()
 	_fp(false)
 	await _secs(0.5)
-	var what := OS.get_environment("PIVOT_LOOK")
-	if what == "truck" or what == "":
-		await _look_truck()
-	elif has_method("_look_" + what):
-		await call("_look_" + what)
+	# several at once (PIVOT_LOOK=perf,blink,cab): the world takes minutes to build in software
+	for what in OS.get_environment("PIVOT_LOOK").split(","):
+		if what == "truck" or what == "":
+			await _look_truck()
+		elif has_method("_look_" + what):
+			await call("_look_" + what)
+		else:
+			print("no such look: " + what)
 	print("LOOK DONE")
 	get_tree().quit()
 
@@ -1751,6 +1763,187 @@ func _look_truck() -> void:
 	await _frames(2)
 	await _shot("look_truck_steer_right.png")
 	p.test_drive = Vector3.ZERO
+
+
+## PIVOT_LOOK=perf: what each typical view costs. For a row of spots (the cab, streets, the
+## stairwell, the islands, the town from the air) prints the objects, draw calls and primitives
+## drawn (and again for the shadow maps), the CPU time the renderer took, scripts and physics.
+## Also counts what the world is made of. Writes look_perf_*.png too, to see what was measured.
+func _look_perf() -> void:
+	world.hud.visible = false
+	var vp := get_viewport()
+	RenderingServer.viewport_set_measure_render_time(vp.get_viewport_rid(), true)
+	_census(world)
+	var truck = world.truck
+	var tb: Transform3D = truck.global_transform
+	var x0: float = City.ROAD_X[0]
+	var x1: float = City.ROAD_X[City.ROAD_X.size() - 1]
+	var z0: float = City.ROAD_Z[0]
+	var z1: float = City.ROAD_Z[City.ROAD_Z.size() - 1]
+	var mid := Vector3((x0 + x1) * 0.5, 0.0, (z0 + z1) * 0.5)
+	var r11: Rect2 = City._block_rect(1, 1)
+	var sw := Vector3(r11.position.x - 4.0, 1.7, r11.position.y + 3.0)
+	var spots := [
+		["cab", tb * Vector3(-0.5, 2.35, -2.9), tb * Vector3(-0.5, 2.0, -40.0), 75.0],
+		["lobby", Vector3(0.0, 1.6, -0.9), Vector3(-1.0, 1.3, -8.4), 75.0],
+		["flat", Vector3(-11.6, 5.1, -9.6), Vector3(-6.0, 3.8, -2.5), 75.0],
+		["old_town", sw, sw + Vector3(0.0, 0.0, 60.0), 75.0],
+		["avenue", Vector3(150.0, 2.2, City.ROAD_Z[6] + 2.5), Vector3(300.0, 2.0, City.ROAD_Z[6] + 2.5), 75.0],
+		["roof", mid + Vector3(-40.0, 28.0, 60.0), mid + Vector3(40.0, 0.0, -80.0), 70.0],
+		["air", mid + Vector3(0.0, 330.0, 420.0), mid, 55.0],
+		["port", Vector3(-12.0, 6.0, 372.0), Vector3(80.0, 7.0, 394.0), 70.0],
+		["palm_street", Vector3(-268.0, 2.2, -688.0), Vector3(-220.0, 3.0, -745.0), 70.0],
+		["cove_street", Vector3(24.0, 2.2, 790.0), Vector3(90.0, 3.0, 850.0), 70.0],
+		["islands", Vector3(1350.0, 760.0, -980.0), Vector3(180.0, 0.0, 40.0), 50.0],
+	]
+	var only := OS.get_environment("PIVOT_PERF_ONLY")
+	print("PERF gfx=%d  %s" % [Net.gfx, str(vp.get_visible_rect().size)])
+	print("PERF %-12s %7s %8s %9s | %7s %8s %9s | %6s %6s %6s %6s %5s" % ["spot", "obj", "draws", "prims", "sh_obj", "sh_draw", "sh_prims", "cpu_ms", "gpu_ms", "proc", "phys", "act"])
+	for s in spots:
+		if only != "" and not String(s[0]) in only:
+			continue
+		_shoot_cam(s[1], s[2], s[3])
+		# PIVOT_PERF_FRAMES=4: fewer frames each (the counts don't change; on a software renderer
+		# every frame takes seconds)
+		var n := 20
+		if OS.get_environment("PIVOT_PERF_FRAMES") != "":
+			n = maxi(1, OS.get_environment("PIVOT_PERF_FRAMES").to_int())
+		await _frames(24 if n >= 10 else 8)
+		var acc := {}
+		for k in n:
+			await RenderingServer.frame_post_draw
+			var row := {
+				"obj": vp.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_OBJECTS_IN_FRAME),
+				"draws": vp.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME),
+				"prims": vp.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME),
+				"sh_obj": vp.get_render_info(Viewport.RENDER_INFO_TYPE_SHADOW, Viewport.RENDER_INFO_OBJECTS_IN_FRAME),
+				"sh_draw": vp.get_render_info(Viewport.RENDER_INFO_TYPE_SHADOW, Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME),
+				"sh_prims": vp.get_render_info(Viewport.RENDER_INFO_TYPE_SHADOW, Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME),
+				"cpu": RenderingServer.viewport_get_measured_render_time_cpu(vp.get_viewport_rid()),
+				"gpu": RenderingServer.viewport_get_measured_render_time_gpu(vp.get_viewport_rid()),
+				"proc": Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
+				"phys": Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0,
+				"act": Performance.get_monitor(Performance.PHYSICS_3D_ACTIVE_OBJECTS),
+			}
+			for key in row:
+				acc[key] = float(acc.get(key, 0.0)) + float(row[key]) / n
+		print("PERF %-12s %7d %8d %9d | %7d %8d %9d | %6.1f %6.1f %6.2f %6.2f %5d" % [s[0], acc.obj, acc.draws, acc.prims, acc.sh_obj, acc.sh_draw, acc.sh_prims, acc.cpu, acc.gpu, acc.proc, acc.phys, acc.act])
+		await _shot("look_perf_%s.png" % s[0])
+	print("PERF nodes %d  static mem %.0f MB  video mem %.0f MB" % [Performance.get_monitor(Performance.OBJECT_NODE_COUNT), Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0, Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0])
+
+
+## How many of each heavy kind of node the world holds (meshes, lights, labels, bodies...).
+func _census(root: Node) -> void:
+	var count := {}
+	var shadowed_lights := 0
+	var casters := 0
+	var no_range := 0
+	var mm_inst := 0
+	var stack: Array = [root]
+	while not stack.is_empty():
+		var nd: Node = stack.pop_back()
+		var c := nd.get_class()
+		count[c] = int(count.get(c, 0)) + 1
+		if nd is Light3D and nd.shadow_enabled and not nd is DirectionalLight3D:
+			shadowed_lights += 1
+		if nd is GeometryInstance3D:
+			if nd.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+				casters += 1
+			if nd.visibility_range_end <= 0.0:
+				no_range += 1
+		if nd is MultiMeshInstance3D and nd.multimesh != null:
+			mm_inst += nd.multimesh.instance_count
+		for ch in nd.get_children():
+			stack.append(ch)
+	var keys := count.keys()
+	keys.sort_custom(func(a, b): return count[a] > count[b])
+	var line := ""
+	for k in keys.slice(0, 28):
+		line += "%s=%d  " % [k, count[k]]
+	print("CENSUS " + line)
+	print("CENSUS shadow-casting geometry %d, geometry with no visibility range %d, shadowed omni/spot lights %d, multimesh instances %d" % [casters, no_range, shadowed_lights, mm_inst])
+
+
+## PIVOT_LOOK=blink: anything that flickers in the lobby. From a few spots on the way in (the
+## camera standing still), 12 frames each a few frames apart: in a still view nothing should
+## change but the smoke detector's LED. look_blink_<spot>_<k>.png, for tools to compare.
+func _look_blink() -> void:
+	world.hud.visible = false
+	var spots := [
+		["door", Vector3(0.0, 1.65, 1.6), Vector3(1.5, 1.2, -6.0)],
+		["in", Vector3(0.6, 1.65, -1.6), Vector3(3.0, 1.0, -8.0)],
+		["left", Vector3(1.5, 1.65, -3.0), Vector3(-4.0, 1.2, -6.0)],
+		["up", Vector3(1.0, 1.65, -2.0), Vector3(0.5, 3.0, -6.0)],
+		["stairs", Vector3(3.8, 1.65, -5.0), Vector3(3.8, 2.4, -12.0)],
+		["back", Vector3(3.0, 1.65, -7.0), Vector3(0.0, 1.0, 0.0)],
+	]
+	for s in spots:
+		_shoot_cam(s[1], s[2], 75.0)
+		await _frames(12)
+		for k in 12:
+			await _frames(3)
+			await _shot("look_blink_%s_%02d.png" % [s[0], k])
+
+
+## PIVOT_LOOK=cab: the truck's cab from the driver's seat (ahead, both sides, the corners,
+## up), before and after a few hard knocks: no gaps between the glass and the frame.
+func _look_cab() -> void:
+	var truck = world.truck
+	var p = world.local_player()
+	_fp(false)
+	_put(p, truck.door_position(0) + Vector3(0, 0.1, 0), null)
+	await _secs(0.3)
+	p.test_interact = true
+	await _secs(0.8)
+	p.test_interact = false
+	_fp(true)
+	world.hud.visible = false
+	var yaw0: float = truck.global_rotation.y
+	var views := [["ahead", 0.0, -0.08], ["left", 70.0, -0.05], ["left_front", 35.0, 0.05], ["right", -70.0, -0.05],
+		["right_front", -35.0, 0.05], ["up", 0.0, 0.6], ["back_left", 120.0, 0.1]]
+	for round in 2:
+		for v in views:
+			p.yaw = yaw0 + deg_to_rad(v[1])
+			p.pitch = v[2]
+			await _frames(6)
+			await _shot("look_cab_%s%s.png" % [v[0], "_dented" if round == 1 else ""])
+		if round == 0:
+			# knocks to the front corners and the roof line, as a crash would
+			for k in 3:
+				truck.dent(Vector3(-0.9 + 0.9 * k, 1.6, -4.3), Vector3(0, -0.05, 0.22), 1.2, 9.0, 11 + k)
+			await _frames(4)
+
+
+## PIVOT_LOOK=pause: the coffee-break menu, its settings and the settings scrolled to the end,
+## at whatever --resolution the run has. Prints where the panel sits: it must be on the screen.
+func _look_pause() -> void:
+	var hud = world.hud
+	_fp(true)
+	await _frames(3)
+	hud.paused = true
+	hud._pause_root.visible = true
+	hud._show_pause_main()
+	var info: Label = hud._menu.find_child("Info", true, false)
+	info.text = hud._session_info()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	await _frames(4)
+	_pause_fits(hud, "main")
+	await _shot("look_pause_main.png")
+	hud._show_pause_settings()
+	await _frames(4)
+	_pause_fits(hud, "settings")
+	await _shot("look_pause_settings.png")
+	var scs: Array = hud._menu_body.find_children("*", "ScrollContainer", true, false)
+	if not scs.is_empty():
+		scs[0].scroll_vertical = 100000
+	await _frames(4)
+	await _shot("look_pause_settings_end.png")
+
+
+func _pause_fits(hud, what: String) -> void:
+	var r: Rect2 = hud._menu.get_global_rect()
+	var vp: Rect2 = hud.get_viewport_rect()
+	print("PAUSE %s panel %s in %s -> %s" % [what, str(r), str(vp.size), "FITS" if vp.encloses(r) else "OFF SCREEN"])
 
 
 ## The newer districts round the old town, from the street and from above.
@@ -2377,6 +2570,123 @@ func _look_crash() -> void:
 		_shoot_cam(car.global_position + car.global_basis * Vector3(3.5, 1.8, -3.0), car.global_position + Vector3(0, 0.6, 0), 50.0)
 		await _frames(3)
 		await _shot("look_crash_car_after.png")
+	_check("no script errors", true)
+
+
+## PIVOT_LOOK=rooms: what's behind the walls. For each kind of room (PIVOT_ROOMS=bakery,office,...
+## or every kind), a building near the truck gets a hole, as if the truck had come through it at
+## 9-16 m/s, and that kind of room behind it: photographed from just inside the hole and from the
+## street (look_room_<kind>_in/out.png). Then everything in it is woken up for a second and a half:
+## nothing should jump (a thing placed in a wall or in another one gets shoved out). Headless it
+## only does that check (prints ROOM lines and PASS/FAIL).
+func _look_rooms() -> void:
+	var Breakage = load("res://scripts/breakage.gd")
+	var shots := DisplayServer.get_name() != "headless"
+	world.hud.visible = false
+	var bs: Array = world.anchors.get("buildings", [])
+	var themes: Array = Array(OS.get_environment("PIVOT_ROOMS").split(",", false))
+	if themes.is_empty():
+		themes = ["bakery", "cafe", "restaurant", "salon", "laundry", "boutique", "furniture", "books", "store", "supermarket",
+			"convenience", "gym", "dance", "garage", "office", "warehouse", "storage", "parking", "cinema", "church", "school",
+			"terminal", "hotel", "hangar", "living", "kitchen", "bedroom", "music", "den"]
+	var tp := Vector2(world.truck.global_position.x, world.truck.global_position.z)
+	var order: Array = []
+	for i in bs.size():
+		if bs[i]["kind"] == "city":
+			order.append(i)
+	order.sort_custom(func(a, b): return (bs[a]["rect"] as Rect2).get_center().distance_to(tp) < (bs[b]["rect"] as Rect2).get_center().distance_to(tp))
+	var k := 0
+	var sizes := maxi(1, OS.get_environment("PIVOT_ROOM_SIZES").to_int()) if OS.get_environment("PIVOT_ROOM_SIZES") != "" else 1
+	var runs: Array = []
+	for t in themes:
+		for si in sizes:
+			runs.append([t, si if sizes > 1 else runs.size()])
+	for ri in runs.size():
+		var theme: String = runs[ri][0]
+		var ti: int = runs[ri][1]
+		var made := false
+		while k < order.size() and not made:
+			var bi: int = order[k]
+			k += 1
+			var b: Dictionary = bs[bi]
+			var run := _run_up(b, 12.0)
+			if run.is_empty():
+				continue
+			var c: Vector3 = run[0]
+			var n: Vector3 = run[1]
+			var speed := 9.0 + 3.5 * float(ti % 3)
+			var a: Array = Breakage.plan(bs, bi, c, -n, speed)
+			if a.is_empty():
+				continue
+			made = true
+			var had = b.get("interior")
+			b["interior"] = theme
+			Breakage.apply(world, bs, a, -n, speed, 5000 + ri)
+			# one in three goes in again: the hole gets deeper
+			if ti % 3 == 2:
+				var a2: Array = Breakage.plan(bs, bi, a[2], -n, speed)
+				if not a2.is_empty():
+					Breakage.apply(world, bs, a2, -n, speed, 5000 + ri)
+			if had == null:
+				b.erase("interior")
+			else:
+				b["interior"] = had
+			var h: Dictionary = Breakage.holes[a[0]]
+			var room: Node3D = h["node"]
+			var d: float = h["d"]
+			var hn: Vector3 = h["n"]
+			var hc: Vector3 = h["c"]
+			var w: float = Breakage._room_width(b, h)
+			var rx: Transform3D = room.global_transform
+			var bodies: Array = room.find_children("*", "RigidBody3D", true, false)
+			print("ROOM %s: building #%d, %.1f x %.1f m, %d things%s" % [theme, bi, w, d, bodies.size(),
+				("; no room for " + ", ".join(room.get_meta("skipped"))) if not (room.get_meta("skipped", []) as Array).is_empty() else ""])
+			# the rubble that flew in: out of the way, so only the furniture's own shoves count
+			for rb in Breakage._rubble:
+				if is_instance_valid(rb):
+					rb.queue_free()
+			Breakage._rubble.clear()
+			await _frames(3 if not shots else 70)  # (the dust takes a second to settle)
+			if shots:
+				# anything not the room's own that pokes into it (the pavement, a lamp post's base...)
+				var ab := AABB(rx * Vector3(-w * 0.5 + 0.25, 0.08, -d + 0.25), Vector3.ZERO)
+				for corner_pt in [Vector3(w * 0.5 - 0.25, 0.08, -d + 0.25), Vector3(-w * 0.5 + 0.25, 2.6, -0.7), Vector3(w * 0.5 - 0.25, 2.6, -0.7)]:
+					ab = ab.expand(rx * corner_pt)
+				var poking: Array = []
+				for id in RenderingServer.instances_cull_aabb(ab, get_viewport().world_3d.scenario):
+					var vi := instance_from_id(id) as VisualInstance3D
+					if vi == null or room.is_ancestor_of(vi) or vi is CPUParticles3D or vi is GPUParticles3D:
+						continue
+					# only what is wholly in here (the walls, the street and the building are not)
+					var wa: AABB = vi.global_transform * vi.get_aabb()
+					if ab.grow(0.6).encloses(wa) and poking.size() < 12:
+						var what: String = vi.get_parent().get_meta("kind", "") if vi.get_parent() != null else ""
+						poking.append("%s %s at %s" % [vi.name, what, wa.get_center().snapped(Vector3.ONE * 0.1)])
+				print("ROOM %s: in it but not of it: %s" % [theme, ", ".join(poking) if not poking.is_empty() else "nothing"])
+				_shoot_cam(rx * Vector3(0.0, 1.75, -0.55), rx * Vector3(0.0, 0.9, -d), 82.0)
+				await _frames(3)
+				await _shot("look_room_%s%s_in.png" % [theme, "_%d" % ti if sizes > 1 else ""])
+				_shoot_cam(rx * Vector3(-1.4, 1.9, 4.2), rx * Vector3(0.0, 1.1, -d * 0.55), 62.0)
+				await _frames(3)
+				await _shot("look_room_%s%s_out.png" % [theme, "_%d" % ti if sizes > 1 else ""])
+			var before := {}
+			for rb in bodies:
+				before[rb] = [(rb as RigidBody3D).global_position, (rb as RigidBody3D).global_basis]
+				(rb as RigidBody3D).sleeping = false
+			await _secs(1.5)
+			var worst := 0.0
+			var bad: Array = []
+			for rb in bodies:
+				if not is_instance_valid(rb):
+					continue
+				var moved: float = (rb.global_position - before[rb][0]).length()
+				var tilt: float = rad_to_deg((before[rb][1] as Basis).y.angle_to(rb.global_basis.y))
+				worst = maxf(worst, moved)
+				if moved > 0.25 or tilt > 20.0:
+					bad.append("%s %.2fm %.0fdeg" % [rb.name, moved, tilt])
+			_check("%s room: nothing jumps" % theme, bad.is_empty(), "worst %.2f m%s" % [worst, ("; " + ", ".join(bad)) if not bad.is_empty() else ""])
+		if not made:
+			print("ROOM %s: no building left to try" % theme)
 	_check("no script errors", true)
 
 
@@ -4303,3 +4613,150 @@ func _t3_end() -> void:
 		var s := smoothstep(0.0, 1.0, t)
 		_scam.global_position = cam0 - fwd * (s * 1.6) + Vector3(0, s * 0.9, 0)
 		_scam.look_at(look0 + Vector3(0, s * 0.5, 0)))
+
+
+# ---------------------------------------------------------------- free roam
+
+## --autotest --freeroam: no job; the whole fleet is out, and the street's cars and bicycles
+## can be taken, driven and left.
+func _free_roam_tests() -> void:
+	var p = world.local_player()
+	_check("free roam: local player spawned", p != null)
+	if p == null:
+		return
+	_check("free roam: no cargo, no client", world.items.all(func(it): return it.junk), "%d items" % world.items.size())
+	var kinds: Array = []
+	for v in world.vehicles:
+		if v != null:
+			kinds.append(v.kind)
+	_check("free roam: the whole fleet is out", kinds.has("truck") and kinds.has("ship") and kinds.has("train") and kinds.has("plane"), str(kinds))
+
+	# a car from the traffic: walk up to it, E
+	var tr = world.anchors.get("traffic")
+	var car: Dictionary = {}
+	var cd := INF
+	for c in tr.cars:
+		var d: float = (c["body"] as Node3D).global_position.distance_to(p.global_position)
+		if d < cd:
+			cd = d
+			car = c
+	var n0: int = tr.cars.size()
+	var body: Node3D = car["body"]
+	_put(p, body.global_position - body.global_basis.x * 1.75 + Vector3(0, 0.3, 0), body.global_position)
+	await _frames(1)
+	p.test_look_at = null
+	p.test_interact = true
+	await _frames(4)
+	var v = world.vehicle_of(p.peer_id)
+	_check("free roam: takes a car out of the traffic", v != null and v.kind == "car" and tr.cars.size() == n0 - 1,
+		"%s, traffic %d -> %d" % [str(v.get("car_kind")) if v != null else "none", n0, tr.cars.size()])
+	if v != null:
+		await _frames(30)
+		var cam: Vector3 = p.camera.global_position
+		var lc: Vector3 = v.global_transform.affine_inverse() * cam
+		_check("free roam: the camera follows from behind", lc.z > 2.0 and lc.y > 1.0 and cam.distance_to(v.global_position) < 14.0, "local %s" % str(lc))
+		var z0: Vector3 = v.global_position
+		p.test_drive = Vector3(1, 0, 0)
+		var vmax := 0.0
+		for i in 180:
+			await get_tree().physics_frame
+			vmax = maxf(vmax, v.speed)
+		var dist: float = v.global_position.distance_to(z0)
+		_check("free roam: the car drives", dist > 8.0, "%.1f m in 3 s, top %.1f m/s" % [dist, vmax])
+		p.test_drive = Vector3(0.6, 1, 0)
+		var roll := 0.0
+		for i in 120:
+			await get_tree().physics_frame
+			roll = maxf(roll, absf(v.global_basis.x.y))
+		_check("free roam: it corners without falling over", v.is_upright() and roll < 0.3, "roll %.2f" % roll)
+		p.test_drive = Vector3(-1, 0, 0)
+		await _secs(1.5)
+		p.test_drive = Vector3.ZERO
+		await _secs(1.5)
+		p.test_interact = true
+		await _frames(4)
+		var out_d: float = p.global_position.distance_to(v.global_position)
+		_check("free roam: gets out beside it", world.vehicle_of(p.peer_id) == null and out_d < 3.5 and out_d > 0.8, "%.1f m" % out_d)
+		await _frames(20)
+		p.test_interact = true
+		await _frames(4)
+		_check("free roam: gets back in", world.vehicle_of(p.peer_id) == v)
+		p.test_interact = true
+		await _frames(4)
+
+	# a parked car
+	var best = null
+	var bd := INF
+	for b in get_tree().get_nodes_in_group("parked_cars"):
+		var d: float = (b as Node3D).global_position.distance_to(p.global_position)
+		if d < bd:
+			bd = d
+			best = b
+	if best != null:
+		var bp: Vector3 = best.global_position
+		_put(p, bp - best.global_basis.x * 1.8 + Vector3(0, 0.3, 0), bp)
+		await _frames(2)
+		p.test_interact = true
+		await _frames(4)
+		p.test_look_at = null
+		var pv = world.vehicle_of(p.peer_id)
+		_check("free roam: takes a parked car", pv != null and pv != v and pv.kind == "car" and not is_instance_valid(best),
+			"%.1f m away" % bd)
+		if pv != null:
+			p.test_drive = Vector3(1, 0, 0)
+			await _secs(1.5)
+			p.test_drive = Vector3(-1, 0, 0)
+			await _secs(1.5)
+			p.test_drive = Vector3.ZERO
+			_check("free roam: the parked car drives off", pv.global_position.distance_to(bp) > 2.0, "%.1f m" % pv.global_position.distance_to(bp))
+			p.test_interact = true
+			await _frames(4)
+
+	# a bicycle
+	var bike = null
+	bd = INF
+	for b in get_tree().get_nodes_in_group("bicycles"):
+		var d: float = (b as Node3D).global_position.distance_to(p.global_position)
+		if d < bd:
+			bd = d
+			bike = b
+	_check("free roam: there are bicycles about", bike != null)
+	if bike != null:
+		var kp: Vector3 = bike.global_position
+		_put(p, kp - bike.global_basis.x * 0.9 + Vector3(0, 0.3, 0), kp)
+		await _frames(2)
+		p.test_interact = true
+		await _frames(4)
+		p.test_look_at = null
+		var bv = world.vehicle_of(p.peer_id)
+		_check("free roam: hops on a bicycle", bv != null and bv.kind == "bike", "%.1f m away" % bd)
+		if bv != null:
+			var b0: Vector3 = bv.global_position
+			p.test_drive = Vector3(1, 0, 0)
+			var bmax := 0.0
+			for i in 240:
+				await get_tree().physics_frame
+				bmax = maxf(bmax, bv.speed)
+				if OS.has_environment("PIVOT_DEBUG_BIKE") and i % 30 == 0:
+					print("BIKE f%d g=%d th=%.2f v=%s comp=%s sleep=%s frozen=%s contacts=%s pos=%s" % [i, bv._grounded, bv.throttle, str(bv.linear_velocity), str(bv._comp), str(bv.sleeping), str(bv.freeze), str(bv.get_colliding_bodies().map(func(b): return b.name)), str(bv.global_position)])
+			p.test_drive = Vector3(1, 0.7, 0)
+			await _secs(1.5)
+			p.test_drive = Vector3.ZERO
+			await _secs(1.0)
+			var bd2: float = bv.global_position.distance_to(b0)
+			_check("free roam: pedals off on it", bd2 > 6.0 and bmax < 11.0 and bv.is_upright(), "%.1f m, top %.1f m/s, up %.2f" % [bd2, bmax, bv.global_basis.y.y])
+			p.test_interact = true
+			await _frames(4)
+			_check("free roam: gets off the bicycle", world.vehicle_of(p.peer_id) == null)
+
+	# the boat at the port: in at the wheelhouse door
+	for sv in world.vehicles:
+		if sv != null and sv.kind == "ship":
+			_put(p, sv.door_position(0) + Vector3(0, 0.4, 0), sv.global_position)
+			await _frames(3)
+			p.test_interact = true
+			await _frames(4)
+			_check("free roam: takes the boat out", world.vehicle_of(p.peer_id) == sv)
+			p.test_interact = true
+			await _frames(4)
+	print("free roam: %d vehicles, top speed %.1f m/s" % [world.vehicles.size(), float(world.stats["top_speed"])])

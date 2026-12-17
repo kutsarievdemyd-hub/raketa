@@ -187,9 +187,14 @@ def wet_floor():
     reset()
     for s in (1, -1):
         box((0.42, 0.03, 0.62), (0, 0.11 * s, 0.31), YELLOW, bevel=0.01, rot=(math.radians(-10 * s), 0, 0))
-    ftext("CAUTION", (0, 0.145, 0.48), 0.07, INK)
-    ftext("WET\nFLOOR", (0, 0.15, 0.33), 0.06, INK)
-    ftext("(it's not)", (0, 0.155, 0.18), 0.035, INK)
+    # the words lie on the front board's face and lean with it, a few mm proud of the paint (upright
+    # text through a leaning board half-sank into it and shimmered as you walked past)
+    a = math.radians(-10)
+    for words, zl, size in (("CAUTION", 0.17, 0.07), ("WET\nFLOOR", 0.02, 0.06), ("(it's not)", -0.135, 0.035)):
+        off = 0.015 + 0.006
+        y = 0.11 + off * math.cos(a) - zl * math.sin(a)
+        z = 0.31 + off * math.sin(a) + zl * math.cos(a)
+        text(words, (0, y, z), size, INK, rot=(R90 - a, 0, math.pi), extrude=0.002)
     export("wet_floor.glb")
 
 

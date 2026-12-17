@@ -249,6 +249,29 @@ static func rounded_box(size: Vector3, r: float, seg: int = 3) -> Mesh:
 	return mesh
 
 
+## A rounded box with its middle taken out (a plinth round a building): one mesh, four sides
+## `wall` thick. A solid one would show its top inside any room broken into the building.
+static func ring_box(parent: Node, pos: Vector3, size: Vector3, wall: float, m: Material) -> MeshInstance3D:
+	var key := "ring_%.3f_%.3f_%.3f_%.3f" % [size.x, size.y, size.z, wall]
+	var mesh: Mesh = _round_cache.get(key)
+	if mesh == null:
+		var st := SurfaceTool.new()
+		var r := clampf(minf(wall, size.y) * 0.3, 0.015, 0.09)
+		var fb := rounded_box(Vector3(size.x, size.y, wall), r)
+		var lr := rounded_box(Vector3(wall, size.y, size.z - wall * 2.0 + 0.04), r)
+		for k in 4:
+			var at := Vector3(0, 0, (size.z - wall) * 0.5) if k < 2 else Vector3((size.x - wall) * 0.5, 0, 0)
+			st.append_from(fb if k < 2 else lr, 0, Transform3D(Basis(), at if k % 2 == 0 else -at))
+		mesh = st.commit()
+		_round_cache[key] = mesh
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = m
+	mi.position = pos
+	parent.add_child(mi)
+	return mi
+
+
 static func mesh_box(parent: Node, pos: Vector3, size: Vector3, m: Material, b: Basis = Basis()) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var smallest := minf(size.x, minf(size.y, size.z))

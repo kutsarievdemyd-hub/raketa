@@ -15,7 +15,8 @@ const LOOK := 7.5  # how far ahead a car looks for things in its way
 
 var world: Node
 var bumps: Array = []  # [position, across-x?] of the speed bumps: cars hop over them
-var cars: Array = []  # {body, path:Array[Vector3], cum:Array[float], len, s0, lag, wait, honk_cd}
+var cars: Array = []  # {id, body, model, kind, color, path:Array[Vector3], cum:Array[float], len, s0, lag, wait, honk_cd}
+var _next_id := 0      # every peer numbers the cars the same way (the city is built the same everywhere)
 
 
 func add_loop(block: Rect2, count: int, rng: RandomNumberGenerator) -> void:
@@ -31,14 +32,17 @@ func add_loop(block: Rect2, count: int, rng: RandomNumberGenerator) -> void:
 		body.collision_mask = 0
 		var kind := Cars.pick(rng)
 		Cars.shapes(body, kind)
-		var m := Cars.model(kind, Color(Cars.COLORS[rng.randi() % Cars.COLORS.size()]))
+		var col := Color(Cars.COLORS[rng.randi() % Cars.COLORS.size()])
+		var m := Cars.model(kind, col)
 		body.add_child(m)
 		add_child(body)
 		cars.append({
+			"id": _next_id, "color": col,
 			"body": body, "model": m, "kind": kind, "wr": float(Cars.KINDS[kind]["wr"]), "path": path, "cum": cum, "len": total,
 			"s0": total * (k + rng.randf_range(0.1, 0.6)) / count, "lag": 0.0, "wait": 0.0, "honk_cd": 0.0,
 			"speed": SPEED * rng.randf_range(0.85, 1.1),
 		})
+		_next_id += 1
 		_place(cars[cars.size() - 1], 0.0)
 
 
@@ -103,14 +107,41 @@ func _place(car: Dictionary, t: float) -> void:
 	Cars.spin_wheels(car["model"], s / float(car["wr"]))
 
 
+var _tick := 0
+var _ob_pos := PackedVector3Array()  # this tick: things a car brakes for, and how wide they are
+var _ob_r := PackedFloat32Array()
+var _car_pos := PackedVector3Array()
+
+
 func _physics_process(delta: float) -> void:
 	if world == null:
 		return
 	var t: float = world.time
-	for car in cars:
+	_tick += 1
+	# who could see a car or get in its way: the movers and the camera
+	var eyes := PackedVector3Array()
+	for id in world.players:
+		eyes.append((world.players[id] as Node3D).global_position)
+	var cam := get_viewport().get_camera_3d()
+	if cam != null:
+		eyes.append(cam.global_position)
+	var far: float = 160.0 * [1.0, 1.5, 2.0, 2.6][Net.gfx]  # a bit past where cars are drawn
+	var far2 := far * far
+	_gather()
+	for i in cars.size():
+		var car: Dictionary = cars[i]
 		var body: AnimatableBody3D = car["body"]
+		var at: Vector3 = _car_pos[i]
+		var near2 := INF
+		for e in eyes:
+			near2 = minf(near2, e.distance_squared_to(at))
+		if near2 > far2:
+			# out of sight: it just keeps time (the clock says where it is), moved now and then
+			if (_tick + i) % 8 == 0:
+				_place(car, t)
+			continue
 		var fwd := -body.global_basis.z
-		if _blocked(car, body.global_position, fwd):
+		if _blocked(car, i, at, fwd):
 			car["lag"] += car["speed"] * delta
 			car["wait"] += delta
 			car["honk_cd"] -= delta
@@ -148,7 +179,7 @@ var wrecks: Array = []
 ## The truck just crashed near here: the nearest car's alarm goes off and its driver yells.
 ## If the truck actually hit it, the car stops being traffic and becomes a real physics
 ## object: it gets shoved, spins, maybe rolls, and stays there steaming.
-func on_truck_crash(pos: Vector3, push: Vector3 = Vector3.ZERO) -> void:
+func on_truck_crash(pos: Vector3, push: Vector3 = Vector3.ZERO, by: Node3D = null) -> void:
 	var best: Dictionary = {}
 	var best_d := 7.0
 	for car in cars:
@@ -159,46 +190,73 @@ func on_truck_crash(pos: Vector3, push: Vector3 = Vector3.ZERO) -> void:
 	if best.is_empty():
 		return
 	if best_d < 4.6 and push.length() > 3.0:
-		_wreck(best, push)
+		_wreck(best, push, by)
 		return
 	best["alarm"] = 6.0
 	best["lag"] += 2.0
 	_driver_yells(best["body"])
 
 
-func _blocked(car: Dictionary, pos: Vector3, fwd: Vector3) -> bool:
-	if car["wait"] > 8.0:
-		return false
-	var check := func(p: Vector3, r: float) -> bool:
-		var d := p - pos
-		d.y = 0.0
-		var along := d.dot(fwd)
-		if along < 1.0 or along > LOOK:
-			return false
-		var side := absf(d.dot(fwd.cross(Vector3.UP)))
-		return side < 1.2 + r
-	if world.truck != null and check.call(world.truck.global_position, 1.3):
-		return true
-	if world.truck != null and check.call(world.truck.global_transform * Vector3(0, 0, -3.0), 1.2):
-		return true
+## Once a tick, everything a car might have to brake for (not per car: that was the costly part).
+func _gather() -> void:
+	_ob_pos.clear()
+	_ob_r.clear()
+	_car_pos.resize(cars.size())
+	for i in cars.size():
+		_car_pos[i] = (cars[i]["body"] as Node3D).global_position
+	for v in world.vehicles:
+		if v == null:
+			continue
+		var vx: Transform3D = v.global_transform
+		var he: Vector3 = v.hull_e
+		_ob_pos.append(vx * Vector3(0, 0, v.hull_c.z))
+		_ob_r.append(he.x + 0.1)
+		if he.z > 1.6:
+			# long things: their nose too
+			_ob_pos.append(vx * Vector3(0, 0, v.hull_c.z - he.z + 1.2))
+			_ob_r.append(he.x)
 	for id in world.players:
 		var pl = world.players[id]
-		if pl.seat < 0 and check.call(pl.global_position, 0.4):
-			return true
+		if pl.seat < 0:
+			_ob_pos.append(pl.global_position)
+			_ob_r.append(0.4)
 	for it in world.items:
-		if not it.junk and check.call(it.global_position, 0.6):
-			return true
-	for other in cars:
-		if other != car and check.call((other["body"] as Node3D).global_position, 0.9):
-			return true
+		if not it.junk:
+			_ob_pos.append(it.global_position)
+			_ob_r.append(0.6)
 	# wrecks and shoved parked cars in the lane
 	for other in get_tree().get_nodes_in_group("cars_moved"):
-		if check.call((other as Node3D).global_position, 0.9):
+		_ob_pos.append((other as Node3D).global_position)
+		_ob_r.append(0.9)
+
+
+## Something in the lane, between 1 m and LOOK ahead and within the car's width (plus its own)?
+func _blocked(car: Dictionary, me: int, pos: Vector3, fwd: Vector3) -> bool:
+	if car["wait"] > 8.0:
+		return false
+	var fx := fwd.x
+	var fz := fwd.z
+	var reach2 := (LOOK + 2.5) * (LOOK + 2.5)
+	for k in _ob_pos.size():
+		var d: Vector3 = _ob_pos[k] - pos
+		if d.x * d.x + d.z * d.z > reach2:
+			continue
+		var along := d.x * fx + d.z * fz
+		if along >= 1.0 and along <= LOOK and absf(d.x * -fz + d.z * fx) < 1.2 + _ob_r[k]:
+			return true
+	for k in _car_pos.size():
+		if k == me:
+			continue
+		var d: Vector3 = _car_pos[k] - pos
+		if d.x * d.x + d.z * d.z > reach2:
+			continue
+		var along := d.x * fx + d.z * fz
+		if along >= 1.0 and along <= LOOK and absf(d.x * -fz + d.z * fx) < 2.1:
 			return true
 	return false
 
 
-func _wreck(car: Dictionary, push: Vector3) -> void:
+func _wreck(car: Dictionary, push: Vector3, by: Node3D = null) -> void:
 	cars.erase(car)
 	var old: AnimatableBody3D = car["body"]
 	var xf := old.global_transform
@@ -214,7 +272,7 @@ func _wreck(car: Dictionary, push: Vector3) -> void:
 	add_child(rb)
 	rb.global_transform = xf
 	old.queue_free()
-	var truck = world.truck if world != null else null
+	var truck = by if by != null else (world.truck if world != null else null)
 	if truck != null:
 		rb.add_collision_exception_with(truck)
 		var wr: WeakRef = weakref(rb)
@@ -228,7 +286,7 @@ func _wreck(car: Dictionary, push: Vector3) -> void:
 	rb.linear_velocity = push * 0.9 + Vector3(0, 2.0 + push.length() * 0.12, 0)
 	rb.angular_velocity = Vector3(randf_range(-1.5, 1.5), side * 3.0, randf_range(-2.5, 2.5)) * clampf(push.length() / 8.0, 0.5, 1.6)
 	# the truck's grille, right in the door: a proper dent where it hit
-	var tp: Vector3 = truck.global_transform * Vector3(0, 0.8, -4.2) if truck != null else xf.origin
+	var tp: Vector3 = truck.global_transform * (truck.nose_point + Vector3(0, -0.4, 0.2)) if truck != null else xf.origin
 	var spec: Dictionary = Cars.KINDS[kind]
 	var lp := xf.affine_inverse() * tp
 	lp = Vector3(clampf(lp.x, -spec["w"] * 0.5, spec["w"] * 0.5), clampf(lp.y, 0.35, float(spec["body"])), clampf(lp.z, -spec["l"] * 0.5, spec["l"] * 0.5))
@@ -250,3 +308,33 @@ func car_color(m: Node3D) -> Color:
 		if mat is StandardMaterial3D:
 			return mat.albedo_color
 	return Color("#FF8FB1")
+
+
+## Free roam: somebody took this car. It leaves the traffic (every peer, by its id); returns
+## where it was, or Vector3.INF if this peer has no such car any more.
+func take_car(id: int) -> Vector3:
+	for car in cars:
+		if int(car["id"]) == id:
+			cars.erase(car)
+			var body: Node3D = car["body"]
+			var at := body.global_position
+			body.queue_free()
+			return at
+	return Vector3.INF
+
+
+## The traffic car nearest `pos` that's within `reach` of its side: [car dict, distance].
+func car_near(pos: Vector3, reach: float) -> Array:
+	var best: Dictionary = {}
+	var best_d := INF
+	for car in cars:
+		var body: Node3D = car["body"]
+		var l: Vector3 = body.global_transform.affine_inverse() * pos
+		var spec: Dictionary = Cars.KINDS.get(car["kind"], Cars.KINDS["car"])
+		var dx := maxf(0.0, absf(l.x) - float(spec["w"]) * 0.5)
+		var dz := maxf(0.0, absf(l.z) - float(spec["l"]) * 0.5)
+		var d := Vector2(dx, dz).length()
+		if d < reach and d < best_d and absf(l.y) < 2.5:
+			best_d = d
+			best = car
+	return [best, best_d]

@@ -28,6 +28,8 @@ const LIST := {
 	"all_aboard": ["All Aboard", "Deliver a job by train."],
 	"frequent_flyer": ["Frequent Flyer", "Deliver a job by plane."],
 	"glug": ["Glug Glug", "Drive something into the sea."],
+	"window_shopping": ["Window Shopping", "Drive into a shop. Through the front."],
+	"grand_theft": ["Grand Theft Moving", "Take somebody's car in free roam."],
 }
 
 

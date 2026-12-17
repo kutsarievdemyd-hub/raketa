@@ -8,6 +8,7 @@ const Jobs = preload("res://scripts/jobs.gd")
 const Career = preload("res://scripts/career.gd")
 const SfxScript = preload("res://scripts/sfx.gd")
 const Achievements = preload("res://scripts/achievements.gd")
+const SettingsUI = preload("res://scripts/settings_ui.gd")
 
 const PAPER := Color("#FBF7EF")
 const PAPER2 := Color("#F1EADC")
@@ -101,11 +102,9 @@ func _build() -> void:
 	_window.anchor_right = 0.5
 	_window.anchor_top = 0.5
 	_window.anchor_bottom = 0.5
-	_window.offset_left = -640
-	_window.offset_right = 640
-	_window.offset_top = -380
-	_window.offset_bottom = 380
 	add_child(_window)
+	_fit_window()
+	get_viewport().size_changed.connect(_fit_window)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 0)
 	_window.add_child(v)
@@ -153,7 +152,7 @@ func _build() -> void:
 	navm.add_theme_constant_override("margin_right", 22)
 	navm.add_child(nav)
 	body.add_child(navm)
-	for spec in [["jobs", "Jobs"], ["online", "Play online"], ["trophies", "Trophies"], ["settings", "Settings"]]:
+	for spec in [["jobs", "Jobs"], ["free", "Free roam"], ["online", "Play online"], ["trophies", "Trophies"], ["settings", "Settings"]]:
 		var b := _button(spec[1], "Tab")
 		var id: String = spec[0]
 		b.pressed.connect(func(): _open_tab(id))
@@ -181,6 +180,18 @@ func _build() -> void:
 	pm.add_child(_page_holder)
 
 
+## 1280x760 when there's room, less (keeping a margin all round) when the screen is short or
+## narrow: the window never runs off the screen.
+func _fit_window() -> void:
+	var vp := get_viewport_rect().size
+	var hw := minf(640.0, vp.x * 0.5 - 24.0)
+	var hh := minf(380.0, vp.y * 0.5 - 20.0)
+	_window.offset_left = -hw
+	_window.offset_right = hw
+	_window.offset_top = -hh
+	_window.offset_bottom = hh
+
+
 func _open_tab(id: String, with_sound: bool = true) -> void:
 	if id == _tab:
 		return
@@ -198,6 +209,7 @@ func _open_tab(id: String, with_sound: bool = true) -> void:
 		old.top_level = false
 	match id:
 		"jobs": _page = _page_jobs()
+		"free": _page = _page_free()
 		"online": _page = _page_online()
 		"settings": _page = _page_settings()
 		"trophies": _page = _page_trophies()
@@ -369,6 +381,7 @@ func _fill_detail(i: int) -> void:
 	go.pressed.connect(func():
 		sfx.play("honk", -8.0, 1.1)
 		_set_status("Starting server..." if _host_mode else "Loading...")
+		Net.free_roam = false
 		if main != null:
 			if _host_mode:
 				main.start_host()
@@ -378,6 +391,66 @@ func _fill_detail(i: int) -> void:
 	_status = _label(message, 15, Color("#C0392B"))
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_detail.add_child(_status)
+
+
+## Free roam: the whole archipelago, no job. Take the truck, the boat, the train, the plane,
+## or anything parked (or driving) in town.
+func _page_free() -> Control:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	v.add_child(_label("Free roam", 40, TEXT, UI.title()))
+	var t := _label("Day off. No clients, no clock, no boss. The truck, the boat, the train and the plane are all yours, and so is every car in town: walk up to one and press E. Bicycles too. Nobody is keeping score. (Somebody is keeping the receipts.)", 18, MUTED)
+	t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(t)
+	var keys := GridContainer.new()
+	keys.columns = 2
+	keys.add_theme_constant_override("h_separation", 16)
+	keys.add_theme_constant_override("v_separation", 6)
+	for k in [["E", "get in, take a car, hop on a bike, get out"], ["W A S D", "drive (pedal)"], ["Space", "handbrake"],
+			["H", "honk (ring the bell)"], ["Mouse", "look around the car"]]:
+		var chip := _chip(k[0], Color("#2E86AB"), 15)
+		chip.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		keys.add_child(chip)
+		keys.add_child(_label(k[1], 16, TEXT))
+	v.add_child(keys)
+	var fill := Control.new()
+	fill.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(fill)
+	var bottom := HBoxContainer.new()
+	bottom.add_theme_constant_override("separation", 14)
+	v.add_child(bottom)
+	var seg := HBoxContainer.new()
+	seg.add_theme_constant_override("separation", 0)
+	bottom.add_child(seg)
+	var solo := _button("Solo", "SegOn" if not _host_mode else "Seg")
+	var host := _button("Host online", "SegOn" if _host_mode else "Seg")
+	solo.pressed.connect(func():
+		_host_mode = false
+		solo.theme_type_variation = "SegOn"
+		host.theme_type_variation = "Seg")
+	host.pressed.connect(func():
+		_host_mode = true
+		solo.theme_type_variation = "Seg"
+		host.theme_type_variation = "SegOn")
+	seg.add_child(solo)
+	seg.add_child(host)
+	var go := _button("Go for a drive  ▶", "Primary")
+	go.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	go.custom_minimum_size = Vector2(0, 58)
+	go.pressed.connect(func():
+		sfx.play("honk", -8.0, 1.1)
+		_set_status("Starting server..." if _host_mode else "Loading...")
+		Net.free_roam = true
+		if main != null:
+			if _host_mode:
+				main.start_host()
+			else:
+				main.start_solo())
+	bottom.add_child(go)
+	_status = _label(message, 15, Color("#C0392B"))
+	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(_status)
+	return v
 
 
 func _page_online() -> Control:
@@ -430,84 +503,7 @@ func _page_online() -> Control:
 
 
 func _page_settings() -> Control:
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 14)
-	v.add_child(_label("Settings", 40, TEXT, UI.title()))
-	_slider(v, "Sound volume", Net.sfx_volume, func(x):
-		Net.sfx_volume = x
-		Net.apply_audio()
-		sfx.play("clink", -14.0))
-	_slider(v, "Music volume", Net.music_volume, func(x):
-		Net.music_volume = x
-		music.volume_db = _music_db())
-	_slider(v, "Mouse sensitivity", inverse_lerp(0.0008, 0.006, Net.mouse_sensitivity), func(x):
-		Net.mouse_sensitivity = lerpf(0.0008, 0.006, x))
-	var fs := CheckButton.new()
-	fs.text = "Fullscreen"
-	fs.button_pressed = DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
-	fs.add_theme_color_override("font_color", TEXT)
-	fs.add_theme_color_override("font_hover_color", TEXT)
-	fs.add_theme_color_override("font_pressed_color", TEXT)
-	fs.add_theme_font_size_override("font_size", 20)
-	fs.toggled.connect(func(on):
-		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if on else DisplayServer.WINDOW_MODE_WINDOWED)
-		Net.save_settings())
-	v.add_child(fs)
-	# graphics quality: Low / Medium / High, the chosen one lit
-	var gq := HBoxContainer.new()
-	gq.add_theme_constant_override("separation", 8)
-	var gl := _label("Graphics", 20, TEXT)
-	gl.custom_minimum_size.x = 120
-	gq.add_child(gl)
-	var gbs: Array = []
-	for qi in 3:
-		var gb := _button(["Low", "Medium", "High"][qi], "SegOn" if Net.gfx == qi else "Seg")
-		gq.add_child(gb)
-		gbs.append(gb)
-	for qi in 3:
-		gbs[qi].pressed.connect(func():
-			Net.gfx = qi
-			for k in 3:
-				gbs[k].theme_type_variation = "SegOn" if k == qi else "Seg"
-			Net.save_settings()
-			get_tree().call_group("world", "apply_gfx"))
-	v.add_child(gq)
-	var gh := _label("High: sunbeams, soft far shadows, thick grass (from the next job). Low runs on anything.", 14, MUTED)
-	gh.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	v.add_child(gh)
-	var st := CheckButton.new()
-	st.text = "Street chatter (what passers-by say, in bubbles)"
-	st.button_pressed = Net.subtitles
-	st.add_theme_color_override("font_color", TEXT)
-	st.add_theme_color_override("font_hover_color", TEXT)
-	st.add_theme_color_override("font_pressed_color", TEXT)
-	st.add_theme_font_size_override("font_size", 20)
-	st.toggled.connect(func(on):
-		Net.subtitles = on
-		Net.save_settings())
-	v.add_child(st)
-	var tut := _button("Show Dot's tips again", "Seg")
-	tut.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	tut.pressed.connect(func():
-		Net.tutorial = {}
-		Net.save_settings()
-		tut.text = "Dot will explain everything again"
-		sfx.play("clink", -12.0))
-	v.add_child(tut)
-	var reset := _button("Reset career progress", "Seg")
-	reset.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	var armed := [false]
-	reset.pressed.connect(func():
-		if not armed[0]:
-			armed[0] = true
-			reset.text = "Really? Click again to wipe all stars"
-			sfx.play("bonk", -10.0)
-			return
-		Career.reset()
-		reset.text = "Career wiped. Fresh start!"
-		sfx.play("crash", -12.0))
-	v.add_child(reset)
-	return v
+	return SettingsUI.build(sfx, false, music)
 
 
 func _page_trophies() -> Control:
@@ -644,89 +640,4 @@ func _flat(fill: Color, radius: int = 12, border: int = 0, border_col: Color = C
 
 
 func _make_theme() -> Theme:
-	var t := Theme.new()
-	t.default_font = UI.bold()
-	t.default_font_size = 20
-	t.set_color("font_color", "Label", TEXT)
-	t.set_constant("outline_size", "Label", 0)
-	var win := _flat(PAPER, 22)
-	win.shadow_color = Color(0, 0, 0, 0.35)
-	win.shadow_size = 28
-	win.shadow_offset = Vector2(0, 10)
-	win.set_content_margin_all(26)
-	t.set_type_variation("MenuWindow", "PanelContainer")
-	t.set_stylebox("panel", "MenuWindow", win)
-	t.set_type_variation("Card", "PanelContainer")
-	var card := _flat(Color.WHITE, 16, 2, Color(TEXT, 0.08))
-	card.set_content_margin_all(24)
-	t.set_stylebox("panel", "Card", card)
-	# base button
-	t.set_stylebox("normal", "Button", _flat(PAPER2, 12))
-	t.set_stylebox("hover", "Button", _flat(PAPER2.darkened(0.05), 12))
-	t.set_stylebox("pressed", "Button", _flat(PAPER2.darkened(0.1), 12))
-	t.set_stylebox("focus", "Button", StyleBoxEmpty.new())
-	t.set_stylebox("disabled", "Button", _flat(PAPER2, 12))
-	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
-		t.set_color(c, "Button", TEXT)
-	t.set_font_size("font_size", "Button", 20)
-	# tabs
-	t.set_type_variation("Tab", "Button")
-	var tab := _flat(Color.TRANSPARENT, 12)
-	tab.content_margin_left = 20
-	t.set_stylebox("normal", "Tab", tab)
-	var tabh := _flat(PAPER2, 12)
-	tabh.content_margin_left = 20
-	t.set_stylebox("hover", "Tab", tabh)
-	t.set_stylebox("pressed", "Tab", tabh)
-	t.set_constant("h_separation", "Tab", 8)
-	t.set_font_size("font_size", "Tab", 22)
-	t.set_type_variation("TabOn", "Button")
-	var on := _flat(TEXT, 12)
-	on.content_margin_left = 20
-	for st in ["normal", "hover", "pressed"]:
-		t.set_stylebox(st, "TabOn", on)
-	for c in ["font_color", "font_hover_color", "font_pressed_color"]:
-		t.set_color(c, "TabOn", Color.WHITE)
-	t.set_font_size("font_size", "TabOn", 22)
-	# job rows
-	t.set_type_variation("JobRow", "Button")
-	t.set_stylebox("normal", "JobRow", _flat(Color.WHITE, 10, 2, Color(TEXT, 0.06)))
-	t.set_stylebox("hover", "JobRow", _flat(Color.WHITE, 10, 2, ACCENT))
-	t.set_stylebox("pressed", "JobRow", _flat(Color.WHITE, 10, 2, ACCENT))
-	t.set_type_variation("JobRowOn", "Button")
-	for st in ["normal", "hover", "pressed"]:
-		t.set_stylebox(st, "JobRowOn", _flat(Color("#E3F5F2"), 10, 3, ACCENT))
-	# segmented solo / host
-	t.set_type_variation("Seg", "Button")
-	t.set_stylebox("normal", "Seg", _flat(PAPER2, 10))
-	t.set_stylebox("hover", "Seg", _flat(PAPER2.darkened(0.06), 10))
-	t.set_stylebox("pressed", "Seg", _flat(PAPER2.darkened(0.1), 10))
-	t.set_font_size("font_size", "Seg", 18)
-	t.set_type_variation("SegOn", "Button")
-	for st in ["normal", "hover", "pressed"]:
-		t.set_stylebox(st, "SegOn", _flat(TEXT, 10))
-	for c in ["font_color", "font_hover_color", "font_pressed_color"]:
-		t.set_color(c, "SegOn", Color.WHITE)
-	t.set_font_size("font_size", "SegOn", 18)
-	# the big green-blue go button
-	t.set_type_variation("Primary", "Button")
-	t.set_stylebox("normal", "Primary", _flat(ACCENT, 12))
-	t.set_stylebox("hover", "Primary", _flat(ACCENT.lightened(0.1), 12))
-	t.set_stylebox("pressed", "Primary", _flat(ACCENT_DARK, 12))
-	for c in ["font_color", "font_hover_color", "font_pressed_color"]:
-		t.set_color(c, "Primary", Color.WHITE)
-	t.set_font("font", "Primary", UI.title())
-	t.set_font_size("font_size", "Primary", 26)
-	# inputs
-	t.set_stylebox("normal", "LineEdit", _flat(Color.WHITE, 10, 2, Color(TEXT, 0.12)))
-	t.set_stylebox("focus", "LineEdit", _flat(Color.WHITE, 10, 2, ACCENT))
-	t.set_color("font_color", "LineEdit", TEXT)
-	t.set_color("caret_color", "LineEdit", ACCENT)
-	t.set_color("font_placeholder_color", "LineEdit", Color(TEXT, 0.35))
-	var track := _flat(PAPER2.darkened(0.08), 6)
-	track.content_margin_top = 5
-	track.content_margin_bottom = 5
-	t.set_stylebox("slider", "HSlider", track)
-	t.set_stylebox("grabber_area", "HSlider", _flat(ACCENT, 6))
-	t.set_stylebox("grabber_area_highlight", "HSlider", _flat(ACCENT, 6))
-	return t
+	return SettingsUI.make_theme()

@@ -81,7 +81,7 @@ func _build() -> void:
 	ramp_closed_angle = deg_to_rad(-90.0)
 	ramp_angle = ramp_open_angle
 	ramp_fits_ground = true
-	engine_pitch = 0.5
+	engine_kind = "ship"
 	engine_pos = Vector3(0, 0.5, 7.5)
 	horn_pitch = 0.42
 	nose_point = Vector3(0, 0.8, SHIP_TIP)

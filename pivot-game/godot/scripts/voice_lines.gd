@@ -350,6 +350,94 @@ const LINES := {
 		"MY HOUSE!",
 		"Is this a prank show?"
 	],
+	# behind the other walls (interiors.gd): whoever works there
+	"ped_shop": [
+		"WE'RE CLOSED!",
+		"Do you have a loyalty card?",
+		"That's a restocking fee, that is.",
+		"Deliveries round the BACK!",
+		"Cash or card?",
+		"You break it, you bought it. ALL of it."
+	],
+	"ped_food": [
+		"Table for... one truck?",
+		"Do you have a reservation?",
+		"The kitchen is CLOSED!",
+		"No outside vehicles!",
+		"I'll get you a menu...",
+		"Is this about the review?"
+	],
+	"ped_office": [
+		"Can this wait until after lunch?",
+		"Per my last email...",
+		"Is this the three o'clock?",
+		"I'll put it in the minutes.",
+		"Finally. A reason to go home.",
+		"Did someone order a truck?"
+	],
+	"ped_work": [
+		"WHO SIGNED FOR THIS?",
+		"That's not a loading bay!",
+		"Forklift certified, are we?",
+		"Health and safety will hear about this!",
+		"Put it on the pallet with the others."
+	],
+	"ped_cinema": [
+		"SHHH! The film's on!",
+		"Is this the 4D showing?",
+		"No spoilers!"
+	],
+	"ped_church": [
+		"We prayed for a sign. Not a TRUCK.",
+		"...Amen?",
+		"Hallelujah! The new organ!"
+	],
+	"ped_school": [
+		"Is this a fire drill?",
+		"Does this count as P.E.?",
+		"NO RUNNING IN THE CORRIDORS! Or driving!"
+	],
+	"ped_terminal": [
+		"Is this the 4:15 to Palm Isle?",
+		"Delayed AGAIN?",
+		"That's not the baggage carousel!"
+	],
+	"ped_hotel": [
+		"Checking in?",
+		"Breakfast is at seven!",
+		"We do have a car park, you know."
+	],
+	"carjacked": [
+		"HEY! THAT'S MY CAR!",
+		"MY GROCERIES ARE IN THERE!",
+		"I'M CALLING YOUR BOSS!",
+		"AT LEAST USE THE INDICATOR!",
+		"I STILL OWE 40 PAYMENTS ON THAT!",
+		"The seat is set for ME!",
+		"THIS IS A RESIDENTIAL ZONE!",
+		"Fine! It pulls to the left anyway!"
+	],
+	"fr_intro": [
+		"Day off, crew. No clients, no clock. The truck's yours, the city's yours. Please return both in one piece.",
+		"Free roam. Nobody is paying you today, so please don't break anything expensive. Or anything."
+	],
+	"fr_stole": [
+		"Is that... not our truck? Dispatch did not see that. Dispatch is looking at a spreadsheet.",
+		"If anyone asks, you're test-driving it.",
+		"That car is not on our insurance. Nothing is on our insurance.",
+		"Lovely car. Whose is it? No, don't tell me.",
+		"I'm turning the radio down so I can't hear the sirens."
+	],
+	"fr_bike": [
+		"A bicycle. Good for the planet, bad for the cargo.",
+		"Helmet? No? Okay. Bold.",
+		"Ring the little bell. Go on. For me."
+	],
+	"fr_vehicle": [
+		"You took the boat out? Without a job? The fuel comes out of your pay.",
+		"Is that the company plane? Please land it somewhere I can see it.",
+		"The train runs on a timetable. You are not on the timetable."
+	],
 	"driver_crash": [
 		"MY CAR!!",
 		"I JUST GOT IT DETAILED!",

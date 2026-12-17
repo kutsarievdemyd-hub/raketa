@@ -31,6 +31,7 @@ func _ready() -> void:
 	Net.session_started.connect(_start_world)
 	Net.session_failed.connect(func(reason): _show_menu(reason))
 	Net.session_ended.connect(func(reason): _show_menu(reason))
+	Net.free_roam = Net.has_arg("--freeroam")
 	if Net.has_arg("--autotest") or Net.has_arg("--shots") or Net.has_arg("--jobshots") or Net.has_arg("--steamshots") or Net.has_arg("--trailer") or Net.has_arg("--trailer2") or Net.has_arg("--trailer3"):
 		Net.player_name = "Tester"
 		Net.play_solo()

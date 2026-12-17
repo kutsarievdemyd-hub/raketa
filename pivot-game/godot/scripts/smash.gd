@@ -63,6 +63,46 @@ const LOOSE := {
 	"lamp": [5.0, Vector3i(1, 2, 1)],
 	"box": [5.5, Vector3i(2, 1, 2)],
 	"drum": [6.0, Vector3i(2, 1, 1)],
+	# what's behind the walls (interiors.gd)
+	"shop_shelf": [6.0, Vector3i(2, 3, 1)],
+	"goods_shelf": [6.0, Vector3i(2, 3, 1)],
+	"gondola": [6.5, Vector3i(3, 2, 1)],
+	"display_case": [5.0, Vector3i(3, 1, 1)],
+	"bread_shelf": [6.0, Vector3i(2, 3, 1)],
+	"shop_counter": [7.0, Vector3i(3, 1, 1)],
+	"cafe_table": [6.0, Vector3i(1, 2, 1)],
+	"cafe_chair": [6.0, "dent"],
+	"barber_chair": [8.0, "dent"],
+	"salon_station": [6.0, Vector3i(2, 2, 1)],
+	"clothes_rack": [6.0, "dent"],
+	"mannequin": [5.0, Vector3i(1, 3, 1)],
+	"office_desk": [6.5, Vector3i(2, 1, 1)],
+	"office_chair": [6.0, "dent"],
+	"water_cooler": [5.0, Vector3i(1, 2, 1)],
+	"filing_cabinet": [7.0, "dent"],
+	"whiteboard": [6.0, Vector3i(2, 2, 1)],
+	"pallet_rack": [7.0, Vector3i(3, 3, 1)],
+	"oil_drum": [6.0, "dent"],
+	"tool_chest": [7.0, "dent"],
+	"tyre_stack": [7.0, Vector3i(1, 2, 1)],
+	"drinks_fridge": [6.5, Vector3i(1, 3, 1)],
+	"vending_machine": [7.0, Vector3i(2, 3, 1)],
+	"school_desk": [6.0, Vector3i(2, 1, 1)],
+	"cinema_seats": [7.0, Vector3i(3, 1, 1)],
+	"pew": [7.0, Vector3i(3, 1, 1)],
+	"suitcase": [6.0, Vector3i(1, 2, 1)],
+	"weight_bench": [8.0, "dent"],
+	"dumbbell_rack": [8.0, "dent"],
+}
+
+## What spills out of a shelf of each kind.
+const STOCK := {
+	"shop_shelf": ["#E63946", "#FFD23F", "#2A9D8F", "#4D96FF", "#F4F1EA", "#7FC8A9"],
+	"goods_shelf": ["#C89B63", "#3D5A80", "#E9E2D0", "#B8BEC6", "#2DA44E"],
+	"gondola": ["#E63946", "#FFD23F", "#4D96FF", "#F26CA7", "#F4F1EA"],
+	"bread_shelf": ["#D9A35B", "#C07A3A", "#F0D3A0", "#8C5A2B"],
+	"vending_machine": ["#E63946", "#FFD23F", "#2DA44E", "#4D96FF", "#DDF2FF"],
+	"drinks_fridge": ["#E63946", "#2DA44E", "#4D96FF", "#DDF2FF", "#FFFFFF"],
 }
 
 ## {"kind", "node", "cols" (its colliders), "box" (model space), "sc" (its scale), "pos", "r", "y0", "y1",
@@ -332,6 +372,13 @@ static func _colors(model: Node) -> Array:
 	return out
 
 
+static func _stock(kind: String) -> Array:
+	var out: Array = []
+	for h in STOCK.get(kind, ["#FFFFFF"]):
+		out.append(Color(h))
+	return out
+
+
 static func _sfx(world: Node, snd: String, at: Vector3, db: float, pitch: float) -> void:
 	if world != null and world.get("sfx") != null:
 		world.sfx.play_at(snd, at, db, pitch)
@@ -577,9 +624,33 @@ static func knocked(world: Node, b: RigidBody3D, kind: String, other: Node, v: f
 		"box":
 			Fx.shards(parent, at, [Color("#C89B63"), Color("#B5864F"), Color("#E9DCC0")], 12, 0.1, 3.0, true)
 			_sfx(world, "crunch", at, 0.0, 1.15)
+		"display_case", "drinks_fridge", "vending_machine":
+			# a front of glass, and whatever was behind it
+			Fx.shards(parent, at + Vector3(0, 0.3, 0), [Color("#DDF2FF"), Color("#FFFFFF"), Color("#BFE3F5")], 22, 0.05, 4.5, true)
+			if STOCK.has(kind):
+				Fx.shards(parent, at, _stock(kind), 14, 0.07, 3.5, true)
+			else:
+				Fx.shards(parent, at, [Color("#F0D3A0"), Color("#F8DDE2"), Color("#FFFFFF"), Color("#C07A3A")], 12, 0.06, 3.0, true)  # cakes
+			_sfx(world, "shatter", at, 4.0, randf_range(0.85, 1.0))
+			_sfx(world, "crunch", at, 0.0, 0.8)
+		"shop_shelf", "goods_shelf", "gondola", "bread_shelf":
+			# everything on it, everywhere
+			Fx.shards(parent, at + Vector3(0, 0.4, 0), _stock(kind), 26, 0.08, 4.0, true)
+			Fx.shards(parent, at, cols, 6, 0.06, 3.0)
+			_sfx(world, "rattle", at, 4.0, randf_range(0.8, 1.0))
+			_sfx(world, "clang", at, 0.0, 0.7)
+		"water_cooler":
+			Fx.shards(parent, at + Vector3(0, 0.5, 0), [Color("#9FD8F5"), Color("#DDF2FF"), Color("#4D96FF")], 20, 0.05, 4.0, true)
+			_sfx(world, "splash", at, 2.0, 1.2)
+			_sfx(world, "crunch", at, -2.0, 1.2)
+		"mannequin":
+			Fx.shards(parent, at, cols, 10, 0.07, 3.5)
+			_sfx(world, "bonk", at, 2.0, 0.8)
+			_sfx(world, "crunch", at, 0.0, 1.3)
 		_:
 			Fx.shards(parent, at, cols, 8, 0.06, 3.0)
-			if kind in ["bench", "barrier", "coffee_table", "pallet_boxes", "cat_tree", "coat_rack"]:
+			if kind in ["bench", "barrier", "coffee_table", "pallet_boxes", "cat_tree", "coat_rack", "shop_counter", "pew", "school_desk",
+					"office_desk", "cinema_seats", "cafe_table", "pallet_rack", "salon_station", "whiteboard", "suitcase", "tyre_stack"]:
 				Fx.splinters(parent, at, cols[0], 8, 0.28, 3.0)
 			_sfx(world, "crunch", at, 2.0, randf_range(0.9, 1.2))
 	b.queue_free()

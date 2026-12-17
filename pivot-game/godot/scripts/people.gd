@@ -165,7 +165,7 @@ func _physics_process(delta: float) -> void:
 		var v := (pos - prev) / maxf(delta, 0.001)
 		if v.length() > 4.0 and v.length() < 40.0:
 			flying.append([pos, v])
-	var far: float = 90.0 * [1.0, 1.7, 2.6][Net.gfx]  # people further off just keep their clock
+	var far: float = 90.0 * [1.0, 1.5, 2.0, 2.6][Net.gfx]  # people further off just keep their clock
 	for w in walkers:
 		var node: Node3D = w["node"]
 		var m: Node3D = w["model"]
@@ -215,7 +215,7 @@ func _physics_process(delta: float) -> void:
 		elif blocked == 2:
 			# the truck clipped them
 			w["down"] = 0.0
-			var tv: Vector3 = world.truck.linear_velocity if world.truck != null else Vector3.ZERO
+			var tv: Vector3 = _hit_by.linear_velocity if is_instance_valid(_hit_by) else Vector3.ZERO
 			w["fly"] = Vector3(tv.x, 0, tv.z).limit_length(5.0) * 0.6
 			_say(w, "ped_hit")
 			if world.sfx != null:
@@ -224,12 +224,21 @@ func _physics_process(delta: float) -> void:
 		_place(w, t, delta)
 
 
-## 0: clear, 1: someone is in the way (wait), 2: the truck is running us over.
+var _hit_by: Node3D = null  # the vehicle that just ran someone over (_obstacle)
+
+## 0: clear, 1: someone is in the way (wait), 2: a vehicle is running us over.
 func _obstacle(pos: Vector3, fwd: Vector3) -> int:
-	var tr = world.truck
-	if tr != null:
+	for tr in world.vehicles:
+		if tr == null:
+			continue
+		var he: Vector3 = tr.hull_e
+		var hc: Vector3 = tr.hull_c
+		var reach := he.z + absf(hc.z) + 1.0
+		if tr.global_position.distance_squared_to(pos) > reach * reach:
+			continue
 		var l: Vector3 = tr.global_transform.affine_inverse() * pos
-		if absf(l.x) < 1.6 and l.z > -4.6 and l.z < 2.8 and l.y < 2.5:
+		if absf(l.x - hc.x) < he.x + 0.4 and absf(l.z - hc.z) < he.z + 0.4 and l.y < hc.y + he.y:
+			_hit_by = tr
 			return 2 if absf(tr.speed) > 2.5 else 1
 	for id in world.players:
 		var pl = world.players[id]
