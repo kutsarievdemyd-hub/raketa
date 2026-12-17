@@ -1,0 +1,4 @@
+{"bpm": 121.08, "key": "F", "length": 51.27, "seed": 7, "tune": "a",
+ "cues": [{"t": 0.0, "part": "intro"}, {"t": 7.93, "part": "verse"}, {"t": 11.90, "part": "groove"},
+          {"t": 27.76, "part": "groove2"}, {"t": 37.67, "part": "build"}, {"t": 41.63, "part": "stop"},
+          {"t": 44.60, "part": "tada"}, {"t": 45.59, "part": "lite"}, {"t": 47.57, "part": "sting"}]}

@@ -1,0 +1,1937 @@
+## The game world: level, items, NPCs, players, rules and networking.
+## Host (peer 1) is authoritative for items, NPCs, damage, rage and results.
+## Each player moves their own mover and sends its state to the host, and the host
+## broadcasts a snapshot of everything ~30 times a second.
+extends Node3D
+
+const Art = preload("res://scripts/art.gd")
+const Level = preload("res://scripts/level.gd")
+const PlayerScript = preload("res://scripts/player.gd")
+const ItemScript = preload("res://scripts/item.gd")
+const NpcScript = preload("res://scripts/npc.gd")
+const SfxScript = preload("res://scripts/sfx.gd")
+const VoiceScript = preload("res://scripts/voice.gd")
+const HudScript = preload("res://scripts/hud.gd")
+const TruckScript = preload("res://scripts/truck.gd")
+const ShipScript = preload("res://scripts/ship.gd")
+const TrainScript = preload("res://scripts/train.gd")
+const PlaneScript = preload("res://scripts/plane.gd")
+const Fx = preload("res://scripts/fx.gd")
+const Jobs = preload("res://scripts/jobs.gd")
+const Career = preload("res://scripts/career.gd")
+const Achievements = preload("res://scripts/achievements.gd")
+const City = preload("res://scripts/city.gd")
+const Breakage = preload("res://scripts/breakage.gd")
+
+enum State { PLAYING, WON, LOST }
+
+const PAR_TIME := 540.0
+
+signal leave_requested
+
+var state: int = State.PLAYING
+var job_id: int = 0
+var job: Dictionary = {}
+var pickup_name := "1 Maple Ln"
+var drop_name := "9 Higgins St"
+var drop_rect := AABB()  # house drop-offs: the front yard (higgins: the apartment)
+var par_time := 540.0
+var time: float = 0.0
+var rage: float = 0.0
+var level_root: Node3D
+var _draw_k := 1.0  # the draw distance factor the level was built with
+var players_root: Node3D
+var players: Dictionary = {}  # peer id -> player
+var items: Array = []
+var npcs: Array = []
+var karen
+var cat
+var banana
+var truck
+var client_model: Node3D
+var anchors: Dictionary
+var sfx: Node
+var voice: Node
+var hud: Control
+var stats: Dictionary = {}
+var results: Dictionary = {}
+var client_line: String = ""
+var client_line_time: float = -99.0
+var hint: String = ""
+var test_mode: bool = false
+
+var _ready_peers: Array = []
+var _shake: float = 0.0
+var _snap_tick: int = 0
+var _zone_timer: float = 0.0
+var _next_drill: float = 0.0
+var _drill_until: float = -1.0
+var _jolt_cd: float = 0.0
+var _next_sneeze: float = 0.0
+var _client_cd: float = 0.0
+var _intro_pending := false    # host: dispatch introduces the job once the level is up
+var _hello_pending := false    # host: then the client calls
+var _late_said := false
+var _rage_said := false
+var _grip_strain: Dictionary = {}
+var _grip_block: Dictionary = {}
+var _prickle: Dictionary = {}  # player id -> seconds spent holding a cactus
+var _client_wobble: float = 0.0
+var _was_flipped := false
+var _crash_cd := 0.0
+
+
+
+## Host: property the movers wrecked on the way (billed at the end).
+var city_damage := {"hydrants": 0, "windows": 0, "poles": 0, "cars": 0, "walls": 0, "trees": 0, "props": 0}
+const CITY_PRICES := {"hydrants": 75, "windows": 150, "poles": 60, "cars": 250, "walls": 400, "trees": 90, "props": 40}
+const CITY_NAMES := {"hydrants": "hydrant", "windows": "shop window", "poles": "lamp post", "cars": "car", "walls": "wall",
+	"trees": "tree", "props": "street fixture"}
+var _truck_said := 0   # dispatch has commented on the truck's state (1 = hurt, 2 = totaled)
+
+
+func city_total() -> int:
+	var n := 0
+	for k in city_damage:
+		n += int(city_damage[k])
+	return n
+
+
+func on_city_damage(kind: String) -> void:
+	if multiplayer.is_server() and is_playing() and city_damage.has(kind):
+		city_damage[kind] += 1
+
+
+func _ready() -> void:
+	name = "World"
+	add_to_group("world")
+	test_mode = Net.has_arg("--autotest") or Net.has_arg("--shots") or Net.has_arg("--jobshots") or Net.has_arg("--steamshots") or Net.has_arg("--trailer") or Net.has_arg("--trailer2") or Net.has_arg("--trailer3") or Net.has_arg("--net-test")
+	sfx = SfxScript.new()
+	add_child(sfx)
+	voice = VoiceScript.new()
+	voice.world = self
+	add_child(voice)
+	_environment()
+	players_root = Node3D.new()
+	players_root.name = "Players"
+	add_child(players_root)
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	hud = HudScript.new()
+	hud.world = self
+	layer.add_child(hud)
+	_build_level()
+	Net.player_joined.connect(_on_player_joined)
+	Net.player_left.connect(_on_player_left)
+	if multiplayer.is_server():
+		for id in Net.roster.keys():
+			_server_add_player(id)
+	if not test_mode:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+var _env: Environment
+var _sun: DirectionalLight3D
+var _sky_mat: ShaderMaterial
+
+
+func _environment() -> void:
+	var env := Environment.new()
+	_env = env
+	env.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	_sky_mat = sky_material()
+	sky.sky_material = _sky_mat
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_energy = 0.42
+	env.ambient_light_color = Color("#FFE2C4")
+	env.ambient_light_sky_contribution = 0.55
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	env.tonemap_exposure = 1.15
+	env.ssao_enabled = true
+	env.ssao_radius = 1.2
+	env.ssao_intensity = 2.2
+	env.ssil_enabled = not Net.has_arg("--low")
+	# reflections in windows, the truck's paint, puddles
+	env.ssr_enabled = not Net.has_arg("--low")
+	env.ssr_max_steps = 48
+	env.ssr_fade_in = 0.15
+	env.ssr_fade_out = 2.0
+	env.glow_enabled = true
+	env.glow_intensity = 0.6
+	env.glow_bloom = 0.08
+	env.fog_enabled = true
+	env.fog_light_color = Color("#D3E1F2")
+	env.fog_density = 0.0006
+	env.fog_aerial_perspective = 0.15
+	env.fog_sky_affect = 0.0
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 1.22
+	env.adjustment_contrast = 1.14
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-32.0, 145.0, 0.0)
+	sun.light_color = Color("#FFD9A8")
+	sun.light_energy = 2.5
+	sun.shadow_enabled = true
+	add_child(sun)
+	_sun = sun
+	apply_gfx()
+
+
+static func sky_material() -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/sky.gdshader")
+	return m
+
+
+## Settings > Graphics: what the effects cost. High is for a real graphics card; the tests
+## (software rendering) run on Low.
+func apply_gfx() -> void:
+	if _env == null or _sun == null:
+		return
+	var q: int = Net.gfx
+	_env.ssil_enabled = q >= 2
+	_env.ssr_enabled = q >= 1
+	_env.ssao_enabled = true
+	RenderingServer.environment_set_ssao_quality([RenderingServer.ENV_SSAO_QUALITY_LOW, RenderingServer.ENV_SSAO_QUALITY_MEDIUM,
+		RenderingServer.ENV_SSAO_QUALITY_HIGH][q], q < 2, 0.5, 2, 50.0, 300.0)
+	# a whisper of light in the air: sunbeams between the buildings
+	_env.volumetric_fog_enabled = q >= 2
+	_env.volumetric_fog_density = 0.0012
+	_env.volumetric_fog_albedo = Color("#F2F5FF")
+	_env.volumetric_fog_anisotropy = 0.65
+	_env.volumetric_fog_length = 90.0
+	_env.volumetric_fog_sky_affect = 0.0
+	_env.volumetric_fog_ambient_inject = 0.15
+	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if q >= 1 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	_sun.directional_shadow_max_distance = [60.0, 150.0, 250.0][q]
+	_sun.directional_shadow_split_1 = [0.25, 0.07, 0.05][q]
+	_sun.directional_shadow_split_2 = [0.22, 0.18, 0.15][q]
+	_sun.directional_shadow_split_3 = [0.5, 0.42, 0.4][q]
+	_sun.directional_shadow_blend_splits = q >= 2
+	RenderingServer.directional_shadow_atlas_set_size(4096 if q >= 1 else 2048, true)
+	var vp := get_viewport()
+	if vp != null:
+		# MSAA keeps edges clean; SMAA instead of FXAA, which smeared the textures
+		vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][q]
+		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if q == 0 else Viewport.SCREEN_SPACE_AA_SMAA
+	# the big texture set on Medium and High, the small one on Low
+	Art.set_texture_quality(q == 0)
+	# draw distance: everything already in the level stretches to the new setting
+	var k := City.draw_k()
+	if level_root != null and not is_equal_approx(k, _draw_k):
+		City.rescale_ranges(level_root, k / _draw_k)
+	_draw_k = k
+
+
+## Day, or the "night" twist: moonlight, a dark blue sky, glowing windows and headlights.
+func _time_of_day(night: bool) -> void:
+	if _env == null:
+		return
+	_sky_mat.set_shader_parameter("night", 1.0 if night else 0.0)
+	_sky_mat.set_shader_parameter("top_color", Color("#050B26") if night else Color("#1F62DB"))
+	_sky_mat.set_shader_parameter("mid_color", Color("#0E1A44") if night else Color("#5B97EE"))
+	_sky_mat.set_shader_parameter("horizon_color", Color("#2A3563") if night else Color("#D6E5F5"))
+	_sky_mat.set_shader_parameter("ground_color", Color("#141A30") if night else Color("#8496AE"))
+	_sky_mat.set_shader_parameter("cloud_light", Color("#3A4670") if night else Color("#FFFDF6"))
+	_sky_mat.set_shader_parameter("cloud_shade", Color("#1C2445") if night else Color("#A3B5D6"))
+	_sky_mat.set_shader_parameter("cloud_cover", 0.36 if night else 0.46)
+	_env.ambient_light_energy = 0.30 if night else 0.42
+	_env.ambient_light_color = Color("#8EA2E8") if night else Color("#FFE2C4")
+	_env.tonemap_exposure = 1.5 if night else 1.15
+	_env.glow_intensity = 1.1 if night else 0.6
+	_env.glow_bloom = 0.22 if night else 0.08
+	_env.fog_light_color = Color("#1E2648") if night else Color("#D3E1F2")
+	_env.fog_density = 0.0019 if night else 0.0005
+	_sun.light_color = Color("#A8BCFF") if night else Color("#FFD9A8")
+	_sun.light_energy = 0.55 if night else 2.5
+	_sun.rotation_degrees = Vector3(-48.0, 70.0, 0.0) if night else Vector3(-32.0, 145.0, 0.0)
+	City.set_daylight(0.0 if night else 1.0)
+
+
+func _build_level() -> void:
+	if level_root != null:
+		level_root.free()
+	items.clear()
+	npcs.clear()
+	level_root = Node3D.new()
+	level_root.name = "Level"
+	add_child(level_root)
+	anchors = Level.build(level_root)
+	_draw_k = City.draw_k()
+	if anchors.has("traffic"):
+		anchors["traffic"].world = self
+	if anchors.has("people"):
+		anchors["people"].world = self
+	var host: bool = multiplayer.is_server()
+	job_id = Net.job_id
+	job = Jobs.get_job(job_id)
+	par_time = float(job["par"]) * (0.6 if Jobs.has_twist(job, "rush") else 1.0)
+	_job_sites()
+	# the job says how the stuff travels: the truck, or a boat, a train or a plane
+	match String(job.get("transport", "truck")):
+		"ship":
+			truck = ShipScript.new()
+		"train":
+			truck = TrainScript.new()
+			var line: Dictionary = anchors["transport"]["station"]
+			truck.x_min = line["x_min"]
+			truck.x_max = line["x_max"]
+			# the boxcar's door opens on the platform side, whichever way the train faces
+			var dock: Dictionary = anchors["transport"][job["dock"]]
+			truck.side = 1.0 if (Basis(Vector3.UP, float(dock["yaw"])) * Vector3.RIGHT).dot(dock["away"]) > 0.0 else -1.0
+		"plane":
+			truck = PlaneScript.new()
+		_:
+			_clear_truck_lane()
+			truck = TruckScript.new()
+	truck.setup(self, host)
+	level_root.add_child(truck)
+	truck.place(anchors["truck_pos"], anchors["truck_yaw"])
+	var night := Jobs.has_twist(job, "night")
+	_time_of_day(night)
+	truck.headlights(night)
+
+	# things to deliver: waiting on the lawn of Mrs. Higgins' old house on Maple Ln
+	var pk: Vector3 = anchors["pickup"]
+	if job_id != 0:
+		_job_items(host)
+	var specs := [] if job_id != 0 else [
+		# name, model, kg, $, fragility, half extents, position, yaw
+		["Couch", "couch", 30.0, 400.0, 1.0, Vector3(1.0, 0.41, 0.45), pk + Vector3(-1.5, 0.47, -5.8), 0.0],
+		["Grandma's Vase", "vase", 2.0, 150.0, 5.0, Vector3(0.22, 0.3, 0.22), pk + Vector3(2.4, 0.34, -5.0), 0.0],
+		["Floor Lamp", "lamp", 4.0, 80.0, 2.0, Vector3(0.25, 0.85, 0.25), pk + Vector3(3.2, 0.05, -6.0), 0.0],
+		["Box: Books", "box", 6.0, 40.0, 0.4, Vector3(0.275, 0.21, 0.2), pk + Vector3(0.9, 0.24, -3.6), 0.0],
+		["Box: Kitchen", "box", 4.0, 60.0, 1.5, Vector3(0.275, 0.21, 0.2), pk + Vector3(1.6, 0.24, -3.6), 0.3],
+		["Box: ???", "box", 3.0, 30.0, 0.8, Vector3(0.275, 0.21, 0.2), pk + Vector3(1.25, 0.67, -3.6), -0.2],
+	]
+	for i in specs.size():
+		var s: Array = specs[i]
+		var it = ItemScript.new()
+		it.setup(self, i, s[0], s[1], s[2], s[3], s[4], s[5])
+		var he: Vector3 = s[5]
+		match s[1]:
+			"couch":
+				Art.shape_box(it, Vector3(0, -0.14, 0.02), Vector3(2.0, 0.55, 0.86))
+				Art.shape_box(it, Vector3(0, 0.17, -0.33), Vector3(1.98, 0.5, 0.24))
+			"lamp":
+				var lcs := CollisionShape3D.new()
+				var cyl := CylinderShape3D.new()
+				cyl.radius = 0.2
+				cyl.height = 1.7
+				lcs.shape = cyl
+				lcs.position = Vector3(0, 0.85, 0)
+				it.add_child(lcs)
+				it.half_extents = Vector3(0.2, 0.85, 0.2)
+				it.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
+				it.center_of_mass = Vector3(0, 0.4, 0)
+			_:
+				Art.shape_box(it, Vector3.ZERO, he * 2.0)
+		it.position = s[6]
+		it.rotation.y = s[7]
+		level_root.add_child(it)
+		it.spawn = it.transform
+		it.setup_network_role(host)
+		items.append(it)
+	# the lamp's origin is at its base: shift so the "closest point" box is centered
+	if job_id == 0:
+		items[2].half_extents = Vector3(0.25, 0.85, 0.25)
+
+	# junk: grab it, throw it, nobody pays for it (and nobody gets angry about it)
+	var junk := [
+		# name, model, kg, collider center, collider size, position, yaw
+		["Traffic Cone", "cone", 2.0, Vector3(0, 0.36, 0), Vector3(0.36, 0.72, 0.36), Vector3(0.3, 0.02, 4.4), 0.0],
+		["Traffic Cone", "cone", 2.0, Vector3(0, 0.36, 0), Vector3(0.36, 0.72, 0.36), Vector3(3.8, 0.02, 4.5), 0.4],
+		["Traffic Cone", "cone", 2.0, Vector3(0, 0.36, 0), Vector3(0.36, 0.72, 0.36), Vector3(-2.6, 0.02, 2.2), 1.0],
+		["Somebody's Pizza", "pizza_boxes", 1.0, Vector3(0, 0.1, 0), Vector3(0.44, 0.2, 0.44), Vector3(-10.9, 0.5, 0.75), 0.2],
+		["Trash Can", "trash_can", 8.0, Vector3(0, 0.48, 0), Vector3(0.6, 0.96, 0.6), Vector3(-4.8, 0.02, 0.55), 0.0],
+		["Wet Floor Sign (it's dry)", "wet_floor", 3.0, Vector3(0, 0.31, 0), Vector3(0.45, 0.62, 0.32), Vector3(1.3, 0.02, -2.2), PI],
+		["Umbrella Stand", "umbrella_stand", 3.0, Vector3(0, 0.6, 0), Vector3(0.32, 1.2, 0.32), Vector3(-1.1, 0.02, -0.8), 0.0],
+		["Parcels for 4B", "parcels", 5.0, Vector3(0.2, 0.38, 0), Vector3(0.9, 0.76, 0.46), Vector3(4.2, 0.02, -4.6), PI / 2],
+		["Fire Extinguisher", "extinguisher", 4.0, Vector3(0, 0.34, 0), Vector3(0.2, 0.68, 0.2), Vector3(-4.7, 0.02, -7.9), 0.0],
+		["More Parcels for 4B", "parcels", 5.0, Vector3(0.2, 0.38, 0), Vector3(0.9, 0.76, 0.46), Vector3(-3.4, 3.22, -4.85), PI],
+		["Knitting Basket", "knitting_basket", 1.5, Vector3(0, 0.15, 0), Vector3(0.44, 0.3, 0.44), Vector3(-10.2, 3.22, -1.3), 0.0],
+		["Rotary Phone Table", "side_table_phone", 4.0, Vector3(0, 0.4, 0), Vector3(0.5, 0.8, 0.5), Vector3(-11.5, 3.22, -7.6), 0.0],
+		["Yard Sale Pizza (cold)", "pizza_boxes", 1.0, Vector3(0, 0.1, 0), Vector3(0.44, 0.2, 0.44), anchors["junk_spots"][0], 0.4],
+		["Unsold Parcels", "parcels", 5.0, Vector3(0.2, 0.38, 0), Vector3(0.9, 0.76, 0.46), anchors["junk_spots"][1], 0.5],
+		["Traffic Cone", "cone", 2.0, Vector3(0, 0.36, 0), Vector3(0.36, 0.72, 0.36), anchors["junk_spots"][2], 0.0],
+	]
+	for j in junk.size():
+		var s: Array = junk[j]
+		var it = ItemScript.new()
+		var size: Vector3 = s[4]
+		# junk breaks too (it's just not our problem): some of it very easily
+		var frag: float = {"pizza_boxes": 1.2, "side_table_phone": 2.5, "umbrella_stand": 1.5, "wet_floor": 0.8,
+			"parcels": 1.0, "knitting_basket": 0.6, "trash_can": 0.4, "cone": 0.15, "extinguisher": 0.15}.get(s[1], 0.5)
+		it.setup(self, items.size(), s[0], s[1], s[2], 0.0, frag, size * 0.5)
+		it.junk = true
+		Art.shape_box(it, s[3], size)
+		it.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
+		it.center_of_mass = s[3] * 0.8
+		it.position = s[5]
+		it.rotation.y = s[6]
+		level_root.add_child(it)
+		it.spawn = it.transform
+		it.setup_network_role(host)
+		items.append(it)
+
+	karen = _npc("karen", anchors["karen_pos"])
+	karen.door = anchors["karen_door"]
+	cat = _npc("cat", anchors["cat_pos"])
+	cat.area_min = anchors["cat_min"]
+	cat.area_max = anchors["cat_max"]
+	banana = _npc("banana", anchors["banana_pos"])
+
+	client_model = Art.model(job.get("look", "client"))
+	level_root.add_child(client_model)
+	if job["drop"] is String and job["drop"] == "higgins":
+		client_model.position = anchors["client_pos"]
+		client_model.rotation.y = PI * 0.8
+	elif anchors.has("client_spot"):
+		# at the dock, by the far side of the drop-off zone, watching the boat (train, plane) come in
+		client_model.position = anchors["client_spot"]
+		client_model.rotation.y = float(anchors["client_yaw"])
+	else:
+		# waiting at the front door of the new place
+		var into: float = anchors["drop_into"]
+		client_model.position = anchors["drop_front"] + Vector3(1.6, 0.0, -1.2 * into)
+		client_model.rotation.y = 0.0 if into > 0.0 else PI
+	Art.label(client_model, Vector3(0, 2.0, 0), job["client"], 36, Color("#E2D6FF"))
+	# the beacons for this job
+	anchors["markers"] = City.make_marker(level_root, anchors["dropoff"], Color("#3DDC84"), "DROP-OFF\n" + drop_name) \
+		+ City.make_marker(level_root, anchors["pickup_mark"], Color("#FFC93C"), "PICKUP\n" + pickup_name)
+	if anchors.has("arrive") and anchors["arrive"].distance_to(anchors["dropoff"]) > 30.0:
+		# and one where the boat (train, plane) has to get to
+		anchors["markers"] += City.make_marker(level_root, anchors["arrive"], Color("#5BC0EB"), "")
+
+	state = State.PLAYING
+	time = 0.0
+	rage = 0.0
+	results = {}
+	hint = ""
+	client_line = ""
+	if voice != null:
+		voice.clear()
+	_intro_pending = multiplayer.is_server()
+	_hello_pending = false
+	_late_said = false
+	_rage_said = false
+	_zone_timer = 0.0
+	_next_drill = randf_range(25.0, 35.0)
+	_drill_until = -1.0
+	_next_sneeze = randf_range(40.0, 60.0)
+	_grip_strain.clear()
+	_prickle.clear()
+	_grip_block.clear()
+	stats = {"hits": 0, "drills": 0, "sneezes": 0, "fell": 0, "swims": 0, "sunk": 0, "crashes": 0, "flips": 0, "top_speed": 0.0, "per": {}}
+	city_damage = {"hydrants": 0, "windows": 0, "poles": 0, "cars": 0, "walls": 0, "trees": 0, "props": 0}
+	_truck_said = 0
+	_was_flipped = false
+
+
+const STREETS := ["Maple Ln", "Birch Ave", "Willow Way", "Oak Ct", "Cedar Cres",
+	"Elm St", "Pine Rd", "Aspen Pl", "Juniper Dr", "Poplar Row", "Hazel Grove", "Alder Ln"]
+
+
+## Where this job's stuff is and where it goes, as city positions.
+func _site(v) -> Dictionary:
+	if v is String and v == "maple":
+		return {"front": City.PICKUP, "into": 1.0, "name": "1 Maple Ln", "higgins": false}
+	if v is String and v == "higgins":
+		return {"front": City.DROPOFF, "into": -1.0, "name": "9 Higgins St", "higgins": true}
+	var tr: Dictionary = anchors.get("transport", {})
+	if v is String and tr.has(v):
+		# a port, a station or an airport: the stuff waits on the quay (the platform, the apron)
+		var t: Dictionary = tr[v]
+		return {"front": t["cargo"], "into": 1.0, "name": t["name"], "higgins": false, "hub": v}
+	var hs: Array = anchors["houses"]
+	if v is String and ":" in v:
+		# "cove:2": the island's third-nearest house to its harbour (station, airstrip)
+		var isle: String = v.get_slice(":", 0)
+		var list: Array = anchors["isle_houses"][isle]
+		var ih: Dictionary = hs[int(list[int(v.get_slice(":", 1)) % list.size()])]
+		return {"front": ih["front"], "into": ih["into"], "name": "%d %s" % [ih["number"], ih["street"]], "higgins": false, "dock": isle}
+	var i := int(v) % int(anchors.get("main_houses", hs.size()))
+	var h: Dictionary = hs[i]
+	return {"front": h["front"], "into": h["into"], "name": "%d %s" % [h["number"], STREETS[mini(i / 8, STREETS.size() - 1)]], "higgins": false}
+
+
+func _job_sites() -> void:
+	var ps := _site(job["pickup"])
+	var ds := _site(job["drop"])
+	pickup_name = ps["name"]
+	drop_name = ds["name"]
+	var into: float = ps["into"]
+	var pk: Vector3 = ps["front"]
+	anchors["pickup"] = pk
+	anchors["pickup_mark"] = pk + Vector3(0, 0, -6.0 * into)
+	for k in ["arrive", "arrive_name", "client_spot", "client_yaw"]:
+		anchors.erase(k)
+	if job_id != 0:
+		anchors["truck_pos"] = pk + Vector3(6.2, 0.02, -15.3 * into)
+		anchors["truck_yaw"] = City.TRUCK_YAW
+		anchors["spawns"] = [pk + Vector3(-2.0, 0.1, -9.6 * into), pk + Vector3(-0.6, 0.1, -9.6 * into),
+			pk + Vector3(0.8, 0.1, -9.6 * into), pk + Vector3(2.2, 0.1, -9.6 * into)]
+		anchors["spawn_yaw"] = PI if into > 0.0 else 0.0
+	# odd bits of junk about the place: a cold pizza and some parcels at the pickup, a cone by the truck
+	anchors["junk_spots"] = [pk + Vector3(-4.8, 0.45, -4.6), pk + Vector3(-5.6, 0.02, -6.6), anchors["truck_pos"] + Vector3(6.5, 0.0, 0.4)]
+	if String(job.get("transport", "truck")) != "truck":
+		# a boat (train, plane) job: it waits at its dock, and has to get to the one by the drop-off
+		var dock: Dictionary = anchors["transport"][job["dock"]]
+		anchors["truck_pos"] = dock["pos"]
+		anchors["truck_yaw"] = dock["yaw"]
+		var dest: Dictionary = anchors["transport"][ds.get("hub", ds.get("dock", job["dock"]))]
+		anchors["arrive"] = dest["pos"]
+		anchors["arrive_name"] = dest["name"]
+		anchors["junk_spots"][2] = pk + Vector3(4.6, 0.02, -9.6 * into)  # (not by the dock: it'd go for a swim)
+	if ps.has("hub"):
+		# the crew starts on the quay (platform, apron) by the stuff, facing it
+		var t: Dictionary = anchors["transport"][ps["hub"]]
+		var face: Vector3 = t["face"]
+		var side := face.cross(Vector3.UP)
+		var sp: Vector3 = t["spawn"]
+		anchors["pickup_mark"] = pk
+		anchors["spawns"] = [sp - side * 2.1, sp - side * 0.7, sp + side * 0.7, sp + side * 2.1]
+		anchors["spawn_yaw"] = atan2(-face.x, -face.z)
+		# and the junk lies at the other end of the cargo bay
+		var away: Vector3 = t["away"]
+		var across := away.cross(Vector3.UP)
+		var lay: Array = t["lay"]
+		var end := -1.0 if (sp - pk).dot(across) > 0.0 else 1.0
+		var j0: Vector3 = pk + across * end * (absf(float(lay[0] if end < 0.0 else lay[1])) + 1.5)
+		anchors["junk_spots"] = [j0 + Vector3(0, 0.45, 0), j0 + away * 1.7 + Vector3(0, 0.02, 0), j0 - away * 1.8 + Vector3(0, 0.02, 0)]
+	if ds["higgins"]:
+		anchors["dropoff"] = City.DROPOFF
+		anchors["drop_front"] = City.DROPOFF
+		anchors["drop_into"] = 1.0
+		drop_rect = AABB()
+	elif ds.has("hub"):
+		# everything goes into the marked bay on the quay (platform, apron)
+		var t: Dictionary = anchors["transport"][ds["hub"]]
+		var away: Vector3 = t["away"]
+		var across := away.cross(Vector3.UP)
+		var lay: Array = t["lay"]
+		var cg: Vector3 = t["cargo"]
+		var a: Vector3 = cg + across * float(lay[0]) + away * float(lay[2])
+		var b: Vector3 = cg + across * float(lay[1]) + away * float(lay[3])
+		var lo := a.min(b)
+		var hi := a.max(b)
+		var centre := Vector3((lo.x + hi.x) * 0.5, cg.y, (lo.z + hi.z) * 0.5)
+		anchors["dropoff"] = centre
+		anchors["drop_front"] = centre
+		anchors["drop_into"] = 1.0
+		drop_rect = AABB(Vector3(lo.x, cg.y - 0.5, lo.z), Vector3(hi.x - lo.x, 4.0, hi.z - lo.z))
+		_drop_zone_visual(centre, Vector2(hi.x - lo.x, hi.z - lo.z))
+		anchors["client_spot"] = cg + away * (float(lay[3]) + 1.3)
+		anchors["client_yaw"] = atan2(away.x, away.z)
+	else:
+		var df: Vector3 = ds["front"]
+		var di: float = ds["into"]
+		var centre: Vector3 = df + Vector3(0, 0, -4.6 * di)
+		anchors["dropoff"] = centre
+		anchors["drop_front"] = df
+		anchors["drop_into"] = di
+		drop_rect = AABB(centre - Vector3(2.9, 0.5, 2.3), Vector3(5.8, 4.0, 4.6))
+		_drop_zone_visual(centre)
+
+
+## Parked cars in the truck's lane, where it parks and down the first stretch it drives off
+## along, go home for the day: a job never starts with the truck boxed in. (Every peer builds
+## the same city and runs this, so they all agree on which cars are gone.)
+func _clear_truck_lane() -> void:
+	var tp: Vector3 = anchors["truck_pos"]
+	var fwd: Vector3 = Basis(Vector3.UP, float(anchors["truck_yaw"])) * Vector3.FORWARD
+	var side := fwd.cross(Vector3.UP)
+	for car in get_tree().get_nodes_in_group("parked_cars"):
+		var d: Vector3 = (car as Node3D).global_position - tp
+		if d.dot(fwd) > -14.0 and d.dot(fwd) < 40.0 and absf(d.dot(side)) < 3.6:
+			car.remove_from_group("parked_cars")
+			car.queue_free()
+
+
+## A glowing rectangle on the lawn (the quay, the platform) with little flags: put everything here.
+func _drop_zone_visual(c: Vector3, size := Vector2(5.8, 4.6)) -> void:
+	var hx := size.x * 0.5
+	var hz := size.y * 0.5
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_color = Color(0.24, 0.86, 0.52, 0.22)
+	Art.mesh_box(level_root, c + Vector3(0, 0.03, 0), Vector3(size.x, 0.02, size.y), m)
+	var edge := Art.glow(Color("#3DDC84"), 1.4)
+	for sz in [-1.0, 1.0]:
+		Art.mesh_box(level_root, c + Vector3(0, 0.04, sz * hz), Vector3(size.x, 0.03, 0.08), edge)
+	for sx in [-1.0, 1.0]:
+		Art.mesh_box(level_root, c + Vector3(sx * hx, 0.04, 0), Vector3(0.08, 0.03, size.y), edge)
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			var flag := c + Vector3(sx * hx, 0, sz * hz)
+			Art.mesh_box(level_root, flag + Vector3(0, 0.45, 0), Vector3(0.04, 0.9, 0.04), Art.flat(Color("#F4F1EA"), 0.5))
+			Art.mesh_box(level_root, flag + Vector3(0.14, 0.78, 0), Vector3(0.26, 0.18, 0.02), edge)
+
+
+## This job's cargo, laid out on the front lawn of the pickup house.
+func _job_items(host: bool) -> void:
+	var pk: Vector3 = anchors["pickup"]
+	var into := 1.0 if anchors["spawn_yaw"] == PI else -1.0
+	var list: Array = []
+	for key in job["items"]:
+		var spec: Array = Jobs.CATALOG[key]
+		var it = ItemScript.new()
+		var frag: float = spec[4] * (1.8 if Jobs.has_twist(job, "fragile") else 1.0)
+		it.setup(self, items.size(), spec[0], spec[1], spec[2], spec[3], frag, Vector3.ONE * 0.3)
+		var box := _centre_model(it)
+		it.half_extents = box.size * 0.5
+		if Jobs.has_twist(job, "heavy") and spec[2] >= 8.0:
+			it.heavy = true  # "heavy" twist: anything over 8 kg wants two movers
+		if spec[1] == "couch":
+			Art.shape_box(it, Vector3(0, -0.14, 0.02), Vector3(2.0, 0.55, 0.86))
+			Art.shape_box(it, Vector3(0, 0.17, -0.33), Vector3(1.98, 0.5, 0.24))
+		else:
+			Art.shape_box(it, Vector3.ZERO, box.size * Vector3(0.96, 1.0, 0.96))
+		items.append(it)
+		list.append(it)
+	var from_apt: bool = job["pickup"] is String and job["pickup"] == "higgins"
+	# biggest first, in rows across the lawn
+	var order := list.duplicate()
+	order.sort_custom(func(a, b): return a.half_extents.x * a.half_extents.z > b.half_extents.x * b.half_extents.z)
+	if job["pickup"] is String and anchors.get("transport", {}).has(job["pickup"]):
+		_hub_items(order, anchors["transport"][job["pickup"]], host)
+		return
+	var x := -2.8
+	var z := 3.2
+	var row_depth := 0.0
+	for it in order:
+		var w: float = it.half_extents.x * 2.0
+		var d: float = it.half_extents.z * 2.0
+		if x + w > 2.9 and x > -2.8:
+			x = -2.8
+			z += row_depth + 0.35
+			row_depth = 0.0
+		var pos := pk + Vector3(x + w * 0.5, it.half_extents.y + 0.04, -(z + d * 0.5) * into)
+		if from_apt:
+			# moving OUT of Apt 9: the stuff starts upstairs, spread over the flat
+			pos = Vector3(Level.APT_MIN.x + 1.2 + fmod(x + 2.8 + w * 0.5, 5.0), Level.APT_MIN.y + it.half_extents.y + 0.25, Level.APT_MIN.z + 1.4 + fmod(z - 3.2 + d * 0.5, 8.0))
+		x += w + 0.35
+		row_depth = maxf(row_depth, d)
+		it.position = pos
+		it.rotation.y = 0.0 if into > 0.0 else PI
+		level_root.add_child(it)
+		it.spawn = it.transform
+		it.setup_network_role(host)
+
+
+## The cargo waiting in rows in the marked bay of a port (station, airport), the first row
+## nearest the boat (train, plane).
+func _hub_items(order: Array, t: Dictionary, host: bool) -> void:
+	var away: Vector3 = t["away"]
+	var across := away.cross(Vector3.UP)
+	var lay: Array = t["lay"]
+	var cg: Vector3 = t["cargo"]
+	var a0: float = float(lay[0]) + 0.3
+	var a1: float = float(lay[1]) - 0.3
+	var depth: float = float(lay[2]) + 0.3
+	var a := a0
+	var row := 0.0
+	for it in order:
+		var w: float = it.half_extents.x * 2.0
+		var d: float = it.half_extents.z * 2.0
+		if a + w > a1 and a > a0:
+			a = a0
+			depth += row + 0.35
+			row = 0.0
+		it.position = cg + across * (a + w * 0.5) + away * (depth + d * 0.5) + Vector3(0, it.half_extents.y + 0.04, 0)
+		it.rotation.y = atan2(-across.z, across.x)
+		a += w + 0.35
+		row = maxf(row, d)
+		level_root.add_child(it)
+		it.spawn = it.transform
+		it.setup_network_role(host)
+
+
+## Moves an item's model so its bounding box is centred on the item; returns the box.
+func _centre_model(it) -> AABB:
+	var box := AABB()
+	var first := true
+	for mi in it.model.find_children("*", "MeshInstance3D", true, false):
+		if mi.mesh == null:
+			continue
+		var xf := Transform3D.IDENTITY
+		var n: Node = mi
+		while n != it and n != null:
+			xf = (n as Node3D).transform * xf
+			n = n.get_parent()
+		var b: AABB = xf * mi.mesh.get_aabb()
+		box = b if first else box.merge(b)
+		first = false
+	if first:
+		return AABB(Vector3(-0.3, -0.3, -0.3), Vector3(0.6, 0.6, 0.6))
+	it.model.position -= box.get_center()
+	return AABB(-box.size * 0.5, box.size)
+
+
+func is_delivered(it) -> bool:
+	if drop_rect.size == Vector3.ZERO:
+		return _in_apartment(it)
+	return drop_rect.has_point(it.global_position)
+
+
+func _npc(kind: String, pos: Vector3):
+	var n = NpcScript.new()
+	n.setup(self, kind, pos)
+	level_root.add_child(n)
+	n.setup_network_role(multiplayer.is_server())
+	npcs.append(n)
+	return n
+
+
+# ---------------------------------------------------------------- players
+
+func _server_add_player(id: int) -> void:
+	if not multiplayer.is_server():
+		return
+	if id != 1 and not _ready_peers.has(id):
+		_ready_peers.append(id)
+	var info: Dictionary = Net.roster.get(id, {"name": "Mover", "color": 0})
+	var idx := players.size()
+	var spawns: Array = anchors["spawns"]
+	var pos: Vector3 = spawns[idx % spawns.size()]
+	_spawn_player(id, info["name"], info["color"], pos, anchors["spawn_yaw"])
+	for peer in _ready_peers:
+		_s_spawn_player.rpc_id(peer, id, info["name"], info["color"], pos, anchors["spawn_yaw"])
+	if id != 1:
+		# tell the newcomer about everyone already here and the current state
+		for other in players.keys():
+			if other == id:
+				continue
+			var p = players[other]
+			_s_spawn_player.rpc_id(id, other, p.pname, Net.roster.get(other, {"color": 0})["color"], p.global_position, p.yaw)
+		if karen.gone:
+			_s_event.rpc_id(id, "karen_gone", [])
+		if not results.is_empty():
+			_s_results.rpc_id(id, results)
+	_stats_for(id)
+
+
+func _on_player_joined(id: int) -> void:
+	_server_add_player(id)
+	_broadcast_say("system", 0, "%s joined the crew." % Net.roster.get(id, {"name": "Someone"})["name"], 0)
+	dispatch("joined", 20.0)
+
+
+func _on_player_left(id: int) -> void:
+	_ready_peers.erase(id)
+	_despawn(id)
+	for peer in _ready_peers:
+		_s_despawn.rpc_id(peer, id)
+
+
+func _spawn_player(id: int, pname: String, color_idx: int, pos: Vector3, face_yaw: float) -> void:
+	if players.has(id):
+		return
+	var p = PlayerScript.new()
+	p.setup(self, id, pname, Net.COLORS[color_idx % Net.COLORS.size()], pos, face_yaw)
+	players_root.add_child(p)
+	players[id] = p
+
+
+func _despawn(id: int) -> void:
+	if players.has(id):
+		players[id].queue_free()
+		players.erase(id)
+
+
+@rpc("authority", "reliable")
+func _s_spawn_player(id: int, pname: String, color_idx: int, pos: Vector3, face_yaw: float) -> void:
+	_spawn_player(id, pname, color_idx, pos, face_yaw)
+
+
+@rpc("authority", "reliable")
+func _s_despawn(id: int) -> void:
+	_despawn(id)
+
+
+func local_player():
+	return players.get(multiplayer.get_unique_id())
+
+
+func item_by_id(id: int):
+	if id >= 0 and id < items.size():
+		return items[id]
+	return null
+
+
+# ---------------------------------------------------------------- client -> host
+
+## Called by the local player every physics frame.
+func send_player_state(p) -> void:
+	if multiplayer.is_server():
+		return
+	_c_state.rpc_id(1, p.global_position, p.yaw, p.pitch, p.grab_item, p.grab_local, p.grab_target, p.stunned)
+
+
+@rpc("any_peer", "unreliable_ordered")
+func _c_state(pos: Vector3, y: float, pt: float, gi: int, gl: Vector3, gt: Vector3, st: bool) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if not players.has(id):
+		return
+	var p = players[id]
+	p.net_pos = pos
+	p.net_yaw = y
+	p.pitch = pt
+	p.grab_item = gi
+	p.grab_local = gl
+	p.grab_target = gt
+	p.stunned = st
+
+
+# ---------------------------------------------------------------- the truck
+
+## Local player pressed E: get in / out of the truck, or flip it back over.
+func request_interact() -> void:
+	if multiplayer.is_server():
+		_do_interact(multiplayer.get_unique_id())
+	else:
+		_c_interact.rpc_id(1)
+
+
+@rpc("any_peer", "reliable")
+func _c_interact() -> void:
+	_do_interact(multiplayer.get_remote_sender_id())
+
+
+func _do_interact(id: int) -> void:
+	if not players.has(id) or truck == null:
+		return
+	var p = players[id]
+	var seat: int = truck.seat_of(id)
+	if seat >= 0:
+		if not truck.can_exit():
+			# (not at 2,000 feet, you don't)
+			dispatch("no_exit", 8.0)
+			return
+		# get out next to the door (or on top if it's lying on its side)
+		truck.seats[seat] = 0
+		if seat == 0:
+			truck.throttle = 0.0
+			truck.steer_input = 0.0
+			truck.handbrake = false
+		var out: Vector3 = truck.door_position(seat) + Vector3(0, 0.3, 0)
+		if not truck.is_upright():
+			out = truck.global_position + Vector3(0, 3.2, 0)
+		_event_all("seat", [id, -1])
+		_event_to(id, "teleport", [out, p.yaw])
+		_event_all("sfx", ["door", out, -6.0, 1.0, 0.0])
+		return
+	if truck.flipped and p.global_position.distance_to(truck.global_position) < 6.0:
+		truck.unflip()
+		dispatch("flipped_back")
+		client_says("client_flip")
+		return
+	for i in truck.seats.size():
+		if truck.seats[i] == 0 and p.global_position.distance_to(truck.door_position(i)) < 2.6 and truck.is_upright():
+			p.release(false)
+			truck.seats[i] = id
+			_event_all("seat", [id, i])
+			_event_all("sfx", ["door", truck.door_position(i), -6.0, 1.0, 0.0])
+			return
+
+
+## The driver sends steering input every frame.
+func send_drive(throttle: float, steer: float, handbrake: bool) -> void:
+	if multiplayer.is_server():
+		_apply_drive(multiplayer.get_unique_id(), throttle, steer, handbrake)
+	else:
+		_c_drive.rpc_id(1, throttle, steer, handbrake)
+
+
+@rpc("any_peer", "unreliable_ordered")
+func _c_drive(throttle: float, steer: float, handbrake: bool) -> void:
+	_apply_drive(multiplayer.get_remote_sender_id(), throttle, steer, handbrake)
+
+
+func _apply_drive(id: int, throttle: float, steer: float, handbrake: bool) -> void:
+	if truck == null or truck.driver() != id:
+		return
+	truck.throttle = clampf(throttle, -1.0, 1.0)
+	truck.steer_input = clampf(steer, -1.0, 1.0)
+	truck.handbrake = handbrake
+
+
+func request_honk() -> void:
+	if multiplayer.is_server():
+		_do_honk(multiplayer.get_unique_id())
+	else:
+		_c_honk.rpc_id(1)
+
+
+@rpc("any_peer", "reliable")
+func _c_honk() -> void:
+	_do_honk(multiplayer.get_remote_sender_id())
+
+
+func _do_honk(id: int) -> void:
+	if truck == null or truck.seat_of(id) < 0:
+		return
+	var big: bool = truck.kind != "truck"  # a ship's horn (a train's, a plane's) carries further
+	_event_all("sfx", ["honk", truck.global_position + Vector3(0, 1.0, 0), 4.0 if big else 0.0, truck.horn_pitch, 0.0])
+	if karen != null and not karen.gone and truck.global_position.distance_to(karen.global_position) < 15.0:
+		npc_say(karen, "karen_horn")
+
+
+## Host: the truck (or the plane) went into the sea. Glug. It's fished out and put back where
+## it started, with whoever was in it; whatever was strapped down comes too. The rest sinks
+## (and turns up back at the pickup, soggy).
+func on_vehicle_sunk() -> void:
+	if truck == null:
+		return
+	stats["crashes"] += 1
+	stats["sunk"] += 1
+	rage = minf(100.0, rage + 8.0)
+	_event_all("splash", [truck.global_position + Vector3(0, 1.0, 0), 2.2])
+	dispatch("sunk", 0.0, true)
+	client_says("client_tip")
+	truck.throttle = 0.0
+	truck.steer_input = 0.0
+	truck.place(anchors["truck_pos"], anchors["truck_yaw"])
+
+
+## Host: somebody (or something big) fell in the sea.
+func on_splash(pos: Vector3, strength: float) -> void:
+	_event_all("splash", [pos, strength])
+
+
+## A mover fell in the sea (each peer moves its own mover, so it says so).
+func report_splash(pos: Vector3) -> void:
+	if multiplayer.is_server():
+		_mover_splash(pos)
+	else:
+		_c_splash.rpc_id(1, pos)
+
+
+@rpc("any_peer", "reliable")
+func _c_splash(pos: Vector3) -> void:
+	_mover_splash(pos)
+
+
+func _mover_splash(pos: Vector3) -> void:
+	on_splash(pos, 1.0)
+	stats["swims"] += 1
+	dispatch("splash", 25.0)
+
+
+## Host: the truck hit something hard. `pre`: its velocity just before, `dvec`: how much
+## that changed, `obj`/`at`: what it hit and where (when the physics could tell).
+func on_truck_crash(dv: float, pre: Vector3 = Vector3.ZERO, dvec: Vector3 = Vector3.ZERO, obj: Object = null, at: Vector3 = Vector3.INF) -> void:
+	stats["crashes"] += 1
+	_event_all("sfx", ["crunch", truck.global_position, clampf(-14.0 + dv * 1.5, -14.0, 3.0), randf_range(0.8, 1.1), minf(0.5, dv * 0.05)])
+	var wall := _truck_wall(pre, obj, at)
+	if (dv > 7.0 or wall) and _crash_cd <= 0.0:
+		_crash_cd = 4.0
+		dispatch("house_hit" if wall else "crash")
+	_truck_dent(dv, dvec, at)
+
+
+## Host: did the truck just go through a wall? Then every peer gets the same hole, and the
+## truck carries on (slower) into whoever's living room that is.
+func _truck_wall(pre: Vector3, obj: Object, at: Vector3) -> bool:
+	var buildings: Array = anchors.get("buildings", [])
+	var speed := Vector3(pre.x, 0, pre.z).length()
+	if buildings.is_empty() or speed < Breakage.MIN_SPEED_HOUSE:
+		return false
+	var bi := -1
+	if obj is Node and (obj as Node).has_meta("building"):
+		bi = int((obj as Node).get_meta("building"))
+	if bi < 0 or at == Vector3.INF:
+		# the physics didn't say: look ahead of the truck, the way it was going
+		var hit := _probe_wall(pre)
+		if hit.is_empty():
+			return false
+		bi = hit[0]
+		at = hit[1]
+	var plan := Breakage.plan(buildings, bi, at, pre, speed)
+	if plan.is_empty():
+		return false
+	var seed := randi()
+	_event_all("hole", [plan, pre.normalized(), speed, seed])
+	truck.linear_velocity = pre * 0.5
+	on_city_damage("walls")
+	return true
+
+
+func _probe_wall(pre: Vector3) -> Array:
+	var dir := Vector3(pre.x, 0, pre.z).normalized()
+	if dir == Vector3.ZERO:
+		return []
+	var space: PhysicsDirectSpaceState3D = truck.get_world_3d().direct_space_state
+	var side := dir.cross(Vector3.UP)
+	for off in [0.0, -0.9, 0.9]:
+		var from: Vector3 = truck.global_position + Vector3(0, 1.35, 0) + side * off
+		var q := PhysicsRayQueryParameters3D.create(from, from + dir * 6.5, 1)
+		q.exclude = truck._ray_exclude
+		var h: Dictionary = space.intersect_ray(q)
+		if not h.is_empty() and h["collider"] is Node and (h["collider"] as Node).has_meta("building"):
+			return [int(h["collider"].get_meta("building")), h["position"]]
+	return []
+
+
+## Host: the truck gets a dent where it hit (every peer makes the same one).
+func _truck_dent(dv: float, dvec: Vector3, at: Vector3) -> void:
+	if dvec == Vector3.ZERO:
+		return
+	var inv: Transform3D = truck.global_transform.affine_inverse()
+	var push: Vector3 = (inv.basis * dvec).normalized()
+	var p: Vector3 = truck.into_hull(inv * at) if at != Vector3.INF else truck.hull_point(-push)
+	var depth := clampf((dv - 3.0) * 0.045, 0.05, 0.36)
+	var radius := clampf(0.7 + dv * 0.06, 0.9, 1.6)
+	_event_all("tdent", [p, push * depth, radius, dv, randi()])
+	# dispatch notices when the truck starts looking like a crumpled can
+	truck.limp = clampf((truck.dents - 0.5) * 0.4, 0.0, 0.35)
+	if truck.dents > 1.1 and _truck_said < 2:
+		_truck_said = 2
+		dispatch("truck_wrecked")
+	elif truck.dents > 0.45 and _truck_said < 1:
+		_truck_said = 1
+		dispatch("truck_hurt")
+
+
+## A parked car (or one from traffic) got properly wrecked.
+func on_car_wrecked(_car: Node) -> void:
+	if multiplayer.is_server() and is_playing():
+		dispatch("car_wreck", 25.0)
+
+
+# ---------------------------------------------------------------- straps
+
+func request_strap(item_id: int) -> void:
+	if multiplayer.is_server():
+		_do_strap(item_id, multiplayer.get_unique_id())
+	else:
+		_c_strap.rpc_id(1, item_id)
+
+
+@rpc("any_peer", "reliable")
+func _c_strap(item_id: int) -> void:
+	_do_strap(item_id, multiplayer.get_remote_sender_id())
+
+
+func _do_strap(item_id: int, _by: int) -> void:
+	var it = item_by_id(item_id)
+	if it == null or truck == null:
+		return
+	if it.strapped:
+		_unstrap(it, false)
+		return
+	if not truck.local_cargo_point(it.global_position) or not truck.is_upright() or not holders_of(it).is_empty():
+		return
+	it.strapped = true
+	it.strap_local = truck.global_transform.affine_inverse() * it.global_transform
+	it.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+	it.freeze = true
+	it.add_collision_exception_with(truck)  # it rides along; it must not shove the truck
+	_event_all("strap", [item_id, true, false])
+
+
+func _unstrap(it, snapped: bool) -> void:
+	it.strapped = false
+	it.freeze = false
+	if truck != null:
+		it.remove_collision_exception_with(truck)
+	it.linear_velocity = truck.linear_velocity if truck != null else Vector3.ZERO
+	it._prev_vel = it.linear_velocity
+	_event_all("strap", [it.item_id, false, snapped])
+
+
+## Host: strapped cargo rides with the truck; a crash or a roll snaps the straps.
+func _carry_strapped() -> void:
+	if truck == null:
+		return
+	var snap: bool = truck.global_basis.y.y < 0.6 or truck.last_dv > 7.0
+	for it in items:
+		if not it.strapped:
+			continue
+		if snap:
+			_unstrap(it, true)
+		else:
+			it.global_transform = truck.global_transform * it.strap_local
+
+
+func request_throw(item_id: int, dir: Vector3) -> void:
+	if multiplayer.is_server():
+		_do_throw(item_id, dir, multiplayer.get_unique_id())
+	else:
+		_c_throw.rpc_id(1, item_id, dir)
+
+
+@rpc("any_peer", "reliable")
+func _c_throw(item_id: int, dir: Vector3) -> void:
+	_do_throw(item_id, dir, multiplayer.get_remote_sender_id())
+
+
+func _do_throw(item_id: int, dir: Vector3, by: int) -> void:
+	var it = item_by_id(item_id)
+	if it == null:
+		return
+	it.sleeping = false
+	var strength := clampf(60.0 / it.mass, 0.6, 9.0)
+	it.apply_central_impulse(dir.normalized() * strength * it.mass + Vector3.UP * it.mass * 0.8)
+	it.last_holder = by
+	it.set_meta("thrown_at", time)
+	_stats_for(by)["throws"] += 1
+
+
+func request_shout() -> void:
+	if multiplayer.is_server():
+		_do_shout(multiplayer.get_unique_id())
+	else:
+		_c_shout.rpc_id(1)
+
+
+@rpc("any_peer", "reliable")
+func _c_shout() -> void:
+	_do_shout(multiplayer.get_remote_sender_id())
+
+
+func _do_shout(id: int) -> void:
+	if not players.has(id):
+		return
+	var p = players[id]
+	_stats_for(id)["shouts"] += 1
+	# the crew doesn't talk: they whistle (two fingers, very loud)
+	_event_all("sfx", ["whistle", p.global_position + Vector3(0, 1.6, 0), 0.0, randf_range(0.96, 1.05), 0.0])
+	if not karen.gone and p.global_position.distance_to(karen.global_position) < 4.5:
+		karen.on_shouted()
+
+
+# ---------------------------------------------------------------- host -> everyone
+
+func _peers_rpc(method: StringName, args: Array) -> void:
+	for peer in _ready_peers:
+		callv("rpc_id", [peer, method] + args)
+
+
+## Host: someone says a line from a group in voice_lines.gd (as text: a bubble, or a card in
+## the corner); everybody sees the same one. idx < 0 picks one at random. For "system",
+## group is the raw text (a small note). The crew ("player") never speaks: only `sound` plays.
+func _broadcast_say(kind: String, key: int, group: String, idx: int = -1, sound: String = "") -> void:
+	if idx < 0:
+		idx = voice.pick(group)
+	_s_say(kind, key, group, idx, sound)
+	_peers_rpc("_s_say", [kind, key, group, idx, sound])
+
+
+func npc_say(npc: Node, group: String, sound: String = "", idx: int = -1) -> void:
+	_broadcast_say("npc", npcs.find(npc), group, idx, sound)
+
+
+func client_says(group: String, idx: int = -1) -> void:
+	_broadcast_say("client", 0, group, idx)
+
+
+## Host: Dot from dispatch says something on the radio (unless she said it recently).
+func dispatch(group: String, cooldown: float = 0.0, urgent: bool = false, idx: int = -1) -> void:
+	if cooldown > 0.0 and voice.since(group) < cooldown:
+		return
+	_broadcast_say("dispatch", 1 if urgent else 0, group, idx)
+
+
+func _event_all(ev: String, args: Array) -> void:
+	_s_event(ev, args)
+	_peers_rpc("_s_event", [ev, args])
+
+
+func _event_to(id: int, ev: String, args: Array) -> void:
+	if id == multiplayer.get_unique_id():
+		_s_event(ev, args)
+	elif id in multiplayer.get_peers():
+		_s_event.rpc_id(id, ev, args)
+	# (anyone else is a test bot with no connection: nothing to send)
+
+
+@rpc("authority", "reliable")
+func _s_say(kind: String, key: int, group: String, idx: int, sound: String) -> void:
+	match kind:
+		"dispatch":
+			voice.radio(group, idx, key == 1)
+			return
+		"system":
+			voice.note(group, 3.0)
+			return
+		"client":
+			client_line = voice.text(group, idx)
+			client_line_time = time
+			voice.client(group, idx, String(job.get("client", "Mrs. Higgins")), client_model)
+			return
+		"player":
+			# not a word from the crew, just the noise (a sneeze, a slip)
+			var pl = players.get(key)
+			if pl != null and sound != "":
+				sfx.play_at(sound, pl.global_position + Vector3(0, 1.5, 0), -4.0, randf_range(0.9, 1.15))
+			return
+	if kind != "npc" or key < 0 or key >= npcs.size():
+		return
+	var node: Node3D = npcs[key]
+	if group == "":
+		voice.hide_bubble(node)
+		return
+	if sound != "":
+		sfx.play_at(sound, node.global_position + Vector3(0, 0.5, 0), -4.0, randf_range(0.9, 1.15))
+	var karen_talks: bool = node.kind == "karen"
+	voice.at(node, group, idx, String(node.kind).capitalize(), Color("#FFB3E1") if karen_talks else Color("#FFD7A8"), karen_talks)
+
+
+@rpc("authority", "reliable")
+func _s_event(ev: String, args: Array) -> void:
+	var me = local_player()
+	match ev:
+		"slip":
+			if me != null:
+				me.slip()
+				if not test_mode:
+					Achievements.unlock("banana")
+		"sneeze":
+			if me != null:
+				me.sneeze()
+		"bonk":
+			if me != null:
+				me.bonk(args[0], args[1])
+		"strap":
+			var sit = item_by_id(args[0])
+			if sit != null:
+				sit.strapped = args[1] if not multiplayer.is_server() else sit.strapped
+				sit.show_strap(args[1])
+				sfx.play_at("clang" if args[2] else "grab", sit.global_position, -2.0 if args[2] else -6.0, 0.7 if args[2] else 1.3)
+				if args[2]:
+					voice.radio("strap_snap", voice.pick("strap_snap"), true)
+		"force_release":
+			if me != null:
+				me.force_release(args[0])
+		"sfx":
+			sfx.play_at(args[0], args[1], args[2], args[3])
+			if args[0] == "honk" and anchors.has("people") and anchors["people"] != null:
+				anchors["people"].on_honk(args[1])
+				get_tree().call_group("flocks", "scare_from", args[1])
+			elif args[0] == "whistle":
+				get_tree().call_group("flocks", "scare_from", args[1])
+			_shake = maxf(_shake, args[4])
+		"drill":
+			sfx.play_at("drill", anchors["drill_pos"], 2.0)
+			_shake = maxf(_shake, 0.25)
+			if voice.since("drill") > 50.0:
+				voice.radio("drill", voice.pick("drill"))
+		"karen_gone":
+			karen.visible = false
+		"teleport":
+			if me != null:
+				me.global_position = args[0]
+				me.yaw = args[1]
+				me.velocity = Vector3.ZERO
+				me.release(false)
+		"seat":
+			if truck != null and int(args[1]) >= 0:
+				truck.seats[int(args[1])] = int(args[0])
+			elif truck != null:
+				var k: int = truck.seats.find(int(args[0]))
+				if k >= 0:
+					truck.seats[k] = 0
+		"restart":
+			_build_level()
+			_shake = 0.0
+		"center":
+			voice.note(args[0], args[1])
+		"sound2d":
+			sfx.play(args[0], args[1])
+		"hole":
+			var t0 := Time.get_ticks_usec()
+			Breakage.apply(self, anchors.get("buildings", []), args[0], args[1], args[2], args[3])
+			if test_mode:
+				print("hole built in %.1f ms" % ((Time.get_ticks_usec() - t0) / 1000.0))
+			_hole_voices(args[0], args[3])
+		"tdent":
+			if truck != null:
+				truck.dent(args[0], args[1], args[2], args[3], args[4])
+		"splash":
+			Fx.splash(level_root, args[0], args[1])
+			sfx.play_at("splash", args[0], -4.0 + 4.0 * float(args[1]), randf_range(0.85, 1.1))
+
+
+@rpc("authority", "reliable")
+func _s_results(r: Dictionary) -> void:
+	results = r
+	state = r["state"]
+	if not test_mode:
+		Achievements.from_results(r, Jobs.get_job(int(r.get("job", 0))))
+	sfx.play("win" if state == State.WON else "lose", -2.0)
+	if state == State.WON:
+		sfx.play("cash", -4.0)
+
+
+# ---------------------------------------------------------------- snapshots
+
+func _send_snapshot() -> void:
+	var ps: Array = []
+	for id in players.keys():
+		var p = players[id]
+		ps.append([id, p.global_position, p.yaw, p.pitch, p.grab_item, p.grab_local, p.stunned])
+	# items and NPCs packed as plain floats (8 per item): a list of Variants would blow past the
+	# network MTU once the level has a couple of dozen things in it
+	var its := PackedFloat32Array()
+	its.resize(items.size() * 8)
+	for i in items.size():
+		var it = items[i]
+		var pp: Vector3 = it.global_position
+		var q: Quaternion = it.global_basis.get_rotation_quaternion()
+		var k := i * 8
+		its[k] = pp.x; its[k + 1] = pp.y; its[k + 2] = pp.z
+		its[k + 3] = q.x; its[k + 4] = q.y; its[k + 5] = q.z; its[k + 6] = q.w
+		its[k + 7] = it.condition
+	var ns := PackedFloat32Array()
+	for n in npcs:
+		var np: Vector3 = n.global_position
+		var nq: Quaternion = n.global_basis.get_rotation_quaternion()
+		ns.append_array([np.x, np.y, np.z, nq.x, nq.y, nq.z, nq.w])
+	var g := [state, time, rage, truck.snapshot(), HINTS.find(hint)]
+	for peer in _ready_peers:
+		_s_snapshot.rpc_id(peer, ps, its, ns, g)
+
+
+@rpc("authority", "unreliable_ordered")
+func _s_snapshot(ps: Array, its: PackedFloat32Array, ns: PackedFloat32Array, g: Array) -> void:
+	var me := multiplayer.get_unique_id()
+	for e in ps:
+		var id: int = e[0]
+		if id == me or not players.has(id):
+			continue
+		var p = players[id]
+		p.net_pos = e[1]
+		p.net_yaw = e[2]
+		p.pitch = e[3]
+		p.grab_item = e[4]
+		p.grab_local = e[5]
+		p.stunned = e[6]
+	for i in mini(its.size() / 8, items.size()):
+		var k := i * 8
+		items[i].net_pos = Vector3(its[k], its[k + 1], its[k + 2])
+		items[i].net_rot = Quaternion(its[k + 3], its[k + 4], its[k + 5], its[k + 6]).normalized()
+		items[i].condition = its[k + 7]
+	for i in mini(ns.size() / 7, npcs.size()):
+		var k := i * 7
+		npcs[i].net_pos = Vector3(ns[k], ns[k + 1], ns[k + 2])
+		npcs[i].net_rot = Quaternion(ns[k + 3], ns[k + 4], ns[k + 5], ns[k + 6]).normalized()
+	if results.is_empty():
+		state = g[0]
+	time = g[1]
+	rage = g[2]
+	if truck != null:
+		truck.apply_snapshot(g[3])
+	if g.size() > 4:
+		hint = HINTS[g[4]] if g[4] >= 0 and g[4] < HINTS.size() else ""
+
+
+# ---------------------------------------------------------------- main loop
+
+func _physics_process(delta: float) -> void:
+	if not multiplayer.is_server():
+		return
+	if state == State.PLAYING:
+		time += delta
+	_carry_strapped()
+	_apply_grabs(delta)
+	if state == State.PLAYING:
+		_rules(delta)
+	_snap_tick += 1
+	if _snap_tick % 2 == 0 and not _ready_peers.is_empty():
+		_send_snapshot()
+
+
+func _apply_grabs(delta: float) -> void:
+	var n := players.size()
+	var holders_by_item: Dictionary = {}
+	for id in players.keys():
+		var p = players[id]
+		if p.grab_item < 0:
+			_grip_block.erase(id)
+			continue
+		if _grip_block.get(id, -1) == p.grab_item:
+			continue
+		var it = item_by_id(p.grab_item)
+		if it == null:
+			continue
+		if it.strapped:
+			_unstrap(it, false)  # grabbing it undoes the strap
+		it.sleeping = false
+		var err: float = it.apply_hold(p.local_velocity(), p.grab_local, p.grab_target, n)
+		it.last_holder = id
+		if not holders_by_item.has(it):
+			holders_by_item[it] = []
+		holders_by_item[it].append(id)
+		# yanking too hard breaks the grip
+		if err > 2.5:
+			_grip_strain[id] = _grip_strain.get(id, 0.0) + delta
+		else:
+			_grip_strain[id] = 0.0
+		if _grip_strain.get(id, 0.0) > 0.5:
+			_grip_strain[id] = 0.0
+			_grip_block[id] = p.grab_item
+			_stats_for(id)["grips_lost"] += 1
+			_event_to(id, "force_release", [""])
+		# nobody holds a cactus for long
+		if it.kind == "cactus":
+			_prickle[id] = _prickle.get(id, 0.0) + delta
+			if _prickle[id] > 3.2:
+				_prickle[id] = 0.0
+				_grip_block[id] = p.grab_item
+				_event_to(id, "force_release", [""])
+				_event_all("sfx", ["bonk", p.global_position + Vector3(0, 1.4, 0), -8.0, randf_range(1.5, 1.7), 0.0])
+		else:
+			_prickle.erase(id)
+	for it in items:
+		it.set_meta("holders", holders_by_item.get(it, []))
+
+
+func holders_of(it) -> Array:
+	return it.get_meta("holders", [])
+
+
+func _rules(delta: float) -> void:
+	_client_cd -= delta
+	_crash_cd -= delta
+	var couch = items[0]
+
+	# the truck: speed record, tipping over
+	if truck != null:
+		stats["top_speed"] = maxf(stats["top_speed"], absf(truck.speed))
+		if truck.flipped and not _was_flipped:
+			stats["flips"] += 1
+			rage = minf(100.0, rage + 6.0)
+			dispatch("tipped", 0.0, true)
+			client_says("client_tip")
+		_was_flipped = truck.flipped
+
+	# the radio: Dot introduces the job, then the client calls
+	if _intro_pending and time > 0.8:
+		_intro_pending = false
+		_hello_pending = true
+		dispatch("intro", 0.0, false, clampi(job_id, 0, VoiceScript.count("intro") - 1))
+		for t in job.get("twists", []).slice(0, 2):
+			if VoiceScript.count("twist_" + String(t)) > 0:
+				dispatch("twist_" + String(t))
+	elif _hello_pending and time > 3.0 and not voice.radio_busy():
+		_hello_pending = false
+		client_says("higgins_hello" if job.get("client", "") == "Mrs. Higgins" and job_id == 0 else "client_hello")
+	if time > par_time and not _late_said:
+		_late_said = true
+		dispatch("late")
+	if rage > 70.0 and not _rage_said:
+		_rage_said = true
+		dispatch("rage")
+	if time > par_time:
+		rage = minf(100.0, rage + delta * 0.5)
+		if _client_cd <= 0.0 and randf() < delta * 0.08:
+			_client_cd = 5.0
+			client_says("client_idle")
+	if rage >= 100.0:
+		_finish(false)
+		return
+
+	# chaos: Drill Guy
+	if Jobs.has_twist(job, "drill") and time > _next_drill and _drill_until < 0.0:
+		_drill_until = time + 2.4
+		stats["drills"] += 1
+		_event_all("drill", [])
+	if _drill_until > 0.0:
+		_jolt_cd -= delta
+		if _jolt_cd <= 0.0:
+			_jolt_cd = 0.2
+			for it in items:
+				if not holders_of(it).is_empty():
+					it.apply_central_impulse(Vector3(randf_range(-1, 1), randf_range(0, 0.4), randf_range(-1, 1)) * it.mass * 0.3)
+		if time > _drill_until:
+			_drill_until = -1.0
+			_next_drill = time + randf_range(25.0, 40.0)
+
+	# chaos: someone sneezes and drops everything
+	if Jobs.has_twist(job, "sneeze") and time > _next_sneeze:
+		var holding: Array = []
+		for id in players.keys():
+			if players[id].grab_item >= 0:
+				holding.append(id)
+		if holding.is_empty():
+			_next_sneeze = time + 4.0
+		else:
+			var id: int = holding.pick_random()
+			stats["sneezes"] += 1
+			_event_to(id, "sneeze", [])
+			_broadcast_say("player", id, "", 0, "achoo")
+			_next_sneeze = time + randf_range(45.0, 70.0)
+
+	# delivery
+	var ch := holders_of(couch)
+	hint = ""
+	if job_id != 0:
+		_rules_delivery(delta)
+	elif _on_rug(couch):
+		if not ch.is_empty():
+			hint = "Let go of the couch to deliver it!"
+			_zone_timer = 0.0
+		elif couch.linear_velocity.length() < 0.5:
+			_zone_timer += delta
+			hint = "Delivering..."
+			if _zone_timer > 1.5:
+				_finish(true)
+		else:
+			_zone_timer = 0.0
+	else:
+		_zone_timer = 0.0
+		# a tip, the first few times there's loose cargo in a parked truck
+		if truck != null and truck.driver() == 0 and _strap_tips < 400:
+			var loose := 0
+			for it in items:
+				if not it.junk and not it.strapped and truck.local_cargo_point(it.global_position):
+					loose += 1
+			if loose >= 2:
+				_strap_tips += 1
+				hint = "Tip: look at cargo and press F to strap it down"
+
+
+var _strap_tips := 0
+const HINTS := ["", "Let go of the couch to deliver it!", "Delivering...", "Tip: look at cargo and press F to strap it down",
+	"Put everything in the drop-off zone!", "Let go to deliver it!", "Press G to hand over what's here"]
+
+
+## Career jobs: everything goes into the drop-off zone (or the apartment), then let go.
+func _rules_delivery(delta: float) -> void:
+	var total := 0
+	var done := 0
+	var held := false
+	var moving := false
+	for it in items:
+		if it.junk:
+			continue
+		total += 1
+		if is_delivered(it):
+			done += 1
+			if not holders_of(it).is_empty():
+				held = true
+			elif it.linear_velocity.length() > 0.5:
+				moving = true
+	if done == total and total > 0:
+		if held:
+			hint = "Let go to deliver it!"
+			_zone_timer = 0.0
+		elif not moving:
+			_zone_timer += delta
+			hint = "Delivering..."
+			if _zone_timer > 1.5:
+				_finish(true)
+		return
+	_zone_timer = 0.0
+	var near: bool = truck != null and (truck.global_position.distance_to(anchors["dropoff"]) < 30.0 \
+		or anchors.has("arrive") and truck.global_position.distance_to(anchors["arrive"]) < 45.0)
+	if done > 0 and near:
+		hint = "Put everything in the drop-off zone!" if done < total - 1 or time < par_time else "Press G to hand over what's here"
+	elif truck != null and truck.driver() == 0 and _strap_tips < 400:
+		var loose := 0
+		for it in items:
+			if not it.junk and not it.strapped and truck.local_cargo_point(it.global_position):
+				loose += 1
+		if loose >= 2:
+			_strap_tips += 1
+			hint = "Tip: look at cargo and press F to strap it down"
+
+
+## G: "that's all we've got" (host decides; needs at least one thing delivered).
+func request_hand_over() -> void:
+	if multiplayer.is_server():
+		_do_hand_over()
+	else:
+		_c_hand_over.rpc_id(1)
+
+
+@rpc("any_peer", "reliable")
+func _c_hand_over() -> void:
+	_do_hand_over()
+
+
+func _do_hand_over() -> void:
+	if job_id == 0 or not is_playing():
+		return
+	for it in items:
+		if not it.junk and is_delivered(it):
+			_finish(true)
+			return
+	dispatch("nothing_here", 4.0)
+
+
+func _on_rug(it) -> bool:
+	var p: Vector3 = it.global_position
+	return p.x > Level.RUG_MIN.x and p.x < Level.RUG_MAX.x and p.z > Level.RUG_MIN.z and p.z < Level.RUG_MAX.z and p.y > Level.RUG_MIN.y and p.y < Level.RUG_MAX.y
+
+
+func _in_apartment(it) -> bool:
+	var p: Vector3 = it.global_position
+	return p.x > Level.APT_MIN.x and p.x < Level.APT_MAX.x and p.z > Level.APT_MIN.z and p.z < Level.APT_MAX.z and p.y > Level.APT_MIN.y
+
+
+func _process(delta: float) -> void:
+	_shake = maxf(0.0, _shake - delta * 1.2)
+	var me = local_player()
+	if me != null:
+		var lp: Vector3 = me.global_position
+		sfx.ambience(lp.x > -12.3 and lp.x < 5.3 and lp.z > -15.3 and lp.z < 0.0, delta)
+	if not multiplayer.is_server() and state == State.PLAYING:
+		time += delta  # smoothed between snapshots
+	# Mrs. Higgins: shakes her cane when angry, looks at the couch
+	_client_wobble += delta * (2.0 + rage * 0.08)
+	if client_model != null and items.size() > 0:
+		var to: Vector3 = items[0].global_position - client_model.global_position
+		to.y = 0
+		if to.length() > 0.1:
+			var target := Basis.looking_at(to.normalized(), Vector3.UP)
+			client_model.global_basis = client_model.global_basis.slerp(target, minf(1.0, delta * 2.0))
+		client_model.position.y = anchors["client_pos"].y + absf(sin(_client_wobble * 2.0)) * 0.05 * (rage / 50.0)
+
+
+# ---------------------------------------------------------------- events from items/NPCs (host)
+
+func is_playing() -> bool:
+	return state == State.PLAYING
+
+
+func can_move() -> bool:
+	return not hud.paused
+
+
+func mouse_captured() -> bool:
+	return test_mode or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+
+
+func shake_amount() -> float:
+	return _shake
+
+
+func _stats_for(id: int) -> Dictionary:
+	var per: Dictionary = stats["per"]
+	if not per.has(id):
+		per[id] = {"damage": 0.0, "shouts": 0, "slips": 0, "grips_lost": 0, "throws": 0, "bonks": 0}
+	return per[id]
+
+
+func on_item_hit(it, dmg: float, speed: float) -> void:
+	if it.junk:
+		_event_all("sfx", ["bonk", it.global_position, clampf(-16.0 + speed * 1.5, -16.0, -2.0), randf_range(1.1, 1.5), 0.0])
+		return
+	if test_mode:
+		print("  hit %s dmg %.1f speed %.1f t %.1f rage %.0f" % [it.item_name, dmg, speed, time, rage])
+	stats["hits"] += 1
+	var fragile: bool = it.fragility >= 2.0
+	var snd := "clink" if fragile else "bonk"
+	if fragile and it.is_broken():
+		snd = "crash"
+	_event_all("sfx", [snd, it.global_position, clampf(-12.0 + speed * 1.5, -12.0, 2.0), randf_range(0.85, 1.15), minf(0.35, speed * 0.03)])
+	var near: bool = it.global_position.distance_to(anchors["client_pos"]) < 45.0
+	rage = minf(100.0, rage + dmg * 0.4 * (1.4 if fragile else 1.0) * (1.0 if near else 0.5))
+	var blame: Array = holders_of(it)
+	if blame.is_empty() and it.last_holder != 0:
+		blame = [it.last_holder]
+	for id in blame:
+		_stats_for(id)["damage"] += dmg / blame.size()
+	if _client_cd <= 0.0 and dmg > 2.0:
+		_client_cd = 3.0
+		if job.get("client", "") == "Mrs. Higgins" and randf() < 0.35:
+			client_says("higgins_hit")
+		else:
+			client_says("client_fragile" if fragile else "client_hit")
+	if it.is_broken() and not it.has_meta("announced"):
+		it.set_meta("announced", true)
+		dispatch("broke", 4.0)
+	if rage >= 100.0:
+		_finish(false)
+
+
+func on_item_lost(it) -> void:
+	stats["fell"] += 1
+	rage = minf(100.0, rage + 15.0)
+	dispatch("void", 6.0)
+
+
+func on_slip(p) -> void:
+	_stats_for(p.peer_id)["slips"] += 1
+	_event_to(p.peer_id, "slip", [])
+	_broadcast_say("player", p.peer_id, "", 0, "slip")
+
+
+func on_player_hit(p, it, speed: float) -> void:
+	var dir: Vector3 = it.linear_velocity
+	dir.y = 0.0
+	dir = dir.normalized() * minf(7.0, speed * 0.7)
+	_stats_for(p.peer_id)["bonks"] += 1
+	_event_to(p.peer_id, "bonk", [dir, minf(2.2, 0.6 + speed * 0.12)])
+	_event_all("sfx", ["bonk", p.global_position + Vector3(0, 1.2, 0), 0.0, randf_range(0.6, 0.8), 0.0])
+
+
+func on_karen_left() -> void:
+	dispatch("karen_gone", 0.0, true)
+	var t := get_tree().create_timer(2.5)
+	t.timeout.connect(func(): _event_all("karen_gone", []))
+
+
+func show_center(text: String, seconds: float = 2.0) -> void:
+	voice.note(text, seconds)
+
+
+## News only the local player needs (a lost grip...): a small note, not speech.
+func local_say(_p, text: String) -> void:
+	voice.note(text, 2.0)
+
+
+## Somebody nobody can see (a shopkeeper inside, a neighbour) says a line from a spot: a
+## bubble coming out of the wall. (`_vname` is from when people had voices.)
+func say_at(pos: Vector3, _vname: String, group: String, who: String, color: Color, idx: int = -1) -> void:
+	var anchor := Node3D.new()
+	anchor.set_meta("bubble_h", 0.0)
+	level_root.add_child(anchor)
+	anchor.global_position = pos
+	if idx < 0:
+		idx = voice.pick(group)
+	var secs: float = voice.at(anchor, group, idx % maxi(1, voice.count(group)), who, color, group == "ped_house")
+	get_tree().create_timer(secs + 1.0).timeout.connect(anchor.queue_free)
+
+
+## Every peer: whoever lives behind the new hole has something to say about it (the same
+## line everywhere), and people on the street jump.
+func _hole_voices(plan: Array, seed: int) -> void:
+	var c: Vector3 = plan[2]
+	var n: Vector3 = plan[3]
+	if anchors.has("people") and anchors["people"] != null:
+		anchors["people"].on_honk(c)
+	say_at(c - n * 2.0 + Vector3(0, 0.2, 0), "ped_f" if seed % 2 == 0 else "ped_m", "ped_house", "Resident", Color("#FFE7BF"), seed >> 3)
+
+
+# ---------------------------------------------------------------- endings
+
+func _finish(won: bool) -> void:
+	if state != State.PLAYING:
+		return
+	var r := {"state": State.WON if won else State.LOST, "time": time, "rage": rage}
+	var lines: Array = []
+	var total := 0.0
+	var couch = items[0]
+	for it in items:
+		if it.junk:
+			continue
+		var delivered: bool = (_in_apartment(it) if it != couch else won) if job_id == 0 else is_delivered(it)
+		var pay: float = it.value * it.condition / 100.0 if delivered else 0.0
+		if won:
+			total += pay
+		lines.append([it.item_name, int(it.condition), delivered, int(pay)])
+	var time_bonus := maxf(0.0, par_time - time) * 0.4 if won else 0.0
+	total += time_bonus
+	# stars: how much of the stuff arrived (and in what state), minus her blood pressure
+	var possible := 0.0
+	var got := 0.0
+	var missing := 0
+	for i in lines.size():
+		var it = items.filter(func(x): return not x.junk)[i]
+		possible += it.value
+		got += float(lines[i][3])
+		if not lines[i][2]:
+			missing += 1
+	var quality: float = got / maxf(1.0, possible)
+	var stars := clampi(int(round(quality * 5.0 - rage / 35.0)), 1, 5) if won else 0
+	# the city sends a bill
+	var bill := 0
+	var parts: Array = []
+	for k in city_damage:
+		var n: int = city_damage[k]
+		if n > 0:
+			bill += n * int(CITY_PRICES[k])
+			parts.append("%d %s" % [n, CITY_NAMES[k] + ("s" if n > 1 else "")])
+	if bill > 0:
+		r["city_bill"] = [", ".join(parts), bill]
+		if won:
+			total = maxf(0.0, total - bill)
+	r["missing"] = missing
+	r["lines"] = lines
+	r["time_bonus"] = int(time_bonus)
+	r["total"] = int(total)
+	r["stars"] = stars
+	r["review"] = _review(stars, won)
+	r["commentary"] = _commentary()
+	r["awards"] = _awards()
+	if not won:
+		r["reason"] = "Mrs. Higgins called her nephew.\nHe's a lawyer." if job_id == 0 else "%s fired you.\nAnd left a review." % job["client"]
+	r["job"] = job_id
+	r["job_title"] = job["title"]
+	r["won"] = won
+	r["par"] = par_time
+	r["flips"] = int(stats.get("flips", 0))
+	r["sunk"] = int(stats.get("sunk", 0))
+	r["broke"] = items.any(func(x): return not x.junk and x.is_broken())
+	if won:
+		Career.record(job_id, stars, int(total))
+	r["career_stars"] = Career.total_stars()
+	state = r["state"]
+	results = r
+	_s_results(r)
+	_peers_rpc("_s_results", [r])
+	if won:
+		client_says("client_result", clampi(stars - 1, 0, 4))
+		dispatch("won", 0.0, true)
+	else:
+		client_says("higgins_fired" if job.get("client", "") == "Mrs. Higgins" else "client_fired")
+		dispatch("lost", 0.0, true)
+
+
+func _review(stars: int, won: bool) -> String:
+	var couch = items[0]
+	if not won:
+		return "\"Fired. FIRED. 0/5\""
+	if job_id != 0:
+		return _job_review(stars)
+	if couch.condition < 5.0:
+		return "\"They delivered... something. It used to be a couch. 1/5\""
+	if items[1].condition <= 0.0:
+		return "\"Lovely boys. The vase is now a mosaic. I will be framing it. %d/5\"" % stars
+	if results.get("missing", 0) >= 3 or _missing_now() >= 3:
+		return "\"They brought the couch. Just the couch. Where is my VASE? Where are my BOOKS? %d/5\"" % stars
+	if city_damage["walls"] > 0:
+		return "\"They came in through the neighbour's living room. The WALL of it. %d/5\"" % stars
+	if city_total() >= 2:
+		return "\"My things arrived fine. The rest of the city did not. %d/5\"" % stars
+	var slips := 0
+	for v in stats["per"].values():
+		slips += v["slips"]
+	if slips >= 2:
+		return "\"They kept slipping on a banana. Where do they keep FINDING bananas? %d/5\"" % stars
+	var by_stars := {
+		1: "\"My cat now lives in the fridge. I don't know how that's related. 1/5\"",
+		2: "\"Polite, but my walls look like a crime scene. 2/5\"",
+		3: "\"The couch arrived. So did several new dents. 3/5\"",
+		4: "\"Quick, and only a little bit of screaming. 4/5\"",
+		5: "\"Flawless. Suspiciously flawless. Are they even real movers? 5/5\"",
+	}
+	return by_stars[stars]
+
+
+func _job_review(stars: int) -> String:
+	var key = items[0]
+	var broken: Array = []
+	for it in items:
+		if not it.junk and it.is_broken():
+			broken.append(it.item_name)
+	if key.is_broken():
+		return "\"The %s. THE %s. %d/5\"" % [key.item_name, key.item_name.to_upper(), stars]
+	if not broken.is_empty():
+		return "\"Everything arrived. Mostly. RIP %s. %d/5\"" % [broken[0], stars]
+	if results.get("missing", 0) > 0:
+		return "\"Some of my things are still on the old lawn. %d/5\"" % stars
+	if city_damage["walls"] > 0:
+		return "\"There is a truck-shaped hole on my street now. Lovely movers, though. %d/5\"" % stars
+	if city_total() >= 2:
+		return "\"My stuff is fine. The neighbourhood is on the news. %d/5\"" % stars
+	var by_stars := {
+		1: "\"I've seen a tornado move furniture more gently. 1/5\"",
+		2: "\"Everything is here. Everything is also scratched. 2/5\"",
+		3: "\"Fine. Just fine. Exactly as fine as I expected. 3/5\"",
+		4: "\"Fast and friendly! One of them sang the whole time. 4/5\"",
+		5: "\"Perfect. I'm telling all my friends. All four of them. 5/5\"",
+	}
+	return by_stars[stars]
+
+
+func _missing_now() -> int:
+	var n := 0
+	for it in items:
+		if not it.junk and it != items[0] and not (_in_apartment(it) if job_id == 0 else is_delivered(it)):
+			n += 1
+	return n
+
+
+func _commentary() -> String:
+	var hit := 0.0
+	for it in items:
+		hit = maxf(hit, it.biggest_hit)
+	var slips := 0
+	var lost := 0
+	for v in stats["per"].values():
+		slips += v["slips"]
+		lost += v["grips_lost"]
+	if hit > 7.0:
+		return "\"AND THE COUCH MEETS THE WALL AT %d KM/H! UNBELIEVABLE! FOLKS, WE HAVE NEVER SEEN ANYTHING LIKE THIS!\"" % int(hit * 3.6)
+	if slips > 0:
+		return "\"He steps on the banana... HE STEPS ON THE BANANA! A classic! A true classic!\""
+	if lost >= 4:
+		return "\"They keep dropping it! %d times! Is this teamwork? I don't think this is teamwork!\"" % lost
+	if hit > 4.0:
+		return "\"A solid bonk there. The client is not amused. The client is NEVER amused.\""
+	return "\"Clean, careful, professional. Honestly? Boring. Fire them.\""
+
+
+func _awards() -> Array:
+	var per: Dictionary = stats["per"]
+	var out: Array = []
+	var best := func(key: String) -> int:
+		var top := -1
+		var val := 0.0
+		for id in per.keys():
+			if float(per[id][key]) > val:
+				val = float(per[id][key])
+				top = id
+		return top
+	var specs := [
+		["damage", "Most Destructive", "%d%% of all damage"],
+		["shouts", "Loudest Mover", "%d whistles"],
+		["slips", "Banana Victim", "slipped %d times"],
+		["grips_lost", "Butterfingers", "dropped things %d times"],
+		["throws", "Pro Yeeter", "threw things %d times"],
+		["bonks", "Human Crash Mat", "got flattened by furniture %d times"],
+	]
+	var total_damage := 0.0
+	for v in per.values():
+		total_damage += v["damage"]
+	for s in specs:
+		var id: int = best.call(s[0])
+		if id < 0 or not Net.roster.has(id):
+			continue
+		var v: float = per[id][s[0]]
+		if s[0] == "damage":
+			v = 100.0 * v / maxf(1.0, total_damage)
+		var txt: String = s[2] % int(v)
+		if int(v) == 1:
+			txt = txt.replace(" times", " time").replace(" whistles", " whistle")
+		out.append([s[1], Net.roster[id]["name"], txt])
+	return out
+
+
+## Host only: start the level again for everybody.
+func restart() -> void:
+	if not multiplayer.is_server():
+		return
+	_s_event("restart", [])
+	_peers_rpc("_s_event", ["restart", []])
+	var spawns: Array = anchors["spawns"]
+	var i := 0
+	for id in players.keys():
+		_event_to(id, "teleport", [spawns[i % spawns.size()], anchors["spawn_yaw"]])
+		i += 1
+		_stats_for(id)
+	pass
+
+
+## Host: switch everybody to another career job (rebuilds the level).
+func load_job(id: int) -> void:
+	if not multiplayer.is_server():
+		return
+	Net.job_id = clampi(id, 0, Jobs.count() - 1)
+	_peers_rpc("_s_job", [Net.job_id])
+	restart()
+
+
+@rpc("authority", "reliable")
+func _s_job(id: int) -> void:
+	Net.job_id = id

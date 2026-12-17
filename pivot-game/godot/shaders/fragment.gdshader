@@ -1,0 +1,39 @@
+// One piece of a broken thing: draws the original model but only the part inside this
+// piece's box, so the shards are real bits of the vase/table (same colours, same texture).
+// The inside of the cut shows as raw material.
+shader_type spatial;
+render_mode cull_disabled;
+
+uniform vec4 albedo : source_color = vec4(1.0);
+uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform bool use_tex = false;
+uniform float roughness = 0.6;
+uniform vec3 inner : source_color = vec3(0.92, 0.88, 0.8);
+uniform mat4 to_body;     // mesh space -> the piece's body space
+uniform vec3 half_size;   // the piece's box, in body space
+uniform vec3 wobble_seed = vec3(0.0);
+
+varying vec3 v_body;
+
+float h(vec3 p) { return fract(sin(dot(p, vec3(12.99, 78.23, 37.72))) * 43758.55); }
+
+void vertex() {
+	v_body = (to_body * vec4(VERTEX, 1.0)).xyz;
+}
+
+void fragment() {
+	// jagged edges: wobble the cut planes a little
+	vec3 q = v_body;
+	vec3 w = vec3(sin(q.y * 23.0 + wobble_seed.x) + sin(q.z * 31.0), sin(q.x * 27.0 + wobble_seed.y) + sin(q.z * 19.0), sin(q.x * 21.0 + wobble_seed.z) + sin(q.y * 29.0)) * 0.012;
+	vec3 a = abs(q + w) - half_size;
+	if (max(a.x, max(a.y, a.z)) > 0.0) discard;
+	vec4 c = albedo;
+	if (use_tex) c *= texture(albedo_tex, UV);
+	if (FRONT_FACING) {
+		ALBEDO = c.rgb;
+		ROUGHNESS = roughness;
+	} else {
+		ALBEDO = mix(inner, c.rgb, 0.25);
+		ROUGHNESS = 0.95;
+	}
+}

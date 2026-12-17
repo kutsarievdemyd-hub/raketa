@@ -1,0 +1,206 @@
+## Title screen + session flow. The title screen shows the real level in the background.
+extends Node
+
+const Art = preload("res://scripts/art.gd")
+const Level = preload("res://scripts/level.gd")
+const WorldScript = preload("res://scripts/world.gd")
+const AutotestScript = preload("res://scripts/autotest.gd")
+const Jobs = preload("res://scripts/jobs.gd")
+const Career = preload("res://scripts/career.gd")
+const MenuScript = preload("res://scripts/menu.gd")
+const TWIST_TEXT := {"drill": "a neighbour is drilling", "sneeze": "dusty: everyone sneezes", "karen": "Karen is on the stairs",
+	"rush": "RUSH: much less time", "fragile": "everything is extra fragile", "heavy": "heavy stuff needs two people",
+	"neighbour": "a nosy neighbour", "night": "night shift"}
+
+var world: Node3D
+var _menu_scene: Node3D
+var _menu_cam: Camera3D
+var _ui: Node
+var _status: Label
+var _name_edit: LineEdit
+var _ip_edit: LineEdit
+var _t := 0.0
+var _shot_t := 0.0
+var _job_info: Label
+var _job_title: Label
+var _job_buttons: Array = []
+var _menu_movers: Array = []
+
+
+func _ready() -> void:
+	Net.session_started.connect(_start_world)
+	Net.session_failed.connect(func(reason): _show_menu(reason))
+	Net.session_ended.connect(func(reason): _show_menu(reason))
+	if Net.has_arg("--autotest") or Net.has_arg("--shots") or Net.has_arg("--jobshots") or Net.has_arg("--steamshots") or Net.has_arg("--trailer") or Net.has_arg("--trailer2") or Net.has_arg("--trailer3"):
+		Net.player_name = "Tester"
+		Net.play_solo()
+		return
+	if Net.has_arg("--job"):
+		Net.job_id = clampi(int(Net.arg_value("--job", "0")), 0, Jobs.count() - 1)
+	if Net.has_arg("--host"):
+		Net.player_name = "Host"
+		Net.host()
+		return
+	if Net.has_arg("--join"):
+		Net.player_name = "Guest"
+		Net.join(Net.arg_value("--join", "127.0.0.1"))
+		return
+	_show_menu("")
+
+
+# ---------------------------------------------------------------- world
+
+func _start_world() -> void:
+	_clear_menu()
+	if world != null:
+		world.free()
+	world = WorldScript.new()
+	add_child(world)
+	world.leave_requested.connect(func(): Net.end_session(""))
+	if Net.has_arg("--autotest") or Net.has_arg("--shots") or Net.has_arg("--jobshots") or Net.has_arg("--steamshots") or Net.has_arg("--trailer") or Net.has_arg("--trailer2") or Net.has_arg("--trailer3") or Net.has_arg("--net-test"):
+		var t = AutotestScript.new()
+		t.world = world
+		add_child(t)
+
+
+# ---------------------------------------------------------------- menu
+
+func _clear_menu() -> void:
+	if _menu_scene != null:
+		# out of the tree right away, so its town's physics bodies are gone before the game's town
+		# is built: two whole towns at once is more bodies than the physics engine holds
+		remove_child(_menu_scene)
+		_menu_scene.queue_free()
+		_menu_scene = null
+	if _ui != null:
+		_ui.queue_free()
+		_ui = null
+
+
+func _show_menu(message: String) -> void:
+	var left := world != null
+	if world != null:
+		world.queue_free()
+		world = null
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_clear_menu()
+	if left:
+		# the town the game was in goes at the end of this frame (we may be inside one of its own
+		# buttons, so it can't just be pulled out): build the menu's town after that
+		await get_tree().process_frame
+	_build_menu_scene()
+	_build_menu_ui(message)
+
+
+func _build_menu_scene() -> void:
+	_menu_movers.clear()
+	_menu_scene = Node3D.new()
+	add_child(_menu_scene)
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	var psm := ShaderMaterial.new()
+	psm.shader = load("res://shaders/sky.gdshader")
+	sky.sky_material = psm
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_energy = 0.6
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	env.ssao_enabled = true
+	env.glow_enabled = true
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 1.12
+	var we := WorldEnvironment.new()
+	we.environment = env
+	_menu_scene.add_child(we)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-32.0, 145.0, 0.0)
+	sun.light_color = Color("#FFE0B8")
+	sun.light_energy = 1.6
+	sun.shadow_enabled = true
+	_menu_scene.add_child(sun)
+	Level.build(_menu_scene)
+	# a little scene: two movers wrestling the couch out of the truck, the cat watching
+	var couch := Art.model("couch")
+	couch.position = Vector3(1.6, 1.0, 5.2)
+	couch.rotation = Vector3(deg_to_rad(-12), deg_to_rad(25), deg_to_rad(8))
+	_menu_scene.add_child(couch)
+	for spec in [[Vector3(0.6, 0, 4.4), 0, 0.6], [Vector3(2.9, 0.55, 6.0), 1, -2.4], [Vector3(-1.6, 0, 3.0), 2, 2.2]]:
+		var m := Art.model("mover")
+		m.position = spec[0]
+		m.rotation.y = spec[2]
+		Art.recolor(m, "Body", Net.COLORS[spec[1]])
+		_menu_scene.add_child(m)
+		_menu_movers.append(m)
+	var cat := Art.model("cat")
+	cat.position = Vector3(-0.6, 0, 1.6)
+	cat.rotation.y = 0.8
+	_menu_scene.add_child(cat)
+	var banana := Art.model("banana")
+	banana.position = Vector3(0.2, 0, 3.4)
+	_menu_scene.add_child(banana)
+	_menu_cam = Camera3D.new()
+	_menu_cam.fov = 55
+	_menu_scene.add_child(_menu_cam)
+	_menu_cam.current = true
+
+
+func _build_menu_ui(message: String) -> void:
+	_ui = MenuScript.new()
+	_ui.main = self
+	_ui.message = message
+	add_child(_ui)
+
+
+func start_solo() -> void:
+	Net.save_settings()
+	_ui.fade_out()
+	Net.play_solo()
+
+
+func start_host() -> void:
+	Net.save_settings()
+	_ui.fade_out()
+	Net.host()
+
+
+func join(ip: String) -> void:
+	Net.save_settings()
+	Net.join(ip)
+
+
+## A job was picked: the movers outside the window hop, the cat looks up.
+func hop() -> void:
+	for i in _menu_movers.size():
+		var m: Node3D = _menu_movers[i]
+		if not is_instance_valid(m):
+			continue
+		var y0: float = m.get_meta("y0", m.position.y)
+		m.set_meta("y0", y0)
+		var tw := create_tween()
+		tw.tween_interval(i * 0.07)
+		tw.tween_property(m, "position:y", y0 + 0.45, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_property(m, "position:y", y0, 0.22).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
+
+
+func _process(delta: float) -> void:
+	if Net.has_arg("--menushot") and _ui != null:
+		if _shot_t == 0.0:
+			match OS.get_environment("PIVOT_MENU_SCREEN"):
+				"online": _ui._open_tab("online")
+				"settings": _ui._open_tab("settings")
+				"trophies": _ui._open_tab("trophies")
+				"photo":
+					Net.achievement_toast("Insurance Fraud", "Tip the truck over.")
+		_shot_t += delta
+		if _shot_t > 4.0 and _shot_t < 100.0:
+			_shot_t = 1000.0
+			var dir := OS.get_environment("PIVOT_SHOTS_DIR")
+			var tag := OS.get_environment("PIVOT_MENU_SCREEN")
+			get_viewport().get_texture().get_image().save_png((dir if dir != "" else ".") + "/00_menu%s.png" % tag)
+			get_tree().quit()
+	if _menu_cam != null and is_instance_valid(_menu_cam):
+		_t += delta * 0.12
+		var center := Vector3(0.8, 1.2, 3.5)
+		var pos := center + Vector3(sin(_t) * 7.0 + 2.0, 2.4 + sin(_t * 0.7) * 0.4, 8.0 + cos(_t) * 2.0)
+		_menu_cam.look_at_from_position(pos, center, Vector3.UP)

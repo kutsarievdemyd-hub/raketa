@@ -1,0 +1,4 @@
+__pycache__/
+*.pyc
+# exported games (too big for git; send the zip instead)
+build/
