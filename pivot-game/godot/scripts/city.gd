@@ -738,6 +738,15 @@ static func _tufts(c: Dictionary, rect: Rect2, per_m2: float) -> void:
 ## Grouped in 24 m cells that fade out with distance, so only the lawns near you are drawn.
 static func _grass(c: Dictionary, building_cells: Dictionary) -> void:
 	var per_m2: float = [0.0, 1.1, 2.6][Net.gfx]
+	var bare := {}
+	for r: Rect2 in c["no_grass"]:
+		for gx in range(int(floor(r.position.x / 16.0)), int(floor(r.end.x / 16.0)) + 1):
+			for gz in range(int(floor(r.position.y / 16.0)), int(floor(r.end.y / 16.0)) + 1):
+				var key := Vector2i(gx, gz)
+				if not bare.has(key):
+					bare[key] = []
+				bare[key].append(r)
+	c["no_grass_cells"] = bare
 	var xs: Array = c["tuft"].filter(func(t: Transform3D) -> bool: return _grass_ok(c, Vector2(t.origin.x, t.origin.z)))
 	if per_m2 > 0.0:
 		for rect: Rect2 in c["lawns"]:
@@ -786,9 +795,12 @@ static func _grass(c: Dictionary, building_cells: Dictionary) -> void:
 		_flowers(c, building_cells)
 
 
-## Not under the lake or the carousel.
+## Not under the lake or the carousel, nor through a path, a walkway or a flower bed.
 static func _grass_ok(c: Dictionary, q: Vector2) -> bool:
-	for r: Rect2 in c["no_grass"]:
+	var near: Array = c["no_grass"]
+	if c.has("no_grass_cells"):
+		near = c["no_grass_cells"].get(Vector2i(int(floor(q.x / 16.0)), int(floor(q.y / 16.0))), [])
+	for r: Rect2 in near:
 		if r.has_point(q):
 			return false
 	for r: Rect2 in c["no_grass_round"]:
@@ -986,6 +998,16 @@ static func _flat(c: Dictionary, rect: Rect2, y: float, m: Material) -> void:
 	mi.position = _v(rect.get_center(), y)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	c["root"].add_child(mi)
+	# a path, a walkway or a patio laid on a lawn: the grass doesn't grow up through it
+	if m.get_meta("tex", "") != "grass" and _on_lawn(c, rect):
+		c["no_grass"].append(rect.grow(0.2))
+
+
+static func _on_lawn(c: Dictionary, rect: Rect2) -> bool:
+	for l: Rect2 in c["lawns"]:
+		if l.intersects(rect):
+			return true
+	return false
 
 
 static var _win_shader: Shader = null
@@ -3210,6 +3232,7 @@ static func _park(c: Dictionary, r: Rect2, big: bool) -> void:
 	for q in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
 		var bc: Vector2 = ctr + q * 6.5
 		Art.mesh_box(root, _v(bc, 0.12), Vector3(4.0, 0.24, 4.0), Art.flat(Color("#6B4A2F"), 0.95))
+		c["no_grass"].append(Rect2(bc - Vector2(2.2, 2.2), Vector2(4.4, 4.4)))
 		for k in 14:
 			var fl := MeshInstance3D.new()
 			var sm := SphereMesh.new()

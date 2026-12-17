@@ -3989,15 +3989,22 @@ func _t3_smash() -> void:
 	await _secs(1.0)
 	var truck = world.truck
 	var home: Vector3 = truck.global_position
+	# PIVOT_T3_SMASH=fountain,house shoots just those again (see make_trailer.sh: PARTS)
+	var pick := OS.get_environment("PIVOT_T3_SMASH")
+	var want := func(what: String) -> bool: return pick == "" or what in pick.split(",")
 	for s in [["street_lamp", false], ["bus_stop", false], ["fountain", true], ["school_bus", false], ["soccer_goal", false]]:
-		await _t3_smash_one(Smash, String(s[0]), home, bool(s[1]))
-	await _t3_junk("gnome", home)
-	await _t3_parked(home)
-	truck.place(world.anchors["truck_pos"], world.anchors["truck_yaw"])
-	await _secs(0.6)
-	if not await _house_crash(97, "Dana", 2, "", func(): _t3_cut("smash_house"), func(): _t3_live()):
-		print("T3: no house to crash into (or it missed)")
-	_t3_skip()
+		if want.call(String(s[0])):
+			await _t3_smash_one(Smash, String(s[0]), home, bool(s[1]))
+	if want.call("gnome"):
+		await _t3_junk("gnome", home)
+	if want.call("car"):
+		await _t3_parked(home)
+	if want.call("house"):
+		truck.place(world.anchors["truck_pos"], world.anchors["truck_yaw"])
+		await _secs(0.6)
+		if not await _house_crash(97, "Dana", 2, "", func(): _t3_cut("smash_house"), func(): _t3_live()):
+			print("T3: no house to crash into (or it missed)")
+		_t3_skip()
 	Engine.time_scale = 1.0
 
 
