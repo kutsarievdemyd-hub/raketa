@@ -148,6 +148,7 @@ pivot-game/
     make_cars.py        Blender: машини міста з деталями, що відлітають
     make_people.py      Blender: перехожі (12 видів)
     compose_music.py    музика трейлерів і TikTok: ноти пишуться кодом у MIDI, грає FluidSynth
+    make_trailer.sh     запис і монтаж трейлерів (trailer_cuts.py вирізає сцени, trailer3_music_plan.py підганяє музику під монтаж)
     make_textures.py    HD-текстури 2048×2048 (Python + numpy + PIL)
     make_achievement_icons.py  іконки трофеїв для Steam
   godot/
@@ -194,6 +195,8 @@ pivot-game/
 GODOT=/шлях/до/godot tools/make_trailer.sh 3   # trailer/trailer_islands.mp4
 GODOT=/шлях/до/godot tools/make_trailer.sh 1   # trailer/trailer_moving_day.mp4
 GODOT=/шлях/до/godot tools/make_trailer.sh 2   # trailer/trailer_career.mp4
+# перезняти лише частину трейлера 3 (наприклад, фонтан) і вклеїти на місце старого дубля:
+PARTS=smash PIVOT_T3_SMASH=fountain GODOT=/шлях/до/godot tools/make_trailer.sh 3
 ```
 
 Потрібні ffmpeg, python3 з numpy і дисплей (на сервері підійде `xvfb-run`). Інші інструменти: `tools/make_logo.py` + `tools/logo_post.py` (логотип у Blender), `tools/make_store_assets.py` (капсули Steam), `tools/lobby_music.py` (музика меню), режим гри `--steamshots` (постановочні скріншоти).
