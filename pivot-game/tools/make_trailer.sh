@@ -3,6 +3,9 @@
 # trims to the TRAILER_START/END markers, lays the logo over the last shot, adds music.
 #   GODOT=/path/to/godot tools/make_trailer.sh [1|2|3] [out_dir]
 # RERECORD=0 re-edits an existing recording (new music, new mix) without recording again.
+# PARTS=smash,end (trailer 3) shoots just those parts again, into <name>.retake.*: the edit takes
+# their shots from there in place of the first takes (delete the retake files to go back);
+# PIVOT_T3_SMASH=fountain,house narrows the smash part down to those shots.
 # Trailer 3 is shot by shot: what goes on between shots is cut out (tools/trailer_cuts.py;
 # DROP=shot,shot leaves shots out of the edit), and it's recorded at 1920x1080.
 # The music is composed for each trailer from trailer/<name>.music.json (tools/compose_music.py:
@@ -32,7 +35,12 @@ if [ -z "${DISPLAY:-}" ] && command -v xvfb-run >/dev/null; then
 	RUN=(xvfb-run -a -s "-screen 0 ${RES}x24")
 fi
 cd "$HERE/godot"
-if [ ! -f "$OUT/$NAME.raw.avi" ] || [ "${RERECORD:-1}" = "1" ]; then
+REC="$OUT/$NAME"
+if [ -n "${PARTS:-}" ]; then
+	REC="$OUT/$NAME.retake"
+	export PIVOT_T3="$PARTS"
+fi
+if [ ! -f "$REC.raw.avi" ] || [ "${RERECORD:-1}" = "1" ]; then
 	# Movie Maker records at the project's viewport size (not --resolution): for a size other
 	# than the project's 1600x900, a temporary override.cfg (taken away again afterwards)
 	MADE_OVERRIDE=0
@@ -41,15 +49,23 @@ if [ ! -f "$OUT/$NAME.raw.avi" ] || [ "${RERECORD:-1}" = "1" ]; then
 		MADE_OVERRIDE=1
 		trap 'rm -f "$HERE/godot/override.cfg"' EXIT
 	fi
-	"${RUN[@]}" "$GODOT" --resolution "$RES" --write-movie "$OUT/$NAME.raw.avi" --fixed-fps $FPS -- $ARG > "$OUT/$NAME.log" 2>&1 || true
+	"${RUN[@]}" "$GODOT" --resolution "$RES" --write-movie "$REC.raw.avi" --fixed-fps $FPS -- $ARG > "$REC.log" 2>&1 || true
 	if [ "$MADE_OVERRIDE" = "1" ]; then
 		rm -f override.cfg
 	fi
 fi
 # what to use of the recording: SOURCE START DURATION LOGO (seconds)
+RETAKE=()
+if [ -f "$OUT/$NAME.retake.log" ] && [ -f "$OUT/$NAME.retake.raw.avi" ]; then
+	RETAKE=(--retake "$OUT/$NAME.retake.log" "$OUT/$NAME.retake.raw.avi")
+fi
 read -r SRC SS DUR LT < <(python3 "$HERE/tools/trailer_cuts.py" "$OUT/$NAME.log" "$OUT/$NAME.raw.avi" "$OUT/$NAME.cut.mkv" $FPS \
-	--drop "${DROP:-}" --marks "$OUT/$NAME.marks.txt")
+	--drop "${DROP:-}" --marks "$OUT/$NAME.marks.txt" ${RETAKE[@]+"${RETAKE[@]}"})
 PLAN="$HERE/trailer/$NAME.music.json"
+if [ "$WHICH" = "3" ]; then
+	# trailer 3's tune is fitted to its cut, whatever goes in it (the tempo puts the crash on a bar line)
+	python3 "$HERE/tools/trailer3_music_plan.py" "$OUT/$NAME.marks.txt" "$LT" "$DUR" "$PLAN"
+fi
 if ! { [ -f "$PLAN" ] && python3 "$HERE/tools/compose_music.py" "$PLAN" "$OUT/$NAME.music.wav" >/dev/null 2>&1; }; then
 	python3 "$HERE/tools/trailer_music.py" "$OUT/$NAME.music.wav" "$DUR"
 fi
