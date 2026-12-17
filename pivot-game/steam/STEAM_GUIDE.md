@@ -35,7 +35,7 @@
 | Library Logo 1280×720 (прозорий PNG) | `store/library_logo_1280x720.png` |
 | Community Icon 184×184 | `store/community_icon_184x184.png` |
 | Скріншоти (мінімум 5, 1920×1080) | `screenshots/01…15` |
-| Трейлери (MP4, 1920×1080) | `../trailer/trailer_moving_day.mp4`, `../trailer/trailer_career.mp4` |
+| Трейлери (MP4, 1920×1080) | `../trailer/trailer_islands.mp4` (першим), `../trailer/trailer_moving_day.mp4`, `../trailer/trailer_career.mp4` |
 
 Ще треба:
 - **Опис**: короткий (до 300 символів) і довгий. Чорновик короткого:

@@ -105,7 +105,7 @@ func on_city_damage(kind: String) -> void:
 func _ready() -> void:
 	name = "World"
 	add_to_group("world")
-	test_mode = Net.has_arg("--autotest") or Net.has_arg("--shots") or Net.has_arg("--jobshots") or Net.has_arg("--steamshots") or Net.has_arg("--trailer") or Net.has_arg("--trailer2") or Net.has_arg("--net-test")
+	test_mode = Net.has_arg("--autotest") or Net.has_arg("--shots") or Net.has_arg("--jobshots") or Net.has_arg("--steamshots") or Net.has_arg("--trailer") or Net.has_arg("--trailer2") or Net.has_arg("--trailer3") or Net.has_arg("--net-test")
 	sfx = SfxScript.new()
 	add_child(sfx)
 	voice = VoiceScript.new()

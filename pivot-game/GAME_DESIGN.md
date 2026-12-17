@@ -215,7 +215,7 @@ Co-op · Physics · Funny · Party Game · Local Co-Op · Online Co-Op · Casual
 - [x] Truck wear: bent bumper, lost mirror, dead headlight, duct tape, cracked windshield, skid marks
 - [x] Heavy flying furniture knocks movers flat ("Human Crash Mat" award); hydrants burst into geysers
 - [x] Logo, Steam capsules and screenshots
-- [x] Two gameplay trailers and three vertical TikTok clips
+- [x] Three gameplay trailers (the newest: islands, boat, train, plane and wrecking the town) and three vertical TikTok clips
 - [x] Breakable cars, crumpling truck, walls you can drive through
 - [x] Renamed from PIVOT! to Fragile Movers
 - [x] HD (2K) textures, a long draw distance, many building styles

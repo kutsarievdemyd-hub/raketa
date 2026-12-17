@@ -31,7 +31,7 @@ func _ready() -> void:
 	Net.session_started.connect(_start_world)
 	Net.session_failed.connect(func(reason): _show_menu(reason))
 	Net.session_ended.connect(func(reason): _show_menu(reason))
-	if Net.has_arg("--autotest") or Net.has_arg("--shots") or Net.has_arg("--jobshots") or Net.has_arg("--steamshots") or Net.has_arg("--trailer") or Net.has_arg("--trailer2"):
+	if Net.has_arg("--autotest") or Net.has_arg("--shots") or Net.has_arg("--jobshots") or Net.has_arg("--steamshots") or Net.has_arg("--trailer") or Net.has_arg("--trailer2") or Net.has_arg("--trailer3"):
 		Net.player_name = "Tester"
 		Net.play_solo()
 		return
@@ -57,7 +57,7 @@ func _start_world() -> void:
 	world = WorldScript.new()
 	add_child(world)
 	world.leave_requested.connect(func(): Net.end_session(""))
-	if Net.has_arg("--autotest") or Net.has_arg("--shots") or Net.has_arg("--jobshots") or Net.has_arg("--steamshots") or Net.has_arg("--trailer") or Net.has_arg("--trailer2") or Net.has_arg("--net-test"):
+	if Net.has_arg("--autotest") or Net.has_arg("--shots") or Net.has_arg("--jobshots") or Net.has_arg("--steamshots") or Net.has_arg("--trailer") or Net.has_arg("--trailer2") or Net.has_arg("--trailer3") or Net.has_arg("--net-test"):
 		var t = AutotestScript.new()
 		t.world = world
 		add_child(t)

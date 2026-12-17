@@ -408,7 +408,17 @@ func _fit_ramp() -> void:
 	var tip := hinge + out * ramp_size.y * 0.97
 	var q := PhysicsRayQueryParameters3D.create(tip + Vector3(0, 1.2, 0), tip - Vector3(0, 4.0, 0), 1)
 	q.exclude = _ray_exclude
-	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	var space := get_world_3d().direct_space_state
+	var hit := space.intersect_ray(q)
+	# a thing carried over its end (or dropped on it) isn't the ground: the ramp would swing up
+	# into it and knock it flying. Look past loose things for the quay underneath.
+	var past: Array[RID] = _ray_exclude.duplicate()
+	var tries := 0
+	while not hit.is_empty() and hit["collider"] is RigidBody3D and tries < 6:
+		past.append(hit["rid"])
+		q.exclude = past
+		hit = space.intersect_ray(q)
+		tries += 1
 	var want := deg_to_rad(65.0)
 	if not hit.is_empty():
 		var drop: float = hinge.y - float(hit["position"].y) - 0.02

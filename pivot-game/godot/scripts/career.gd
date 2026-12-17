@@ -22,7 +22,7 @@ static func _load() -> void:
 
 static func save() -> void:
 	_load()
-	if OS.get_cmdline_user_args().has("--autotest") or OS.get_cmdline_user_args().has("--shots") or OS.get_cmdline_user_args().has("--jobshots") or OS.get_cmdline_user_args().has("--steamshots") or OS.get_cmdline_user_args().has("--trailer") or OS.get_cmdline_user_args().has("--trailer2"):
+	if OS.get_cmdline_user_args().has("--autotest") or OS.get_cmdline_user_args().has("--shots") or OS.get_cmdline_user_args().has("--jobshots") or OS.get_cmdline_user_args().has("--steamshots") or OS.get_cmdline_user_args().has("--trailer") or OS.get_cmdline_user_args().has("--trailer2") or OS.get_cmdline_user_args().has("--trailer3"):
 		return  # tests never touch the player's save
 	var f := FileAccess.open(PATH, FileAccess.WRITE)
 	if f != null:

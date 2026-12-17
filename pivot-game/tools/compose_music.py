@@ -7,6 +7,8 @@ through a General MIDI soundfont with FluidSynth.
 PLAN.json describes one piece:
     {"bpm": 121, "key": "F", "length": 51.3, "seed": 7, "tune": "a",
      "cues": [{"t": 0, "part": "intro"}, {"t": 10.6, "part": "groove"}, ...]}
+"band" (optional) swaps voices for other GM programs, e.g. {"clar": 114, "xylo": 12}: steel
+drums and marimba for the islands.
 Each cue starts a part at a time in seconds (snapped to the nearest beat). Parts:
     intro    pizzicato + xylophone, light shaker
     verse    bass and drums come in, melody on xylophone
@@ -86,6 +88,7 @@ class Song:
         self.key = KEYS.get(key, 53)
         self.rng = random.Random(seed)
         self.notes = []  # (tick, channel_name, pitch, vel, dur_ticks)
+        self.band = {}   # voice -> another GM program (the plan's "band")
         self.ctrl = []   # (tick, channel_name, cc, value)
 
     def n(self, beat, name, pitch, vel, dur_beats, jitter=True):
@@ -255,6 +258,7 @@ class Song:
         mid.tracks.append(tr)
         ev = [(0, mido.MetaMessage("set_tempo", tempo=mido.bpm2tempo(self.bpm)))]
         for name, (chn, prog) in CH.items():
+            prog = int(self.band.get(name, prog))
             if name == "drums":
                 ev.append((0, mido.Message("program_change", channel=chn, program=0)))
             else:
@@ -283,6 +287,7 @@ def compose(plan):
     spb = 60.0 / bpm
     length = float(plan["length"])
     song = Song(bpm, plan.get("key", "F"), int(plan.get("seed", 7)))
+    song.band = plan.get("band", {})
     tune, tune_end, prog = (TUNE_B, TUNE_B_END, PROG_B) if plan.get("tune") == "b" else (TUNE_A, TUNE_A_END, PROG_A)
     cues = sorted(plan["cues"], key=lambda c: c["t"])
     # snap every cue to a beat; the music runs bar by bar from each cue

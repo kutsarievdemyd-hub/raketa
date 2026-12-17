@@ -1,7 +1,7 @@
 ## Automated checks and screenshot tours. Not used in normal play.
 ##   --autotest            solo gameplay checks (headless)
 ##   --shots               screenshot tour (needs a display / xvfb), files go to $PIVOT_SHOTS_DIR
-##   --trailer             scripted trailer; record it with --write-movie (see tools/make_trailer.sh)
+##   --trailer, --trailer2, --trailer3   scripted trailers; record them with --write-movie (see tools/make_trailer.sh)
 ##   --host --net-test     network check, host side
 ##   --join IP --net-test  network check, client side
 extends Node
@@ -14,7 +14,7 @@ var _failed := false
 
 func _ready() -> void:
 	await _frames(20)
-	if Net.has_arg("--trailer") or Net.has_arg("--trailer2"):
+	if Net.has_arg("--trailer") or Net.has_arg("--trailer2") or Net.has_arg("--trailer3"):
 		await _trailer()
 	elif Net.has_arg("--steamshots"):
 		await _steam_shots()
@@ -1649,6 +1649,7 @@ func _place_item(it, xf: Transform3D) -> void:
 	it.freeze = false
 	it.linear_velocity = Vector3.ZERO
 	it.angular_velocity = Vector3.ZERO
+	it._prev_vel = Vector3.ZERO   # (being put somewhere isn't a crash)
 
 
 func _cinema(on: bool, cam: Camera3D, p) -> void:
@@ -1661,7 +1662,9 @@ func _cinema(on: bool, cam: Camera3D, p) -> void:
 
 
 func _trailer() -> void:
-	if Net.has_arg("--trailer2"):
+	if Net.has_arg("--trailer3"):
+		await _trailer_c()
+	elif Net.has_arg("--trailer2"):
 		await _trailer_b()
 	else:
 		await _trailer_a()
@@ -2575,7 +2578,7 @@ func _cactus_scene(a, b) -> void:
 ## The truck goes straight through the front of a house: a bystander watches it happen,
 ## slow motion at the wall, then the view from inside the living room it just joined.
 ## Trailer A and PIVOT_LOOK=housecrash. Returns false if there was no house to hit.
-func _house_crash(watcher_id: int, wname: String, wcol: int, still: String = "") -> bool:
+func _house_crash(watcher_id: int, wname: String, wcol: int, still: String = "", ready: Callable = Callable(), staged: Callable = Callable()) -> bool:
 	var Breakage = load("res://scripts/breakage.gd")
 	var truck = world.truck
 	var bs: Array = world.anchors.get("buildings", [])
@@ -2630,8 +2633,12 @@ func _house_crash(watcher_id: int, wname: String, wcol: int, still: String = "")
 	_scam.fov = 55.0
 	_scam.global_position = cam_pos
 	_scam.look_at(look_pt + Vector3(0, -0.2, 0))
+	if staged.is_valid():
+		staged.call()  # (the camera's in place)
 	await _frames(6)
 	var holes0: int = Breakage.holes.size()
+	if ready.is_valid():
+		ready.call()  # (all set: the shot starts here)
 	truck.launch(-n * 12.5)
 	var hit := false
 	for i in 150:
@@ -2643,6 +2650,7 @@ func _house_crash(watcher_id: int, wname: String, wcol: int, still: String = "")
 			break
 	if not hit:
 		return false
+	print("TRAILER_MARK @hit frame %d" % Engine.get_frames_drawn())   # (for the music, in trailer 3)
 	Engine.time_scale = 0.3
 	await _frames(22)
 	var h: Dictionary = Breakage.holes[Breakage.holes.size() - 1]
@@ -3328,3 +3336,963 @@ func _trailer_b() -> void:
 	print("TRAILER_END frame %d" % Engine.get_frames_drawn())
 	await _frames(2)
 	get_tree().quit()
+
+
+# ---------------------------------------------------------------- trailer 3
+
+var _t3_started := false
+var _t3_riders: Array = []   # [bot, spot in the boat's frame, yaw in the boat's frame]
+var _t3_cargo: Array = []    # [item, its place in the boat's frame]: lashed to the deck
+
+
+## A cut to a new shot: the recording is kept from here. (The edit leaves out what goes on
+## between shots, while the next one is set up; the first cut starts the trailer.)
+func _t3_cut(name: String) -> void:
+	var f := Engine.get_frames_drawn()
+	if get_viewport().disable_3d:
+		_t3_live()
+		print("T3 cold cut: %s" % name)
+	_t3_clean()
+	if not _t3_started:
+		_t3_started = true
+		print("TRAILER_START frame %d" % f)
+	print("TRAILER_KEEP frame %d" % f)
+	print("TRAILER_MARK %s frame %d" % [name, f])
+
+
+## Nothing on screen that isn't the game world itself: no name tags over the crew or the
+## client, no PICKUP / DROP-OFF light columns in the sky.
+func _t3_clean() -> void:
+	for id in world.players:
+		var pl = world.players[id]
+		if pl._nameplate != null:
+			pl._nameplate.visible = false
+	if is_instance_valid(world.client_model):
+		for l in world.client_model.find_children("*", "Label3D", true, false):
+			(l as Label3D).visible = false
+	if world.anchors.has("markers"):
+		for l in world.anchors["markers"]:
+			if is_instance_valid(l):
+				(l as Node).queue_free()
+		world.anchors["markers"] = []
+
+
+## The end of a shot: from here to the next cut is left out of the edit.
+func _t3_skip() -> void:
+	print("TRAILER_SKIP frame %d" % Engine.get_frames_drawn())
+	_t3_dark()
+
+
+## Between shots nothing in 3D gets drawn (the edit leaves those frames out anyway), which
+## makes the recording a lot quicker on a slow machine. Each shot turns it back on a few frames
+## before its cut, so the picture has settled (fog, light bounce) by the time it's kept.
+func _t3_dark() -> void:
+	get_viewport().disable_3d = true
+
+
+func _t3_live() -> void:
+	get_viewport().disable_3d = false
+
+
+## The free camera, or the local mover's own eyes. No HUD either way: no text in this trailer.
+func _t3_view(first_person: bool) -> void:
+	var p = world.local_player()
+	world.hud.visible = false
+	p.visible = first_person
+	if first_person:
+		p.camera.make_current()
+	else:
+		_scam.make_current()
+
+
+## The camera keeps `aim` (a point) in view, a beat behind it like a camera operator would;
+## `move` (if given) says where the camera is at t (0..1); `each` is called every frame too.
+func _t3_follow(secs: float, aim: Callable, move: Callable = Callable(), lag: float = 0.12, each: Callable = Callable()) -> void:
+	var look := [aim.call()]
+	await _run(secs, func(t):
+		if move.is_valid():
+			_scam.global_position = move.call(t)
+		look[0] = (look[0] as Vector3).lerp(aim.call(), lag)
+		_scam.look_at(look[0])
+		if each.is_valid():
+			each.call(t))
+
+
+## `want`, moved off anything in `avoid` (points) so one of the crew put there doesn't land in it
+## (a mover dropped into the aquarium sends it over the side).
+func _t3_away(want: Vector3, avoid: Array, gap: float = 1.5) -> Vector3:
+	var p := want
+	for _pass in 3:
+		for a in avoid:
+			var d := Vector3(p.x - (a as Vector3).x, 0, p.z - (a as Vector3).z)
+			if d.length() < gap:
+				p += (d.normalized() if d.length() > 0.01 else Vector3.RIGHT) * (gap - d.length())
+	return p
+
+
+func _t3_deck_things() -> Array:
+	var pts: Array = []
+	for it in world.items:
+		if is_instance_valid(it) and world.truck.local_cargo_point((it as Node3D).global_position):
+			pts.append((it as Node3D).global_position)
+	return pts
+
+
+## The crew riding on the boat keep their spots on her deck (they don't ride along by themselves),
+## and what's lashed down stays put.
+func _t3_ride(v) -> void:
+	var xf: Transform3D = v.global_transform
+	var yaw: float = v.global_rotation.y
+	for r in _t3_riders:
+		r[0].net_pos = xf * (r[1] as Vector3)
+		r[0].net_yaw = yaw + float(r[2])
+	for e in _t3_cargo:
+		if is_instance_valid(e[0]):
+			(e[0] as Node3D).global_transform = xf * (e[1] as Transform3D)
+
+
+## Lashes `it` down where it stands on the deck (upright, sitting on it): nothing knocks it about
+## until it's let go again (the aquarium has had enough excitement).
+func _t3_stow(v, it, deck_y: float) -> void:
+	var p: Vector3 = (it as Node3D).global_position
+	var ax: Vector3 = (it as Node3D).global_basis.x
+	var xf := Transform3D(Basis(Vector3.UP, atan2(-ax.z, ax.x)), Vector3(p.x, deck_y + float(it.half_extents.y) + 0.01, p.z))
+	it.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+	it.freeze = true
+	it.linear_velocity = Vector3.ZERO
+	it.angular_velocity = Vector3.ZERO
+	(it as Node3D).global_transform = xf
+	_t3_cargo.append([it, v.global_transform.affine_inverse() * xf])
+
+
+func _t3_unstow(it) -> void:
+	_t3_cargo = _t3_cargo.filter(func(e): return e[0] != it)
+	it.freeze = false
+	it._prev_vel = Vector3.ZERO
+
+
+## Moves the boat somewhere else, going at `vel`, with whatever is on her deck and whoever rides on it.
+func _t3_move_ship(v, pos: Vector3, yaw: float, vel: Vector3) -> void:
+	var old: Transform3D = v.global_transform
+	var aboard: Array = []
+	for it in world.items:
+		if is_instance_valid(it) and v.local_cargo_point((it as Node3D).global_position):
+			aboard.append([it, old.affine_inverse() * (it as Node3D).global_transform])
+	v.place(pos, yaw)
+	v.launch(vel)
+	var xf: Transform3D = v.global_transform
+	for e in aboard:
+		var it: RigidBody3D = e[0]
+		var nx: Transform3D = xf * (e[1] as Transform3D)
+		it.global_transform = nx
+		PhysicsServer3D.body_set_state(it.get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, nx)
+		it.linear_velocity = vel
+		it.angular_velocity = Vector3.ZERO
+		it._prev_vel = vel   # (a jump in speed reads as a crash: this one isn't)
+	_t3_ride(v)
+	for r in _t3_riders:
+		r[0].global_position = r[0].net_pos
+
+
+## Two of the crew carry `it` between them, its middle going from `from` to `to` (`ground`
+## gives the ground's height at a point), the one in front walking backwards. With `place` it's
+## put at `from` first, held up; else it's picked up from where it lies. `cut` (if given) starts
+## a shot once all is set; `extra` is called every frame with t and the item's middle.
+func _t3_carry(it, front, back, from: Vector3, to: Vector3, secs: float, ground: Callable, place := true, cut := "", extra: Callable = Callable()) -> void:
+	var he: Vector3 = it.half_extents
+	var dir := Vector3(to.x - from.x, 0, to.z - from.z).normalized()
+	var along_x: bool = he.x >= he.z
+	var half: float = maxf(he.x, he.z)
+	var grip := Vector3(half * 0.8, 0, 0) if along_x else Vector3(0, 0, half * 0.8)
+	var reach: float = half + 0.5
+	var hold_h: float = maxf(1.0, he.y + 0.12)   # (a tall mirror is carried clear of the ground)
+	var y0: float = (it as Node3D).global_position.y
+	if place:
+		var rot := Basis(Vector3.UP, atan2(-dir.z, dir.x)) if along_x else Basis(Vector3.UP, atan2(dir.x, dir.z))
+		y0 = float(ground.call(from)) + hold_h
+		await _place_item(it, Transform3D(rot, Vector3(from.x, y0, from.z)))
+	elif ((it as Node3D).global_basis * grip).dot(dir) < 0.0:
+		grip = -grip   # (the front one takes whichever end is in front)
+	var lift := func(t: float, c: Vector3) -> float:
+		var g: float = ground.call(c)
+		if t < 0.15 and not place:
+			return lerpf(y0, g + hold_h, t / 0.15)
+		if t > 0.85:
+			return lerpf(g + hold_h, g + he.y + 0.12, (t - 0.85) / 0.15)
+		return g + hold_h
+	var gl: float = grip.length()
+	var pose := func(t: float) -> void:
+		var c: Vector3 = from.lerp(to, t)
+		var pf: Vector3 = c + dir * reach
+		var pb: Vector3 = c - dir * reach
+		front.net_pos = Vector3(pf.x, float(ground.call(pf)) + 0.1, pf.z)
+		front.net_yaw = atan2(dir.x, dir.z)
+		back.net_pos = Vector3(pb.x, float(ground.call(pb)) + 0.1, pb.z)
+		back.net_yaw = atan2(-dir.x, -dir.z)
+		var h: float = lift.call(t, c)
+		front.grab_target = Vector3(c.x, h, c.z) + dir * gl
+		back.grab_target = Vector3(c.x, h, c.z) - dir * gl
+		# held by two hands at its ends it could roll about them: kept upright
+		var tilt: Vector3 = (it as Node3D).global_basis.y.normalized().cross(Vector3.UP)
+		it.angular_velocity = tilt * 8.0 + Vector3(0, it.angular_velocity.y, 0)
+		if extra.is_valid():
+			extra.call(t, c)
+	_hold(front, it, grip, (it as Node3D).global_position)
+	_hold(back, it, -grip, (it as Node3D).global_position)
+	pose.call(0.0)
+	if cut != "":
+		_t3_live()
+	await _frames(6)
+	if cut != "":
+		_t3_cut(cut)
+	await _run(secs, func(t): pose.call(t))
+
+
+## Trailer 3: Island Hopping. The boat, the train and the plane out to the islands, the truck
+## through everything in town, a landing on Palm Isle, and the logo. Pure gameplay, no text.
+## PIVOT_T3=ship,train,plane,smash,end records just those parts (for checking the shots).
+func _trailer_c() -> void:
+	_trailer_setup()
+	var only := OS.get_environment("PIVOT_T3")
+	world.hud.visible = false
+	_t3_dark()
+	if only == "" or "ship" in only:
+		await _t3_ship()
+	if only == "" or "train" in only:
+		await _t3_train()
+	if only == "" or "plane" in only:
+		await _t3_plane()
+	if only == "" or "smash" in only:
+		await _t3_smash()
+	if only == "" or "end" in only:
+		await _t3_end()
+	print("TRAILER_END frame %d" % Engine.get_frames_drawn())
+	Engine.time_scale = 1.0
+	await _frames(2)
+	get_tree().quit()
+
+
+## The boat: loading her at Pier 9, out to sea, and in at Clamshell Cove.
+func _t3_ship() -> void:
+	var a = world.players[97]
+	var b = world.players[98]
+	var c = world.players[99]
+	await _go_job(37)
+	_t3_view(false)
+	await _secs(1.5)
+	var v = world.truck
+	var p = world.local_player()
+	var berth: Vector3 = v.global_position
+	var b0 := Vector3(berth.x, 0.0, berth.z)
+	var xf: Transform3D = v.global_transform
+	var hinge: Vector3 = xf * v.ramp_frame.origin
+	var out: Vector3 = xf.basis * (v.ramp_frame.basis * Vector3.BACK)
+	out = Vector3(out.x, 0, out.z).normalized()   # (across the quay, away from the boat)
+	var fw: Vector3 = -xf.basis.z
+	fw = Vector3(fw.x, 0, fw.z).normalized()
+	var rl: float = v.ramp_size.y
+	var tip: Vector3 = Vector3(hinge.x, 0.0, hinge.z) + out * rl
+	var deck_y: float = hinge.y
+	var ground := func(pt: Vector3) -> float:
+		return lerpf(0.0, deck_y, clampf((pt - tip).dot(-out) / rl, 0.0, 1.0))
+	print("T3 ship at %s, ramp hinge %s, out %s, forward %s" % [str(berth), str(hinge), str(out), str(fw)])
+	var boxes: Array = []
+	for it in world.items:
+		if it.kind == "box":
+			boxes.append(it)
+	var aq = _item_kind("aquarium")
+	var globe = _item_kind("globe")
+
+	# 1. in over the sea: the skyline, the cranes, the boat waiting at Pier 9
+	var p0: Vector3 = b0 - out * 150.0 - fw * 40.0 + Vector3(0, 2.2, 0)
+	var p1: Vector3 = b0 - out * 30.0 - fw * 9.0 + Vector3(0, 2.6, 0)
+	var l0: Vector3 = b0 + out * 40.0 + Vector3(0, 9.0, 0)
+	var l1: Vector3 = b0 + out * 4.0 + Vector3(0, 2.4, 0)
+	_scam.fov = 55.0
+	_scam.global_position = p0
+	_scam.look_at(l0)
+	_t3_live()
+	await _frames(6)
+	_t3_cut("ship_sea")
+	await _dolly(_scam, p0, p1, l0, l1, 3.6)
+	_t3_skip()
+
+	# 2. the aquarium goes aboard, two to carry it; Sam behind with a box
+	var from: Vector3 = tip + out * 3.4 + fw * 0.5
+	var to: Vector3 = tip - out * (rl + 2.2) + fw * 0.5
+	var m: Vector3 = tip + out * 0.8
+	var cam2: Vector3 = m + fw * 7.2 + out * 1.8 + Vector3(0, 1.5, 0)
+	_scam.global_position = cam2
+	_scam.look_at(m + Vector3(0, 0.9, 0) - out * 0.6)
+	var shelf = _item_kind("bookshelf")
+	if shelf != null:   # (out of the camera's way)
+		await _place_item(shelf, Transform3D(Basis(Vector3.UP, atan2(out.x, out.z)), m + fw * 12.0 + out * 5.0 + Vector3(0, shelf.half_extents.y + 0.05, 0)))
+	var sbox = boxes[0] if boxes.size() > 0 else null
+	if sbox != null:
+		await _place_item(sbox, Transform3D(Basis(), from + out * 2.9 + Vector3(0, 1.05, 0)))
+		_hold(c, sbox, Vector3.ZERO, from + out * 2.9 + Vector3(0, 1.05, 0))
+	if aq != null:
+		await _t3_carry(aq, a, b, from, to, 3.4, ground, true, "ship_aquarium", func(t, cm):
+			var sp: Vector3 = cm + out * 3.5
+			c.net_pos = Vector3(sp.x, float(ground.call(sp)) + 0.1, sp.z)
+			c.net_yaw = atan2(out.x, out.z)
+			if sbox != null:
+				c.grab_target = Vector3(sp.x, float(ground.call(sp)) + 1.05, sp.z) - out * 0.6
+			_scam.global_position = cam2 - out * (t * 1.2)
+			_scam.look_at(m + Vector3(0, 0.9, 0) - out * (0.6 + t * 1.0)))
+		_t3_stow(v, aq, deck_y)
+	_clear_holds()
+	await _secs(0.3)
+	_t3_skip()
+
+	# 3. first person: a box off the quay, up the ramp, aboard
+	var deck_mid: Vector3 = Vector3(hinge.x, deck_y, hinge.z) - out * 3.0
+	if sbox != null:
+		await _place_item(sbox, Transform3D(Basis(), deck_mid + fw * 3.4 - out * 0.6 + Vector3(0, 0.4, 0)))
+	var things: Array = _t3_deck_things()
+	if aq != null:
+		print("T3 aquarium put down at %s (aboard %s)" % [str(aq.global_position), str(v.local_cargo_point(aq.global_position))])
+	_bot(97, "Dana", 2, _t3_away(deck_mid + fw * 2.4 + out * 0.4, things) + Vector3(0, 0.1, 0), atan2(-out.x, -out.z) + PI)
+	_bot(98, "Kevin", 1, _t3_away(deck_mid - fw * 0.9 - out * 0.8, things) + Vector3(0, 0.1, 0), atan2(out.x, out.z) + 0.5)
+	_bot(99, "Sam", 3, _t3_away(deck_mid + fw * 1.8 - out * 1.4, things) + Vector3(0, 0.1, 0), atan2(out.x, out.z) - 0.4)
+	var pbox = boxes[1] if boxes.size() > 1 else null
+	var fp0: Vector3 = tip + out * 3.6 - fw * 1.7
+	var bpos: Vector3 = fp0 - out * 1.15 + Vector3(0, 0.3, 0)
+	if pbox != null:
+		await _place_item(pbox, Transform3D(Basis(Vector3.UP, atan2(fw.x, fw.z)), bpos))
+	_put(p, fp0 + Vector3(0, 0.1, 0), bpos)
+	await _secs(0.6)
+	_t3_view(true)
+	_t3_live()
+	await _frames(6)
+	_t3_cut("ship_fp")
+	p.test_grab = true
+	await _secs(0.3)
+	var look_a: Vector3 = bpos
+	var look_b: Vector3 = Vector3(hinge.x, 1.2, hinge.z) - out * 4.0 - fw * 1.7
+	await _run(0.45, func(t): p.test_look_at = look_a.lerp(look_b, smoothstep(0.0, 1.0, t)))
+	p.test_move = Vector2(0, -1)
+	await _run(1.8, func(t): p.test_look_at = look_b - out * (t * 3.0))
+	p.test_move = Vector2.ZERO
+	p.test_grab = false
+	await _secs(0.3)
+	_t3_skip()
+	p.test_look_at = null
+	_t3_view(false)
+
+	# 4. Kevin throws the globe aboard. Over the boat. Into the sea.
+	_put(p, xf * Vector3(-1.6, 1.5, 3.0), null)
+	var kpos: Vector3 = tip + out * 2.4 + fw * 2.6
+	_bot(98, "Kevin", 1, kpos + Vector3(0, 0.1, 0), atan2(out.x, out.z))
+	things = _t3_deck_things()
+	_bot(97, "Dana", 2, _t3_away(deck_mid + fw * 4.4 + out * 0.2, things) + Vector3(0, 0.1, 0), atan2(-out.x, -out.z))
+	_bot(99, "Sam", 3, _t3_away(deck_mid - fw * 2.6, things) + Vector3(0, 0.1, 0), atan2(-out.x, -out.z) - 0.3)
+	var hold_at: Vector3 = kpos - out * 0.55 + Vector3(0, 1.25, 0)
+	if globe != null:
+		await _place_item(globe, Transform3D(Basis(), hold_at))
+		_hold(b, globe, Vector3.ZERO, hold_at)
+	# (watching from the water off her bow: Kevin on the quay, the deck, and the sea beyond)
+	var cam4: Vector3 = Vector3(hinge.x, 2.2, hinge.z) - out * 8.0 + fw * 13.0
+	var mid4: Vector3 = Vector3(hinge.x, 1.6, hinge.z) - out * 1.5 + fw * 2.6
+	_scam.fov = 55.0
+	_scam.global_position = cam4
+	_scam.look_at(mid4.lerp(kpos + Vector3(0, 1.3, 0), 0.5))
+	await _secs(0.3)
+	_t3_live()
+	await _frames(6)
+	_t3_cut("ship_overboard")
+	# a wind-up, a big swing, and let go (well clear of himself)
+	await _run(0.4, func(t):
+		b.grab_target = hold_at + out * (0.35 * sin(t * PI * 0.5)) + Vector3(0, -0.15 * sin(t * PI * 0.5), 0))
+	await _run(0.12, func(t):
+		b.grab_target = (hold_at + out * 0.35 + Vector3(0, -0.15, 0)).lerp(hold_at - out * 0.6 + Vector3(0, 0.5, 0), t))
+	b.grab_item = -1
+	if globe != null:
+		globe.add_collision_exception_with(b)
+		globe.linear_velocity = -out * 12.0 + Vector3(0, 8.4, 0)
+		globe.angular_velocity = Vector3(5.0, 1.5, -3.0)
+		globe._prev_vel = globe.linear_velocity   # (a throw, not a crash)
+		await _t3_follow(2.3, func(): return mid4.lerp(globe.global_position, 0.55), Callable(), 0.1, func(t):
+			if OS.get_environment("PIVOT_T3_DBG") != "":
+				var gn: Array = []
+				for hb in globe.get_colliding_bodies():
+					gn.append(str(hb.name) + ":" + hb.get_class() + "@" + str(hb.global_position))
+				print("T3DBG globe t %.3f %s v %s touches %s" % [t, str(globe.global_position), str(globe.linear_velocity), str(gn)]))
+		print("T3 globe ends at %s" % str(globe.global_position))
+	_t3_skip()
+
+	# 5. all aboard: a blast on the horn and off she goes
+	_clear_holds()
+	_t3_riders = [[a, Vector3(-1.5, 1.45, -6.2), 0.0], [b, Vector3(1.4, 1.45, -4.4), 0.3], [c, Vector3(-0.8, 1.45, 1.8), -0.3]]
+	_t3_ride(v)
+	for r in _t3_riders:
+		r[0].global_position = r[0].net_pos
+	_put(p, v.door_position(0) + Vector3(0, 0.1, 0), null)
+	await _secs(0.2)
+	p.test_interact = true
+	await _run(0.8, func(t): _t3_ride(v))
+	print("T3 ship: at the helm %s" % str(v.driver() == p.peer_id))
+	var cam5: Vector3 = b0 + fw * 27.0 + out * 7.4 + Vector3(0, 1.3, 0)
+	_scam.fov = 52.0
+	_scam.global_position = cam5
+	_scam.look_at(b0 + Vector3(0, 1.5, 0))
+	_t3_live()
+	await _frames(6)
+	_t3_cut("ship_depart")
+	world.request_honk()
+	v.launch(fw * 2.2)
+	p.test_drive = Vector3(1, -0.4, 0)
+	await _t3_follow(3.6, func(): return v.global_position + Vector3(0, 2.6, 0), Callable(), 0.1, func(t): _t3_ride(v))
+	_t3_skip()
+
+	# 6. flat out across the bay, Clamshell Cove ahead
+	var cove: Dictionary = world.anchors["transport"]["cove"]
+	var cpos: Vector3 = cove["pos"]
+	var cyaw: float = float(cove["yaw"])
+	var cfw: Vector3 = Basis(Vector3.UP, cyaw) * Vector3.FORWARD
+	var appr: Vector3 = cpos - cfw * 70.0
+	var spos: Vector3 = berth.lerp(appr, 0.55) + Vector3(-15.0, 0, 0)
+	spos.y = berth.y
+	var d6: Vector3 = appr - spos
+	var syaw := atan2(-d6.x, -d6.z)
+	_t3_move_ship(v, spos, syaw, Basis(Vector3.UP, syaw) * Vector3.FORWARD * 9.5)
+	p.test_drive = Vector3(1, 0, 0)
+	var off0 := Vector3(-12.0, 1.6, -11.0)
+	var off1 := Vector3(-15.0, 4.2, 15.0)
+	var chase := func(t: float) -> Vector3:
+		return v.global_position + Basis(Vector3.UP, v.global_rotation.y) * off0.lerp(off1, smoothstep(0.0, 1.0, t))
+	await _run(0.1, func(t): _t3_ride(v))
+	_scam.fov = 55.0
+	_t3_live()
+	await _run(0.2, func(t):
+		_t3_ride(v)
+		_scam.global_position = chase.call(0.0)
+		_scam.look_at(v.global_position + Vector3(0, 2.4, 0)))
+	_t3_cut("ship_sea_run")
+	await _t3_follow(3.4, func(): return v.global_position + Vector3(0, 2.4, 0), chase, 0.3, func(t):
+		_t3_ride(v)
+		p.test_drive = Vector3(1, _steer_to(v, appr, 1.5), 0))
+	_t3_skip()
+
+	# 7. Clamshell Cove: tied up, the ramp comes down on the quay, the aquarium goes ashore
+	p.test_drive = Vector3.ZERO
+	_t3_move_ship(v, cpos, cyaw, Vector3.ZERO)
+	await _run(1.2, func(t): _t3_ride(v))
+	var xf7: Transform3D = v.global_transform
+	var hinge7: Vector3 = xf7 * v.ramp_frame.origin
+	var out7: Vector3 = xf7.basis * (v.ramp_frame.basis * Vector3.BACK)
+	out7 = Vector3(out7.x, 0, out7.z).normalized()
+	var fw7: Vector3 = -xf7.basis.z
+	fw7 = Vector3(fw7.x, 0, fw7.z).normalized()
+	var tip7: Vector3 = Vector3(hinge7.x, 0.0, hinge7.z) + out7 * rl
+	var deck7: float = hinge7.y
+	var ground7 := func(pt: Vector3) -> float:
+		return lerpf(0.0, deck7, clampf((pt - tip7).dot(-out7) / rl, 0.0, 1.0))
+	if aq != null and not v.local_cargo_point(aq.global_position):
+		print("T3 cove: the aquarium isn't aboard (at %s)" % str(aq.global_position))
+		aq = null
+	var ap: Vector3 = aq.global_position if aq != null else Vector3(hinge7.x, deck7, hinge7.z) - out7 * 2.0
+	var ahe: Vector3 = aq.half_extents if aq != null else Vector3(0.5, 0.3, 0.3)
+	var areach: float = maxf(ahe.x, ahe.z) + 0.5
+	# Dana and Kevin at the tank's two ends, ready to lift; Sam stays aboard
+	var apf: Vector3 = Vector3(ap.x, 0, ap.z) + out7 * areach
+	var apb: Vector3 = Vector3(ap.x, 0, ap.z) - out7 * areach
+	_t3_riders = [[a, xf7.affine_inverse() * Vector3(apf.x, deck7 + 0.1, apf.z), PI], [b, xf7.affine_inverse() * Vector3(apb.x, deck7 + 0.1, apb.z), 0.0],
+		[c, Vector3(-0.8, 1.45, 1.8), -0.3]]
+	# (the riders' yaw is in the boat's frame: face across her, towards the quay or away)
+	var yq: float = atan2(-out7.x, -out7.z) - float(v.global_rotation.y)
+	_t3_riders[0][2] = yq + PI
+	_t3_riders[1][2] = yq
+	_t3_ride(v)
+	for r in _t3_riders:
+		r[0].global_position = r[0].net_pos
+	# from the quay: down comes the ramp, and down it comes the aquarium, towards us
+	# (off to the side, so the tank shows between the two of them)
+	var cam7a: Vector3 = tip7 + out7 * 5.0 + fw7 * 5.2 + Vector3(0, 2.5, 0)
+	var cam7b: Vector3 = tip7 + out7 * 3.8 + fw7 * 4.6 + Vector3(0, 2.1, 0)
+	var look7a: Vector3 = Vector3(hinge7.x, deck7, hinge7.z) + out7 * 1.2 + Vector3(0, 0.9, 0)
+	var look7b: Vector3 = tip7 + out7 * 1.4 + Vector3(0, 0.8, 0)
+	var cam7 := func(k: float) -> void:
+		var e: float = smoothstep(0.0, 1.0, k)
+		_scam.global_position = cam7a.lerp(cam7b, e)
+		_scam.look_at(look7a.lerp(look7b, e))
+	_scam.fov = 55.0
+	cam7.call(0.0)
+	_t3_live()
+	await _run(0.3, func(t): _t3_ride(v))
+	_t3_cut("ship_cove")
+	p.test_interact = true   # out of the wheelhouse: she's tied up, so down comes the ramp
+	await _run(1.6, func(t):
+		_t3_ride(v)
+		cam7.call(t * 0.4))
+	_t3_riders = [_t3_riders[2]]
+	if aq != null:
+		_t3_unstow(aq)
+		await _t3_carry(aq, a, b, Vector3(ap.x, 0, ap.z), tip7 + out7 * 2.4, 2.4, ground7, false, "", func(t, cm):
+			_t3_ride(v)
+			cam7.call(0.4 + t * 0.6)
+			if OS.get_environment("PIVOT_T3_DBG") != "":
+				var hit_names: Array = []
+				for hb in aq.get_colliding_bodies():
+					hit_names.append(str(hb.name) + ":" + hb.get_class())
+				print("T3DBG t %.3f aq %s v %s touches %s" % [t, str(aq.global_position), str(aq.linear_velocity), str(hit_names)]))
+	_clear_holds()
+	_t3_skip()
+	_t3_riders = []
+	_t3_cargo = []
+
+
+## The train: over the bridge to Crate Island, from the shore and from the cab.
+func _t3_train() -> void:
+	var v = await _pilot_in(38)
+	var p = world.local_player()
+	_t3_view(false)
+	var yaw: float = v.global_rotation.y
+	var ly: float = v.global_position.y
+	var lz: float = v.global_position.z
+	print("T3 train at %s, yaw %.2f, driver %s" % [str(v.global_position), yaw, str(v.driver() == p.peer_id)])
+	# 8. over the bridge
+	v.place(Vector3(396.0, ly, lz), yaw)
+	v.speed = 15.5
+	p.test_drive = Vector3(1, 0, 0)
+	await _frames(2)
+	var mid := func() -> Vector3: return v.global_transform * Vector3(0, 2.0, -4.3)
+	_scam.fov = 52.0
+	_scam.global_position = Vector3(437.0, 2.6, lz - 21.0)
+	_scam.look_at(mid.call())
+	_t3_live()
+	await _run(0.2, func(t): _scam.look_at(mid.call()))
+	_t3_cut("train_bridge")
+	await _t3_follow(3.4, mid, Callable(), 0.12)
+	_t3_skip()
+	# 9. riding along out in front of the engine, the arches sweeping by overhead
+	var rig := func(t: float) -> Vector3:
+		return v.global_transform * Vector3(1.8 - t * 0.6, 5.0 + t * 0.7, -25.0 + t * 2.5)
+	var cab := func() -> Vector3: return v.global_transform * Vector3(0, 2.4, -9.0)
+	_scam.fov = 56.0
+	_scam.global_position = rig.call(0.0)
+	_scam.look_at(cab.call())
+	_t3_live()
+	await _run(0.2, func(t):
+		_scam.global_position = rig.call(0.0)
+		_scam.look_at(cab.call()))
+	_t3_cut("train_rig")
+	await _run(2.6, func(t):
+		_scam.global_position = rig.call(t)
+		_scam.look_at(cab.call()))
+	_t3_skip()
+	p.test_drive = Vector3.ZERO
+
+
+## The plane: loading her at Pivot International, the take-off, and out over the sea.
+func _t3_plane() -> void:
+	var a = world.players[97]
+	var b = world.players[98]
+	var c = world.players[99]
+	await _go_job(39)
+	_t3_view(false)
+	await _secs(1.5)
+	var v = world.truck
+	var p = world.local_player()
+	var xf: Transform3D = v.global_transform
+	var hinge: Vector3 = xf * v.ramp_frame.origin
+	var out: Vector3 = xf.basis * (v.ramp_frame.basis * Vector3.BACK)
+	out = Vector3(out.x, 0, out.z).normalized()   # (out of the back, down the ramp)
+	var side: Vector3 = out.cross(Vector3.UP)
+	var hold_y: float = hinge.y
+	var run_len: float = sqrt(maxf(0.1, v.ramp_size.y * v.ramp_size.y - hold_y * hold_y))
+	var tip: Vector3 = Vector3(hinge.x, 0.0, hinge.z) + out * run_len
+	var ground := func(pt: Vector3) -> float:
+		return lerpf(0.0, hold_y, clampf((pt - tip).dot(-out) / run_len, 0.0, 1.0))
+	print("T3 plane at %s, ramp hinge %s, out %s" % [str(v.global_position), str(hinge), str(out)])
+	# 10. loading her: the mirror up the ramp, Sam behind with a flamingo
+	var mirror = _item_kind("mirror")
+	var flam = _item_kind("flamingo")
+	var from: Vector3 = tip + out * 3.8
+	var to: Vector3 = Vector3(hinge.x, 0.0, hinge.z) - out * 2.6
+	var cam10: Vector3 = tip + out * 3.0 + side * 6.5 + Vector3(0, 1.5, 0)
+	_scam.fov = 55.0
+	_scam.global_position = cam10
+	_scam.look_at(Vector3(hinge.x, 1.0, hinge.z) + out * 1.2)
+	if flam != null:
+		await _place_item(flam, Transform3D(Basis(), from + out * 3.0 + Vector3(0, 1.0, 0)))
+		_hold(c, flam, Vector3.ZERO, from + out * 3.0 + Vector3(0, 1.0, 0))
+	if mirror != null:
+		await _t3_carry(mirror, a, b, from, to, 3.2, ground, true, "plane_load", func(t, cm):
+			var sp: Vector3 = cm + out * 3.4
+			c.net_pos = Vector3(sp.x, float(ground.call(sp)) + 0.1, sp.z)
+			c.net_yaw = atan2(out.x, out.z)
+			if flam != null:
+				c.grab_target = Vector3(sp.x, float(ground.call(sp)) + 1.0, sp.z) - out * 0.6
+			_scam.global_position = cam10 - out * (t * 1.5))
+	_clear_holds()
+	_t3_skip()
+	# 11. the take-off: down the runway and up
+	_put(p, v.door_position(0) + Vector3(0, 0.1, 0), null)
+	await _secs(0.2)
+	p.test_interact = true
+	await _secs(0.6)
+	print("T3 plane: in the seat %s" % str(v.driver() == p.peer_id))
+	v.place(Vector3(-330.0, 0.15, 96.0), 0.0)
+	v.launch(Vector3(0, 0, -17.0))
+	v.power = 1.0
+	p.test_drive = Vector3(1, 0, 0)
+	_scam.fov = 50.0
+	_scam.global_position = Vector3(-313.0, 1.0, 44.0)
+	_scam.look_at(v.global_position + Vector3(0, 2.2, 0))
+	_t3_live()
+	await _run(0.2, func(t): _scam.look_at(v.global_position + Vector3(0, 2.2, 0)))
+	_t3_cut("plane_takeoff")
+	await _t3_follow(3.6, func(): return v.global_position + Vector3(0, 2.2, 0), Callable(), 0.14)
+	_t3_skip()
+	print("T3 plane after the take-off: %s, %.1f m up, %.1f m/s" % [str(v.global_position), v.altitude, v.speed])
+	# 12. over the sea, Palm Isle ahead
+	v.place(Vector3(-330.0, 40.0, -240.0), 0.0)
+	v.launch(Vector3(0, 0, -38.0))
+	v.power = 0.6
+	v.air_k = 1.0
+	p.test_drive = Vector3.ZERO
+	await _frames(2)
+	var off0 := Vector3(-12.0, 1.0, -10.0)
+	var off1 := Vector3(-15.0, 4.5, 15.0)
+	var chase := func(t: float) -> Vector3:
+		return v.global_position + Basis(Vector3.UP, v.global_rotation.y) * off0.lerp(off1, smoothstep(0.0, 1.0, t))
+	_scam.fov = 55.0
+	_t3_live()
+	await _run(0.2, func(t):
+		_scam.global_position = chase.call(0.0)
+		_scam.look_at(v.global_position + Vector3(0, 2.0, 0)))
+	_t3_cut("plane_flight")
+	await _t3_follow(3.2, func(): return v.global_position + Vector3(0, 2.0, 0), chase, 0.3)
+	_t3_skip()
+	# 12b. in the cockpit, banking towards the island
+	p.test_look_at = null
+	p.yaw = v.global_rotation.y
+	p.pitch = -0.07
+	p.test_drive = Vector3(0, 0.35, 0)
+	_t3_view(true)
+	_t3_live()
+	await _frames(6)
+	_t3_cut("plane_cockpit")
+	await _secs(2.4)
+	_t3_skip()
+	_t3_view(false)
+	p.test_drive = Vector3.ZERO
+
+
+## The truck through everything in town: a lamp post, a bus shelter, the fountain, a school bus,
+## a goal, the gnomes outside the storage units, a parked car, and a house.
+func _t3_smash() -> void:
+	var Smash = load("res://scripts/smash.gd")
+	await _go_job(0)
+	_t3_view(false)
+	await _secs(1.0)
+	var truck = world.truck
+	var home: Vector3 = truck.global_position
+	for s in [["street_lamp", false], ["bus_stop", false], ["fountain", true], ["school_bus", false], ["soccer_goal", false]]:
+		await _t3_smash_one(Smash, String(s[0]), home, bool(s[1]))
+	await _t3_junk("gnome", home)
+	await _t3_parked(home)
+	truck.place(world.anchors["truck_pos"], world.anchors["truck_yaw"])
+	await _secs(0.6)
+	if not await _house_crash(97, "Dana", 2, "", func(): _t3_cut("smash_house"), func(): _t3_live()):
+		print("T3: no house to crash into (or it missed)")
+	_t3_skip()
+	Engine.time_scale = 1.0
+
+
+## Somewhere for the camera to watch the truck hit `p` coming in along -`run`: off to one side,
+## standing on the ground, with nothing in the way of the thing or of the truck's run-up.
+func _t3_smash_cam(p: Vector3, run: Vector3, own: Array) -> Vector3:
+	var space := get_viewport().get_world_3d().direct_space_state
+	var side := run.cross(Vector3.UP)
+	var ex: Array[RID] = [world.truck.get_rid()]
+	for r in own:
+		ex.append(r)
+	for cand in [[9.0, 5.0, 2.2], [-9.0, 5.0, 2.2], [10.0, -2.0, 2.0], [-10.0, -2.0, 2.0], [7.0, 9.0, 2.6], [-7.0, 9.0, 2.6], [6.0, -7.0, 1.8], [-6.0, -7.0, 1.8]]:
+		var cp: Vector3 = Vector3(p.x, 0, p.z) + side * float(cand[0]) + run * float(cand[1]) + Vector3(0, float(cand[2]), 0)
+		var ok := true
+		for aim in [Vector3(p.x, 1.2, p.z), Vector3(p.x, 1.5, p.z) + run * 8.0, Vector3(p.x, 1.6, p.z) + run * 15.0]:
+			var q := PhysicsRayQueryParameters3D.create(cp, aim, 1)
+			q.exclude = ex
+			q.hit_from_inside = true
+			if not space.intersect_ray(q).is_empty():
+				ok = false
+				break
+		if not ok:
+			continue
+		var g := PhysicsRayQueryParameters3D.create(cp, cp - Vector3(0, 4.0, 0), 1)
+		g.exclude = ex
+		var gh := space.intersect_ray(g)
+		if gh.is_empty() or absf((gh["position"] as Vector3).y) > 0.5:
+			continue
+		return cp
+	return Vector3.INF
+
+
+## The truck at 54 km/h into the nearest `kind` it has a run at (and a camera can see), in slow
+## motion as it hits if `slow`.
+func _t3_smash_one(Smash, kind: String, home: Vector3, slow: bool) -> void:
+	var truck = world.truck
+	var far_ok := ["school_bus", "forklift", "excavator", "soccer_goal"]
+	var best := -1
+	var best_d := 1e9
+	var run := Vector3.ZERO
+	var cam := Vector3.INF
+	for i in Smash.items.size():
+		var e: Dictionary = Smash.items[i]
+		if e["kind"] != kind or e["broken"]:
+			continue
+		var pos: Vector3 = e["pos"]
+		var d := pos.distance_to(home)
+		if d > best_d or (d > 260.0 and not kind in far_ok):
+			continue
+		var own: Array = []
+		for col in e["cols"]:
+			if is_instance_valid(col):
+				own.append((col as CollisionObject3D).get_rid())
+		var dir := _clear_run(pos, 17.0, false, own)
+		if dir == Vector3.ZERO:
+			continue
+		var cp := _t3_smash_cam(pos, dir, own)
+		if cp == Vector3.INF:
+			continue
+		best = i
+		best_d = d
+		run = dir
+		cam = cp
+	if best < 0:
+		print("T3: no %s with a run-up and a view of it" % kind)
+		return
+	var p0: Vector3 = Smash.items[best]["pos"]
+	var target := Vector3(p0.x, 0.0, p0.z)
+	await get_tree().physics_frame
+	truck.place(target + run * 17.0 + Vector3(0, 0.3, 0), atan2(run.x, run.z))
+	await _frames(15)
+	var aim := func() -> Vector3: return target.lerp(truck.global_position, 0.35) + Vector3(0, 1.4, 0)
+	_scam.fov = 55.0
+	_scam.global_position = cam
+	_scam.look_at(aim.call())
+	_t3_live()
+	await _frames(6)
+	_t3_cut("smash_" + kind)
+	truck.launch(-run * 15.0)
+	var look := [aim.call()]
+	var hit := -1
+	for f in 220:
+		await get_tree().physics_frame
+		look[0] = (look[0] as Vector3).lerp(aim.call(), 0.08)
+		_scam.look_at(look[0])
+		if hit < 0 and Smash.items[best]["broken"]:
+			hit = f
+			if slow:
+				Engine.time_scale = 0.3
+		if hit >= 0 and slow and f == hit + 24:
+			Engine.time_scale = 1.0
+		if hit >= 0 and f >= hit + (80 if slow else 66):
+			break
+		if hit < 0 and f > 110:
+			break
+	Engine.time_scale = 1.0
+	truck.launch(Vector3.ZERO)
+	_t3_skip()
+	print("T3 smash %s: hit %s" % [kind, str(hit >= 0)])
+
+
+## The junk out in front of the storage units: the truck comes along the doors, through it,
+## at the camera.
+func _t3_junk(kind: String, home: Vector3) -> void:
+	var truck = world.truck
+	var junk: RigidBody3D = null
+	var jd := 1e9
+	for bd in world.level_root.find_children("*", "RigidBody3D", true, false):
+		if (bd as Node).get_meta("kind", "") != kind or (bd as Node).is_queued_for_deletion():
+			continue
+		var d: float = (bd as Node3D).global_position.distance_to(home)
+		if d < jd:
+			jd = d
+			junk = bd
+	if junk == null:
+		print("T3: no %s about" % kind)
+		return
+	var jp := junk.global_position
+	var space := get_viewport().get_world_3d().direct_space_state
+	var n_in := junk.global_basis.z.normalized()
+	var wall := {}
+	for sgn in [1.0, -1.0]:
+		var ray := PhysicsRayQueryParameters3D.create(jp + Vector3(0, 1.0, 0), jp + Vector3(0, 1.0, 0) + n_in * sgn * 4.0, 1)
+		wall = space.intersect_ray(ray)
+		if not wall.is_empty():
+			n_in *= sgn
+			break
+	if wall.is_empty():
+		print("T3: no unit behind the %s" % kind)
+		return
+	var along := n_in.cross(Vector3.UP)
+	var face: Vector3 = wall["position"]
+	var lane := jp + n_in * (face - jp).dot(n_in) - n_in * (0.45 + 1.15)
+	lane.y = 0.0
+	var tb := BoxShape3D.new()
+	tb.size = Vector3(2.6, 2.3, 6.0)
+	var tq := PhysicsShapeQueryParameters3D.new()
+	tq.shape = tb
+	tq.collision_mask = 1
+	tq.exclude = [truck.get_rid()]
+	for sgn in [1.0, -1.0]:
+		tq.transform = Transform3D(Basis(Vector3.UP, atan2(along.x, along.z)), lane + along * sgn * 13.0 + Vector3(0, 1.65, 0))
+		if space.intersect_shape(tq, 1).is_empty():
+			along *= sgn
+			break
+	await get_tree().physics_frame
+	truck.place(lane + Vector3(0, 0.3, 0) + along * 13.0, atan2(along.x, along.z))
+	await _frames(12)
+	# out in front, off the lane: the truck comes at the camera through the gnomes
+	var cam: Vector3 = jp - along * 8.0 - n_in * 4.8
+	cam.y = 1.3
+	var aim := func() -> Vector3: return jp.lerp(truck.global_position, 0.3) + Vector3(0, 0.9, 0)
+	_scam.fov = 58.0
+	_scam.global_position = cam
+	_scam.look_at(aim.call())
+	_t3_live()
+	await _frames(6)
+	_t3_cut("smash_" + kind)
+	truck.launch(-along * 12.0)
+	await _t3_follow(2.1, aim, Callable(), 0.1)
+	truck.launch(Vector3.ZERO)
+	_t3_skip()
+
+
+## A parked car, shoved down the street (and crumpled) by the truck; slow motion as it hits.
+func _t3_parked(home: Vector3) -> void:
+	var truck = world.truck
+	var cars: Array = get_tree().get_nodes_in_group("parked_cars")
+	cars.sort_custom(func(x, y): return (x as Node3D).global_position.distance_to(home) < (y as Node3D).global_position.distance_to(home))
+	var car: RigidBody3D = null
+	var run := Vector3.ZERO
+	var cam := Vector3.INF
+	for cc in cars.slice(0, 40):
+		var cp: Vector3 = (cc as Node3D).global_position
+		var own: Array = [(cc as RigidBody3D).get_rid()]
+		var dir := _clear_run(cp, 16.0, false, own)
+		if dir == Vector3.ZERO:
+			continue
+		var cm := _t3_smash_cam(cp, dir, own)
+		if cm == Vector3.INF:
+			continue
+		car = cc
+		run = dir
+		cam = cm
+		break
+	if car == null:
+		print("T3: no parked car to hit")
+		return
+	var target := Vector3(car.global_position.x, 0, car.global_position.z)
+	await get_tree().physics_frame
+	truck.place(target + run * 16.0 + Vector3(0, 0.3, 0), atan2(run.x, run.z))
+	await _frames(15)
+	var aim := func() -> Vector3: return target.lerp(truck.global_position, 0.3) + Vector3(0, 1.1, 0)
+	_scam.fov = 55.0
+	_scam.global_position = cam
+	_scam.look_at(aim.call())
+	_t3_live()
+	await _frames(6)
+	_t3_cut("smash_car")
+	truck.launch(-run * 15.0)
+	var look := [aim.call()]
+	var hit := -1
+	for f in 200:
+		await get_tree().physics_frame
+		look[0] = (look[0] as Vector3).lerp(aim.call(), 0.08)
+		_scam.look_at(look[0])
+		if hit < 0 and car.linear_velocity.length() > 2.5:
+			hit = f
+			Engine.time_scale = 0.3
+		if hit >= 0 and f == hit + 18:
+			Engine.time_scale = 1.0
+		if hit >= 0 and f >= hit + 64:
+			break
+		if hit < 0 and f > 110:
+			break
+	Engine.time_scale = 1.0
+	truck.launch(Vector3.ZERO)
+	_t3_skip()
+	print("T3 parked car: hit %s" % str(hit >= 0))
+
+
+## The landing on Palm Isle, and the crew there with the plane for the logo.
+func _t3_end() -> void:
+	var a = world.players[97]
+	var b = world.players[98]
+	var c = world.players[99]
+	var v = await _pilot_in(39)
+	var p = world.local_player()
+	_t3_view(false)
+	# 13. touchdown on Palm Isle
+	v.place(Vector3(-330.0, 11.0, -490.0), 0.0)
+	v.launch(Vector3(0, -2.0, -31.0))
+	v.power = 0.4
+	v.air_k = 1.0
+	p.test_drive = Vector3(-1, 0, 0)
+	_scam.fov = 50.0
+	_scam.global_position = Vector3(-313.5, 1.2, -588.0)
+	_scam.look_at(v.global_position + Vector3(0, 1.6, 0))
+	_t3_live()
+	await _run(0.2, func(t): _scam.look_at(v.global_position + Vector3(0, 1.6, 0)))
+	_t3_cut("land")
+	var down := [false]
+	await _t3_follow(3.6, func(): return v.global_position + Vector3(0, 1.6, 0), Callable(), 0.15, func(t):
+		if not down[0] and v.air_k < 0.1 and v._grounded > 0:
+			down[0] = true
+			p.test_drive = Vector3(-1, 0, 1))
+	_t3_skip()
+	print("T3 landed %s, at %s, %.1f m/s" % [str(down[0]), str(v.global_position), v.speed])
+	# 14. the end: the crew with their things on the apron, the plane behind; the logo goes over it
+	var palm: Dictionary = world.anchors["transport"]["palm"]
+	p.test_drive = Vector3.ZERO
+	v.place(palm["pos"], float(palm["yaw"]))
+	await _secs(0.4)
+	p.test_interact = true
+	await _secs(1.8)
+	var pp: Vector3 = Vector3(v.global_position.x, 0.0, v.global_position.z)
+	var pf: Vector3 = -v.global_basis.z
+	pf = Vector3(pf.x, 0, pf.z).normalized()
+	var left: Vector3 = -v.global_basis.x
+	left = Vector3(left.x, 0, left.z).normalized()
+	var cam0: Vector3 = pp + pf * 16.0 + left * 10.0 + Vector3(0, 1.6, 0)
+	var look0: Vector3 = pp + left * 9.0 + Vector3(0, 2.4, 0)
+	var fwd: Vector3 = Vector3(look0.x - cam0.x, 0, look0.z - cam0.z).normalized()
+	var right: Vector3 = fwd.cross(Vector3.UP)
+	var crew: Vector3 = Vector3(cam0.x, 0.0, cam0.z) + fwd * 8.0 + right * 4.5   # (right of the logo)
+	var face := atan2(fwd.x, fwd.z)   # (facing the camera)
+	_put(p, pp - pf * 25.0 + Vector3(0, 0.1, 0), null)
+	_bot(97, "Dana", 2, crew - right * 1.0 + Vector3(0, 0.1, 0), face + 0.15)
+	_bot(98, "Kevin", 1, crew + fwd * 0.4 + Vector3(0, 0.1, 0), face)
+	_bot(99, "Sam", 3, crew + right * 1.0 + Vector3(0, 0.1, 0), face - 0.15)
+	var flams: Array = []
+	for it in world.items:
+		if it.kind == "flamingo":
+			flams.append(it)
+	if flams.size() > 0:
+		# Sam holds a flamingo up like a trophy
+		var up_at: Vector3 = crew + right * 1.0 + fwd * 0.45 + Vector3(0, 2.3, 0)
+		await _place_item(flams[0], Transform3D(Basis(), up_at))
+		_hold(c, flams[0], Vector3.ZERO, up_at)
+	if flams.size() > 1:
+		await _place_item(flams[1], Transform3D(Basis(Vector3.UP, face), crew - fwd * 1.4 + right * 0.3 + Vector3(0, 0.6, 0)))
+	var plant = _item_kind("plant")
+	if plant != null:
+		var hold_k: Vector3 = crew + fwd * 0.95 + Vector3(0, 1.15, 0)
+		await _place_item(plant, Transform3D(Basis(), hold_k))
+		_hold(b, plant, Vector3.ZERO, hold_k)
+	_scam.fov = 50.0
+	_scam.global_position = cam0
+	_scam.look_at(look0)
+	await _secs(0.5)
+	_t3_live()
+	await _frames(8)
+	_t3_cut("end")
+	print("TRAILER_LOGO frame %d" % Engine.get_frames_drawn())
+	await _run(4.3, func(t):
+		var s := smoothstep(0.0, 1.0, t)
+		_scam.global_position = cam0 - fwd * (s * 1.6) + Vector3(0, s * 0.9, 0)
+		_scam.look_at(look0 + Vector3(0, s * 0.5, 0)))
