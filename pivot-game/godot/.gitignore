@@ -2,3 +2,5 @@
 .godot/
 export/
 builds/
+# a temporary viewport size, written by tools/make_trailer.sh while it records
+override.cfg
