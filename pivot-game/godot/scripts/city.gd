@@ -11,6 +11,8 @@ const Fx = preload("res://scripts/fx.gd")
 const Birds = preload("res://scripts/birds.gd")
 const Litter = preload("res://scripts/litter.gd")
 const Breakage = preload("res://scripts/breakage.gd")
+const Smash = preload("res://scripts/smash.gd")
+const Islands = preload("res://scripts/islands.gd")
 const Cars = preload("res://scripts/cars.gd")
 const Rides = preload("res://scripts/rides.gd")
 
@@ -88,6 +90,12 @@ static func build(root: Node3D) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 90210
 	Breakage.reset()
+	Smash.reset()
+	# the last town's mesh variants and window materials went with it: let go of them too (a
+	# new game is built for every job, and holding on cost ~30 MB a job)
+	_variant_meshes.clear()
+	for wm in _win_mats.values():
+		Art._hole_mats.erase(wm)
 	_win_mats.clear()
 	# anything that can end up in a wall the truck goes through uses a "holed" material
 	var c := {
@@ -113,6 +121,10 @@ static func build(root: Node3D) -> Dictionary:
 		].map(func(m: Material) -> Material: return Art.holed(m)),
 		# multimesh batches: name -> Array[Transform3D]
 		"win_frame": [], "win_lit": [], "win_dark": [], "win_sky": [], "win_curtain": [],
+		"lwin_frame": [], "lwin_lit": [], "lwin_dark": [], "lwin_sky": [], "lwin_curtain": [],
+		"mwin_frame": [], "mwin_lit": [], "mwin_dark": [], "mwin_sky": [], "mwin_curtain": [],
+		"lintel": [], "spandrel": [], "bracket": [], "bulb": [], "solar": [], "gbal_slab": [], "gbal_glass": [],
+		"town": "old", "landmarks_used": {}, "landmark_spots": [],
 		"dash": [], "zebra": [], "tuft": [], "lawns": [], "no_grass": [], "no_grass_round": [],
 		"sill": [], "ac": [], "flower": [], "bal_slab": [], "bal_rail": [], "bal_side": [],
 		"fe_plat": [], "fe_rail": [], "fe_stair": [], "line": [],
@@ -139,6 +151,7 @@ static func build(root: Node3D) -> Dictionary:
 	drng.seed = 4242
 	c["rng"] = drng
 	c["shops"] = SHOPS2
+	c["town"] = "new"
 	var old_shop_i: int = c["shop_i"]
 	c["shop_i"] = 0
 	for e in NEW_BLOCKS:
@@ -148,6 +161,7 @@ static func build(root: Node3D) -> Dictionary:
 	orng.seed = 6464
 	c["rng"] = orng
 	c["shops"] = SHOPS3
+	c["town"] = "outer"
 	c["shop_i"] = 0
 	for e in OUTER_BLOCKS:
 		_block(c, e[0], e[1], e[2])
@@ -158,6 +172,8 @@ static func build(root: Node3D) -> Dictionary:
 	_route_details(c)
 	_pickup(c)
 	_markers(c)
+	# the sea, the waterfront and the islands (their own random streams: the city's stays put)
+	Islands.build(c)
 	_flush(c)
 	_lod_pass(root)
 	_instance_pass(root)
@@ -237,8 +253,13 @@ static func build(root: Node3D) -> Dictionary:
 	prng2.seed = 6262
 	for e in OUTER_BLOCKS:
 		ppl.add_loop(_block_rect(e[0], e[1]), 2 + (prng2.randi() % 2), prng2)
+	# and on the islands
+	var prng3 := RandomNumberGenerator.new()
+	prng3.seed = 6363
+	for r in c["isle_blocks"]:
+		ppl.add_loop(r, 1 + (prng3.randi() % 2), prng3)
 	return {"markers": c["markers"], "houses": c["houses"], "traffic": tr, "people": ppl, "shops": c["shop_windows"], "bendables": c["bendables"],
-		"buildings": c["buildings"]}
+		"buildings": c["buildings"], "landmarks": c["landmark_spots"], "transport": c["transport"], "isle_houses": c["isle_houses"], "main_houses": c["main_houses"]}
 
 
 ## A building the truck can drive into: its collider box, footprint and wall material.
@@ -299,6 +320,7 @@ static func _free_spot(c: Dictionary, p: Vector3) -> bool:
 ## chunk (10-48 m, by how far the thing is visible): far fewer draw calls, no extra vertex memory. Only plain static geometry is
 ## touched: nothing with a script, a group, a physics body that moves, or a "keep" tag.
 static var _variant_meshes := {}
+static var _awning_mats := {}
 
 static func _instance_pass(root: Node) -> void:
 	var groups := {}
@@ -368,6 +390,9 @@ static func _instance_pass(root: Node) -> void:
 			mm.set_instance_transform(i, inv * (list[i][1] as Transform3D))
 		var mmi := MultiMeshInstance3D.new()
 		mmi.multimesh = mm
+		for i in list.size():
+			if (list[i][0] as Node).has_meta("smash"):
+				Smash.merged((list[i][0] as Node).get_meta("smash"), mmi, i)
 		mmi.material_override = first.material_override
 		mmi.cast_shadow = first.cast_shadow
 		mmi.visibility_range_end = first.visibility_range_end
@@ -382,7 +407,7 @@ static func _instance_pass(root: Node) -> void:
 	var bakes := {}
 	for e in leftovers:
 		var mi: MeshInstance3D = e[0]
-		if mi.mesh.get_surface_count() != 1:
+		if mi.mesh.get_surface_count() != 1 or mi.has_meta("smash"):
 			continue
 		var mat: Material = mi.material_override if mi.material_override != null else mi.mesh.surface_get_material(0)
 		if mat == null:
@@ -425,7 +450,23 @@ static func _instance_pass(root: Node) -> void:
 
 ## Small things don't need to be drawn (or cast shadows) from across town: this cuts the
 ## draw calls a lot. Runs once over everything the city just built.
+## How much further things stay drawn on Medium and High (Settings > Graphics).
+static func draw_k() -> float:
+	return [1.0, 1.7, 2.6][Net.gfx]
+
+
+## The graphics setting changed: stretch (or shrink) every draw distance under `root`.
+static func rescale_ranges(root: Node, ratio: float) -> void:
+	if is_equal_approx(ratio, 1.0):
+		return
+	for g in root.find_children("*", "GeometryInstance3D", true, false):
+		var gi := g as GeometryInstance3D
+		if gi.visibility_range_end > 0.0:
+			gi.visibility_range_end *= ratio
+
+
 static func _lod_pass(root: Node) -> void:
+	var k := draw_k()
 	for g in root.find_children("*", "MeshInstance3D", true, false):
 		var mi := g as MeshInstance3D
 		if mi.mesh == null or mi.has_meta("landmark"):
@@ -451,12 +492,14 @@ static func _lod_pass(root: Node) -> void:
 			want = 100.0
 		elif longest < 8.0:
 			want = 150.0
+		want *= k
 		if want < cur:
 			mi.visibility_range_end = want
 			mi.visibility_range_end_margin = 4.0
 
 
 static func _fade(node: Node, dist: float) -> void:
+	dist *= draw_k()
 	for g in node.find_children("*", "GeometryInstance3D", true, false):
 		g.visibility_range_end = dist
 		g.visibility_range_end_margin = 4.0
@@ -472,12 +515,15 @@ const KNOCKABLE := {
 	"cone": 2.0, "barrier": 10.0, "trash_bags": 6.0, "hydrant": 90.0, "plant": 7.0,
 	"coffee_table": 14.0, "coat_rack": 6.0, "cat_tree": 9.0,
 	"shopping_cart": 18.0, "porta_potty": 70.0, "gas_pump": 150.0, "pallet_boxes": 40.0, "stroller": 12.0,
+	"gnome": 6.0, "piano": 230.0, "couch": 45.0, "lamp": 5.0, "box": 7.0, "drum": 5.0,
 }
 const CLANGY := ["mailbox_blue", "news_box", "barrier", "trash_can", "bicycle", "coat_rack", "shopping_cart", "gas_pump", "stroller"]
 
 
 static func _prop(c: Dictionary, model_name: String, pos: Vector3, yaw: float, collider: Vector3 = Vector3.ZERO, fade: float = 110.0) -> Node3D:
 	var root: Node3D = c["root"]
+	if model_name == "tree" and c.get("town", "") == "palm":
+		return Islands.palm(c, pos, c["rng"])  # Palm Isle grows palms
 	if collider != Vector3.ZERO and KNOCKABLE.get(model_name, 0.0) > 0.0:
 		return _knockable(c, model_name, pos, yaw, collider, fade)
 	var p := Art.model(model_name)
@@ -493,9 +539,12 @@ static func _prop(c: Dictionary, model_name: String, pos: Vector3, yaw: float, c
 		var rng: RandomNumberGenerator = c["rng"]
 		p.scale = Vector3.ONE * rng.randf_range(0.85, 1.35)
 		_tint_tree(p, rng.randi() % TREE_TINTS.size())
+	var col: Node3D = null
 	if collider != Vector3.ZERO:
 		var b := Basis(Vector3.UP, yaw)
-		Art.solid(root, pos + Vector3(0, collider.y * 0.5, 0), collider, null, b, false)
+		col = Art.solid(root, pos + Vector3(0, collider.y * 0.5, 0), collider, null, b, false)
+	if Smash.KINDS.has(model_name):
+		Smash.add(model_name, p, col)
 	return p
 
 
@@ -534,7 +583,17 @@ static func _leaf_material(col: Color, rough: float) -> ShaderMaterial:
 shader_type spatial;
 uniform vec4 albedo : source_color = vec4(0.4, 0.7, 0.3, 1.0);
 uniform float roughness = 0.85;
+varying vec3 lp;
+float hash3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+float vnoise(vec3 p) {
+	vec3 i = floor(p);
+	vec3 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(mix(hash3(i), hash3(i + vec3(1.0, 0.0, 0.0)), f.x), mix(hash3(i + vec3(0.0, 1.0, 0.0)), hash3(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
+		mix(mix(hash3(i + vec3(0.0, 0.0, 1.0)), hash3(i + vec3(1.0, 0.0, 1.0)), f.x), mix(hash3(i + vec3(0.0, 1.0, 1.0)), hash3(i + vec3(1.0, 1.0, 1.0)), f.x), f.y), f.z);
+}
 void vertex() {
+	lp = VERTEX;   // (before the sway: the leaves' pattern rides along with them)
 	vec3 origin = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 	float phase = origin.x * 0.37 + origin.z * 0.23;
 	float h = max(VERTEX.y - 1.2, 0.0);
@@ -543,8 +602,10 @@ void vertex() {
 	VERTEX.z += sway * 0.6 * h * cos(phase);
 }
 void fragment() {
-	ALBEDO = albedo.rgb;
-	ROUGHNESS = roughness;
+	// leafy: patches of lighter and darker leaves, and little sparkles where the sun catches one
+	float n = vnoise(lp * 6.5) * 0.6 + vnoise(lp * 16.0) * 0.4;
+	ALBEDO = albedo.rgb * (0.78 + 0.4 * n);
+	ROUGHNESS = roughness - 0.25 * smoothstep(0.7, 0.9, n);
 }
 """
 	var m := ShaderMaterial.new()
@@ -555,8 +616,28 @@ void fragment() {
 
 
 static func _knockable(c: Dictionary, model_name: String, pos: Vector3, yaw: float, collider: Vector3, fade: float) -> Node3D:
-	return _knock_node(c, Art.model(model_name), "Knock_" + model_name, KNOCKABLE[model_name], pos, yaw, collider, fade,
+	var m := _knock_node(c, Art.model(model_name), "Knock_" + model_name, KNOCKABLE[model_name], pos, yaw, collider, fade,
 		"clang" if model_name in CLANGY else "bonk")
+	(m.get_parent() as Node).set_meta("kind", model_name)
+	return m
+
+
+## A loose thing standing on the ground at a local spot, its front toward local direction `d`:
+## pushed about by whoever walks into it, knocked flying by the truck, broken if it's hit hard.
+## Its collider is its model's bounds, and it stands on the ground wherever the model's origin is.
+static func _junk(c: Dictionary, f: Transform3D, model_name: String, x: float, z: float, d: Vector3, fade: float) -> RigidBody3D:
+	var box: AABB = Breakage.model_aabb(model_name)
+	var m := Art.model(model_name)
+	var shift := Vector3(-box.get_center().x, -box.position.y, -box.get_center().z)
+	m.position = shift
+	var holder := Node3D.new()
+	holder.add_child(m)
+	_knock_node(c, holder, "Knock_" + model_name, KNOCKABLE[model_name], f * Vector3(x, 0, z), _yaw_model(f.basis * d),
+		box.size * 0.96, fade, "clang" if model_name in CLANGY else "bonk")
+	var b := holder.get_parent() as RigidBody3D
+	b.set_meta("kind", model_name)
+	b.set_meta("box", AABB(box.position + shift, box.size))  # (where the model is in the body)
+	return b
 
 
 ## Anything loose the truck can knock flying: `m` is its look, `collider` a box on the ground.
@@ -595,8 +676,9 @@ static func _knock_node(c: Dictionary, m: Node3D, body_name: String, mass: float
 
 static func _on_knock(other: Node, b: RigidBody3D) -> void:
 	var v := b.linear_velocity.length() + b.angular_velocity.length() * 0.3
+	var kind: String = b.get_meta("kind", "")
 	# pots break when they hit the floor (or a couch hits them)
-	if b.name.begins_with("Knock_plant") and not b.has_meta("burst") and v > 3.2 and b.is_inside_tree():
+	if kind == "plant" and not b.has_meta("burst") and v > 3.2 and b.is_inside_tree():
 		b.set_meta("burst", true)
 		var model: Node3D = b.get_child(b.get_child_count() - 1)
 		Fx.shards(b.get_parent(), b.global_position + Vector3(0, 0.3, 0), [Color("#C8643C"), Color("#B5552F"), Color("#3E8E4E"), Color("#5A3A22")], 16, 0.07, 3.0)
@@ -609,7 +691,7 @@ static func _on_knock(other: Node, b: RigidBody3D) -> void:
 		model.rotation.z = 1.3
 		return
 	# a hydrant knocked off its base by the truck: water everywhere
-	if b.name.begins_with("Knock_hydrant") and not b.has_meta("burst") and other is PhysicsBody3D \
+	if kind == "hydrant" and not b.has_meta("burst") and other is PhysicsBody3D \
 			and (other.collision_layer & 2) != 0 and v > 1.0:
 		b.set_meta("burst", true)
 		Fx.geyser(b.get_parent(), b.get_meta("base"), 28.0)
@@ -620,11 +702,14 @@ static func _on_knock(other: Node, b: RigidBody3D) -> void:
 		if s != null:
 			s.play_at("shatter", b.global_position, 0.0, 0.5)
 	# somebody was in there
-	if b.name.begins_with("Knock_porta_potty") and not b.has_meta("yelled") and v > 2.2 and b.is_inside_tree():
+	if kind == "porta_potty" and not b.has_meta("yelled") and v > 2.2 and b.is_inside_tree():
 		b.set_meta("yelled", true)
 		var pw = b.get_tree().get_first_node_in_group("world")
 		if pw != null and pw.has_method("say_at") and pw.voice != null and pw.voice.count("potty") > 0:
 			pw.say_at(b.global_position + Vector3(0, 1.2, 0), "ped_m", "potty", "Someone inside", Color("#BFE3F5"))
+	# hit hard enough, it breaks (metal things bend)
+	if Smash.LOOSE.has(kind) and Smash.knocked(b.get_tree().get_first_node_in_group("world"), b, kind, other, b.linear_velocity.length()):
+		return
 	if v < 1.5 or not b.is_inside_tree():
 		return
 	var last: float = b.get_meta("last_snd", -10.0)
@@ -679,7 +764,7 @@ static func _grass(c: Dictionary, building_cells: Dictionary) -> void:
 		cells[key].append(t)
 	var mesh := _grass_clump()
 	var mat := _grass_material()
-	var far: float = [45.0, 55.0, 70.0][Net.gfx]
+	var far: float = [45.0, 80.0, 115.0][Net.gfx]
 	for key in cells:
 		var list: Array = cells[key]
 		var mm := MultiMesh.new()
@@ -776,7 +861,7 @@ void fragment() {
 		mmi.multimesh = mm
 		mmi.material_override = mat
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mmi.visibility_range_end = 45.0
+		mmi.visibility_range_end = 45.0 * draw_k()
 		mmi.visibility_range_end_margin = 8.0
 		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 		c["root"].add_child(mmi)
@@ -908,19 +993,26 @@ static var _win_shader: Shader = null
 
 static var _win_mats: Dictionary = {}
 
-static func _window_mat(lit: float, curtain: float) -> ShaderMaterial:
+static func _window_mat(lit: float, curtain: float, frame: Color = Color(0.95, 0.94, 0.9)) -> ShaderMaterial:
 	if _win_shader == null:
 		_win_shader = load("res://shaders/window.gdshader")
-	var key := "%.2f_%.2f" % [lit, curtain]
+	var key := "%.2f_%.2f_%s" % [lit, curtain, frame.to_html()]
 	if _win_mats.has(key):
 		return _win_mats[key]
 	var m := ShaderMaterial.new()
 	m.shader = _win_shader
 	m.set_shader_parameter("lit", lit)
 	m.set_shader_parameter("curtain", curtain)
+	m.set_shader_parameter("frame_col", frame)
 	Art.register_holed(m)
 	_win_mats[key] = m
 	return m
+
+
+## Day or night: windows with a lamp on glow at night, and only just show by day.
+static func set_daylight(k: float) -> void:
+	for m in _win_mats.values():
+		(m as ShaderMaterial).set_shader_parameter("daylight", k)
 
 
 static func _mm(c: Dictionary, key: String, mesh: Mesh, m: Material, shadows: bool = false) -> void:
@@ -954,13 +1046,28 @@ static func _quad(size: Vector2) -> QuadMesh:
 
 
 static func _flush(c: Dictionary) -> void:
-	_mm(c, "win_frame", _quad(Vector2(1.5, 1.8)), Art.holed(Art.flat(Color("#F4F1EA"), 0.5)))
-	# windows look into little rooms (interior mapping shader), each one a bit different
-	_mm(c, "win_lit", _quad(Vector2(1.2, 1.5)), _window_mat(1.0, 0.0))
-	_mm(c, "win_dark", _quad(Vector2(1.2, 1.5)), _window_mat(0.0, 0.0))
-	_mm(c, "win_sky", _quad(Vector2(1.2, 1.5)), _window_mat(0.15, 0.0))
-	_mm(c, "win_curtain", _quad(Vector2(1.2, 1.5)), _window_mat(0.3, 1.0))
+	# windows look into little rooms (interior mapping shader), each one a bit different;
+	# cream frames on most buildings, dark steel on lofts and art deco, graphite on modern ones
+	for pre in ["", "l", "m"]:
+		var fc: Color = {"": Color("#F4F1EA"), "l": Color("#2E3238"), "m": Color("#5A5F66")}[pre]
+		_mm(c, pre + "win_frame", _quad(Vector2(1.5, 1.8)), Art.holed(Art.flat(fc, 0.5, 0.3 if pre != "" else 0.0)))
+		_mm(c, pre + "win_lit", _quad(Vector2(1.2, 1.5)), _window_mat(1.0, 0.0, fc))
+		_mm(c, pre + "win_dark", _quad(Vector2(1.2, 1.5)), _window_mat(0.0, 0.0, fc))
+		_mm(c, pre + "win_sky", _quad(Vector2(1.2, 1.5)), _window_mat(0.15, 0.0, fc))
+		_mm(c, pre + "win_curtain", _quad(Vector2(1.2, 1.5)), _window_mat(0.3, 1.0, fc))
 	var trim: Material = c["trim"]
+	_mm(c, "lintel", _box(Vector3(1.95, 0.24, 0.16)), Art.holed(Art.flat(Color("#CFC8BA"), 0.85)), true)
+	_mm(c, "spandrel", _box(Vector3(1.3, 0.7, 0.05)), Art.flat(Color("#5A4632"), 0.45, 0.5))
+	_mm(c, "bracket", _box(Vector3(0.16, 0.32, 0.34)), trim, true)
+	_mm(c, "bulb", _box(Vector3(0.1, 0.1, 0.1)), Art.glow(Color("#FFE8A3"), 2.6))
+	_mm(c, "solar", _box(Vector3(1.05, 0.05, 1.7)), Art.flat(Color("#23345C"), 0.15, 0.6), true)
+	_mm(c, "gbal_slab", _box(Vector3(2.3, 0.16, 1.24)), Art.flat(Color("#E8E6E1"), 0.7), true)
+	var bal_glass := StandardMaterial3D.new()
+	bal_glass.albedo_color = Color(0.75, 0.88, 0.95, 0.4)
+	bal_glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	bal_glass.roughness = 0.05
+	bal_glass.metallic_specular = 0.9
+	_mm(c, "gbal_glass", _box(Vector3(2.3, 0.95, 0.03)), bal_glass)
 	var iron := Art.flat(Color("#2B2F36"), 0.5, 0.6)
 	_mm(c, "sill", _box(Vector3(1.6, 0.08, 0.16)), trim)
 	_mm(c, "ac", _box(Vector3(0.62, 0.42, 0.45)), Art.holed(Art.flat(Color("#C9CED6"), 0.5, 0.3)), true)
@@ -1017,14 +1124,11 @@ static func _ground(c: Dictionary) -> void:
 	Art.block(root, Vector3(x0, -1, HOLE.end.y), Vector3(x1, 0, z1), m)
 	Art.block(root, Vector3(x0, -1, HOLE.position.y), Vector3(HOLE.position.x, 0, HOLE.end.y), m)
 	Art.block(root, Vector3(HOLE.end.x, -1, HOLE.position.y), Vector3(x1, 0, HOLE.end.y), m)
-	# the world ends at the outer roads (the skyline buildings are solid; these catch the gaps)
+	# (the city used to end in walls at the outer roads: now the waterfront and the sea do)
 	var ex0: float = ROAD_X[0] - HW - SW
 	var ex1: float = ROAD_X[ROAD_X.size() - 1] + HW + SW
 	var ez0: float = ROAD_Z[0] - HW - SW
 	var ez1: float = ROAD_Z[ROAD_Z.size() - 1] + HW + SW
-	for spec in [[Vector3(ex0 - 1, 0, ez0), Vector3(ex0, 30, ez1)], [Vector3(ex1, 0, ez0), Vector3(ex1 + 1, 30, ez1)],
-			[Vector3(ex0, 0, ez0 - 1), Vector3(ex1, 30, ez0)], [Vector3(ex0, 0, ez1), Vector3(ex1, 30, ez1 + 1)]]:
-		Art.solid(root, (spec[0] + spec[1]) * 0.5, spec[1] - spec[0], null, Basis(), false)
 	# the outer sidewalks
 	_flat(c, Rect2(ex0, ez0, ex1 - ex0, SW), 0.012, c["paving"])
 	_flat(c, Rect2(ex0, ez1 - SW, ex1 - ex0, SW), 0.012, c["paving"])
@@ -1196,6 +1300,11 @@ static func _block(c: Dictionary, i: int, j: int, want: String = "") -> void:
 		kind = "suburb"
 	elif (i == 2 and j == 3) or (i == 0 and j == 0):
 		kind = "park"
+	_block_at(c, r, kind, i, j)
+
+
+## A block of `kind` on the rect `r` (the islands use this too, with their own rects).
+static func _block_at(c: Dictionary, r: Rect2, kind: String, i: int = 9, j: int = 9) -> void:
 	_district_gates(c, r, kind)
 	# sidewalk ring + curb, the inside is paving or grass
 	_sidewalks(c, r, kind)
@@ -1311,42 +1420,933 @@ static func _row(c: Dictionary, start: Vector2, dir: Vector2, length: float, dep
 
 
 static func _building(c: Dictionary, rect: Rect2, n: Vector3, sides: Array) -> void:
-	var root: Node3D = c["root"]
 	var rng: RandomNumberGenerator = c["rng"]
 	var h: float = [7.5, 10.5, 10.5, 13.5, 13.5, 16.5, 19.5, 22.5][rng.randi() % 8]
+	h = minf(h, float(c.get("h_max", 99.0)))  # (a village keeps low)
 	var walls: Array = c["walls"]
 	var wall: Material = walls[rng.randi() % walls.size()]
-	var body := Art.block(root, _v(rect.position), _v(rect.end, h), wall)
-	var reg := _register(c, body, rect, h, "city", wall)
-	# cornice + a roof slab
+	# the looks come from the plot's own seed; the town's random stream is used exactly as before
+	var sr := RandomNumberGenerator.new()
+	sr.seed = hash("%.2f|%.2f|%.1f" % [rect.position.x, rect.position.y, h])
+	var t := Vector3(-n.z, 0, n.x)
+	var width := absf(Vector3(rect.size.x, 0, rect.size.y).dot(t))
+	var depth := absf(Vector3(rect.size.x, 0, rect.size.y).dot(n))
+	var style := _pick_style(c, sr, h, width, depth)
+	if style in LANDMARKS:
+		_burn(c, rect, n, sides, h, width)
+		_landmark(c, sr, style, rect, n, h, width, depth)
+		return
+	_styled(c, sr, style, rect, n, sides, h, wall, width)
+
+
+# ------------------------------------------------------------------ building styles
+# Every plot rolls the same random numbers it always did (so shops, cars, people and jobs
+# stay put), but how it looks comes from its own seed: classic flats, glass towers, art deco,
+# brick lofts, plain modern blocks, row houses, and now and then a landmark.
+
+const STYLE_MIX := {
+	"crate": {"loft": 5, "row": 3, "classic": 2, "modern": 1},
+	"cove": {"row": 5, "classic": 3, "loft": 1},
+	"palm": {"modern": 5, "glass": 2, "deco": 2, "classic": 1},
+	"old": {"classic": 6, "deco": 2, "loft": 2, "row": 3, "modern": 1, "glass": 1},
+	"new": {"classic": 2, "glass": 4, "modern": 3, "deco": 2, "loft": 1, "row": 1},
+	"outer": {"classic": 2, "loft": 3, "row": 3, "modern": 2, "deco": 1, "glass": 1},
+}
+const LANDMARKS := ["church", "cinema", "fire", "hotel", "civic", "diner", "garage", "clock"]
+const LANDMARK_P := 0.07
+
+const GLASS_TINTS := [Color(0.8, 0.92, 1.0), Color(0.7, 0.9, 0.86), Color(1.0, 0.9, 0.74), Color(0.78, 0.82, 0.92), Color(0.66, 0.78, 0.95)]
+const DECO_TINTS := [Color(1.0, 0.96, 0.87), Color(0.98, 0.88, 0.74), Color(1.0, 0.88, 0.84), Color(0.92, 0.92, 0.9), Color(0.88, 0.95, 0.92)]
+const LOFT_TINTS := [Color(0.88, 0.6, 0.5), Color(0.76, 0.5, 0.44), Color(1.0, 0.84, 0.68), Color(0.66, 0.64, 0.64), Color(0.84, 0.66, 0.56)]
+const MODERN_TINTS := [Color(0.97, 0.97, 0.96), Color(0.88, 0.86, 0.82), Color(0.46, 0.48, 0.52), Color(0.95, 0.9, 0.82), Color(0.78, 0.85, 0.9)]
+const ROW_TINTS := [Color("#F0BCA6"), Color("#AEDBC0"), Color("#F7E2A6"), Color("#BCD2EE"), Color("#F4C6CE"), Color("#E0D2BE"), Color("#CBE4C2"), Color("#F2D6B2")]
+const LOFT_SIGNS := ["HIGGINS BROS. PIANOS · EST. 1911", "FRAGILE BISCUIT WORKS", "ACME BOX & CRATE CO.", "STEAM LAUNDRY · WE IRON ANYTHING",
+	"PIVOT SPRING & MATTRESS CO.", "BUBBLE WRAP MILL No. 2", "O'MALLEY MOVING & STORAGE", "SOAP · CANDLES · REGRET", "DROPWELL CHINA & GLASS"]
+const FILMS := ["THE COUCH 3: PIVOT HARDER", "GONE WITH THE VASE", "STAIRWAY TO HEAVY", "THE LAST PIANO", "HOME ALONE WITH 40 BOXES",
+	"FRAGILE: THE MUSICAL", "NO COUNTRY FOR OLD SOFAS", "DIAL M FOR MOVERS"]
+
+
+static func _style_fits(s: String, h: float, width: float, depth: float) -> bool:
+	match s:
+		"glass":
+			return h >= 13.5 and width >= 9.0 and depth >= 9.0
+		"deco":
+			return h >= 10.5 and width >= 8.0
+		"loft":
+			return h <= 16.5
+		"row":
+			return h <= 13.5 and width >= 9.0
+		"modern":
+			return h <= 19.5
+	return true
+
+
+static func _landmark_fits(s: String, h: float, width: float, depth: float) -> bool:
+	match s:
+		"church":
+			return width >= 11.0 and depth >= 11.0
+		"cinema":
+			return width >= 10.0
+		"fire":
+			return width >= 12.0
+		"hotel":
+			return width >= 12.0 and h >= 13.5
+		"civic":
+			return width >= 14.0 and depth >= 11.0
+		"diner":
+			return width >= 9.0 and width <= 16.5
+		"garage":
+			return width >= 13.0 and depth >= 11.0
+		"clock":
+			return width >= 9.0
+	return false
+
+
+static func _pick_style(c: Dictionary, sr: RandomNumberGenerator, h: float, width: float, depth: float) -> String:
+	var town: String = c.get("town", "old")
+	if sr.randf() < LANDMARK_P:
+		var used: Dictionary = c["landmarks_used"]
+		var ok: Array = []
+		for lm in LANDMARKS:
+			if not used.has(town + lm) and _landmark_fits(lm, h, width, depth):
+				ok.append(lm)
+		if not ok.is_empty():
+			var pick: String = ok[sr.randi() % ok.size()]
+			used[town + pick] = true
+			return pick
+	var mix: Dictionary = STYLE_MIX.get(town, STYLE_MIX["old"])
+	var total := 0
+	var cands: Array = []
+	for s in mix:
+		if _style_fits(s, h, width, depth):
+			cands.append(s)
+			total += int(mix[s])
+	if total <= 0:
+		return "classic"
+	var roll := sr.randi() % total
+	for s in cands:
+		roll -= int(mix[s])
+		if roll < 0:
+			return s
+	return "classic"
+
+
+## The random numbers a plain building would have used, used up without building anything
+## (a landmark stands on the plot instead), so the rest of the street comes out the same.
+static func _burn(c: Dictionary, rect: Rect2, n: Vector3, sides: Array, h: float, width: float) -> void:
+	var rng: RandomNumberGenerator = c["rng"]
+	var f := _facade_base(rect, n)
+	var t := Vector3(-n.z, 0, n.x)
+	var skip := {"skip": true}
+	if rng.randf() < 0.62:
+		c["shop_i"] += 1
+		rng.randi()
+	else:
+		rng.randi()
+		rng.randi_range(2, 99)
+		_windows(c, f, t, n, width, 2.9, 1.6, true, skip)
+	_windows(c, f, t, n, width, h, 4.6, true, skip)
+	for sn in sides:
+		var sf := _facade_base(rect, sn)
+		var st := Vector3(-sn.z, 0, sn.x)
+		_windows(c, sf, st, sn, absf(Vector3(rect.size.x, 0, rect.size.y).dot(st)), h, 1.6, true, skip)
+	if h >= 13.0 and width >= 10.0 and rng.randf() < 0.22:
+		rng.randi()
+	elif rng.randf() < 0.35:
+		rng.randf_range(-2, 2)
+		rng.randf_range(-2, 2)
+		rng.randf()
+	for k in rng.randi_range(0, 3):
+		rng.randf_range(-3, 3)
+		rng.randf_range(-3, 3)
+		rng.randi_range(0, 3)
+
+
+## Where `_windows` puts its columns and floors: [columns, span, floor heights].
+static func _grid(width: float, h: float, y0: float) -> Array:
+	var cols := int((width - 1.4) / 2.6)
+	var ys: Array = []
+	var y := y0
+	while y + 1.2 < h - 0.4:
+		ys.append(y)
+		y += 3.0
+	return [cols, (cols - 1) * 2.6, ys]
+
+
+## The first floor `_windows(h, y0)` leaves out.
+static func _next_floor(h: float, y0: float) -> float:
+	var y := y0
+	while y + 1.2 < h - 0.4:
+		y += 3.0
+	return y
+
+
+static func _style_spec(sr: RandomNumberGenerator, style: String, h: float, wall: Material) -> Dictionary:
+	match style:
+		"glass":
+			var gh := minf(4.5 + 3.0 * ceilf((h * sr.randf_range(1.5, 2.4) - 4.5) / 3.0), 49.5)
+			return {"h": gh, "wall": Art.holed(Art.surface("glass", 6.0, GLASS_TINTS[sr.randi() % GLASS_TINTS.size()])),
+				"ground": Art.holed(Art.surface("stone", 2.4, Color(0.42, 0.42, 0.45))), "ground_h": 4.5,
+				"win": {"skip": true}, "win_h": 0.0, "billboard": false, "tank": false, "ac": false}
+		"deco":
+			var dh := h + 3.0 * sr.randi_range(1, 3)
+			return {"h": dh, "wall": Art.holed(Art.surface("stone", 2.4, DECO_TINTS[sr.randi() % DECO_TINTS.size()])),
+				"ground": Art.holed(Art.surface("stone", 2.4, Color(0.38, 0.36, 0.4))), "ground_h": 3.4,
+				"win": {"scale": Vector2(1.0, 1.22), "prefix": "l", "no_sill": true, "no_bal": true}, "win_h": dh - 1.0,
+				"billboard": false, "tank": false, "ac": false}
+		"loft":
+			return {"h": h + 1.5, "wall": Art.holed(Art.surface("brick", 2.0, LOFT_TINTS[sr.randi() % LOFT_TINTS.size()])),
+				"win": {"scale": Vector2(1.22, 1.25), "prefix": "l", "no_sill": true, "lintel": true, "no_bal": true}, "win_h": 0.0,
+				"billboard": true, "tank": true, "ac": true}
+		"modern":
+			var ti := sr.randi() % MODERN_TINTS.size()
+			return {"h": h, "wall": Art.holed(Art.surface("stucco", 2.0, MODERN_TINTS[ti])), "dark": ti == 2,
+				"win": {"scale": Vector2(1.5, 1.0), "prefix": "m", "no_sill": true, "plain": true}, "win_h": 0.0,
+				"billboard": false, "tank": false, "ac": true}
+		"row":
+			return {"h": h, "wall": wall, "win": {"no_bal": true, "no_fe": true}, "win_h": 0.0, "billboard": false, "tank": false, "ac": true}
+	return {"h": h, "wall": wall, "win": {}, "win_h": 0.0, "billboard": true, "tank": true, "ac": true}
+
+
+static func _styled(c: Dictionary, sr: RandomNumberGenerator, style: String, rect: Rect2, n: Vector3, sides: Array, h: float,
+		wall: Material, width: float) -> void:
+	var root: Node3D = c["root"]
+	var rng: RandomNumberGenerator = c["rng"]
+	var sp := _style_spec(sr, style, h, wall)
+	var hv: float = sp["h"]
+	var top_m: Material = sp["wall"]
+	var ground_m: Material = sp.get("ground", top_m)
+	var gh: float = sp.get("ground_h", 0.0)
 	var ctr := rect.get_center()
-	_roof(c, rect, h)
-	Art.mesh_box(root, _v(ctr, 3.25), Vector3(rect.size.x + 0.16, 0.22, rect.size.y + 0.16), c["trim"])
-	_facade_relief(c, rect, h)
+	var body: StaticBody3D
+	if style == "row":
+		body = Art.solid(root, _v(ctr, hv * 0.5), Vector3(rect.size.x, hv, rect.size.y), null, Basis(), false)
+		ground_m = _row_units(c, sr, rect, n, hv, width)
+	elif gh > 0.0:
+		body = Art.solid(root, _v(ctr, hv * 0.5), Vector3(rect.size.x, hv, rect.size.y), null, Basis(), false)
+		Art.mesh_box(root, _v(ctr, gh * 0.5), Vector3(rect.size.x, gh, rect.size.y), ground_m)
+		Art.mesh_box(root, _v(ctr, gh + (hv - gh) * 0.5), Vector3(rect.size.x, hv - gh, rect.size.y), top_m)
+	else:
+		body = Art.block(root, _v(rect.position), _v(rect.end, hv), top_m)
+	var reg := _register(c, body, rect, hv, "city", ground_m)
+	reg["style"] = style
+	if style == "classic":
+		_roof(c, rect, hv)
+		Art.mesh_box(root, _v(ctr, 3.25), Vector3(rect.size.x + 0.16, 0.22, rect.size.y + 0.16), c["trim"])
+		_facade_relief(c, rect, hv)
 	# the street facade
 	var f := _facade_base(rect, n)
 	var t := Vector3(-n.z, 0, n.x)
-	var width := absf(Vector3(rect.size.x, 0, rect.size.y).dot(t))
-	if rng.randf() < 0.62:
+	var shop := rng.randf() < 0.62
+	if shop:
 		_shop(c, f, t, n, width)
 		reg["shop"] = true
 		reg["shop_n"] = n
 	else:
 		_entrance(c, f, t, n, width)
-	_windows(c, f, t, n, width, h, 4.6)
+	var wsty: Dictionary = sp["win"]
+	_windows(c, f, t, n, width, h, 4.6, true, wsty)
 	for sn in sides:
 		var sf := _facade_base(rect, sn)
 		var st := Vector3(-sn.z, 0, sn.x)
-		var sw := absf(Vector3(rect.size.x, 0, rect.size.y).dot(st))
-		_windows(c, sf, st, sn, sw, h, 1.6)
-	# now and then a rooftop billboard
+		_windows(c, sf, st, sn, absf(Vector3(rect.size.x, 0, rect.size.y).dot(st)), h, 1.6, true, wsty)
+	# floors above the old roof line: from the plot's own stream
+	var win_h: float = sp["win_h"]
+	if win_h > h + 1.0:
+		c["rng"] = sr
+		_windows(c, f, t, n, width, win_h, _next_floor(h, 4.6), true, wsty)
+		for sn in sides:
+			var sf := _facade_base(rect, sn)
+			var st := Vector3(-sn.z, 0, sn.x)
+			_windows(c, sf, st, sn, absf(Vector3(rect.size.x, 0, rect.size.y).dot(st)), win_h, _next_floor(h, 1.6), true, wsty)
+		c["rng"] = rng
+	# now and then a rooftop billboard, a water tank, air conditioners (rolled for whatever the style)
 	if h >= 13.0 and width >= 10.0 and rng.randf() < 0.22:
-		_billboard(c, f + Vector3(0, h, 0) - n * 2.0, n)
-	# roof clutter
+		if sp["billboard"]:
+			_billboard(c, f + Vector3(0, hv, 0) - n * 2.0, n)
+		else:
+			rng.randi()
 	elif rng.randf() < 0.35:
-		_prop(c, "water_tank", _v(ctr + Vector2(rng.randf_range(-2, 2), rng.randf_range(-2, 2)), h + 0.3), rng.randf() * TAU, Vector3.ZERO, 160.0)
+		var tp := _v(ctr + Vector2(rng.randf_range(-2, 2), rng.randf_range(-2, 2)), hv + 0.3)
+		var ty := rng.randf() * TAU
+		if sp["tank"]:
+			_prop(c, "water_tank", tp, ty, Vector3.ZERO, 160.0)
 	for k in rng.randi_range(0, 3):
-		_prop(c, "ac_unit", _v(ctr + Vector2(rng.randf_range(-3, 3), rng.randf_range(-3, 3)), h + 0.3), rng.randi_range(0, 3) * PI / 2, Vector3.ZERO, 90.0)
+		var ap := _v(ctr + Vector2(rng.randf_range(-3, 3), rng.randf_range(-3, 3)), hv + 0.3)
+		var ay := rng.randi_range(0, 3) * PI / 2
+		if sp["ac"]:
+			_prop(c, "ac_unit", ap, ay, Vector3.ZERO, 90.0)
+	match style:
+		"glass":
+			_glass_extras(c, sr, rect, n, hv, width, shop, top_m)
+		"deco":
+			_deco_extras(c, sr, rect, n, hv, width, sp)
+		"loft":
+			_loft_extras(c, sr, rect, n, h, hv, width, top_m)
+		"modern":
+			_modern_extras(c, sr, rect, n, h, hv, width, sp)
+		"row":
+			_row_extras(c, sr, rect, n, width, shop)
+
+
+## World rectangle spanned by two points.
+static func _rect_of(a: Vector3, b: Vector3) -> Rect2:
+	return Rect2(minf(a.x, b.x), minf(a.z, b.z), absf(a.x - b.x), absf(a.z - b.z))
+
+
+static var _prim_cache := {}
+
+## A cylinder (or a cone, or a pyramid with sides = 4); meshes are shared so they batch.
+static func _cyl(parent: Node, pos: Vector3, r_top: float, r_bot: float, h: float, m: Material, b: Basis = Basis(), sides: int = 16) -> MeshInstance3D:
+	var key := "cyl_%.2f_%.2f_%.2f_%d" % [r_top, r_bot, h, sides]
+	if not _prim_cache.has(key):
+		var cm := CylinderMesh.new()
+		cm.top_radius = r_top
+		cm.bottom_radius = r_bot
+		cm.height = h
+		cm.radial_segments = sides
+		cm.rings = 1
+		_prim_cache[key] = cm
+	var mi := MeshInstance3D.new()
+	mi.mesh = _prim_cache[key]
+	mi.material_override = m
+	mi.transform = Transform3D(b, pos)
+	parent.add_child(mi)
+	return mi
+
+
+## A triangular prism (a gable or a pediment): the triangle in local x/y, `size.z` deep.
+static func _prism(parent: Node, pos: Vector3, size: Vector3, m: Material, b: Basis = Basis()) -> MeshInstance3D:
+	var key := "prism_%.2f_%.2f_%.2f" % [size.x, size.y, size.z]
+	if not _prim_cache.has(key):
+		var pm := PrismMesh.new()
+		pm.size = size
+		_prim_cache[key] = pm
+	var mi := MeshInstance3D.new()
+	mi.mesh = _prim_cache[key]
+	mi.material_override = m
+	mi.transform = Transform3D(b, pos)
+	parent.add_child(mi)
+	return mi
+
+
+## A model from the plot's own stream (trees use the town's stream otherwise).
+static func _sprop(c: Dictionary, sr: RandomNumberGenerator, model_name: String, pos: Vector3, yaw: float, collider: Vector3 = Vector3.ZERO,
+		fade: float = 110.0) -> Node3D:
+	var rng: RandomNumberGenerator = c["rng"]
+	c["rng"] = sr
+	var p := _prop(c, model_name, pos, yaw, collider, fade)
+	c["rng"] = rng
+	return p
+
+
+## Glass curtain wall: steel fins every 3 m (lined up with the panes), a stone lobby, a crown.
+static func _glass_extras(c: Dictionary, sr: RandomNumberGenerator, rect: Rect2, n: Vector3, hv: float, width: float, shop: bool,
+		glass: Material) -> void:
+	var root: Node3D = c["root"]
+	var ctr := rect.get_center()
+	var steel := Art.flat(Color("#5E666F"), 0.35, 0.7)
+	var sx := rect.size.x
+	var sz := rect.size.y
+	var fh := hv - 4.5
+	for cx in [-1.0, 1.0]:
+		for cz in [-1.0, 1.0]:
+			Art.mesh_box(root, _v(ctr + Vector2(cx * (sx * 0.5 - 0.12), cz * (sz * 0.5 - 0.12)), 4.5 + fh * 0.5), Vector3(0.42, fh, 0.42), steel)
+	# fins on the world's 3 m grid, so they sit on the panes' joints
+	var x := ceilf((rect.position.x + 0.8) / 3.0) * 3.0
+	while x < rect.end.x - 0.8:
+		for s in [-1.0, 1.0]:
+			Art.mesh_box(root, Vector3(x, 4.5 + fh * 0.5, ctr.y + s * (sz * 0.5 + 0.1)), Vector3(0.1, fh, 0.22), steel)
+		x += 3.0
+	var z := ceilf((rect.position.y + 0.8) / 3.0) * 3.0
+	while z < rect.end.y - 0.8:
+		for s in [-1.0, 1.0]:
+			Art.mesh_box(root, Vector3(ctr.x + s * (sx * 0.5 + 0.1), 4.5 + fh * 0.5, z), Vector3(0.22, fh, 0.1), steel)
+		z += 3.0
+	Art.mesh_box(root, _v(ctr, 4.55), Vector3(sx + 0.3, 0.3, sz + 0.3), steel)
+	Art.mesh_box(root, _v(ctr, hv + 0.3), Vector3(sx + 0.2, 0.6, sz + 0.2), steel)
+	_flat(c, rect.grow(-0.35), hv + 0.62, c["roof"])
+	if not shop:
+		var b := Basis(Vector3.UP, _yaw_face(n))
+		Art.mesh_box(root, _facade_base(rect, n) + Vector3(0, 3.75, 0) + n * 1.0, Vector3(minf(width - 2.0, 6.0), 0.22, 2.0), steel, b)
+	var top := hv + 0.6
+	if sr.randf() < 0.6 and sx > 9.0 and sz > 9.0:
+		var cr := rect.grow(-sr.randf_range(1.5, 2.4))
+		var ch := 3.0 * sr.randi_range(1, 2)
+		Art.mesh_box(root, _v(ctr, top + ch * 0.5), Vector3(cr.size.x, ch, cr.size.y), glass)
+		Art.mesh_box(root, _v(ctr, top + ch + 0.25), Vector3(cr.size.x + 0.2, 0.5, cr.size.y + 0.2), steel)
+		top += ch + 0.5
+	else:
+		_roof_bits(c, rect, top)
+	if sr.randf() < 0.4:
+		var mh := sr.randf_range(5.0, 10.0)
+		Art.mesh_box(root, _v(ctr, top + mh * 0.5), Vector3(0.3, mh, 0.3), steel)
+		var tip := Art.mesh_box(root, _v(ctr, top + mh + 0.12), Vector3(0.24, 0.24, 0.24), Art.glow(Color("#FF3B30"), 3.0))
+		tip.set_meta("keep", true)
+
+
+## Art deco: stone piers running up between the windows, bronze panels, gold bands, a stepped top.
+static func _deco_extras(c: Dictionary, sr: RandomNumberGenerator, rect: Rect2, n: Vector3, hv: float, width: float, sp: Dictionary) -> void:
+	var root: Node3D = c["root"]
+	var ctr := rect.get_center()
+	var f := _facade_base(rect, n)
+	var t := Vector3(-n.z, 0, n.x)
+	var b := Basis(Vector3.UP, _yaw_face(n))
+	var wall: Material = sp["wall"]
+	var gold := Art.flat(Color("#D9B44A"), 0.3, 0.8)
+	var g := _grid(width, sp["win_h"], 4.6)
+	var cols: int = g[0]
+	var span: float = g[1]
+	var ys: Array = g[2]
+	if cols >= 1:
+		for k in cols + 1:
+			var x := -span * 0.5 + (k - 0.5) * 2.6
+			Art.mesh_box(root, f + t * x + Vector3(0, 3.4 + (hv - 3.4) * 0.5, 0) + n * 0.14, Vector3(0.5, hv - 3.4, 0.28), wall, b)
+		for i in ys.size() - 1:
+			for k in cols:
+				c["spandrel"].append(Transform3D(b, f + t * (-span * 0.5 + k * 2.6) + Vector3(0, float(ys[i]) + 1.5, 0) + n * 0.03))
+	Art.mesh_box(root, _v(ctr, 3.42), Vector3(rect.size.x + 0.2, 0.14, rect.size.y + 0.2), gold)
+	Art.mesh_box(root, _v(ctr, hv - 0.5), Vector3(rect.size.x + 0.34, 0.3, rect.size.y + 0.34), gold)
+	Art.mesh_box(root, _v(ctr, hv + 0.2), Vector3(rect.size.x + 0.2, 0.4, rect.size.y + 0.2), wall)
+	var top := hv + 0.4
+	var r := rect
+	for k in sr.randi_range(1, 3):
+		r = r.grow(-1.3)
+		if r.size.x < 3.0 or r.size.y < 3.0:
+			break
+		var th := 2.6 - 0.4 * k
+		Art.mesh_box(root, _v(ctr, top + th * 0.5), Vector3(r.size.x, th, r.size.y), wall)
+		Art.mesh_box(root, _v(ctr, top + th - 0.1), Vector3(r.size.x + 0.16, 0.18, r.size.y + 0.16), gold)
+		top += th
+	if sr.randf() < 0.55:
+		Art.mesh_box(root, _v(ctr, top + 1.5), Vector3(0.8, 3.0, 0.8), wall)
+		Art.mesh_box(root, _v(ctr, top + 4.2), Vector3(0.3, 2.4, 0.3), gold)
+
+
+## Brick loft: big steel windows with stone lintels, a steel beam over the shop, a corbelled
+## cornice and an old painted sign on the parapet.
+static func _loft_extras(c: Dictionary, sr: RandomNumberGenerator, rect: Rect2, n: Vector3, h: float, hv: float, width: float,
+		wall: Material) -> void:
+	var root: Node3D = c["root"]
+	var ctr := rect.get_center()
+	var f := _facade_base(rect, n)
+	var b := Basis(Vector3.UP, _yaw_face(n))
+	Art.mesh_box(root, f + Vector3(0, 3.35, 0) + n * 0.08, Vector3(width + 0.1, 0.36, 0.16), Art.flat(Color("#2E3238"), 0.5, 0.5), b)
+	Art.mesh_box(root, _v(ctr, hv - 0.35), Vector3(rect.size.x + 0.5, 0.5, rect.size.y + 0.5), wall)
+	Art.mesh_box(root, _v(ctr, hv - 0.05), Vector3(rect.size.x + 0.6, 0.14, rect.size.y + 0.6), Art.flat(Color("#CFC8BA"), 0.85))
+	_flat(c, rect.grow(-0.2), hv + 0.03, c["roof"])
+	var txt: String = LOFT_SIGNS[sr.randi() % LOFT_SIGNS.size()]
+	var fs := int(clampf((width - 1.6) / (txt.length() * 0.62 * 0.005), 36.0, 96.0))
+	var l := Art.label(root, f + Vector3(0, h + 0.35, 0) + n * 0.03, txt, fs, Color(0.97, 0.93, 0.82, 0.78), false)
+	l.rotation.y = _yaw_face(n)
+	l.outline_size = 0
+	_fade(l, 150.0)
+	if sr.randf() < 0.45:
+		_sprop(c, sr, "water_tank", _v(ctr + Vector2(sr.randf_range(-1.5, 1.5), sr.randf_range(-1.5, 1.5)), hv + 0.05), sr.randf() * TAU, Vector3.ZERO, 160.0)
+	_roof_bits(c, rect, hv)
+
+
+## Plain modern block: no cornice, crisp slab edges at every floor, ribbon windows, glass
+## balconies, solar panels on the roof.
+static func _modern_extras(c: Dictionary, sr: RandomNumberGenerator, rect: Rect2, n: Vector3, h: float, hv: float, width: float,
+		sp: Dictionary) -> void:
+	var root: Node3D = c["root"]
+	var ctr := rect.get_center()
+	var f := _facade_base(rect, n)
+	var t := Vector3(-n.z, 0, n.x)
+	var b := Basis(Vector3.UP, _yaw_face(n))
+	var edge := Art.flat(Color("#F2F2EF") if sp.get("dark", false) else Color("#4A4F57"), 0.5)
+	var y := 6.1
+	while y < hv - 1.0:
+		Art.mesh_box(root, f + Vector3(0, y, 0) + n * 0.12, Vector3(width + 0.3, 0.26, 0.3), edge, b)
+		y += 3.0
+	Art.mesh_box(root, _v(ctr, hv + 0.06), Vector3(rect.size.x + 0.08, 0.12, rect.size.y + 0.08), Art.flat(Color("#3C4046"), 0.4, 0.5))
+	_flat(c, rect.grow(-0.15), hv + 0.13, c["roof"])
+	var g := _grid(width, h, 4.6)
+	var cols: int = g[0]
+	var span: float = g[1]
+	var ys: Array = g[2]
+	if sr.randf() < 0.6 and cols >= 1:
+		for i in range(1, ys.size()):
+			for k in cols:
+				if (k + i) % 2 != 0:
+					continue
+				var p := f + t * (-span * 0.5 + k * 2.6) + Vector3(0, float(ys[i]), 0)
+				c["gbal_slab"].append(Transform3D(b, p + Vector3(0, -1.42, 0) + n * 0.62))
+				c["gbal_glass"].append(Transform3D(b, p + Vector3(0, -0.95, 0) + n * 1.2))
+	if sr.randf() < 0.55 and rect.size.x > 7.0 and rect.size.y > 7.0:
+		var tilt := Basis(Vector3.UP, _yaw_face(n)) * Basis(Vector3.RIGHT, -0.42)
+		for i in range(-1, 2):
+			for j in range(-1, 2):
+				if sr.randf() < 0.8:
+					c["solar"].append(Transform3D(tilt, _v(ctr, hv + 0.55) + t * (i * 1.25) - n * (j * 2.0)))
+	else:
+		_roof_bits(c, rect, hv + 0.13)
+
+
+## Row houses: the plot cut into narrow houses, each its own colour and height, each with a
+## bracketed cornice. Returns the first one's wall (for the rubble when the truck comes in).
+static func _row_units(c: Dictionary, sr: RandomNumberGenerator, rect: Rect2, n: Vector3, hv: float, width: float) -> Material:
+	var root: Node3D = c["root"]
+	var t := Vector3(-n.z, 0, n.x)
+	var f := _facade_base(rect, n)
+	var depth := absf(Vector3(rect.size.x, 0, rect.size.y).dot(n))
+	var units := maxi(2, int(round(width / 5.5)))
+	var uw := width / units
+	var b := Basis(Vector3.UP, _yaw_face(n))
+	var first: Material = null
+	var start := sr.randi() % ROW_TINTS.size()
+	for u in units:
+		var roll := sr.randf()
+		var m: Material
+		if roll < 0.55:
+			m = Art.holed(Art.surface("stucco", 2.0, ROW_TINTS[(start + u * 3) % ROW_TINTS.size()]))
+		elif roll < 0.82:
+			m = Art.holed(Art.surface("brick", 2.0, LOFT_TINTS[(start + u) % LOFT_TINTS.size()]))
+		else:
+			m = Art.holed(Art.surface("stone", 2.4, Color(0.7, 0.54, 0.46)))
+		if first == null:
+			first = m
+		var x0 := -width * 0.5 + u * uw
+		var uh: float = hv + [0.0, 0.0, 0.6, 1.2][sr.randi() % 4]
+		var uc := f + t * (x0 + uw * 0.5) - n * depth * 0.5
+		Art.mesh_box(root, uc + Vector3(0, uh * 0.5, 0), Vector3(uw, uh, depth), m, b)
+		_flat(c, _rect_of(f + t * (x0 + 0.15), f + t * (x0 + uw - 0.15) - n * (depth - 0.15)), uh + 0.02, c["roof"])
+		Art.mesh_box(root, f + t * (x0 + uw * 0.5) + Vector3(0, uh - 0.22, 0) + n * 0.2, Vector3(uw - 0.08, 0.3, 0.42), c["trim"], b)
+		var nb := int(uw / 0.8)
+		for k in nb:
+			c["bracket"].append(Transform3D(b, f + t * (x0 + (k + 0.5) * uw / nb) + Vector3(0, uh - 0.52, 0) + n * 0.12))
+	return first
+
+
+## Row houses' front doors: up two steps, a lit fanlight, a lamp, a window beside each.
+static func _row_extras(c: Dictionary, sr: RandomNumberGenerator, rect: Rect2, n: Vector3, width: float, shop: bool) -> void:
+	var root: Node3D = c["root"]
+	var f := _facade_base(rect, n)
+	var t := Vector3(-n.z, 0, n.x)
+	var b := Basis(Vector3.UP, _yaw_face(n))
+	var units := maxi(2, int(round(width / 5.5)))
+	var uw := width / units
+	var keep := 1.8 if not shop else minf(width - 2.4, 8.0) * 0.5 + 0.9
+	var step := Art.flat(Color("#BDB6A8"), 0.85)
+	var lamp := Art.glow(Color("#FFE2A8"), 1.6)
+	for u in units:
+		var x := -width * 0.5 + (u + 0.5) * uw
+		var dx := x + (uw * 0.22 if u % 2 == 0 else -uw * 0.22)
+		var wx := x - (dx - x)
+		if absf(dx) < keep + 0.6 or absf(wx) < keep + 0.8:
+			continue
+		var door := Art.holed(Art.flat(Color(SIGN_COLORS[sr.randi() % SIGN_COLORS.size()]).darkened(0.15), 0.5))
+		var d0 := f + t * dx
+		Art.mesh_box(root, d0 + Vector3(0, 0.36 + 1.12, 0) + n * 0.05, Vector3(1.0, 2.24, 0.08), door, b)
+		Art.mesh_box(root, d0 + Vector3(0, 2.88, 0) + n * 0.04, Vector3(1.0, 0.36, 0.06), Art.holed(Art.glow(Color("#FFE7BF"), 0.5)), b)
+		Art.mesh_box(root, d0 + Vector3(0, 3.12, 0) + n * 0.1, Vector3(1.4, 0.12, 0.2), c["trim"], b)
+		Art.mesh_box(root, d0 + Vector3(0, 0.09, 0) + n * 0.5, Vector3(1.5, 0.18, 1.0), step, b)
+		Art.mesh_box(root, d0 + Vector3(0, 0.27, 0) + n * 0.3, Vector3(1.5, 0.18, 0.6), step, b)
+		Art.mesh_box(root, d0 + t * (0.75 if u % 2 == 0 else -0.75) + Vector3(0, 2.3, 0) + n * 0.12, Vector3(0.16, 0.28, 0.16), lamp, b)
+		var p := f + t * wx + Vector3(0, 1.75, 0)
+		var key: String = ["win_dark", "win_sky", "win_curtain", "win_lit"][sr.randi() % 4]
+		c["win_frame"].append(Transform3D(b, p + n * 0.02))
+		c[key].append(Transform3D(b, p + n * 0.035))
+		c["sill"].append(Transform3D(b, p + Vector3(0, -0.92, 0) + n * 0.08))
+
+
+# ------------------------------------------------------------------ landmarks
+
+static func _landmark(c: Dictionary, sr: RandomNumberGenerator, kind: String, rect: Rect2, n: Vector3, h: float, width: float, depth: float) -> void:
+	var zin := -n
+	var F := Transform3D(Basis(Vector3.UP.cross(zin), Vector3.UP, zin), _facade_base(rect, n))
+	c["landmark_spots"].append({"kind": kind, "frame": F, "w": width, "d": depth})
+	match kind:
+		"church":
+			_church(c, sr, F, width, depth)
+		"cinema":
+			_cinema(c, sr, F, width, depth, h)
+		"fire":
+			_fire_station(c, sr, F, width, depth)
+		"hotel":
+			_hotel(c, sr, F, rect, n, width, h)
+		"civic":
+			_civic(c, sr, F, width, depth)
+		"diner":
+			_diner(c, sr, F, width, depth)
+		"garage":
+			_garage(c, sr, F, rect, width, depth, h)
+		"clock":
+			_clock_tower(c, sr, F, width, depth, h)
+
+
+## A window (frame, glass, sill) on a landmark's front, at local x, y.
+static func _lwin(c: Dictionary, sr: RandomNumberGenerator, F: Transform3D, x: float, y: float, z: float = 0.0, pre: String = "",
+		sc: Vector2 = Vector2.ONE) -> void:
+	var b := Basis(Vector3.UP, _yaw_face(F.basis * Vector3(0, 0, -1))) * Basis.from_scale(Vector3(sc.x, sc.y, 1.0))
+	var p := F * Vector3(x, y, z)
+	var n := F.basis * Vector3(0, 0, -1)
+	var key: String = ["win_dark", "win_sky", "win_curtain", "win_lit", "win_dark"][sr.randi() % 5]
+	c[pre + "win_frame"].append(Transform3D(b, p + n * 0.02))
+	c[pre + key].append(Transform3D(b, p + n * 0.035))
+
+
+static func _church(c: Dictionary, sr: RandomNumberGenerator, F: Transform3D, w: float, d: float) -> void:
+	var root: Node3D = c["root"]
+	var stone := Art.holed(Art.surface("stone", 2.4, Color(0.96, 0.93, 0.87)))
+	var slate := Art.surface("shingles", 2.0, Color(0.52, 0.57, 0.66))
+	var nw := minf(w - 1.0, 12.0)
+	var nh := 8.5
+	_lbuilding(c, F, -nw * 0.5, 4.6, nw * 0.5, d, nh, stone)
+	_prism(root, F * Vector3(0, nh + 2.1, (4.6 + d) * 0.5), Vector3(nw + 0.8, 4.2, d - 4.6 + 0.6), slate, F.basis)
+	# stained glass down both sides of the nave
+	var glass := [Art.glow(Color("#3F6FD8"), 0.9), Art.glow(Color("#D8453F"), 0.9), Art.glow(Color("#F2C14E"), 0.9), Art.glow(Color("#3FAE6A"), 0.9)]
+	var lead := Art.flat(Color("#2B2F36"), 0.6)
+	var z := 6.6
+	while z < d - 1.4:
+		for s in [-1.0, 1.0]:
+			var x: float = s * (nw * 0.5 + 0.03)
+			_lbox(c, F, Vector3(x, 4.4, z), Vector3(0.06, 3.6, 1.36), lead, false)
+			for k in 3:
+				_lbox(c, F, Vector3(x + s * 0.02, 3.2 + k * 1.15, z), Vector3(0.06, 1.0, 1.1), glass[(k + int(z)) % glass.size()], false)
+			var dia := _lbox(c, F, Vector3(x, 6.45, z), Vector3(0.06, 0.6, 0.6), glass[2], false)
+			dia.basis = F.basis * Basis(Vector3.RIGHT, PI * 0.25)
+		z += 2.8
+	# the bell tower over the door
+	_lbuilding(c, F, -2.3, 1.4, 2.3, 6.0, 15.5, stone)
+	var dark := Art.flat(Color("#2B2F36"), 0.7)
+	for k in 3:
+		var dz := 0.8 * k
+		_lbox(c, F, Vector3(0, 0.09 + 0.18 * k, (dz + 1.4) * 0.5), Vector3(3.8 - 0.3 * k, 0.18, 1.4 - dz), Art.flat(Color("#C9C2B4"), 0.85), false)
+	var wood := Art.holed(Art.flat(Color("#5B3A26"), 0.6))
+	_lbox(c, F, Vector3(0, 0.54 + 1.3, 1.36), Vector3(1.7, 2.6, 0.1), wood, false)
+	_cyl(root, F * Vector3(0, 3.14, 1.36), 0.85, 0.85, 0.1, wood, F.basis * Basis(Vector3.RIGHT, PI * 0.5))
+	# the rose window
+	_cyl(root, F * Vector3(0, 8.2, 1.32), 1.15, 1.15, 0.08, Art.glow(Color("#D8453F"), 0.8), F.basis * Basis(Vector3.RIGHT, PI * 0.5), 24)
+	_cyl(root, F * Vector3(0, 8.2, 1.3), 0.45, 0.45, 0.1, glass[2], F.basis * Basis(Vector3.RIGHT, PI * 0.5), 16)
+	for k in 4:
+		var spoke := _lbox(c, F, Vector3(0, 8.2, 1.27), Vector3(2.3, 0.07, 0.05), lead, false)
+		spoke.basis = F.basis * Basis(Vector3.BACK, PI * k / 4.0)
+	# belfry openings, a cornice, the spire and its cross
+	for s in [-1.0, 1.0]:
+		_lbox(c, F, Vector3(0, 12.6, 3.7 + s * 2.32), Vector3(1.4, 2.6, 0.06), dark, false)
+		_lbox(c, F, Vector3(s * 2.32, 12.6, 3.7), Vector3(0.06, 2.6, 1.4), dark, false)
+	_lbox(c, F, Vector3(0, 15.6, 3.7), Vector3(5.0, 0.3, 5.0), c["trim"], false)
+	_cyl(root, F * Vector3(0, 15.75 + 5.0, 3.7), 0.0, 3.3, 10.0, slate, F.basis * Basis(Vector3.UP, PI * 0.25), 4)
+	var gold := Art.flat(Color("#D9B44A"), 0.3, 0.8)
+	_lbox(c, F, Vector3(0, 26.5, 3.7), Vector3(0.16, 1.7, 0.16), gold, false)
+	_lbox(c, F, Vector3(0, 26.9, 3.7), Vector3(0.9, 0.16, 0.16), gold, false)
+	# a lawn each side of the tower, and the notice board
+	for s in [-1.0, 1.0]:
+		var x0: float = s * 2.4
+		var x1: float = s * nw * 0.5
+		_flat(c, _lrect(F, minf(x0, x1), 0.3, maxf(x0, x1), 4.5), 0.02, c["grass"])
+		Art.mesh_box(root, F * Vector3((x0 + x1) * 0.5, 0.35, 0.5), Vector3(absf(x1 - x0) - 0.3, 0.7, 0.6), c["hedge"], F.basis)
+	var bx := -(nw * 0.5 + 2.4) * 0.5
+	_lbox(c, F, Vector3(bx, 1.45, 1.6), Vector3(2.0, 1.1, 0.1), Art.flat(Color("#3B2A1E"), 0.6), false)
+	for s in [-1.0, 1.0]:
+		_lbox(c, F, Vector3(bx + s * 0.9, 0.75, 1.6), Vector3(0.1, 1.5, 0.1), Art.flat(Color("#3B2A1E"), 0.6), false)
+	_llabel(c, F, Vector3(bx, 1.7, 1.54), "ST. JUDE'S", 54, Color("#F2E6C8"), Vector3(0, 0, -1), 0.005, 60.0)
+	_llabel(c, F, Vector3(bx, 1.3, 1.54), "Patron saint of lost parcels\nSunday 10 am · all welcome", 22, Color("#F2E6C8"), Vector3(0, 0, -1), 0.005, 40.0)
+
+
+static func _cinema(c: Dictionary, sr: RandomNumberGenerator, F: Transform3D, w: float, d: float, h: float) -> void:
+	var root: Node3D = c["root"]
+	var cols := [Color("#E9C46A"), Color("#E76F51"), Color("#2A9D8F"), Color("#F4A261"), Color("#E4E0D8")]
+	var wall := Art.holed(Art.surface("stucco", 2.0, cols[sr.randi() % cols.size()]))
+	var hh := clampf(h, 10.5, 13.5)
+	_lbuilding(c, F, -w * 0.5, 0.0, w * 0.5, d, hh, wall)
+	_lbox(c, F, Vector3(0, hh + 0.3, d * 0.5), Vector3(w + 0.3, 0.6, d + 0.3), c["trim"], false)
+	_flat(c, _lrect(F, -w * 0.5 + 0.4, 0.4, w * 0.5 - 0.4, d - 0.4), hh + 0.62, c["roof"])
+	# stripes of coloured tile across the front
+	var band := Art.flat(Color("#1B1F3B"), 0.4, 0.2)
+	for y in [6.2, hh - 1.0]:
+		_lbox(c, F, Vector3(0, y, -0.04), Vector3(w, 0.3, 0.08), band, false)
+	# the marquee, ringed with bulbs
+	var mw := minf(w - 1.0, 10.0)
+	_lbox(c, F, Vector3(0, 4.5, -1.1), Vector3(mw, 1.4, 2.2), Art.flat(Color("#FFF4DC"), 0.5), false)
+	var red := Art.flat(Color("#C0392B"), 0.4, 0.3)
+	for y in [3.72, 5.28]:
+		_lbox(c, F, Vector3(0, y, -1.1), Vector3(mw + 0.12, 0.16, 2.32), red, false)
+	var nb := int(mw / 0.4)
+	for k in nb:
+		var x := -mw * 0.5 + 0.2 + k * (mw - 0.4) / maxf(1.0, nb - 1.0)
+		for y in [3.88, 5.12]:
+			c["bulb"].append(Transform3D(F.basis, F * Vector3(x, y, -2.23)))
+	var ns := _llabel(c, F, Vector3(0, 4.92, -2.24), "NOW SHOWING", 38, Color("#1B1F3B"), Vector3(0, 0, -1), 0.005, 80.0)
+	ns.outline_size = 0
+	var film: String = FILMS[sr.randi() % FILMS.size()]
+	var fl := _llabel(c, F, Vector3(0, 4.38, -2.24), film, int(clampf((mw - 0.6) / (film.length() * 0.6 * 0.005), 30.0, 70.0)),
+		Color("#C0392B"), Vector3(0, 0, -1), 0.005, 90.0)
+	fl.outline_size = 0
+	# a blade sign up past the roof
+	var nm: String = ["ROXY", "BIJOU", "STAR", "PALACE", "ODDITY"][sr.randi() % 5]
+	var bh := nm.length() * 1.0 + 1.4
+	var by := 5.9 + bh * 0.5
+	_lbox(c, F, Vector3(0, by, -0.6), Vector3(0.36, bh, 1.2), Art.flat(Color("#1B1F3B"), 0.5, 0.2), false)
+	var vt := ""
+	for ch in nm:
+		vt += ch + "\n"
+	for s in [-1.0, 1.0]:
+		var l := _llabel(c, F, Vector3(s * 0.2, by, -0.6), vt.strip_edges(), 150, Color("#FFD966"), Vector3(s, 0, 0), 0.005, 260.0)
+		l.line_spacing = -26.0
+		l.outline_size = 0
+	# posters and glass doors
+	var gold := Art.holed(Art.flat(Color("#D9B44A"), 0.3, 0.8))
+	var poster_cols := [Color("#3D5A80"), Color("#E63946"), Color("#2A9D8F"), Color("#F4A261")]
+	for s in [-1.0, 1.0]:
+		var px: float = s * (mw * 0.5 - 0.8)
+		_lbox(c, F, Vector3(px, 1.6, -0.03), Vector3(1.15, 1.6, 0.04), gold, false)
+		_lbox(c, F, Vector3(px, 1.6, -0.06), Vector3(1.0, 1.45, 0.03), Art.holed(Art.glow(poster_cols[sr.randi() % poster_cols.size()], 0.5)), false)
+	for k in 3:
+		_lbox(c, F, Vector3((k - 1) * 1.0, 1.15, -0.03), Vector3(0.9, 2.3, 0.05), Art.holed(Art.glow(Color("#FFE9B0"), 0.35)), false)
+		_lbox(c, F, Vector3((k - 1) * 1.0, 1.15, -0.05), Vector3(0.06, 2.3, 0.04), Art.holed(Art.flat(Color("#2B2F36"), 0.5)), false)
+
+
+static func _fire_station(c: Dictionary, sr: RandomNumberGenerator, F: Transform3D, w: float, d: float) -> void:
+	var root: Node3D = c["root"]
+	var wall := Art.holed(Art.surface("brick", 2.0, Color(0.98, 0.66, 0.58)))
+	var hh := 8.4
+	_lbuilding(c, F, -w * 0.5, 0.0, w * 0.5, d, hh, wall)
+	_lbox(c, F, Vector3(0, hh - 0.1, d * 0.5), Vector3(w + 0.3, 0.45, d + 0.3), c["trim"], false)
+	_flat(c, _lrect(F, -w * 0.5 + 0.3, 0.3, w * 0.5 - 0.3, d - 0.3), hh + 0.14, c["roof"])
+	var bays := 3 if w >= 17.0 else 2
+	var bw := 3.6
+	var gap := (w - bays * bw) / (bays + 1)
+	var white := Art.holed(Art.flat(Color("#F4F1EA"), 0.5))
+	var red := Art.holed(Art.flat(Color("#C62828"), 0.45, 0.2))
+	var seam := Art.holed(Art.flat(Color("#9E1F1F"), 0.5))
+	var pane := Art.holed(Art.flat(Color("#BFD9EA"), 0.1, 0.2))
+	for k in bays:
+		var x := -w * 0.5 + gap + bw * 0.5 + k * (bw + gap)
+		_lbox(c, F, Vector3(x, 2.15, -0.02), Vector3(bw + 0.4, 4.3, 0.05), white, false)
+		_lbox(c, F, Vector3(x, 2.0, -0.05), Vector3(bw, 4.0, 0.06), red, false)
+		for r in 4:
+			_lbox(c, F, Vector3(x, 0.8 + r * 0.95, -0.085), Vector3(bw - 0.1, 0.05, 0.02), seam, false)
+		_lbox(c, F, Vector3(x, 3.2, -0.085), Vector3(bw - 0.6, 0.42, 0.02), pane, false)
+		for s in [-0.6, 0.6]:
+			_lwin(c, sr, F, x + s, 6.6)
+	var num := sr.randi_range(3, 19)
+	_lbox(c, F, Vector3(0, 5.0, -0.06), Vector3(minf(w - 1.5, 9.0), 0.85, 0.1), white, false)
+	var fs := _llabel(c, F, Vector3(0, 5.0, -0.13), "FIRE STATION No. %d" % num, 66, Color("#C62828"), Vector3(0, 0, -1), 0.005, 120.0)
+	fs.outline_size = 0
+	# the hose-drying tower at the back
+	_lbuilding(c, F, w * 0.5 - 3.4, d - 3.4, w * 0.5, d, 15.0, wall)
+	_cyl(root, F * Vector3(w * 0.5 - 1.7, 15.0 + 1.0, d - 1.7), 0.0, 2.5, 2.0, Art.flat(Color("#8E2A2A"), 0.6), F.basis * Basis(Vector3.UP, PI * 0.25), 4)
+	_llabel(c, F, Vector3(w * 0.5 - 1.7, 13.0, d - 3.42), str(num), 120, Color("#F4F1EA"), Vector3(0, 0, -1), 0.005, 160.0)
+	# KEEP CLEAR painted on the pavement in front
+	var kc := Art.label(root, F * Vector3(0, 0.03, -1.6), "KEEP CLEAR", 110, Color("#FFC93C"), false)
+	kc.basis = F.basis * Basis(Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(0, 1, 0))
+	kc.outline_size = 0
+	_fade(kc, 60.0)
+
+
+static func _hotel(c: Dictionary, sr: RandomNumberGenerator, F: Transform3D, rect: Rect2, n: Vector3, w: float, h: float) -> void:
+	var root: Node3D = c["root"]
+	var rng: RandomNumberGenerator = c["rng"]
+	var cols := [Color(1.0, 0.94, 0.84), Color(0.98, 0.85, 0.78), Color(0.86, 0.9, 0.96)]
+	var wall := Art.holed(Art.surface("plaster", 3.0, cols[sr.randi() % cols.size()]))
+	var hh := h + 6.0
+	var d := rect.size.x if absf(n.x) > 0.5 else rect.size.y
+	_lbuilding(c, F, -w * 0.5, 0.0, w * 0.5, d, hh, wall)
+	_roof(c, rect, hh)
+	_facade_relief(c, rect, hh)
+	Art.mesh_box(root, _v(rect.get_center(), 3.25), Vector3(rect.size.x + 0.16, 0.22, rect.size.y + 0.16), c["trim"])
+	var f := _facade_base(rect, n)
+	var t := Vector3(-n.z, 0, n.x)
+	c["rng"] = sr
+	_windows(c, f, t, n, w, hh, 4.6, true, {"no_fe": true})
+	c["rng"] = rng
+	# the canopy on brass poles, the name on it, and the flags
+	var green := Art.flat(Color("#1E5B45"), 0.5)
+	var brass := Art.flat(Color("#D9B44A"), 0.3, 0.8)
+	var cw := minf(6.0, w - 2.0)
+	_lbox(c, F, Vector3(0, 3.5, -1.45), Vector3(cw, 0.32, 2.9), green, false)
+	for s in [-1.0, 1.0]:
+		_cyl(root, F * Vector3(s * (cw * 0.5 - 0.15), 1.67, -2.75), 0.05, 0.05, 3.34, brass)
+	var nm: String = ["HOTEL GRAND OOPS", "THE BUBBLE WRAP INN", "HOTEL FRAGILE", "THE LUMBAR SUITES"][sr.randi() % 4]
+	var cl := _llabel(c, F, Vector3(0, 3.5, -2.92), nm, 40, Color("#F2D58A"), Vector3(0, 0, -1), 0.005, 70.0)
+	cl.outline_size = 0
+	for k in 3:
+		var fx := (k - 1) * 1.9
+		var pole := F.basis * Basis(Vector3.RIGHT, -0.55)
+		var base := F * Vector3(fx, 5.6, -0.05)
+		var pl := _lbox(c, F, Vector3.ZERO, Vector3(0.06, 2.6, 0.06), brass, false)
+		pl.transform = Transform3D(pole, base + pole * Vector3(0, 1.3, 0))
+		var flag_cols := [Color("#E63946"), Color("#3D5A80"), Color("#2A9D8F"), Color("#FFC93C")]
+		var fg := _lbox(c, F, Vector3.ZERO, Vector3(0.02, 1.2, 0.8), Art.flat(flag_cols[(k + sr.randi() % 4) % flag_cols.size()], 0.8), false)
+		fg.transform = Transform3D(pole, base + pole * Vector3(0, 2.0, -0.42))
+	# glass doors, and a blade sign up the corner
+	_lbox(c, F, Vector3(0, 1.3, -0.04), Vector3(2.6, 2.6, 0.05), Art.holed(Art.glow(Color("#FFE7BF"), 0.4)), false)
+	_lbox(c, F, Vector3(0, 1.3, -0.07), Vector3(0.07, 2.6, 0.04), Art.holed(brass), false)
+	var bx := w * 0.5 - 0.7
+	_lbox(c, F, Vector3(bx, 9.5, -0.6), Vector3(0.36, 6.2, 1.1), Art.flat(Color("#1B1F3B"), 0.5, 0.2), false)
+	for s in [-1.0, 1.0]:
+		var l := _llabel(c, F, Vector3(bx + s * 0.2, 9.5, -0.6), "H\nO\nT\nE\nL", 140, Color("#FF6B5B"), Vector3(s, 0, 0), 0.005, 260.0)
+		l.line_spacing = -24.0
+		l.outline_size = 0
+
+
+static func _civic(c: Dictionary, sr: RandomNumberGenerator, F: Transform3D, w: float, d: float) -> void:
+	var root: Node3D = c["root"]
+	var stone := Art.holed(Art.surface("stone", 2.4, Color(0.97, 0.95, 0.91)))
+	var plain := Art.surface("stone", 2.4, Color(0.97, 0.95, 0.91))
+	var hh := 12.0
+	var rec := 3.2
+	_lbuilding(c, F, -w * 0.5, rec, w * 0.5, d, hh, stone)
+	_lbox(c, F, Vector3(0, hh + 0.3, (rec + d) * 0.5), Vector3(w + 0.3, 0.6, d - rec + 0.3), c["trim"], false)
+	_flat(c, _lrect(F, -w * 0.5 + 0.3, rec + 0.3, w * 0.5 - 0.3, d - 0.3), hh + 0.62, c["roof"])
+	var pw := minf(w - 2.0, 15.0)
+	# steps up to the portico
+	for k in 4:
+		var z0 := 0.75 * k
+		_lbox(c, F, Vector3(0, 0.09 + 0.18 * k, (z0 + rec) * 0.5), Vector3(pw + 0.8 - 0.2 * k, 0.18, rec - z0), plain, false)
+	var ncol := clampi(int(pw / 2.4) + 1, 4, 7)
+	var top := hh - 1.6
+	for k in ncol:
+		var x := -pw * 0.5 + 0.5 + k * (pw - 1.0) / (ncol - 1)
+		var cz := rec - 0.6
+		Art.solid(root, F * Vector3(x, (top + 0.72) * 0.5, cz), Vector3(0.75, top - 0.72, 0.75), null, F.basis, false)
+		_cyl(root, F * Vector3(x, (top + 0.72) * 0.5, cz), 0.34, 0.39, top - 0.72, plain, F.basis, 16)
+		_lbox(c, F, Vector3(x, 0.84, cz), Vector3(0.95, 0.24, 0.95), plain, false)
+		_lbox(c, F, Vector3(x, top - 0.12, cz), Vector3(1.0, 0.26, 1.0), plain, false)
+	_lbox(c, F, Vector3(0, top + 0.5, rec * 0.5 - 0.3), Vector3(pw + 0.6, 1.0, rec + 0.6), plain, false)
+	_prism(root, F * Vector3(0, top + 1.0 + 1.3, rec * 0.5 - 0.3), Vector3(pw + 0.9, 2.6, rec + 0.4), plain, F.basis)
+	var kinds := [["MUSEUM OF BROKEN THINGS", "NOW SHOWING: 1000 YEARS OF DROPPED VASES"], ["PUBLIC LIBRARY", "SHHH. (THAT MEANS YOU, MOVERS)"],
+		["FIRST BANK OF OOPS", "WE INSURE EVERYTHING EXCEPT YOU"], ["CITY HALL", "PERMITS · COMPLAINTS · MORE COMPLAINTS"]]
+	var spec: Array = kinds[sr.randi() % kinds.size()]
+	var name_t: String = spec[0]
+	var nl := _llabel(c, F, Vector3(0, top + 0.5, -0.62), name_t, int(clampf((pw - 1.0) / (name_t.length() * 0.62 * 0.005), 40.0, 96.0)),
+		Color("#4A4F57"), Vector3(0, 0, -1), 0.005, 140.0)
+	nl.outline_size = 0
+	# a banner between the middle columns, big bronze doors
+	var banner := Art.flat(Color(["#B23A48", "#2E5AAC", "#2A7F62"][sr.randi() % 3]), 0.8)
+	_lbox(c, F, Vector3(0, 6.7, rec - 0.05), Vector3(1.4, 3.4, 0.03), banner, false)
+	var bl := _llabel(c, F, Vector3(0, 6.7, rec - 0.08), spec[1], 26, Color("#F4F1EA"), Vector3(0, 0, -1), 0.005, 50.0)
+	bl.outline_size = 0
+	bl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	bl.width = 230.0
+	var bronze := Art.holed(Art.flat(Color("#6B4E2E"), 0.45, 0.6))
+	_lbox(c, F, Vector3(0, 0.72 + 1.7, rec - 0.04), Vector3(2.4, 3.4, 0.08), bronze, false)
+	_lbox(c, F, Vector3(0, 0.72 + 3.7, rec - 0.04), Vector3(2.4, 0.5, 0.06), Art.holed(Art.glow(Color("#FFE7BF"), 0.4)), false)
+	for s in [-1.0, 1.0]:
+		_lwin(c, sr, F, s * (pw * 0.5 - 1.6), 2.6, rec, "l", Vector2(1.0, 1.4))
+		_lwin(c, sr, F, s * (pw * 0.5 - 1.6), 7.2, rec, "l", Vector2(1.0, 1.4))
+
+
+static func _diner(c: Dictionary, sr: RandomNumberGenerator, F: Transform3D, w: float, d: float) -> void:
+	var root: Node3D = c["root"]
+	var chrome := Art.holed(Art.surface("metal", 2.0, Color(0.95, 0.96, 0.98)))
+	var hh := 4.6
+	_lbuilding(c, F, -w * 0.5, 0.0, w * 0.5, d, hh, chrome)
+	var stripe_cols := [Color("#E63946"), Color("#2A9D8F"), Color("#3D5A80")]
+	var stripe := Art.holed(Art.flat(stripe_cols[sr.randi() % stripe_cols.size()], 0.4, 0.2))
+	_lbox(c, F, Vector3(0, 0.95, d * 0.5), Vector3(w + 0.08, 0.32, d + 0.08), stripe, false)
+	_lbox(c, F, Vector3(0, 3.55, d * 0.5), Vector3(w + 0.08, 0.4, d + 0.08), stripe, false)
+	_lbox(c, F, Vector3(0, hh + 0.25, d * 0.5), Vector3(w + 0.4, 0.5, d + 0.4), Art.flat(stripe_cols[0], 0.4, 0.2), false)
+	_flat(c, _lrect(F, -w * 0.5 + 0.2, 0.2, w * 0.5 - 0.2, d - 0.2), hh + 0.52, c["roof"])
+	# a band of windows, the booths' lamps glowing behind
+	var win := Art.holed(Art.glow(Color("#FFE9C4"), 0.45))
+	var mull := Art.holed(Art.flat(Color("#B8BEC6"), 0.25, 0.8))
+	_lbox(c, F, Vector3(-0.7, 2.25, -0.03), Vector3(w - 3.0, 1.5, 0.05), win, false)
+	var nm := int((w - 3.0) / 1.2)
+	for k in nm + 1:
+		_lbox(c, F, Vector3(-0.7 - (w - 3.0) * 0.5 + k * (w - 3.0) / nm, 2.25, -0.06), Vector3(0.07, 1.5, 0.04), mull, false)
+	_lbox(c, F, Vector3(w * 0.5 - 1.0, 1.2, -0.03), Vector3(1.0, 2.4, 0.05), win, false)
+	# the neon on the roof
+	var nm_t: String = ["MOM'S DINER", "THE GREASY SPOON", "PIVOT DINER", "STAIRWELL CAFE", "BIG LIFT DINER"][sr.randi() % 5]
+	var sw := nm_t.length() * 0.42 + 1.2
+	var post := Art.flat(Color("#2B2F36"), 0.5, 0.5)
+	for s in [-1.0, 1.0]:
+		_lbox(c, F, Vector3(s * (sw * 0.5 - 0.4), hh + 1.3, 1.5), Vector3(0.14, 2.2, 0.14), post, false)
+	_lbox(c, F, Vector3(0, hh + 2.2, 1.5), Vector3(sw, 1.3, 0.16), Art.flat(Color("#1B1F3B"), 0.5), false)
+	var l := _llabel(c, F, Vector3(0, hh + 2.2, 1.4), nm_t, 110, Color("#FF5A6E"), Vector3(0, 0, -1), 0.005, 260.0)
+	l.outline_size = 0
+	var op := _llabel(c, F, Vector3(w * 0.5 - 1.0, 2.9, -0.08), "OPEN 25 HRS", 30, Color("#7CF2E2"), Vector3(0, 0, -1), 0.005, 50.0)
+	op.outline_size = 0
+
+
+static func _garage(c: Dictionary, sr: RandomNumberGenerator, F: Transform3D, rect: Rect2, w: float, d: float, h: float) -> void:
+	var root: Node3D = c["root"]
+	var conc := Art.holed(Art.surface("concrete", 3.0, Color(0.86, 0.86, 0.84)))
+	var hh := clampf(h, 10.5, 13.5)
+	var levels := int(hh / 3.0)
+	var body := Art.solid(root, _v(rect.get_center(), hh * 0.5), Vector3(rect.size.x, hh, rect.size.y), null, Basis(), false)
+	_register(c, body, rect, hh, "city", conc)
+	_lbox(c, F, Vector3(0, hh * 0.5, d - 0.3), Vector3(w, hh, 0.6), Art.flat(Color("#6A6E74"), 0.9), false)
+	for s in [-1.0, 1.0]:
+		_lbox(c, F, Vector3(s * (w * 0.5 - 0.2), hh * 0.5, d * 0.5), Vector3(0.4, hh, d), conc, false)
+	var ncol := maxi(3, int(w / 5.0) + 1)
+	for lv in levels + 1:
+		var y := lv * 3.0
+		if lv > 0:
+			_lbox(c, F, Vector3(0, y - 0.18, d * 0.5), Vector3(w, 0.36, d), conc, false)
+			_lbox(c, F, Vector3(0, y + 0.5, 0.15), Vector3(w, 1.0, 0.3), conc, false)
+			c["line"].append(Transform3D(F.basis * Basis.from_scale(Vector3(w - 1.0, 1, 0.12)), F * Vector3(0, y + 0.01, 1.0)))
+		if lv < levels:
+			for k in ncol:
+				_lbox(c, F, Vector3(-w * 0.5 + 0.6 + k * (w - 1.2) / (ncol - 1), y + 1.5, 0.35), Vector3(0.45, 3.0, 0.45), conc, false)
+			# cars parked inside, nose in
+			if lv > 0:
+				var x := -w * 0.5 + 2.0
+				while x < w * 0.5 - 2.0:
+					if sr.randf() < 0.7:
+						var kind := Cars.pick(sr)
+						var car := Cars.model(kind, Color(Cars.COLORS[sr.randi() % Cars.COLORS.size()]))
+						car.transform = Transform3D(F.basis * Basis(Vector3.UP, PI + sr.randf_range(-0.05, 0.05)), F * Vector3(x, y + 0.01, 3.4))
+						root.add_child(car)
+						_fade(car, 120.0)
+					x += 2.7
+	# the entrance: a barrier and the big blue P
+	_lbox(c, F, Vector3(-w * 0.5 + 2.4, 1.0, -0.2), Vector3(3.0, 0.1, 0.1), Art.flat(Color("#E63946"), 0.5), false)
+	_lbox(c, F, Vector3(-w * 0.5 + 0.8, 0.55, -0.2), Vector3(0.3, 1.1, 0.3), Art.flat(Color("#FFC93C"), 0.5), false)
+	var blue := Art.glow(Color("#2E6FD8"), 1.2)
+	_lbox(c, F, Vector3(w * 0.5 - 1.0, hh - 1.2, -0.12), Vector3(1.6, 1.6, 0.16), blue, false)
+	var pl := _llabel(c, F, Vector3(w * 0.5 - 1.0, hh - 1.2, -0.22), "P", 240, Color("#FFFFFF"), Vector3(0, 0, -1), 0.005, 220.0)
+	pl.outline_size = 0
+	_llabel(c, F, Vector3(0, 2.4, -0.05), "PARKING · $9/HR (OR ONE SOFA)", 46, Color("#FFC93C"), Vector3(0, 0, -1), 0.005, 70.0)
+
+
+static func _clock_tower(c: Dictionary, sr: RandomNumberGenerator, F: Transform3D, w: float, d: float, h: float) -> void:
+	var root: Node3D = c["root"]
+	var brick := Art.holed(Art.surface("brick", 2.0, Color(0.92, 0.74, 0.62)))
+	var stone := Art.surface("stone", 2.4, Color(0.95, 0.92, 0.86))
+	var tw := 4.4
+	var th := h + 12.0
+	var tx := sr.randf_range(-maxf(0.0, w * 0.5 - tw * 0.5 - 0.6), maxf(0.0, w * 0.5 - tw * 0.5 - 0.6))
+	var tz := 0.6 + tw * 0.5
+	_lbuilding(c, F, tx - tw * 0.5, tz - tw * 0.5, tx + tw * 0.5, tz + tw * 0.5, th, brick)
+	_lbox(c, F, Vector3(tx, 0.4, tz), Vector3(tw + 0.3, 0.8, tw + 0.3), stone, false)
+	for y in [th * 0.5, th - 4.0]:
+		_lbox(c, F, Vector3(tx, y, tz), Vector3(tw + 0.2, 0.3, tw + 0.2), stone, false)
+	# four clock faces, all a bit wrong
+	var face := Art.glow(Color("#FFF6E0"), 0.6)
+	var hand := Art.flat(Color("#1B1F3B"), 0.5)
+	var cy := th - 2.2
+	for k in 4:
+		var yaw := PI * 0.5 * k
+		var fb := F.basis * Basis(Vector3.UP, yaw)
+		var fc := F * Vector3(tx, cy, tz) + fb * Vector3(0, 0, -(tw * 0.5 + 0.05))
+		_cyl(root, fc, 1.45, 1.45, 0.12, stone, fb * Basis(Vector3.RIGHT, PI * 0.5), 32)
+		_cyl(root, fc + fb * Vector3(0, 0, -0.05), 1.25, 1.25, 0.06, face, fb * Basis(Vector3.RIGHT, PI * 0.5), 32)
+		for m in 12:
+			var a := TAU * m / 12.0
+			Art.mesh_box(root, fc + fb * Vector3(sin(a) * 1.05, cos(a) * 1.05, -0.1), Vector3(0.08, 0.2, 0.02), hand, fb * Basis(Vector3.BACK, -a))
+		var hr := TAU * (k * 3 + 1) / 12.0 + 0.3
+		var mn := TAU * float(sr.randi_range(0, 59)) / 60.0
+		Art.mesh_box(root, fc + fb * Vector3(sin(hr) * 0.32, cos(hr) * 0.32, -0.12), Vector3(0.1, 0.7, 0.02), hand, fb * Basis(Vector3.BACK, -hr))
+		Art.mesh_box(root, fc + fb * Vector3(sin(mn) * 0.45, cos(mn) * 0.45, -0.13), Vector3(0.06, 1.0, 0.02), hand, fb * Basis(Vector3.BACK, -mn))
+	# open belfry and a copper roof
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			_lbox(c, F, Vector3(tx + sx * (tw * 0.5 - 0.3), th + 1.3, tz + sz * (tw * 0.5 - 0.3)), Vector3(0.5, 2.6, 0.5), stone, false)
+	_lbox(c, F, Vector3(tx, th + 2.75, tz), Vector3(tw + 0.4, 0.3, tw + 0.4), stone, false)
+	var copper := Art.flat(Color("#6FB39A"), 0.55, 0.3)
+	_cyl(root, F * Vector3(tx, th + 2.9 + 2.5, tz), 0.0, tw * 0.5 * 1.45, 5.0, copper, F.basis * Basis(Vector3.UP, PI * 0.25), 4)
+	_cyl(root, F * Vector3(tx, th + 8.1, tz), 0.25, 0.25, 0.5, Art.flat(Color("#D9B44A"), 0.3, 0.8), F.basis, 12)
+	# a little square around it: paving, benches, a lamp
+	_flat(c, _lrect(F, -w * 0.5, 0.0, w * 0.5, d), 0.02, Art.surface("paving", 2.4, Color(0.92, 0.88, 0.82)))
+	for s in [-1.0, 1.0]:
+		var bx: float = tx + s * (tw * 0.5 + 2.0)
+		if absf(bx) < w * 0.5 - 1.0:
+			_sprop(c, sr, "bench", F * Vector3(bx, 0, 2.2), _yaw_model(F.basis * Vector3(0, 0, -1)), Vector3(1.7, 0.48, 0.55), 70.0)
+	_sprop(c, sr, "tree", F * Vector3(-tx * 0.5 + (w * 0.25 if tx < 0.0 else -w * 0.25), 0, d * 0.6), sr.randf() * TAU, Vector3(1.1, 0.3, 1.1), 120.0)
 
 
 ## Depth on plain walls: thin string courses at every floor, a dark stone plinth at the
@@ -1459,13 +2459,29 @@ static func _facade_base(rect: Rect2, n: Vector3) -> Vector3:
 	return Vector3(rect.end.x, 0, ctr.y)
 
 
-static func _windows(c: Dictionary, base: Vector3, t: Vector3, n: Vector3, width: float, h: float, y0: float, extras: bool = true) -> void:
+## A grid of windows on a facade. `sty` (a building style) changes how they look, never how
+## many random numbers they use: "skip" draws none, "scale" stretches them, "prefix" picks the
+## frame colour ("l" dark steel, "m" graphite), "plain" leaves out balconies, fire escapes,
+## air conditioners and flower boxes (they're still rolled for), "no_bal" / "no_fe" just the
+## balconies / fire escapes, "no_sill" the sills, "lintel" adds stone lintels, "out" moves
+## them off the wall.
+static func _windows(c: Dictionary, base: Vector3, t: Vector3, n: Vector3, width: float, h: float, y0: float, extras: bool = true, sty: Dictionary = {}) -> void:
 	var rng: RandomNumberGenerator = c["rng"]
 	var cols := int((width - 1.4) / 2.6)
 	if cols < 1:
 		return
+	var skip: bool = sty.get("skip", false)
+	var plain: bool = skip or sty.get("plain", false)
+	var no_bal: bool = plain or sty.get("no_bal", false)
+	var no_fe: bool = plain or sty.get("no_fe", false)
+	var lintel: bool = sty.get("lintel", false)
+	var sill: bool = not sty.get("no_sill", false)
+	var pre: String = sty.get("prefix", "")
+	var wsc: Vector2 = sty.get("scale", Vector2.ONE)
+	base += n * float(sty.get("out", 0.0))
 	var span := (cols - 1) * 2.6
 	var b := Basis(Vector3.UP, _yaw_face(n))
+	var bw := b * Basis.from_scale(Vector3(wsc.x, wsc.y, 1.0))
 	var balconies := extras and h > 9.0 and rng.randf() < 0.35
 	var fire_escape := extras and h > 9.0 and not balconies and rng.randf() < 0.3
 	var fe_col := rng.randi() % cols
@@ -1474,7 +2490,8 @@ static func _windows(c: Dictionary, base: Vector3, t: Vector3, n: Vector3, width
 	while y + 1.2 < h - 0.4:
 		for k in cols:
 			var p := base + t * (-span * 0.5 + k * 2.6) + Vector3(0, y, 0)
-			c["win_frame"].append(Transform3D(b, p + n * 0.02))
+			if not skip:
+				c[pre + "win_frame"].append(Transform3D(bw, p + n * 0.02))
 			var roll := rng.randf()
 			var key := "win_dark"
 			if roll < 0.3:
@@ -1483,23 +2500,33 @@ static func _windows(c: Dictionary, base: Vector3, t: Vector3, n: Vector3, width
 				key = "win_sky"
 			elif roll < 0.7:
 				key = "win_curtain"
-			c[key].append(Transform3D(b, p + n * 0.035))
-			# a sill under every window, and the odd bit of life
-			c["sill"].append(Transform3D(b, p + Vector3(0, -0.92, 0) + n * 0.08))
+			if not skip:
+				c[pre + key].append(Transform3D(bw, p + n * 0.035))
+				# a sill under every window, and the odd bit of life
+				if sill:
+					c["sill"].append(Transform3D(b, p + Vector3(0, -0.92 * wsc.y, 0) + n * 0.08))
+				if lintel:
+					c["lintel"].append(Transform3D(b, p + Vector3(0, 0.9 * wsc.y + 0.13, 0) + n * 0.07))
 			if fire_escape and k == fe_col:
 				continue
 			if balconies and k % 2 == 0 and floor_i > 0:
-				c["bal_slab"].append(Transform3D(b, p + Vector3(0, -0.98, 0) + n * 0.55))
-				c["bal_rail"].append(Transform3D(b, p + Vector3(0, -0.5, 0) + n * 1.02))
-				for sd in [-1.0, 1.0]:
-					c["bal_side"].append(Transform3D(b, p + Vector3(0, -0.5, 0) + n * 0.55 + t * sd * 0.92))
+				if not no_bal:
+					c["bal_slab"].append(Transform3D(b, p + Vector3(0, -0.98, 0) + n * 0.55))
+					c["bal_rail"].append(Transform3D(b, p + Vector3(0, -0.5, 0) + n * 1.02))
+					for sd in [-1.0, 1.0]:
+						c["bal_side"].append(Transform3D(b, p + Vector3(0, -0.5, 0) + n * 0.55 + t * sd * 0.92))
 				if rng.randf() < 0.4:
-					c["flower"].append(Transform3D(b, p + Vector3(rng.randf_range(-0.5, 0.5), -0.75, 0) + n * 0.8))
+					var fl := Transform3D(b, p + Vector3(rng.randf_range(-0.5, 0.5), -0.75, 0) + n * 0.8)
+					if not no_bal:
+						c["flower"].append(fl)
 			elif extras and rng.randf() < 0.07:
-				c["ac"].append(Transform3D(b, p + Vector3(rng.randf_range(-0.2, 0.2), -0.6, 0) + n * 0.25))
+				var ac := Transform3D(b, p + Vector3(rng.randf_range(-0.2, 0.2), -0.6, 0) + n * 0.25)
+				if not plain:
+					c["ac"].append(ac)
 			elif extras and rng.randf() < 0.08:
-				c["flower"].append(Transform3D(b, p + Vector3(0, -0.78, 0) + n * 0.18))
-		if fire_escape:
+				if not plain:
+					c["flower"].append(Transform3D(b, p + Vector3(0, -0.78, 0) + n * 0.18))
+		if fire_escape and not no_fe:
 			var fp := base + t * (-span * 0.5 + fe_col * 2.6) + Vector3(0, y - 1.0, 0)
 			c["fe_plat"].append(Transform3D(b, fp + n * 0.6))
 			c["fe_rail"].append(Transform3D(b, fp + Vector3(0, 0.5, 0) + n * 1.15))
@@ -1521,7 +2548,9 @@ static func _shop(c: Dictionary, base: Vector3, t: Vector3, n: Vector3, width: f
 	var ww := minf(width - 2.4, 8.0)
 	# shop window, glowing a bit, with a dark door next to it
 	Art.mesh_box(root, base + Vector3(0, 1.45, 0) + n * 0.03 - t * 0.6, Vector3(ww - 1.0, 2.2, 0.06), c["dark"], b)
-	var glass := Art.mesh_box(root, base + Vector3(0, 1.45, 0) + n * 0.07 - t * 0.6, Vector3(ww - 1.3, 1.95, 0.04), Art.holed(Art.glow(Color("#FFE7BF"), 0.55)), b)
+	# the glass looks into a little shop (interior mapping): shelves, stock, lights
+	var glass := Art.mesh_box(root, base + Vector3(0, 1.45, 0) + n * 0.07 - t * 0.6, Vector3(ww - 1.3, 1.95, 0.04), _shop_glass_mat(), b)
+	glass.set_instance_shader_parameter("half_w", (ww - 1.3) * 0.5)
 	glass.set_meta("keep", true)
 	c["shop_windows"].append({"node": glass, "pos": glass.position, "n": n, "t": t, "w": ww - 1.3, "name": spec[0]})
 	# a mullion and a sale sticker
@@ -1530,14 +2559,19 @@ static func _shop(c: Dictionary, base: Vector3, t: Vector3, n: Vector3, width: f
 	# striped awning
 	var aw := _prop(c, "shop_awning", base + Vector3(0, 3.0, 0) + n * 0.02, _yaw_model(n), Vector3.ZERO, 90.0)
 	aw.scale = Vector3(ww / 3.0, 1, 1)
+	Smash.refresh(aw)
 	var col: Color = Color(SIGN_COLORS[rng.randi() % SIGN_COLORS.size()])
 	for mi in aw.find_children("*", "MeshInstance3D", true, false):
 		for s in mi.mesh.get_surface_count():
 			var sm: Material = mi.mesh.surface_get_material(s)
 			if sm != null and sm.resource_name == "AwnA":
-				var copy: StandardMaterial3D = sm.duplicate()
-				copy.albedo_color = col
-				mi.set_surface_override_material(s, copy)
+				# one stripe material per colour, shared, so the awnings still batch
+				var akey := "%d_%s" % [sm.get_instance_id(), col.to_html()]
+				if not _awning_mats.has(akey):
+					var copy: StandardMaterial3D = sm.duplicate()
+					copy.albedo_color = col
+					_awning_mats[akey] = copy
+				mi.set_surface_override_material(s, _awning_mats[akey])
 	# the sign
 	var sw := minf(width - 1.0, maxf(4.0, spec[0].length() * 0.34 + 1.0))
 	Art.mesh_box(root, base + Vector3(0, 3.95, 0) + n * 0.08, Vector3(sw, 0.9, 0.14), Art.flat(col, 0.5), b)
@@ -1576,6 +2610,16 @@ static func bend_pole(world: Node, poles: Array, pos: Vector3, dir: Vector3) -> 
 			world.on_city_damage("poles")
 		return true
 	return false
+
+
+static var _shop_mat: ShaderMaterial = null
+
+static func _shop_glass_mat() -> ShaderMaterial:
+	if _shop_mat == null:
+		_shop_mat = ShaderMaterial.new()
+		_shop_mat.shader = load("res://shaders/shop.gdshader")
+	Art.register_holed(_shop_mat)
+	return _shop_mat
 
 
 static var _glass: StandardMaterial3D
@@ -1668,15 +2712,27 @@ static func _suburb(c: Dictionary, r: Rect2, has_pickup: bool) -> void:
 			var front := Vector3(x, 0, edge + into * 9.0)
 			var pickup := has_pickup and side == 0 and k == 1
 			var model: String = "house_old" if pickup else models[rng.randi() % models.size()]
-			var house := _prop(c, model, front, _yaw_model(n), Vector3.ZERO, 220.0)
-			c["houses"].append({"front": front, "into": into, "number": 2 + c["houses"].size() * 2})
+			# most lots get a house built to order (from the lot's own seed); some keep a model
+			var hsr := RandomNumberGenerator.new()
+			hsr.seed = hash("house|%.1f|%.1f" % [front.x, front.z])
+			var number: int = 2 + c["houses"].size() * 2
+			var house: Node3D = null
+			var hwall: Material = null
+			if not pickup and hsr.randf() < float(PROC_HOUSES.get(c.get("town", "old"), 0.6)):
+				hwall = _proc_house(c, hsr, front, into, number)
+			else:
+				house = _prop(c, model, front, _yaw_model(n), Vector3.ZERO, 220.0)
+			c["houses"].append({"front": front, "into": into, "number": number})
 			var hbody := Art.solid(c["root"], front + Vector3(0, 2.6, into * 3.5), Vector3(8.0, 5.2, 7.0), null, Basis(), false)
-			var hwall := _holed_model(house)
+			if house != null:
+				hwall = _holed_model(house)
 			_register(c, hbody, Rect2(x - 4.0, minf(front.z, front.z + into * 7.0), 8.0, 7.0), 5.2, "house",
 				hwall if hwall != null else Art.flat(Color("#E9E3F5"), 0.8))
 			if pickup:
 				continue
-			house.rotation.y += rng.randf_range(-0.02, 0.02)
+			var wob := rng.randf_range(-0.02, 0.02)
+			if house != null:
+				house.rotation.y += wob
 			# walkway, fence with a gap, mailbox, a tree
 			_flat(c, Rect2(x - 0.7, minf(edge, edge + into * 7.2), 1.4, 7.2), 0.02, c["paving"])
 			for fx in [-3.6, 3.6]:
@@ -1684,7 +2740,6 @@ static func _suburb(c: Dictionary, r: Rect2, has_pickup: bool) -> void:
 			_prop(c, "mailbox_blue", Vector3(x + 2.2, 0, edge + into * 1.2), _yaw_model(n), Vector3(0.5, 1.2, 0.5), 60.0)
 			var tp := Vector3(x + (3.8 if rng.randf() < 0.5 else -3.8), 0, edge + into * 4.5)
 			_prop(c, "tree", tp, rng.randf() * TAU, Vector3(1.1, 0.3, 1.1), 120.0)
-			Art.solid(c["root"], tp + Vector3(0, 1.4, 0), Vector3(0.3, 2.8, 0.3), null, Basis(), false)
 			if rng.randf() < 0.45:
 				# in the driveway: no taxis at home
 				var dk := Cars.pick(rng)
@@ -1704,6 +2759,388 @@ static func _suburb(c: Dictionary, r: Rect2, has_pickup: bool) -> void:
 		_prop(c, "tree", p, rng.randf() * TAU, Vector3(1.1, 0.3, 1.1), 120.0)
 
 
+# ------------------------------------------------------------------ suburban houses, made to order
+# The three modelled houses are still about, but most lots now get a house built here from
+# the lot's own seed: siding, brick or stucco; one storey, two, or one and a half with dormers;
+# a gable or a hipped roof with real shingle rows; a porch, a chimney, shutters, window boxes.
+# Every house keeps the same 8 x 7 m footprint (the truck's collider, the drop zone in front).
+
+const PROC_HOUSES := {"old": 0.6, "new": 0.75, "outer": 0.75, "crate": 0.6, "cove": 1.0, "palm": 1.0}
+const SIDING_TINTS := [Color("#F4F1EA"), Color("#BFD7EA"), Color("#C9DDB8"), Color("#F6E3A8"), Color("#D5D5D0"), Color("#F2CBC4"),
+	Color("#B9C7D6"), Color("#E8D9C0"), Color("#CFE3E0")]
+const STUCCO_TINTS := [Color("#F3E6CF"), Color("#EBC9A8"), Color("#F7F4EC"), Color("#E3D3E8"), Color("#D8E8D0")]
+const ROOF_TINTS := [Color(0.42, 0.42, 0.46), Color(0.6, 0.4, 0.32), Color(0.4, 0.47, 0.6), Color(0.38, 0.5, 0.4), Color(0.68, 0.34, 0.28),
+	Color(0.52, 0.48, 0.44)]
+const SHUTTER_COLS := ["#2E5AAC", "#2B2F36", "#3E7D5A", "#B23A48", "#F4F1EA", "#6B4E2E", "#2A9D8F"]
+const DOOR_COLS := ["#B23A48", "#2E5AAC", "#2A9D8F", "#FFC93C", "#3E7D5A", "#6B4E2E", "#1B1F3B", "#F26CA7"]
+
+static var _roof_mats := {}
+
+
+## Shingles laid along the eaves (the roof mesh has its own UVs, no world projection).
+static func _shingle_mat(tint: Color) -> StandardMaterial3D:
+	var key := tint.to_html()
+	if _roof_mats.has(key):
+		return _roof_mats[key]
+	var m := StandardMaterial3D.new()
+	m.set_meta("tex", "shingles")
+	Art._load_maps(m)
+	m.albedo_color = tint
+	m.normal_enabled = true
+	m.normal_scale = 1.0
+	m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	_roof_mats[key] = m
+	Art._mats["roof_uv_" + key] = m  # so the graphics setting swaps its maps too
+	return m
+
+
+## One face of a roof: a polygon (any winding) with its eave from e0 to e1. UVs run along the
+## eave (u) and down the slope (v), 2 m to a repeat, so the shingle rows follow every eave.
+static func _roof_face(st: SurfaceTool, poly: Array, e0: Vector3, e1: Vector3, flip: bool = false) -> void:
+	var p0: Vector3 = poly[0]
+	var nrm: Vector3 = ((poly[1] as Vector3) - p0).cross((poly[2] as Vector3) - p0).normalized()
+	if nrm.y < 0.0:
+		nrm = -nrm
+	if flip:
+		nrm = -nrm
+	var e := (e1 - e0).normalized()
+	var up: Vector3 = nrm.cross(e)
+	if up.y < 0.0:
+		up = -up
+	var pts: Array = poly.duplicate()
+	# Godot's front faces wind clockwise as seen from the side the normal points to
+	var q0: Vector3 = pts[0]
+	var cr: Vector3 = ((pts[1] as Vector3) - q0).cross((pts[2] as Vector3) - q0)
+	if cr.dot(nrm) > 0.0:
+		pts.reverse()
+	for i in range(1, pts.size() - 1):
+		for p in [pts[0], pts[i], pts[i + 1]]:
+			var q: Vector3 = p - e0
+			st.set_normal(nrm)
+			st.set_uv(Vector2(q.dot(e), -q.dot(up)) / 2.0)
+			st.add_vertex(p)
+
+
+## A roof over a w x d box whose walls stop at y = 0 (local x across, z from 0 to d):
+## "gx" gable with the ridge along x, "gz" ridge along z, "hip" hipped. `rise` = ridge height,
+## `ov` = how far the eaves stick out. Returns [roof mesh, soffit mesh, gable mesh or null, eaves].
+static func _roof_geo(kind: String, w: float, d: float, rise: float, ov: float) -> Array:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var so := SurfaceTool.new()
+	so.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var gs: SurfaceTool = null
+	var hw := w * 0.5
+	var eaves: Array = []
+	var faces: Array = []  # [poly, e0, e1]
+	if kind == "gx":
+		var t := rise / (d * 0.5)
+		var ey := -ov * t
+		var og := 0.3
+		var r0 := Vector3(-hw - og, rise, d * 0.5)
+		var r1 := Vector3(hw + og, rise, d * 0.5)
+		var f0 := Vector3(-hw - og, ey, -ov)
+		var f1 := Vector3(hw + og, ey, -ov)
+		var b0 := Vector3(-hw - og, ey, d + ov)
+		var b1 := Vector3(hw + og, ey, d + ov)
+		faces.append([[f0, f1, r1, r0], f0, f1])
+		faces.append([[b1, b0, r0, r1], b1, b0])
+		eaves = [[f0, f1], [b0, b1]]
+		gs = SurfaceTool.new()
+		gs.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for sx in [-1.0, 1.0]:
+			var a := Vector3(sx * hw, 0, 0)
+			var b := Vector3(sx * hw, 0, d)
+			var c := Vector3(sx * hw, rise - 0.04, d * 0.5)
+			var n := Vector3(sx, 0, 0)
+			var tri := [a, c, b] if sx < 0.0 else [a, b, c]
+			for p in tri:
+				gs.set_normal(n)
+				gs.set_uv(Vector2((p as Vector3).z, p.y))
+				gs.add_vertex(p)
+	elif kind == "gz":
+		var t := rise / hw
+		var ey := -ov * t
+		var og := 0.3
+		var r0 := Vector3(0, rise, -og)
+		var r1 := Vector3(0, rise, d + og)
+		var l0 := Vector3(-hw - ov, ey, -og)
+		var l1 := Vector3(-hw - ov, ey, d + og)
+		var q0 := Vector3(hw + ov, ey, -og)
+		var q1 := Vector3(hw + ov, ey, d + og)
+		faces.append([[l0, l1, r1, r0], l0, l1])
+		faces.append([[q1, q0, r0, r1], q1, q0])
+		eaves = [[l0, l1], [q0, q1]]
+		gs = SurfaceTool.new()
+		gs.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for sz in [0.0, 1.0]:
+			var z: float = d * sz
+			var a := Vector3(-hw, 0, z)
+			var b := Vector3(hw, 0, z)
+			var c := Vector3(0, rise - 0.04, z)
+			var n := Vector3(0, 0, -1.0 if sz == 0.0 else 1.0)
+			var tri := [a, b, c] if sz == 0.0 else [a, c, b]
+			for p in tri:
+				gs.set_normal(n)
+				gs.set_uv(Vector2((p as Vector3).x, p.y))
+				gs.add_vertex(p)
+	else:
+		# hipped: a short ridge along the longer side, every slope the same pitch
+		var t := rise / (minf(w, d) * 0.5)
+		var ey := -ov * t
+		var x0 := -hw - ov
+		var x1 := hw + ov
+		var z0 := -ov
+		var z1 := d + ov
+		var c0: Vector3
+		var c1: Vector3
+		if w >= d:
+			c0 = Vector3(-(hw - d * 0.5), rise, d * 0.5)
+			c1 = Vector3(hw - d * 0.5, rise, d * 0.5)
+		else:
+			c0 = Vector3(0, rise, d * 0.5 - (d * 0.5 - hw))
+			c1 = Vector3(0, rise, d * 0.5 + (d * 0.5 - hw))
+		var p00 := Vector3(x0, ey, z0)
+		var p10 := Vector3(x1, ey, z0)
+		var p01 := Vector3(x0, ey, z1)
+		var p11 := Vector3(x1, ey, z1)
+		if w >= d:
+			faces.append([[p00, p10, c1, c0], p00, p10])
+			faces.append([[p11, p01, c0, c1], p11, p01])
+			faces.append([[p01, p00, c0], p01, p00])
+			faces.append([[p10, p11, c1], p10, p11])
+		else:
+			faces.append([[p00, p10, c0], p00, p10])
+			faces.append([[p11, p01, c1], p11, p01])
+			faces.append([[p01, p00, c0, c1], p01, p00])
+			faces.append([[p10, p11, c1, c0], p10, p11])
+		eaves = [[p00, p10], [p01, p11], [p00, p01], [p10, p11]]
+	for f in faces:
+		_roof_face(st, f[0], f[1], f[2])
+		var low: Array = []
+		for p in f[0]:
+			low.append((p as Vector3) - Vector3(0, 0.12, 0))
+		_roof_face(so, low, f[1], f[2], true)
+	st.generate_tangents()
+	var gm: ArrayMesh = null
+	if gs != null:
+		gm = gs.commit()
+	return [st.commit(), so.commit(), gm, eaves]
+
+
+## A box with an edge from a to b (fascia boards, gutters).
+static func _edge_box(parent: Node, a: Vector3, b: Vector3, size: Vector2, m: Material) -> void:
+	var d := b - a
+	var x := d.normalized()
+	var y := Vector3.UP
+	var z := x.cross(y).normalized()
+	y = z.cross(x).normalized()
+	var key := "box_%.2f_%.2f_%.2f" % [d.length(), size.y, size.x]
+	if not _prim_cache.has(key):
+		_prim_cache[key] = _box(Vector3(d.length(), size.y, size.x))
+	var mi := MeshInstance3D.new()
+	mi.mesh = _prim_cache[key]
+	mi.material_override = m
+	mi.transform = Transform3D(Basis(x, y, z), (a + b) * 0.5)
+	parent.add_child(mi)
+
+
+## A window on a house: frame, glass, sill, maybe shutters and a window box (local, facing -z
+## of `fb`, at `p`). The window quads are batched for the whole town.
+static func _house_window(c: Dictionary, sr: RandomNumberGenerator, hn: Node3D, p: Vector3, fb: Basis, shutter: Material, flowers: bool,
+		sc: Vector2 = Vector2.ONE) -> void:
+	var w := hn.transform
+	var b := w.basis * fb * Basis(Vector3.UP, PI) * Basis.from_scale(Vector3(sc.x, sc.y, 1.0))
+	var n := (w.basis * fb * Vector3(0, 0, -1)).normalized()
+	var wp := w * p
+	var key: String = ["win_dark", "win_sky", "win_curtain", "win_lit", "win_dark", "win_curtain"][sr.randi() % 6]
+	c["win_frame"].append(Transform3D(b, wp + n * 0.02))
+	c[key].append(Transform3D(b, wp + n * 0.035))
+	c["sill"].append(Transform3D(w.basis * fb * Basis(Vector3.UP, PI) * Basis.from_scale(Vector3(sc.x, 1.0, 1.0)), wp + Vector3(0, -0.92 * sc.y, 0) + n * 0.08))
+	if shutter != null:
+		for s in [-1.0, 1.0]:
+			Art.mesh_box(hn, p + fb * Vector3(s * 1.0, 0, -0.06), Vector3(0.42, 1.55, 0.05), shutter, fb)
+	if flowers:
+		c["flower"].append(Transform3D(w.basis * fb * Basis(Vector3.UP, PI), wp + Vector3(0, -1.08, 0) + n * 0.2))
+
+
+static func _proc_house(c: Dictionary, sr: RandomNumberGenerator, front: Vector3, into: float, number: int) -> Material:
+	var root: Node3D = c["root"]
+	var hn := Node3D.new()
+	hn.name = "House_%d" % number
+	var zin := Vector3(0, 0, into)
+	hn.transform = Transform3D(Basis(Vector3.UP.cross(zin), Vector3.UP, zin), front)
+	root.add_child(hn)
+	var W := 8.0
+	var D := 7.0
+	var plan: String = ["one", "two", "two", "half", "one", "two"][sr.randi() % 6]
+	var wh := 5.6 if plan == "two" else 3.0
+	# walls: siding, brick or stucco (and now and then brick below, siding above)
+	var roll := sr.randf()
+	var wall: Material
+	var upper: Material = null
+	if roll < 0.5:
+		wall = Art.holed(Art.surface("siding", 2.4, SIDING_TINTS[sr.randi() % SIDING_TINTS.size()]))
+	elif roll < 0.75:
+		wall = Art.holed(Art.surface("brick", 2.0, LOFT_TINTS[sr.randi() % LOFT_TINTS.size()]))
+		if plan == "two" and sr.randf() < 0.5:
+			upper = Art.holed(Art.surface("siding", 2.4, SIDING_TINTS[sr.randi() % SIDING_TINTS.size()]))
+	else:
+		wall = Art.holed(Art.surface("stucco", 2.0, STUCCO_TINTS[sr.randi() % STUCCO_TINTS.size()]))
+	# the islands have their own ways: clapboard in the fishing village, stucco in the resort
+	match c.get("town", ""):
+		"cove":
+			wall = Art.holed(Art.surface("siding", 2.4, SIDING_TINTS[sr.randi() % SIDING_TINTS.size()]))
+			upper = null
+		"palm":
+			wall = Art.holed(Art.surface("stucco", 2.0, STUCCO_TINTS[sr.randi() % STUCCO_TINTS.size()]))
+			upper = null
+	var trim: Material = c["trim"]
+	if upper != null:
+		Art.mesh_box(hn, Vector3(0, 1.5, D * 0.5), Vector3(W, 3.0, D), wall)
+		Art.mesh_box(hn, Vector3(0, 3.0 + (wh - 3.0) * 0.5, D * 0.5), Vector3(W, wh - 3.0, D), upper)
+		Art.mesh_box(hn, Vector3(0, 3.0, D * 0.5), Vector3(W + 0.1, 0.16, D + 0.1), trim)
+	else:
+		Art.mesh_box(hn, Vector3(0, wh * 0.5, D * 0.5), Vector3(W, wh, D), wall)
+	if not c.has("plinth"):
+		c["plinth"] = Art.holed(Art.surface("concrete", 1.5, Color(0.62, 0.6, 0.58)))
+	Art.mesh_box(hn, Vector3(0, 0.22, D * 0.5), Vector3(W + 0.12, 0.44, D + 0.12), c["plinth"])
+	# white corner boards
+	for sx in [-1.0, 1.0]:
+		for sz in [0.0, 1.0]:
+			Art.mesh_box(hn, Vector3(sx * (W * 0.5 - 0.02), wh * 0.5 + 0.2, sz * D + (0.02 if sz == 0.0 else -0.02)), Vector3(0.2, wh - 0.4, 0.2), trim)
+	# the roof
+	var kind: String = ["gx", "gx", "gz", "hip", "hip", "gx"][sr.randi() % 6]
+	if plan == "half":
+		kind = "gx"
+	var rise := (2.6 if plan == "half" else sr.randf_range(1.6, 2.4)) if kind != "gz" else sr.randf_range(2.2, 2.9)
+	var ov := 0.45
+	var geo := _roof_geo(kind, W, D, rise, ov)
+	var roof_tint: Color = ROOF_TINTS[sr.randi() % ROOF_TINTS.size()]
+	var rmi := MeshInstance3D.new()
+	rmi.mesh = geo[0]
+	rmi.material_override = _shingle_mat(roof_tint)
+	rmi.position = Vector3(0, wh, 0)
+	hn.add_child(rmi)
+	var smi := MeshInstance3D.new()
+	smi.mesh = geo[1]
+	smi.material_override = Art.flat(Color("#EDE8DC"), 0.8)
+	smi.position = Vector3(0, wh, 0)
+	hn.add_child(smi)
+	if geo[2] != null:
+		var gmi := MeshInstance3D.new()
+		gmi.mesh = geo[2]
+		gmi.material_override = upper if upper != null else wall
+		gmi.position = Vector3(0, wh, 0)
+		hn.add_child(gmi)
+	# fascia boards and gutters along the eaves
+	var gutter := Art.flat(Color("#F4F1EA"), 0.5)
+	for e in geo[3]:
+		_edge_box(hn, (e[0] as Vector3) + Vector3(0, wh - 0.1, 0), (e[1] as Vector3) + Vector3(0, wh - 0.1, 0), Vector2(0.12, 0.2), gutter)
+	var face := Basis()  # local windows face -z (the street)
+	var shutter: Material = null
+	if sr.randf() < 0.5:
+		shutter = Art.holed(Art.flat(Color(SHUTTER_COLS[sr.randi() % SHUTTER_COLS.size()]), 0.6))
+	var flowers := sr.randf() < 0.35
+	# front: the door in the middle, a window each side, and the upper floor
+	for x in [-2.6, 2.6]:
+		_house_window(c, sr, hn, Vector3(x, 1.65, 0.0), face, shutter, flowers)
+	if plan == "two":
+		var ups: Array = [-2.6, 0.0, 2.6] if sr.randf() < 0.6 else [-1.8, 1.8]
+		for x in ups:
+			_house_window(c, sr, hn, Vector3(x, 4.35, 0.0), face, shutter, false)
+	# the sides and the back
+	for sx in [-1.0, 1.0]:
+		var sb := Basis(Vector3.UP, -PI * 0.5 * sx)
+		_house_window(c, sr, hn, Vector3(sx * W * 0.5, 1.65, D * 0.5), sb, null, false)
+		if plan == "two":
+			_house_window(c, sr, hn, Vector3(sx * W * 0.5, 4.35, D * 0.5), sb, null, false)
+	var back := Basis(Vector3.UP, PI)
+	for x in [-2.0, 2.0]:
+		_house_window(c, sr, hn, Vector3(x, 1.65, D), back, null, false)
+	# the door, its light and the house number
+	var door := Art.holed(Art.flat(Color(DOOR_COLS[sr.randi() % DOOR_COLS.size()]), 0.5))
+	Art.mesh_box(hn, Vector3(0, 0.44 + 1.08, -0.04), Vector3(1.0, 2.16, 0.08), door)
+	Art.mesh_box(hn, Vector3(0, 0.44 + 1.08, -0.02), Vector3(1.24, 2.34, 0.05), Art.holed(trim))
+	Art.mesh_box(hn, Vector3(0.34, 1.5, -0.1), Vector3(0.06, 0.06, 0.06), Art.flat(Color("#D9B44A"), 0.3, 0.8))
+	Art.mesh_box(hn, Vector3(0, 2.35, -0.035), Vector3(0.7, 0.18, 0.04), Art.holed(Art.glow(Color("#FFE7BF"), 0.45)))
+	var lamp := Art.mesh_box(hn, Vector3(-0.85, 2.05, -0.12), Vector3(0.18, 0.3, 0.18), Art.glow(Color("#FFE2A8"), 1.6))
+	lamp.set_meta("keep", true)
+	var num := Art.label(hn, Vector3(0.9, 2.05, -0.05), str(number), 40, Color("#1B1F3B"), false)
+	num.rotation.y = PI
+	num.outline_size = 0
+	_fade(num, 40.0)
+	# a porch (with steps, posts, rails and its own little roof), or just a stoop and a canopy
+	var post := Art.flat(Color("#F4F1EA"), 0.6)
+	var deck := Art.surface("wood", 2.0, Color(0.82, 0.72, 0.6))
+	if sr.randf() < 0.6:
+		var pw: float = [3.4, 5.0, W][sr.randi() % 3]
+		var pd := 1.6
+		var py := 0.44
+		Art.mesh_box(hn, Vector3(0, py * 0.5, -pd * 0.5), Vector3(pw, py, pd), deck)
+		for k in 2:
+			Art.mesh_box(hn, Vector3(0, 0.11 + 0.15 * k, -pd - 0.32 + 0.16 * k), Vector3(1.5, 0.15 - 0.0 * k, 0.64 - 0.32 * k), deck)
+		var top := minf(wh, 3.0) - 0.25
+		var npost := 2 if pw < 4.0 else 3 if pw < 7.0 else 4
+		for k in npost:
+			var x := -pw * 0.5 + 0.12 + k * (pw - 0.24) / (npost - 1)
+			Art.mesh_box(hn, Vector3(x, py + (top - py) * 0.5, -pd + 0.12), Vector3(0.14, top - py, 0.14), post)
+		for s in [-1.0, 1.0]:
+			var rx: float = s * (pw * 0.25 + 0.4)
+			var rl := pw * 0.5 - 1.0
+			if rl > 0.3:
+				Art.mesh_box(hn, Vector3(rx, py + 0.85, -pd + 0.12), Vector3(rl, 0.08, 0.08), post)
+				Art.mesh_box(hn, Vector3(rx, py + 0.15, -pd + 0.12), Vector3(rl, 0.06, 0.06), post)
+				for k in int(rl / 0.18):
+					Art.mesh_box(hn, Vector3(rx - rl * 0.5 + 0.09 + k * 0.18, py + 0.5, -pd + 0.12), Vector3(0.04, 0.7, 0.04), post)
+		var proof := Art.mesh_box(hn, Vector3(0, top + 0.12, -pd * 0.5 - 0.05), Vector3(pw + 0.3, 0.14, pd + 0.4), _shingle_mat(roof_tint))
+		proof.basis = Basis(Vector3.RIGHT, 0.12)
+	else:
+		Art.mesh_box(hn, Vector3(0, 0.11, -0.45), Vector3(1.6, 0.22, 0.9), c["plinth"])
+		Art.mesh_box(hn, Vector3(0, 0.33, -0.3), Vector3(1.6, 0.22, 0.6), c["plinth"])
+		Art.mesh_box(hn, Vector3(0, 2.75, -0.45), Vector3(1.8, 0.12, 0.9), trim)
+		for s in [-1.0, 1.0]:
+			Art.mesh_box(hn, Vector3(s * 0.75, 2.62, -0.12), Vector3(0.1, 0.3, 0.3), trim)
+	# dormers on a storey-and-a-half
+	if plan == "half":
+		var t := rise / (D * 0.5)
+		var dg := _roof_geo("gz", 1.5, 1.7, 0.6, 0.15)
+		for x in [-2.2, 2.2]:
+			var zf := 0.6
+			var yf := wh + zf * t
+			var ytop := yf + 1.3
+			Art.mesh_box(hn, Vector3(x, (yf - 0.1 + ytop) * 0.5, zf + 0.8), Vector3(1.5, ytop - yf + 0.1, 1.6), upper if upper != null else wall)
+			var dmi := MeshInstance3D.new()
+			dmi.mesh = dg[0]
+			dmi.material_override = _shingle_mat(roof_tint)
+			dmi.position = Vector3(x, ytop, zf)
+			hn.add_child(dmi)
+			var dso := MeshInstance3D.new()
+			dso.mesh = dg[1]
+			dso.material_override = Art.flat(Color("#EDE8DC"), 0.8)
+			dso.position = Vector3(x, ytop, zf)
+			hn.add_child(dso)
+			var dgm := MeshInstance3D.new()
+			dgm.mesh = dg[2]
+			dgm.material_override = upper if upper != null else wall
+			dgm.position = Vector3(x, ytop, zf)
+			hn.add_child(dgm)
+			_house_window(c, sr, hn, Vector3(x, yf + 0.68, zf), face, null, false, Vector2(0.68, 0.6))
+	# a chimney
+	if sr.randf() < 0.55:
+		var cx: float = [-1.0, 1.0][sr.randi() % 2] * (W * 0.5 - 1.0)
+		var ch := wh + rise + 0.9
+		var brick := Art.holed(Art.surface("brick", 2.0, Color(0.86, 0.56, 0.46)))
+		Art.mesh_box(hn, Vector3(cx, ch * 0.5, D * 0.62), Vector3(0.8, ch, 0.8), brick)
+		Art.mesh_box(hn, Vector3(cx, ch + 0.05, D * 0.62), Vector3(1.0, 0.12, 1.0), Art.flat(Color("#5B6169"), 0.7))
+	# downpipes at the front corners
+	for sx in [-1.0, 1.0]:
+		Art.mesh_box(hn, Vector3(sx * (W * 0.5 + 0.08), wh * 0.5, -0.08), Vector3(0.09, wh, 0.09), gutter)
+	_fade(hn, 220.0)
+	return wall
+
+
 static func _park(c: Dictionary, r: Rect2, big: bool) -> void:
 	var root: Node3D = c["root"]
 	var rng: RandomNumberGenerator = c["rng"]
@@ -1717,13 +3154,14 @@ static func _park(c: Dictionary, r: Rect2, big: bool) -> void:
 	_flat(c, Rect2(inner.position.x, ctr.y - 1.6, inner.size.x, 3.2), 0.022, c["paving"])
 	_flat(c, Rect2(ctr.x - 1.6, inner.position.y, 3.2, inner.size.y), 0.022, c["paving"])
 	if big:
-		_prop(c, "fountain", _v(ctr), 0.0, Vector3.ZERO, 200.0)
-		# the fish spits, and four little jets ring the basin
-		Fx.jet(c["root"], _v(ctr, 2.3) + Vector3(0, 0, -0.75), Vector3(0, 0.9, -1), 3.4, 60)
+		var fountain := _prop(c, "fountain", _v(ctr), 0.0, Vector3.ZERO, 200.0)
+		# the fish spits, and four little jets ring the basin (they're the fountain's own, so they
+		# stop when it's smashed and the broken pipes take over)
+		Fx.jet(fountain, Vector3(0, 2.3, -0.75), Vector3(0, 0.9, -1), 3.4, 60)
 		for k in 4:
 			var a := TAU * k / 4.0 + PI / 4.0
 			var d := Vector3(sin(a), 0, cos(a))
-			Fx.jet(c["root"], _v(ctr, 0.62) + d * 2.4, Vector3(0, 2.0, 0) - d * 0.5, 3.6, 30)
+			Fx.jet(fountain, Vector3(0, 0.62, 0) + d * 2.4, Vector3(0, 2.0, 0) - d * 0.5, 3.6, 30)
 		var fb := StaticBody3D.new()
 		var cs := CollisionShape3D.new()
 		var cyl := CylinderShape3D.new()
@@ -1733,6 +3171,8 @@ static func _park(c: Dictionary, r: Rect2, big: bool) -> void:
 		fb.position = _v(ctr, 0.6)
 		fb.add_child(cs)
 		root.add_child(fb)
+		# the basin goes with the rest of it (or a smashed fountain would leave an invisible wall)
+		Smash.add_collider(fountain, fb)
 		var sign := Art.label(root, _v(ctr + Vector2(0, -6.0), 2.2), "PIVOT PARK\nno couches on the grass", 40, Color("#FFF6E5"))
 		_fade(sign, 60.0)
 		_statue(c, _v(ctr + Vector2(13.0, -13.0)))
@@ -1765,7 +3205,6 @@ static func _park(c: Dictionary, r: Rect2, big: bool) -> void:
 			if absf(p.x - ctr.x) < 3.0 or absf(p.y - ctr.y) < 3.0:
 				continue
 			_prop(c, "tree", _v(p), rng.randf() * TAU, Vector3(1.1, 0.3, 1.1), 140.0)
-			Art.solid(root, _v(p, 1.4), Vector3(0.3, 2.8, 0.3), null, Basis(), false)
 	# flower beds along the paths and round bushes
 	var bed_cols := [Color("#FF6B9A"), Color("#FFD23F"), Color("#B388FF"), Color("#FF7A1A"), Color("#FFFFFF")]
 	for q in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
@@ -1850,7 +3289,6 @@ static func _street_furniture(c: Dictionary, r: Rect2, kind: String) -> void:
 					_prop(c, "street_lamp", p, _yaw_model(n), Vector3(0.22, 4.6, 0.22), 160.0)
 				elif kind != "park" and rng.randf() < 0.8:
 					_prop(c, "tree", p - n * 0.2, rng.randf() * TAU, Vector3(1.1, 0.3, 1.1), 130.0)
-					Art.solid(root, p - n * 0.2 + Vector3(0, 1.4, 0), Vector3(0.3, 2.8, 0.3), null, Basis(), false)
 			lamp = not lamp
 			s += 8.5
 		# small stuff
@@ -1909,30 +3347,25 @@ static func _outskirts(c: Dictionary) -> void:
 	scratch.free()
 	for k in sizes:
 		(c[k] as Array).resize(sizes[k])
-	# the real ring, round the whole town, from a stream of its own
+	# (the town used to have a ring of skyline buildings round it: now it's the waterfront)
 	var rng: RandomNumberGenerator = c["rng"]
-	var srng := RandomNumberGenerator.new()
-	srng.seed = 2468
-	c["rng"] = srng
-	_skyline_ring(c, ROAD_X[ROAD_X.size() - 1], ROAD_Z[ROAD_Z.size() - 1])
-	c["rng"] = rng
-	# hills on the horizon, as far out as the town has grown
+	# hills on the horizon: far-off mountains out at sea now
 	var ctr := Vector2((ROAD_X[0] + ROAD_X[ROAD_X.size() - 1]) * 0.5, (ROAD_Z[0] + ROAD_Z[ROAD_Z.size() - 1]) * 0.5)
 	var grow: float = (ROAD_X[ROAD_X.size() - 1] - ROAD_X[0] + 50.0) / (ROAD_X[OLD_ROADS - 1] - ROAD_X[0] + 50.0)
 	var hill := Art.flat(Color("#6FA86A"), 0.95)
 	for k in 22:
 		var ang := k / 22.0 * TAU + rng.randf_range(-0.05, 0.05)
-		var dist := rng.randf_range(340.0, 400.0) * grow
+		var dist := rng.randf_range(340.0, 400.0) * grow * 3.4
 		var mi := MeshInstance3D.new()
 		var sm := SphereMesh.new()
-		sm.radius = rng.randf_range(90.0, 130.0) * grow
+		sm.radius = rng.randf_range(90.0, 130.0) * grow * 1.6
 		sm.height = sm.radius * 2.0
 		mi.mesh = sm
 		mi.scale = Vector3(1.4, 0.5, 1.0)
 		mi.rotation.y = ang
 		mi.material_override = hill
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.position = Vector3(cos(ang) * dist + ctr.x, -12.0 * grow, sin(ang) * dist + ctr.y)
+		mi.position = Vector3(cos(ang) * dist + ctr.x, -30.0 * grow, sin(ang) * dist + ctr.y)
 		root.add_child(mi)
 
 
@@ -2070,36 +3503,28 @@ static func _markers(_c: Dictionary) -> void:
 
 
 ## A tall light beam with a floating label: where to pick up, where to drop off.
-static func make_marker(root: Node3D, pos: Vector3, colr: Color, text: String) -> Array:
-	var out: Array = []
-	for spec in [[pos, colr, text]]:
-		var beam := MeshInstance3D.new()
-		var cm := CylinderMesh.new()
-		cm.top_radius = 0.9
-		cm.bottom_radius = 0.9
-		cm.height = 70.0
-		cm.cap_top = false
-		cm.cap_bottom = false
-		beam.mesh = cm
-		var bm := StandardMaterial3D.new()
-		bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		bm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		bm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-		bm.cull_mode = BaseMaterial3D.CULL_DISABLED
-		var col: Color = spec[1]
-		bm.albedo_color = Color(col.r, col.g, col.b, 0.35)
-		beam.material_override = bm
-		beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		beam.position = spec[0] + Vector3(0, 35.0, 0)
-		root.add_child(beam)
-		var l := Art.label(root, spec[0] + Vector3(0, 9.0, 0), spec[2], 34, col)
-		l.fixed_size = true
-		l.pixel_size = 0.0011
-		l.no_depth_test = true
-		l.render_priority = 5
-		out.append(l)
-		out.append(beam)
-	return out
+## A thin column of light over where the job's stuff is / goes (no floating text: the HUD's
+## arrow says where to go). The HUD hides it once you're there.
+static func make_marker(root: Node3D, pos: Vector3, colr: Color, _text: String = "") -> Array:
+	var beam := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.55
+	cm.bottom_radius = 0.55
+	cm.height = 70.0
+	cm.cap_top = false
+	cm.cap_bottom = false
+	beam.mesh = cm
+	var bm := StandardMaterial3D.new()
+	bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	bm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	bm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	bm.albedo_color = Color(colr.r, colr.g, colr.b, 0.24)
+	beam.material_override = bm
+	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	beam.position = pos + Vector3(0, 35.0, 0)
+	root.add_child(beam)
+	return [beam]
 
 
 # ------------------------------------------------------------------ pigeons
@@ -2383,8 +3808,8 @@ static func _works(c: Dictionary, r: Rect2) -> void:
 	ms.shape = sm.create_convex_shape()
 	mb.add_child(ms)
 	root.add_child(mb)
-	_lprop(c, f, "excavator", 18.5, 10.0, Vector3(-1, 0, 0.2))
-	_lbox(c, f, Vector3(18.5, 1.5, 10.5), Vector3(3.0, 3.0, 4.4), null)
+	var digger := _lprop(c, f, "excavator", 18.5, 10.0, Vector3(-1, 0, 0.2))
+	Smash.add_collider(digger, _lbox(c, f, Vector3(18.5, 1.5, 10.5), Vector3(3.0, 3.0, 4.4), null))
 	# porta-potties in a row (someone is always in one)
 	for pk in 3:
 		_lprop(c, f, "porta_potty", -20.5, 10.0 + pk * 1.35, Vector3(1, 0, 0), Vector3(1.1, 2.3, 1.1), 90.0)
@@ -2644,8 +4069,8 @@ static func _storage(c: Dictionary, r: Rect2) -> void:
 					for rib in 5:
 						_lbox(c, f, Vector3(xx, 0.3 + rib * 0.45, zf + side * 0.02), Vector3(2.4, 0.03, 0.02), dark, false)
 				else:
-					# rolled up: a dark unit, stuff inside
-					_lbox(c, f, Vector3(xx, 1.25, zf - side * 0.05), Vector3(2.4, 2.5, 0.02), dark, false)
+					# rolled up: a dark unit (just proud of the wall, or the wall shows through it)
+					_lbox(c, f, Vector3(xx, 1.25, zf - side * 0.015), Vector3(2.4, 2.5, 0.02), dark, false)
 					_lbox(c, f, Vector3(xx, 2.4, zf + side * 0.06), Vector3(2.5, 0.3, 0.12), door_m, false)
 					_storage_unit(c, f, xx, zf, side, what, rng)
 				_llabel(c, f, Vector3(xx, 2.75, zf + side * 0.03), str(unit), 32, Color("#FFF6E5"), Vector3(0, 0, side), 0.005, 35.0)
@@ -2663,29 +4088,31 @@ static func _storage(c: Dictionary, r: Rect2) -> void:
 				var cont := _lprop(c, f, colors[rng.randi() % colors.size()], px, pz, Vector3(0, 0, 1 if rng.randf() < 0.5 else -1), Vector3.ZERO, 220.0)
 				cont.position.y = lv * 2.6
 			_lbox(c, f, Vector3(px, stack * 1.3, pz), Vector3(2.45, stack * 2.6, 6.1), null)
-	_lprop(c, f, "forklift", -9.0, 25.0, Vector3(-1, 0, 0.3), Vector3.ZERO, 120.0)
-	_lbox(c, f, Vector3(-9.0, 1.1, 25.0), Vector3(2.0, 2.2, 2.6), null)
+	var lift := _lprop(c, f, "forklift", -9.0, 25.0, Vector3(-1, 0, 0.3), Vector3.ZERO, 120.0)
+	Smash.add_collider(lift, _lbox(c, f, Vector3(-9.0, 1.1, 25.0), Vector3(2.0, 2.2, 2.6), null))
 	for pk in 3:
 		_lprop(c, f, "pallet_boxes", -9.5 + pk * 1.4, 29.0, Vector3(0, 0, -1), Vector3(1.2, 1.0, 1.0), 70.0)
 	_llabel(c, f, Vector3(10.0, 3.9, 15.9), "MOVING? WE SELL BOXES. AND TAPE. AND HOPE.", 48, Color("#1B1F3B"), Vector3(0, 0, -1), 0.006, 90.0)
 
 
-## Junk behind an open storage door.
+## Junk out in front of an open storage unit (being sorted, or making a break for it). The units
+## are solid blocks, so it can't be inside; out here it's all loose: it can be pushed about,
+## knocked flying and broken.
 static func _storage_unit(c: Dictionary, f: Transform3D, x: float, zf: float, side: float, what: String, rng: RandomNumberGenerator) -> void:
-	var inward := -side
+	var out := side
 	match what:
 		"gnomes":
 			for k in 9:
-				_lprop(c, f, "gnome", x - 0.9 + (k % 3) * 0.9 + rng.randf_range(-0.1, 0.1), zf + inward * (0.5 + (k / 3) * 0.7),
-					Vector3(0, 0, side), Vector3.ZERO, 40.0)
+				_junk(c, f, "gnome", x - 0.9 + (k % 3) * 0.9 + rng.randf_range(-0.1, 0.1), zf + out * (0.5 + (k / 3) * 0.7),
+					Vector3(0, 0, side), 40.0)
 		"piano":
-			_lprop(c, f, "piano", x, zf + inward * 1.1, Vector3(0, 0, side), Vector3.ZERO, 60.0)
+			_junk(c, f, "piano", x, zf + out * 1.1, Vector3(0, 0, side), 60.0)
 		"couch":
-			_lprop(c, f, "couch", x, zf + inward * 1.0, Vector3(0, 0, side), Vector3.ZERO, 60.0)
-			_lprop(c, f, "lamp", x + 0.9, zf + inward * 0.6, Vector3(0, 0, side), Vector3.ZERO, 40.0)
+			_junk(c, f, "couch", x, zf + out * 1.0, Vector3(0, 0, side), 60.0)
+			_junk(c, f, "lamp", x + 1.5, zf + out * 0.6, Vector3(0, 0, side), 40.0)
 		_:
 			for k in 6:
-				var b := _lprop(c, f, "box", x - 0.8 + (k % 3) * 0.8, zf + inward * (0.6 + (k / 3) * 0.6), Vector3(0, 0, side), Vector3.ZERO, 40.0)
+				var b := _junk(c, f, "box", x - 0.8 + (k % 3) * 0.8, zf + out * (0.6 + (k / 3) * 0.6), Vector3(0, 0, side), 40.0)
 				b.rotation.y += rng.randf_range(-0.2, 0.2)
 
 
@@ -2746,16 +4173,19 @@ static func _school(c: Dictionary, r: Rect2, num: String = "404") -> void:
 		var czp := 20.75 + sin(a) * 3.0
 		c["line"].append(Transform3D(f.basis * Basis(Vector3.UP, -a) * Basis.from_scale(Vector3(lw, 1, 0.8)), f * Vector3(cxp, 0.018, czp)))
 	for sx in [-1.0, 1.0]:
-		_lprop(c, f, "soccer_goal", sx * 18.7, 20.75, Vector3(-sx, 0, 0), Vector3.ZERO, 120.0)
-	_lprop(c, f, "drum", 2.0, 18.0, Vector3(0, 0, -1), Vector3.ZERO, 40.0)
+		var goal := _lprop(c, f, "soccer_goal", sx * 18.7, 20.75, Vector3(-sx, 0, 0), Vector3.ZERO, 120.0)
+		for part in [[Vector3(-3.66, 1.22, 0.0), Vector3(0.12, 2.44, 0.12)], [Vector3(3.66, 1.22, 0.0), Vector3(0.12, 2.44, 0.12)],
+				[Vector3(0.0, 2.44, 0.0), Vector3(7.44, 0.12, 0.12)]]:
+			Smash.add_collider(goal, Art.solid(c["root"], goal.transform * (part[0] as Vector3), part[1], null, goal.transform.basis, false))
+	_junk(c, f, "drum", 2.0, 18.0, Vector3(0, 0, -1), 40.0)
 	# bleachers between the pitch and the school
 	var seat := Art.flat(Color("#9AA3AD"), 0.5, 0.4)
 	for row in 3:
 		_lbox(c, f, Vector3(-12.0, 0.25 + row * 0.45, 34.2 + row * 0.7), Vector3(12.0, 0.5 + row * 0.9, 0.7), seat)
 	# the bus bay, two buses waiting
 	for bx in [-10.0, 6.0]:
-		_lprop(c, f, "school_bus", bx, 5.2, Vector3(1, 0, 0), Vector3.ZERO, 200.0)
-		_lbox(c, f, Vector3(bx, 1.6, 5.2), Vector3(10.4, 3.2, 2.5), null)
+		var bus := _lprop(c, f, "school_bus", bx, 5.2, Vector3(1, 0, 0), Vector3.ZERO, 200.0)
+		Smash.add_collider(bus, _lbox(c, f, Vector3(bx, 1.6, 5.2), Vector3(10.4, 3.2, 2.5), null))
 	# bikes at the rack and trees round the edge
 	for k in 4:
 		_lprop(c, f, "bicycle", 15.0 + k * 0.8, sz0 - 1.2, Vector3(1, 0, 0), Vector3(0.2, 1.0, 1.4), 50.0)
@@ -3011,7 +4441,7 @@ static func _lake(c: Dictionary, r: Rect2) -> void:
 		mmi.multimesh = mm
 		mmi.material_override = spec[2]
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mmi.visibility_range_end = 90.0
+		mmi.visibility_range_end = 90.0 * draw_k()
 		root.add_child(mmi)
 	# benches round the promenade, facing the water; trees round the edge
 	for k in 8:
@@ -3034,7 +4464,6 @@ static func _lake(c: Dictionary, r: Rect2) -> void:
 			if absf(p.x - lc.x) < 3.5 or absf(p.y - lc.y) < 3.5:
 				continue
 			_prop(c, "tree", _v(p), rng.randf() * TAU, Vector3(1.1, 0.3, 1.1), 140.0)
-			Art.solid(root, _v(p, 1.4), Vector3(0.3, 2.8, 0.3), null, Basis(), false)
 	var sign := Art.label(root, _v(Vector2(lc.x - 4.2, lc.y + rad.y + 5.6), 1.6), "DROPPIT LAKE\nno swimming · no couches", 36, Color("#FFF6E5"))
 	_fade(sign, 60.0)
 	_prop(c, "trash_can", _v(Vector2(lc.x + 2.6, inner.end.y - 3.0)), 0.0, Vector3(0.6, 0.96, 0.6), 60.0)

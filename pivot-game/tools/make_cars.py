@@ -8,6 +8,8 @@ Model front is Blender +Y (Godot -Z), ground at z = 0. Part names the game looks
 Body, Roof, Cabin, BumperF, BumperR, MirrorL/R, HeadlightL/R, TailLightL/R, PlateF,
 WheelFL/FR/RL/RR (origin at the wheel centre, so they can spin). "CarPaint" is the material
 the game recolours. Body panels are cut into a grid so crashes can dent them.
+The windows are tinted glass you can see through: inside are the seats, the dashboard and
+the steering wheel (the driver sits on the left).
 """
 import math
 import os
@@ -24,7 +26,9 @@ R90 = math.radians(90)
 
 PAINT = mat("CarPaint", "#7FC8A9", 0.28, 0.25)
 TAXI = mat("TaxiPaint", "#FFC72C", 0.3, 0.2)
-GLASS = mat("CarGlass", "#9FC9E4", 0.08, 0.35)
+GLASS = mat("CarGlass", "#8FB8D6", 0.06, 0.3)
+GLASS.blend_method = "BLEND"
+GLASS.node_tree.nodes["Principled BSDF"].inputs["Alpha"].default_value = 0.55
 CHROME = mat("Chrome", "#E7EBEF", 0.15, 1.0)
 TRIM = mat("CarTrim", "#2A2D33", 0.55)
 HUB = mat("Hubcap", "#C9CED6", 0.3, 0.8)
@@ -32,7 +36,7 @@ HEAD = mat("Headlight", "#FFF7D6", 0.1, emit="#FFF2C0")
 TAIL = mat("TailLight", "#E63946", 0.2, emit="#B01020")
 AMBER = mat("CarAmber", "#FFB020", 0.3)
 PLATE = mat("Plate", "#FFFDF4", 0.5)
-SEAT = mat("CarSeat", "#3A3D44", 0.9)
+SEAT = mat("CarSeat", "#7D6B5D", 0.9)
 CHECK = mat("Checker", "#15161A", 0.5)
 BED = mat("BedLiner", "#33363C", 0.85)
 
@@ -170,6 +174,57 @@ def arch(k, x, y):
     return finish(o, TRIM)
 
 
+def interior(k, kind, z0, cw):
+    """What you see through the windows: seats with headrests, the dashboard, the steering
+    wheel, a mirror; and the wipers lying at the bottom of the windscreen."""
+    co, cl, ch, tif, tib = k["co"], k["cl"], k["ch"], k["tif"], k["tib"]
+    yf, yb = co + cl / 2, co - cl / 2
+    parts = []
+
+    def seat(x, y, w):
+        # (only the backrest shows: the cushion would be inside the body)
+        lean = math.radians(14)
+        parts.append(box((w, 0.11, 0.55), (x, y, z0 + 0.06), SEAT, bevel=0.045, rot=(lean, 0, 0)))
+        if w < 0.7:
+            parts.append(box((w * 0.52, 0.08, 0.15), (x, y - 0.07, z0 + 0.42), SEAT, bevel=0.035, rot=(lean, 0, 0)))
+        else:
+            for hx in (-w * 0.3, w * 0.3):
+                parts.append(box((0.24, 0.08, 0.14), (x + hx, y - 0.07, z0 + 0.41), SEAT, bevel=0.035, rot=(lean, 0, 0)))
+
+    front = yf - tif - 0.28
+    sx = cw / 4 + 0.03
+    seat(-sx, front, 0.48)
+    seat(sx, front, 0.48)
+    rows = []
+    if kind == "car_van":
+        rows = [front - 0.8, front - 1.6]
+    elif kind != "car_pickup":
+        rows = [front - 0.68]
+    for y in rows:
+        if y - 0.2 > yb + tib * 0.5:
+            seat(0.0, y, cw - 0.3)
+    # the dashboard under the windscreen, with a hood over the dials
+    dy = yf - 0.32
+    parts.append(box((cw - 0.1, 0.34, 0.16), (0, dy, z0 + 0.06), TRIM, bevel=0.05))
+    parts.append(box((0.42, 0.14, 0.06), (-sx, dy - 0.12, z0 + 0.17), TRIM, bevel=0.025))
+    # the steering wheel (on a column out of the dash)
+    wy, wz = dy - 0.3, z0 + 0.16
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.16, minor_radius=0.022, location=(-sx, wy, wz),
+                                     rotation=(math.radians(58), 0, 0), major_segments=24, minor_segments=6)
+    parts.append(finish(bpy.context.object, TRIM))
+    parts.append(beam((-sx, wy, wz), (-sx, dy - 0.05, z0 - 0.04), 0.045, TRIM))
+    parts.append(box((0.26, 0.03, 0.025), (-sx, wy, wz), TRIM, bevel=0.008, rot=(math.radians(58), 0, 0)))
+    # the rear-view mirror, hanging from the top of the windscreen
+    my = yf - tif * 0.88 - 0.04
+    parts.append(box((0.22, 0.03, 0.07), (0, my, z0 + ch * 0.86), TRIM, bevel=0.015))
+    parts.append(beam((0, my + 0.01, z0 + ch * 0.86), (0, my + 0.03, z0 + ch - 0.02), 0.015, TRIM))
+    # wipers, resting on the glass
+    for x0, x1 in ((-cw * 0.42, -0.08), (0.02, cw * 0.34)):
+        h0, h1 = 0.06, 0.13
+        parts.append(beam((x0, yf - tif * h0 / ch + 0.015, z0 + h0), (x1, yf - tif * h1 / ch + 0.015, z0 + h1), 0.018, TRIM))
+    join_named(parts, "Interior")
+
+
 def car(kind):
     reset()
     k = KINDS[kind]
@@ -177,6 +232,7 @@ def car(kind):
     paint = TAXI if kind == "car_taxi" else PAINT
     shaped_body(k, paint)
     z0, zt, cw, tw = cabin(k, paint, GLASS)
+    interior(k, kind, z0, cw)
     # wheels and arches
     yf, yr = k["wb"] / 2, -k["wb"] / 2
     for (y, tag) in ((yf, "F"), (yr, "R")):
@@ -193,7 +249,9 @@ def car(kind):
     join_named([bf, sf, plate, pt], "BumperF")
     br = box((W - 0.02, 0.18, 0.22), (0, -L / 2 - 0.02, zb), TRIM, bevel=0.07, grid=0.14)
     sr = box((W - 0.3, 0.02, 0.04), (0, -L / 2 - 0.115, zb + 0.04), CHROME, bevel=0.0, grid=0.14)
-    join_named([br, sr], "BumperR")
+    rp = box((0.5, 0.02, 0.13), (0, -L / 2 - 0.12, zb - 0.02), PLATE, bevel=0.01, grid=0.1)
+    rpt = text(k["plate"], (0, -L / 2 - 0.133, zb - 0.02), 0.075, INK, rot=(R90, 0, 0))
+    join_named([br, sr, rp, rpt], "BumperR")
     nose_z = bz + bh - k["drop"] - 0.12
     grille = box((W * 0.42, 0.04, 0.16), (0, L / 2 + 0.005, nose_z - 0.04), TRIM, bevel=0.03, grid=0.12)
     slats = [grille]
@@ -226,6 +284,10 @@ def car(kind):
             seams.append(box((0.012, 0.012, bh - 0.12), (x, y, bz + bh / 2 + 0.02), TRIM, bevel=0.0))
         for y in ys[:-1]:
             seams.append(box((0.04, 0.16, 0.035), (x + sx * 0.01, y - 0.28, bz + bh - 0.13), CHROME, bevel=0.012))
+    # a bright strip along the bottom of the side windows, and the fuel filler flap
+    for sx in (-1, 1):
+        seams.append(box((0.016, k["cl"] - 0.3, 0.025), (sx * (cw / 2 + 0.004), k["co"] - 0.05, z0 + 0.05), CHROME, bevel=0.0))
+    seams.append(cyl(0.075, 0.012, (W / 2 - 0.003, -L / 2 + 0.75, bz + bh - 0.2), TRIM, rot=(0, R90, 0), verts=16))
     join_named(seams, "DoorLines")
     # exhaust
     cyl(0.04, 0.22, (W / 2 - 0.35, -L / 2 - 0.05, bz + 0.02), CHROME, rot=(R90, 0, 0), name="Exhaust", verts=12)

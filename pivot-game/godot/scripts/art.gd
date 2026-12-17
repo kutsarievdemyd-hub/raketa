@@ -19,19 +19,54 @@ static func surface(tex: String, tile: float = 2.0, tint: Color = Color.WHITE) -
 	if _mats.has(key):
 		return _mats[key]
 	var m := StandardMaterial3D.new()
-	m.albedo_texture = load("res://assets/textures/%s_albedo.png" % tex)
+	m.set_meta("tex", tex)
+	_load_maps(m)
 	m.albedo_color = tint
 	m.normal_enabled = true
-	m.normal_texture = load("res://assets/textures/%s_normal.png" % tex)
 	m.normal_scale = 0.8
-	m.roughness_texture = load("res://assets/textures/%s_rough.png" % tex)
 	m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
 	m.uv1_triplanar = true
 	m.uv1_world_triplanar = true
+	m.uv1_triplanar_sharpness = 4.0  # no smeared mix of two projections on slanted faces
 	m.uv1_scale = Vector3.ONE / tile
 	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	m.metallic = METALLIC.get(tex, 0.0)
 	_mats[key] = m
 	return m
+
+
+const METALLIC := {"metal": 0.55, "glass": 0.35}
+
+## The 2048 maps, or the 1024 ones in textures/lo (Settings > Graphics > Low).
+static var _lo_tex := false
+
+
+static func tex_path(tex: String, kind: String) -> String:
+	return "res://assets/textures/%s%s_%s.jpg" % ["lo/" if _lo_tex else "", tex, kind]
+
+
+static func _load_maps(m: StandardMaterial3D) -> void:
+	var tex: String = m.get_meta("tex")
+	m.albedo_texture = load(tex_path(tex, "albedo"))
+	m.normal_texture = load(tex_path(tex, "normal"))
+	m.roughness_texture = load(tex_path(tex, "rough"))
+
+
+## Switches every textured material (and its copy that can have holes) to the small or
+## the big maps. Called when the graphics setting changes.
+static func set_texture_quality(lo: bool) -> void:
+	if lo == _lo_tex:
+		return
+	_lo_tex = lo
+	for m in _mats.values():
+		if m is StandardMaterial3D and m.has_meta("tex"):
+			_load_maps(m)
+	for h in _holed.values():
+		var sm: Material = h.get_meta("solid", null)
+		if sm is StandardMaterial3D and sm.has_meta("tex") and sm.albedo_texture != null:
+			h.set_shader_parameter("albedo_tex", sm.albedo_texture)
+			h.set_shader_parameter("normal_tex", sm.normal_texture)
+			h.set_shader_parameter("rough_tex", sm.roughness_texture)
 
 
 # ------------------------------------------------------------ holes in walls
@@ -260,7 +295,7 @@ static func block(parent: Node, a: Vector3, b: Vector3, m: Material) -> StaticBo
 static func label(parent: Node, pos: Vector3, text: String, font_size: int = 48, c: Color = Color.WHITE, billboard: bool = true) -> Label3D:
 	var l := Label3D.new()
 	l.text = text
-	l.font = load("res://scripts/ui.gd").bold()
+	l.font = load("res://scripts/ui.gd").label_font()
 	l.font_size = font_size
 	l.outline_size = int(font_size / 4.0)
 	l.modulate = c

@@ -24,7 +24,8 @@ varying vec3 tri_w;
 void vertex() {
 	w_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	tri_pos = w_pos / tile * vec3(1.0, -1.0, 1.0);
-	tri_w = abs(mat3(MODEL_MATRIX) * NORMAL);
+	tri_w = abs(normalize(mat3(MODEL_MATRIX) * NORMAL));
+	tri_w = pow(tri_w, vec3(4.0));  // sharp: slanted faces don't smear two projections
 	tri_w /= dot(tri_w, vec3(1.0));
 }
 
@@ -41,6 +42,7 @@ void fragment() {
 		NORMAL_MAP = tri(normal_tex).rgb;
 		NORMAL_MAP_DEPTH = normal_scale;
 		ROUGHNESS = tri(rough_tex).r;
+		METALLIC = metallic;
 	} else {
 		ALBEDO = tint.rgb;
 		ROUGHNESS = roughness;

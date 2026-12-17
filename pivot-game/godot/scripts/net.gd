@@ -435,6 +435,7 @@ func _load_settings() -> void:
 		gfx = 0
 	if OS.get_environment("PIVOT_GFX") != "":
 		gfx = clampi(OS.get_environment("PIVOT_GFX").to_int(), 0, 2)
+	load("res://scripts/art.gd").set_texture_quality(gfx == 0)  # before anything loads a texture
 	apply_audio()
 
 

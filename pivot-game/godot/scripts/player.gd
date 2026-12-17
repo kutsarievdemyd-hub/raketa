@@ -273,6 +273,7 @@ func _local_physics(delta: float) -> void:
 		world.sfx.play("jump", -10.0, randf_range(0.9, 1.1))
 	move_and_slide()
 	_kick_props()
+	_mind_the_sea(truck)
 
 	# landing + footsteps
 	if is_on_floor() and not _was_on_floor and velocity.y <= 0.0:
@@ -328,6 +329,42 @@ func _local_physics(delta: float) -> void:
 	world.send_player_state(self)
 
 
+const SEA_Y := -1.2
+var _last_ground := Vector3.INF
+var _boat_t := -100.0
+
+
+## Remembers the last bit of dry land you stood on (not a boat, nothing that moves); if you
+## end up in the sea, you splash, drop what you had and climb out there (or, fresh off the
+## boat, back onto its deck).
+func _mind_the_sea(truck) -> void:
+	if is_on_floor() and global_position.y > -0.6:
+		var aboard: bool = truck != null and truck.local_cargo_point(global_position + Vector3(0, 0.3, 0))
+		if aboard and truck.kind == "ship":
+			_boat_t = world.time
+		elif not aboard:
+			var solid := true
+			for k in get_slide_collision_count():
+				var col := get_slide_collision(k)
+				if col.get_normal().y > 0.6 and not (col.get_collider() is StaticBody3D and not col.get_collider() is AnimatableBody3D):
+					solid = false
+			if solid:
+				_last_ground = global_position
+	if global_position.y > SEA_Y - 1.4:
+		return
+	world.report_splash(global_position + Vector3(0, 1.2, 0))
+	if grab_item >= 0:
+		release(false)
+	var to := _last_ground
+	if truck != null and truck.kind == "ship" and world.time - _boat_t < 20.0:
+		to = truck.door_position(0) + Vector3(0, 0.5, 0)
+	elif to == Vector3.INF:
+		to = world.anchors["spawns"][0]
+	global_position = to + Vector3(0, 0.2, 0)
+	velocity = Vector3.ZERO
+	shake = maxf(shake, 0.35)
+
+
 static func _yaw_of(b: Basis) -> float:
 	var f := b * Vector3.FORWARD
 	return atan2(-f.x, -f.z)
@@ -343,7 +380,7 @@ func near_truck_prompt() -> String:
 		return "passenger"
 	if truck.flipped and global_position.distance_to(truck.global_position) < 6.0:
 		return "flip"
-	for i in 2:
+	for i in truck.seats.size():
 		if truck.seats[i] == 0 and truck.is_upright() and global_position.distance_to(truck.door_position(i)) < 2.6:
 			return "enter_driver" if i == 0 else "enter_passenger"
 	return ""

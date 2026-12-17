@@ -42,6 +42,12 @@ func _secs(s: float) -> void:
 	await _frames(int(s * 60.0))
 
 
+## Real seconds, for waiting on the other game over the network: headless, nothing holds the
+## frame rate down, so 60 frames can go by long before a reply arrives.
+func _rsecs(s: float) -> void:
+	await get_tree().create_timer(s, true, false, true).timeout
+
+
 func _check(label: String, ok: bool, detail: String = "") -> void:
 	print(("PASS " if ok else "FAIL ") + label + ("  (" + detail + ")" if detail != "" else ""))
 	if not ok:
@@ -74,6 +80,10 @@ func _solo() -> void:
 		return
 	if Net.has_arg("--jobs-only"):
 		await _job_tests()
+		_done()
+		return
+	if Net.has_arg("--trips"):
+		await _trip_tests()
 		_done()
 		return
 	if OS.has_environment("PIVOT_DEBUG_LOD"):
@@ -576,18 +586,28 @@ func _job_tests() -> void:
 			low = minf(low, it.global_position.y)
 			far = maxf(far, Vector2(it.global_position.x - pk.x, it.global_position.z - pk.z).length())
 		_check("job %d cargo rests at the pickup" % id, low > pk.y - 0.5 and far < 14.0, "lowest %.2f vs %.2f, farthest %.1f m" % [low, pk.y, far])
-		_check("job %d truck parks by the pickup" % id, world.truck.global_position.distance_to(pk) < 25.0, "%.1f m" % world.truck.global_position.distance_to(pk))
+		var tkind: String = job.get("transport", "truck")
+		if tkind == "truck":
+			_check("job %d truck parks by the pickup" % id, world.truck.global_position.distance_to(pk) < 25.0, "%.1f m" % world.truck.global_position.distance_to(pk))
+		else:
+			var dock: Vector3 = world.anchors["truck_pos"]
+			var vd: float = world.truck.global_position.distance_to(dock)
+			_check("job %d: the %s waits at its dock" % [id, tkind], world.truck.kind == tkind and vd < 3.0 and world.truck.is_upright(),
+				"%s, %.1f m from the dock, pickup %.0f m away, drop-off %.0f m from where it lands" % [world.truck.kind, vd, pk.distance_to(dock),
+				(world.anchors["dropoff"] as Vector3).distance_to(world.anchors["arrive"])])
+			await _vehicle_trip(id, tkind)
 		# carry everything to the drop-off by magic
 		var drop: Vector3 = world.anchors["dropoff"]
 		if world.drop_rect.size == Vector3.ZERO:
 			drop = Vector3(-8.5, world.Level.APT_MIN.y + 0.1, -5.0)
 		var k := 0
+		var cols := maxi(3, int(world.drop_rect.size.x / 1.6))
 		for it in world.items:
 			if it.junk:
 				continue
 			var off := Vector3((k % 3 - 1) * 1.3, 0.0, (k / 3 - 1) * 1.2)
 			if world.drop_rect.size != Vector3.ZERO:
-				off = Vector3((k % 3 - 1) * 1.5, 0.0, (k / 3 - 1) * 1.1)
+				off = Vector3((k % cols - (cols - 1) * 0.5) * 1.5, 0.0, (k / cols - 1) * 1.1)
 			await _place_item(it, Transform3D(Basis.IDENTITY, drop + off + Vector3(0, it.half_extents.y + 0.3, 0)))
 			k += 1
 		var done := 0
@@ -604,6 +624,257 @@ func _job_tests() -> void:
 	await _frames(30)
 
 
+## A boat (train, plane) job: hop in, open the throttle, it gets going, brake, hop out.
+func _vehicle_trip(id: int, tkind: String) -> void:
+	var v = world.truck
+	var p = world.local_player()
+	_put(p, v.door_position(0) + Vector3(0, 0.1, 0), null)
+	await _secs(0.4)
+	p.test_interact = true
+	await _secs(0.4)
+	_check("job %d: into the %s's driver seat" % [id, tkind], v.driver() == p.peer_id, "seats %s" % str(v.seats))
+	var t0: Vector3 = v.global_position
+	p.test_drive = Vector3(1, 0, 0)
+	await _secs(4.0)
+	var moved: float = v.global_position.distance_to(t0)
+	var top: float = v.speed
+	p.test_drive = Vector3(-1, 0, 1)
+	await _secs(3.0)
+	p.test_drive = Vector3.ZERO
+	await _secs(0.5)
+	_check("job %d: the %s gets going" % [id, tkind], moved > 4.0 and v.is_upright(), "%.1f m in 4 s, %.1f m/s, then %.1f m/s" % [moved, top, v.speed])
+	p.test_interact = true
+	await _secs(0.4)
+	_check("job %d: and out of the %s again" % [id, tkind], v.driver() == 0, "seats %s, can exit %s" % [str(v.seats), str(v.can_exit())])
+	if v.driver() != 0:
+		world._do_interact(p.peer_id)
+	v.place(world.anchors["truck_pos"], world.anchors["truck_yaw"])
+	await _secs(1.0)
+
+
+# ---------------------------------------------------------------- trips
+
+## --trips: a bot takes the boat, the train and the plane where they're going, the way a
+## player would (with the keys), and they must get there, stop and open up.
+func _trip_tests() -> void:
+	var which := OS.get_environment("PIVOT_TRIPS")
+	if which == "" or "ship" in which:
+		await _trip_ship()
+	if which == "" or "train" in which:
+		await _trip_train()
+	if which == "" or "plane" in which:
+		await _trip_plane()
+	if which == "" or "airstart" in which:
+		await _trip_airstart()
+	world.load_job(0)
+	await _frames(30)
+
+
+## A plane put up in the air (trailer and look shots do it) flies on: it doesn't drop out of
+## the sky or get put back at its gate.
+func _trip_airstart() -> void:
+	var v = await _pilot_in(39)
+	var p = world.local_player()
+	_check("in the plane's seat", v.seat_of(p.peer_id) == 0)
+	v.place(Vector3(-330.0, 45.0, -150.0), 0.0)
+	v.linear_velocity = Vector3(0, 0, -38.0)
+	v.power = 0.6
+	v.air_k = 1.0
+	for k in 6:
+		await _secs(0.5)
+		print("  airstart t=%.1f pos=%s v=%s alt=%.1f air=%.2f" % [0.5 * (k + 1), str(v.global_position), str(v.linear_velocity), v.altitude, v.air_k])
+	_check("a plane started in the air keeps flying", v.global_position.y > 35.0 and v.global_position.z < -200.0, str(v.global_position))
+	p.test_drive = Vector3.ZERO
+	# the approach to Palm Isle's strip is clear (nothing sticks up out of the water or the beach)
+	var space: PhysicsDirectSpaceState3D = v.get_world_3d().direct_space_state
+	var bumps: Array = []
+	for zi in 50:
+		for xi in 5:
+			var at := Vector3(-334.0 + xi * 2.0, 30.0, -470.0 - zi * 2.0)
+			var q := PhysicsRayQueryParameters3D.create(at, at - Vector3(0, 40.0, 0), 1)
+			q.exclude = [v.get_rid()]
+			var hit := space.intersect_ray(q)
+			if not hit.is_empty() and float(hit["position"].y) > 0.6:
+				bumps.append("%s at %s" % [str(hit["collider"].name) if hit["collider"] != null else "?", str(hit["position"])])
+	print("  approach bumps: %d %s" % [bumps.size(), str(bumps.slice(0, 8))])
+	_check("nothing sticks up on the approach to Palm Isle", bumps.is_empty(), str(bumps.slice(0, 4)))
+	# a low pass over the beach: the invisible sea walls (they keep trucks out of the water)
+	# don't stop a plane, or catch its wheels
+	v.place(Vector3(-330.0, 3.0, -480.0), 0.0)
+	v.linear_velocity = Vector3(0, 0, -30.0)
+	v.power = 0.6
+	v.air_k = 1.0
+	var touched := 0
+	for k in 60:
+		await _frames(1)
+		if v._grounded > 0 and v.global_position.z > -515.0:
+			touched += 1
+	_check("a low pass over the beach goes through the sea wall", v.global_position.z < -505.0 and v.speed > 20.0 and touched == 0,
+		"at %s, %.1f m/s, wheels touched %d frames" % [str(v.global_position), v.speed, touched])
+
+
+func _pilot_in(job_id: int):
+	world.load_job(job_id)
+	await _frames(30)
+	await _secs(1.0)
+	var v = world.truck
+	var p = world.local_player()
+	_put(p, v.door_position(0) + Vector3(0, 0.1, 0), null)
+	await _secs(0.4)
+	p.test_interact = true
+	await _secs(0.5)
+	return v
+
+
+## Steering towards `target`: + is right.
+func _steer_to(v, target: Vector3, k: float = 2.0) -> float:
+	var d: Vector3 = target - v.global_position
+	var f: Vector3 = -v.global_basis.z
+	var e := wrapf(atan2(-d.x, -d.z) - atan2(-f.x, -f.z), -PI, PI)
+	return clampf(-e * k, -1.0, 1.0)
+
+
+func _hop_out(v) -> void:
+	var p = world.local_player()
+	p.test_drive = Vector3.ZERO
+	p.test_interact = true
+	await _secs(0.5)
+	if v.driver() != 0:
+		world._do_interact(p.peer_id)
+	await _secs(2.5)
+
+
+func _trip_ship() -> void:
+	var v = await _pilot_in(37)
+	var p = world.local_player()
+	var dest: Vector3 = world.anchors["arrive"]
+	var fwd := Basis(Vector3.UP, float(world.anchors["transport"]["cove"]["yaw"])) * Vector3.FORWARD
+	var route := [v.global_position + Vector3(-30, 0, 50), Vector3(dest.x - 60.0, 0, dest.z - 60.0), dest - fwd * 45.0, dest - fwd * 16.0]
+	var t := 0.0
+	var wp := 0
+	var t0: float = world.time
+	while t < 300.0:
+		var target: Vector3 = route[wp]
+		var flat := Vector2(target.x - v.global_position.x, target.z - v.global_position.z).length()
+		var last := wp == route.size() - 1
+		if flat < (5.0 if last else 14.0):
+			if last:
+				break
+			wp += 1
+			continue
+		var v_want := 10.0 if wp < 2 else (5.0 if wp == 2 else 2.5)
+		p.test_drive = Vector3(clampf((v_want - v.speed) * 0.6, -1.0, 1.0), _steer_to(v, target, 2.2), 0)
+		await _frames(6)
+		t += 0.1
+		if is_equal_approx(fmod(t, 10.0), 0.0) or fmod(t, 10.0) < 0.1:
+			print("  ship t=%.0f wp=%d at %s speed %.1f" % [t, wp, str(v.global_position.round()), v.speed])
+	print("  ship: %.0f s to the approach, %.1f m out" % [world.time - t0, v.global_position.distance_to(dest)])
+	# hands off the wheel: the docking assist brings her alongside
+	p.test_drive = Vector3.ZERO
+	var tw := 0.0
+	while tw < 25.0 and not v.docked:
+		await _secs(0.5)
+		tw += 0.5
+	var off: float = Vector2(v.global_position.x - dest.x, v.global_position.z - dest.z).length()
+	_check("ship: sails Pier 9 -> Clamshell Cove and docks by itself", v.docked and off < 2.0,
+		"docked %s after %.1f s hands-off, %.1f m from the berth, %.0f s in all" % [str(v.docked), tw, off, world.time - t0])
+	await _hop_out(v)
+	var tip: Vector3 = v.global_transform * (v.ramp_frame * Transform3D(Basis(Vector3.RIGHT, v.ramp_angle), Vector3.ZERO) * Vector3(0, 0, v.ramp_size.y))
+	_check("ship: its ramp comes down onto the quay", v.ramp_open and tip.y > -0.4 and tip.y < 0.5 and v.docked,
+		"ramp %.0f deg, tip at %s" % [rad_to_deg(v.ramp_angle), str(tip)])
+
+
+func _trip_train() -> void:
+	var v = await _pilot_in(38)
+	var p = world.local_player()
+	var dest: Vector3 = world.anchors["arrive"]
+	var t := 0.0
+	var t0: float = world.time
+	var dirx := signf((-v.global_basis.z).x)
+	while t < 120.0:
+		var togo: float = (dest.x - v.global_position.x) * dirx
+		if togo < 0.6 and absf(v.speed) < 0.3:
+			break
+		var v_want := clampf(sqrt(maxf(0.0, 2.0 * 2.0 * togo)), 0.0, 18.0)
+		p.test_drive = Vector3(clampf((v_want - v.speed) * 0.8, -1.0, 1.0), 0, 0)
+		await _frames(6)
+		t += 0.1
+	print("  train: %.0f s, stopped %.1f m from the mark, crashes %d" % [world.time - t0, v.global_position.distance_to(dest), v.crashes])
+	await _hop_out(v)
+	var off: float = v.global_position.distance_to(dest)
+	var tip: Vector3 = v.global_transform * (v.ramp_frame * Transform3D(Basis(Vector3.RIGHT, v.ramp_angle), Vector3.ZERO) * Vector3(0, 0, v.ramp_size.y))
+	_check("train: runs Pivot Central -> Crate Island and stops at the platform", off < 3.0 and v.crashes == 0, "%.1f m off, %.0f s" % [off, world.time - t0])
+	_check("train: the door opens onto the platform", v.ramp_open and absf(tip.y - 1.1) < 0.35, "step %.0f deg, its edge at %s" % [rad_to_deg(v.ramp_angle), str(tip)])
+
+
+func _trip_plane() -> void:
+	var v = await _pilot_in(39)
+	var p = world.local_player()
+	var rx := -330.0
+	var t := 0.0
+	var t0: float = world.time
+	var phase := "taxi"
+	var top_alt := 0.0
+	var touch := Vector3.INF
+	while t < 200.0:
+		var pos: Vector3 = v.global_position
+		var th := 0.0
+		var st := 0.0
+		var hb := 0.0
+		match phase:
+			"taxi":
+				# out along the taxiway and onto the runway, nose south
+				var tgt := Vector3(rx + 2.0, 0, 92.0)
+				st = _steer_to(v, tgt, 2.5)
+				th = clampf((5.0 - v.speed) * 0.5, -1.0, 1.0)
+				if Vector2(pos.x - tgt.x, pos.z - tgt.z).length() < 6.0:
+					phase = "roll"
+			"roll", "climb":
+				st = _steer_to(v, Vector3(rx, 0, pos.z - 80.0), 1.6)
+				th = 1.0
+				if v.altitude > 22.0:
+					phase = "cruise"
+			"cruise":
+				st = _steer_to(v, Vector3(rx, 0, pos.z - 120.0), 1.2)
+				# start down so as to touch down just past the start of Palm Isle's strip
+				if pos.z < -580.0 + (v.altitude / 6.0 + 1.5) * v.speed:
+					phase = "descend"
+			"descend":
+				st = _steer_to(v, Vector3(rx, 0, pos.z - 120.0), 1.2)
+				th = -1.0
+				if v.air_k < 0.1 and v.altitude < 0.6:
+					phase = "brake"
+					touch = pos
+			"brake":
+				st = _steer_to(v, Vector3(rx, 0, pos.z - 60.0), 1.5)
+				th = -1.0
+				hb = 1.0
+				if absf(v.speed) < 0.4:
+					break
+		top_alt = maxf(top_alt, v.altitude)
+		p.test_drive = Vector3(th, st, hb)
+		await _frames(6)
+		t += 0.1
+		if fmod(t, 5.0) < 0.1 or phase == "descend" and fmod(t, 0.5) < 0.1:
+			print("  plane t=%.1f %s at %s speed %.1f alt %.1f vy %.1f air %.2f" % [t, phase, str(pos.round()), v.speed, v.altitude, v.linear_velocity.y, v.air_k])
+	var pos2: Vector3 = v.global_position
+	print("  plane: %.0f s, top %.0f m, touched down at %s, stopped at %s" % [world.time - t0, top_alt, str(touch), str(pos2.round())])
+	_check("plane: takes off, flies to Palm Isle and lands on the strip", phase == "brake" and touch.z < -520.0 and pos2.z > -890.0 and pos2.y > -0.5 and v.is_upright() and top_alt > 15.0,
+		"phase %s, top %.0f m, touched %s, stopped %s" % [phase, top_alt, str(touch), str(pos2)])
+	# taxi in to the apron, hop out, ramp down
+	var gate: Vector3 = world.anchors["arrive"]
+	t = 0.0
+	while t < 60.0:
+		var pos: Vector3 = v.global_position
+		if Vector2(pos.x - gate.x, pos.z - gate.z).length() < 5.0:
+			break
+		p.test_drive = Vector3(clampf((4.0 - v.speed) * 0.5, -1.0, 1.0), _steer_to(v, gate, 2.5), 0)
+		await _frames(6)
+		t += 0.1
+	await _hop_out(v)
+	_check("plane: taxis to the apron and opens up", v.global_position.distance_to(gate) < 45.0 and v.ramp_open, "%.1f m from the gate" % v.global_position.distance_to(gate))
+
+
 func _count_debris() -> int:
 	var n := 0
 	for ch in world.level_root.get_children():
@@ -618,7 +889,7 @@ func _net_host() -> void:
 	var t := 0.0
 	# (the client builds the whole city before it connects: give a slow machine a minute)
 	while world.players.size() < 2 and t < 60.0:
-		await _secs(0.5)
+		await _rsecs(0.5)
 		t += 0.5
 	_check("host sees the client join", world.players.size() == 2, "%d players" % world.players.size())
 	var couch = world.items[0]
@@ -627,7 +898,7 @@ func _net_host() -> void:
 	var shouted := false
 	t = 0.0
 	while t < 20.0 and not shouted:
-		await _frames(6)
+		await _rsecs(0.1)
 		t += 0.1
 		for id in world.players.keys():
 			if id == 1:
@@ -636,30 +907,34 @@ func _net_host() -> void:
 				grabbed = true
 			if world._stats_for(id)["shouts"] > 0:
 				shouted = true
-	_check("host sees the client grab the couch", grabbed)
+	var seen := ""
+	for id in world.players.keys():
+		if id != 1:
+			seen += "client %d holds %d at %s; " % [id, world.players[id].grab_item, str(world.players[id].net_pos.snapped(Vector3.ONE * 0.1))]
+	_check("host sees the client grab the couch", grabbed, "%scouch is %d" % [seen, couch.item_id])
 	_check("host simulates the drag", couch.global_position.distance_to(c0) > 0.8, "moved %.2f m" % couch.global_position.distance_to(c0))
 	_check("host hears the client whistle", shouted)
 	# the client takes the wheel
 	var truck = world.truck
 	t = 0.0
 	while truck.driver() == 0 and t < 15.0:
-		await _secs(0.2)
+		await _rsecs(0.2)
 		t += 0.2
 	_check("client gets into the driver seat", truck.driver() != 0 and truck.driver() != 1, "seats %s" % str(truck.seats))
 	var tp: Vector3 = truck.global_position
 	t = 0.0
 	while truck.global_position.distance_to(tp) < 4.0 and t < 15.0:
-		await _secs(0.2)
+		await _rsecs(0.2)
 		t += 0.2
 	_check("host simulates the client driving", truck.global_position.distance_to(tp) >= 4.0, "moved %.1f m" % truck.global_position.distance_to(tp))
-	await _secs(3.0)
+	await _rsecs(3.0)
 	_done()
 
 
 func _net_client() -> void:
 	var t := 0.0
 	while (world.local_player() == null or world.players.size() < 2) and t < 15.0:
-		await _secs(0.5)
+		await _rsecs(0.5)
 		t += 0.5
 	_check("client spawned with the host", world.players.size() == 2, "%d players" % world.players.size())
 	var p = world.local_player()
@@ -667,39 +942,39 @@ func _net_client() -> void:
 		_done()
 		return
 	var couch = world.items[0]
-	await _secs(1.0)
+	await _rsecs(1.0)
 	# stand on the street side (the host lerps our body over, and it must not sweep through the couch)
 	_put(p, couch.global_position + Vector3(0, -0.35, -1.5), couch.global_position)
-	await _secs(0.5)
+	await _rsecs(0.5)
 	p.test_grab = true
-	await _secs(0.5)
+	await _rsecs(0.5)
 	var hit: Dictionary = p._raycast()
 	_check("client grabs the couch", p.grab_item == couch.item_id, "me %s couch %s ray %s" % [str(p.global_position.snapped(Vector3.ONE * 0.1)), str(couch.global_position.snapped(Vector3.ONE * 0.1)), str(hit.get("position")) + " " + str(hit.get("collider").global_position if hit.has("collider") else "")])
 	var c0: Vector3 = couch.global_position
 	p.test_look_at = null
 	p.test_move = Vector2(0, 1)  # back away, dragging it
-	await _secs(2.0)
+	await _rsecs(2.0)
 	p.test_move = Vector2.ZERO
 	_check("client sees the couch dragged", couch.global_position.distance_to(c0) > 0.8, "moved %.2f m" % couch.global_position.distance_to(c0))
 	p.test_grab = false
 	world.request_shout()
-	await _secs(1.5)
+	await _rsecs(1.5)
 	# drive the truck (the host simulates it, we just send the pedals)
 	var truck = world.truck
 	_put(p, truck.door_position(0) + Vector3(0, 0.1, 0), null)
-	await _secs(0.5)
+	await _rsecs(0.5)
 	p.test_interact = true
-	await _secs(1.0)
+	await _rsecs(1.0)
 	_check("client sits in the driver seat", p.seat == 0, "seat %d" % p.seat)
 	var tp: Vector3 = truck.global_position
 	p.test_drive = Vector3(1, 0, 0)
-	await _secs(2.5)
+	await _rsecs(2.5)
 	p.test_drive = Vector3(-1, 0, 0)
-	await _secs(1.5)
+	await _rsecs(1.5)
 	p.test_drive = Vector3.ZERO
 	_check("client sees the truck move", truck.global_position.distance_to(tp) > 4.0, "moved %.1f m" % truck.global_position.distance_to(tp))
 	_check("client camera rides along", p.global_position.distance_to(truck.seat_transform(0).origin) < 2.0)
-	await _secs(1.0)
+	await _rsecs(1.0)
 	_done()
 
 
@@ -1523,6 +1798,410 @@ func _look_outer() -> void:
 	_shoot_cam(Vector3(150.0, 2.2, City.ROAD_Z[6] + 2.5), Vector3(300.0, 2.0, City.ROAD_Z[6] + 2.5), 65.0)
 	await _frames(8)
 	await _shot("look_outer_avenue.png")
+
+
+## The sea and the islands: the port, the beach, the station and its bridge, the airport, and
+## the three island towns. PIVOT_LOOK=islands (writes look_isle_*.png)
+func _look_islands() -> void:
+	world.hud.visible = false
+	world.local_player().visible = false
+	var shots := [
+		["overview", Vector3(1350.0, 760.0, -980.0), Vector3(180.0, 0.0, 40.0), 50.0],
+		["top", Vector3(200.0, 1900.0, 80.0), Vector3(200.0, 0.0, 20.0), 60.0],
+		["port", Vector3(-12.0, 6.0, 372.0), Vector3(80.0, 7.0, 394.0), 62.0],
+		["port_sea", Vector3(60.0, 5.0, 470.0), Vector3(60.0, 6.0, 380.0), 60.0],
+		["beach", Vector3(40.0, 2.2, -133.0), Vector3(70.0, 0.0, -200.0), 62.0],
+		["station", Vector3(304.0, 2.9, 111.0), Vector3(380.0, 2.0, 104.0), 62.0],
+		["bridge", Vector3(470.0, 9.0, 30.0), Vector3(470.0, 6.0, 105.0), 60.0],
+		["airport", Vector3(-190.0, 80.0, 230.0), Vector3(-300.0, 0.0, 80.0), 55.0],
+		["crate", Vector3(700.0, 2.2, 54.0), Vector3(760.0, 5.0, 90.0), 62.0],
+		["crate_station", Vector3(600.0, 3.0, 114.0), Vector3(660.0, 2.0, 104.0), 62.0],
+		["cove", Vector3(60.0, 7.0, 690.0), Vector3(80.0, 5.0, 800.0), 60.0],
+		["cove_street", Vector3(24.0, 2.2, 790.0), Vector3(90.0, 3.0, 850.0), 62.0],
+		["palm", Vector3(-120.0, 140.0, -430.0), Vector3(-260.0, 0.0, -700.0), 55.0],
+		["palm_street", Vector3(-268.0, 2.2, -688.0), Vector3(-220.0, 3.0, -745.0), 62.0],
+		["shore", Vector3(-112.0, 1.9, -640.0), Vector3(-90.0, -1.0, -662.0), 62.0],
+	]
+	for s in shots:
+		_shoot_cam(s[1], s[2], s[3])
+		await _frames(10)
+		await _shot("look_isle_%s.png" % s[0])
+
+
+## PIVOT_LOOK=vehicles: the boat, the train and the plane, outside, from the seat, in the hold,
+## and on the move (look_veh_*.png)
+func _look_vehicles() -> void:
+	var which := OS.get_environment("PIVOT_VEH")
+	for e in [[37, "ship"], [38, "train"], [39, "plane"]]:
+		if which != "" and not String(e[1]) in which:
+			continue
+		world.load_job(e[0])
+		await _frames(30)
+		await _secs(1.0)
+		_fp(false)
+		var v = world.truck
+		var p = world.local_player()
+		var yaw: float = v.global_rotation.y
+		var c: Vector3 = v.global_position + v.global_basis * Vector3(0, 0, -2.0)
+		await _look_around(c, yaw, [[-35, 24.0, 7.0, 2.0, 50.0], [145, 22.0, 5.0, 2.0, 50.0], [90, 18.0, 2.5, 2.0, 55.0], [-120, 14.0, 9.0, 1.0, 55.0]], "look_veh_%s" % e[1])
+		# the hold, from just outside the door
+		var inner: Vector3 = v.global_transform * ((v.cargo_lo + v.cargo_hi) * 0.5)
+		var lp: Vector3 = v.load_point()
+		var out := Vector3(lp.x - inner.x, 0, lp.z - inner.z).normalized()
+		_shoot_cam(lp + out * 3.5 + Vector3(0, 1.0, 0), inner, 70.0)
+		await _frames(6)
+		await _shot("look_veh_%s_hold.png" % e[1])
+		# in the driver's seat (first person, HUD on)
+		_put(p, v.door_position(0) + Vector3(0, 0.1, 0), null)
+		await _secs(0.3)
+		p.test_interact = true
+		await _secs(0.8)
+		p.yaw = v.global_rotation.y
+		p.pitch = -0.08
+		_fp(true)
+		await _frames(10)
+		await _shot("look_veh_%s_seat.png" % e[1])
+		# on the move
+		match String(e[1]):
+			"ship":
+				p.test_drive = Vector3(1, -0.35, 0)   # (left: away from the quay)
+				await _secs(9.0)
+				_fp(false)
+				for k in 2:
+					var b: Basis = v.global_basis
+					var cam: Vector3 = v.global_position + b * Vector3(-16.0 if k == 0 else 12.0, 6.0 if k == 0 else 3.0, 22.0 if k == 0 else -10.0)
+					_shoot_cam(cam, v.global_position + Vector3(0, 1.5, 0), 55.0)
+					await _frames(4)
+					await _shot("look_veh_ship_sail_%d.png" % k)
+			"train":
+				p.test_drive = Vector3(1, 0, 0)
+				await _secs(15.0)
+				_fp(false)
+				var tp: Vector3 = v.global_position
+				_shoot_cam(tp + Vector3(-10.0, 4.0, -26.0), tp + Vector3(8.0, 2.0, 0), 50.0)
+				await _frames(4)
+				await _shot("look_veh_train_run_0.png")
+				_fp(true)
+				await _frames(4)
+				await _shot("look_veh_train_run_1.png")
+			"plane":
+				v.place(Vector3(-330.0, 45.0, -150.0), 0.0)
+				v.linear_velocity = Vector3(0, 0, -38.0)
+				v.power = 0.6
+				v.air_k = 1.0
+				await _secs(2.5)
+				for k in 2:
+					var b: Basis = v.global_basis
+					var cam: Vector3 = v.global_position + b * Vector3(-14.0 if k == 0 else 9.0, 4.0 if k == 0 else 2.0, 26.0 if k == 0 else -18.0)
+					_fp(false)
+					_shoot_cam(cam, v.global_position + Vector3(0, 2.0, 0), 50.0)
+					await _frames(3)
+					await _shot("look_veh_plane_fly_%d.png" % k)
+				_fp(true)
+				p.test_drive = Vector3(0, 0.6, 0)
+				await _secs(1.0)
+				await _shot("look_veh_plane_fly_2.png")
+		p.test_drive = Vector3.ZERO
+
+
+## Every landmark and one building of every style, from across the street.
+## PIVOT_LOOK=styles (writes look_style_*.png)
+func _look_styles() -> void:
+	world.hud.visible = false
+	world.local_player().visible = false
+	var i := 0
+	for lm in world.anchors.get("landmarks", []):
+		var f: Transform3D = lm["frame"]
+		print("LANDMARK %s at %s" % [lm["kind"], str(f.origin)])
+		_shoot_cam(f * Vector3(-7.0, 3.0, -15.0), f * Vector3(0.0, 7.0, 3.0), 70.0)
+		await _frames(6)
+		await _shot("look_style_lm_%s_%d.png" % [lm["kind"], i])
+		i += 1
+	var seen := {}
+	for b in world.anchors["buildings"]:
+		var st: String = b.get("style", "")
+		if st == "" or seen.get(st, 0) >= 2:
+			continue
+		var r: Rect2 = b["rect"]
+		var n: Vector3 = Vector3.ZERO
+		# the street side: the face nearest a road (the block's outer edge)
+		var ctr := Vector3(r.get_center().x, 0.0, r.get_center().y)
+		var best := INF
+		for d in [Vector3(0, 0, -1), Vector3(0, 0, 1), Vector3(-1, 0, 0), Vector3(1, 0, 0)]:
+			var probe: Vector3 = ctr + d * (maxf(r.size.x, r.size.y) * 0.5 + 6.0)
+			var hits := 0
+			for o in world.anchors["buildings"]:
+				if (o["rect"] as Rect2).has_point(Vector2(probe.x, probe.z)):
+					hits += 1
+			if hits == 0:
+				var dist: float = absf(d.dot(Vector3(r.size.x, 0, r.size.y))) * 0.5
+				if dist < best:
+					best = dist
+					n = d as Vector3
+		if n == Vector3.ZERO:
+			continue
+		seen[st] = seen.get(st, 0) + 1
+		var face := ctr + n * best
+		var t := Vector3(-n.z, 0, n.x)
+		var hh: float = b["h"]
+		_shoot_cam(face + n * 16.0 + t * 6.0 + Vector3(0, 2.0, 0), face + Vector3(0, minf(hh * 0.45, 14.0), 0), 72.0)
+		await _frames(6)
+		await _shot("look_style_%s_%d.png" % [st, seen[st]])
+	_shoot_cam(Vector3(-40.0, 90.0, 150.0), Vector3(10.0, 0.0, 20.0), 60.0)
+	await _frames(8)
+	await _shot("look_style_air.png")
+
+
+## Suburban houses from across the street, and a suburb from the air.
+## PIVOT_LOOK=houses (writes look_house_*.png)
+func _look_houses() -> void:
+	world.hud.visible = false
+	world.local_player().visible = false
+	var hs: Array = world.anchors["houses"]
+	var picks := [1, 3, 6, 9, 12, 17, 22, 28, 35, 41, 47, 55]
+	for k in picks:
+		if k >= hs.size():
+			continue
+		var h: Dictionary = hs[k]
+		var f: Vector3 = h["front"]
+		var into: float = h["into"]
+		_shoot_cam(f + Vector3(5.5, 2.0, -15.0 * into), f + Vector3(0.0, 2.8, 3.0 * into), 62.0)
+		await _frames(6)
+		await _shot("look_house_%02d.png" % k)
+	var r: Rect2 = City._block_rect(1, 3)
+	_shoot_cam(Vector3(r.position.x - 10.0, 34.0, r.position.y - 28.0), Vector3(r.get_center().x, 0.0, r.get_center().y), 55.0)
+	await _frames(8)
+	await _shot("look_house_air.png")
+
+
+## Up close at eye height: walls, pavement, road and the truck should be sharp, not smeared.
+## PIVOT_LOOK=smash: the truck ploughs through a tree, a lamp post, a bus stop, a fence and
+## more, and a bench (look_smash_*.png); checks they all gave way.
+func _look_smash() -> void:
+	var Smash = load("res://scripts/smash.gd")
+	world.hud.visible = false
+	world.local_player().visible = false
+	var truck = world.truck
+	var home: Vector3 = truck.global_position
+	if OS.get_environment("PIVOT_SMASH") == "junk":
+		await _look_smash_junk(home)
+		return
+	var k := 0
+	var far_ok := ["school_bus", "forklift", "excavator", "soccer_goal"]  # (only a few of these, anywhere on the map)
+	for kind in ["tree", "street_lamp", "bus_stop", "picket_fence", "traffic_light", "fountain", "dumpster", "soccer_goal",
+			"school_bus", "forklift", "excavator"]:
+		var best := -1
+		var best_d := 1e9
+		var run := Vector3.ZERO
+		for i in Smash.items.size():
+			var e: Dictionary = Smash.items[i]
+			if e["kind"] != kind or e["broken"]:
+				continue
+			var p: Vector3 = e["pos"]
+			var d := p.distance_to(home)
+			if d > best_d or (d > 260.0 and not kind in far_ok):
+				continue
+			# (its own collider is in the way, of course: that's the one that has to give)
+			var own: Array = []
+			for col in e["cols"]:
+				if is_instance_valid(col):
+					own.append((col as CollisionObject3D).get_rid())
+			var dir := _clear_run(p, 17.0, kind == "shop_awning", own)
+			if dir == Vector3.ZERO:
+				continue
+			best = i
+			best_d = d
+			run = dir
+		if best < 0:
+			_check("smash: found a %s with room for a run-up" % kind, false)
+			continue
+		var p0: Vector3 = Smash.items[best]["pos"]
+		var target := Vector3(p0.x, 0.0, p0.z)
+		if kind == "shop_awning":
+			target -= run * 0.6
+		await get_tree().physics_frame
+		truck.place(target + run * 17.0 + Vector3(0, 0.3, 0), atan2(run.x, run.z))
+		await _frames(12)
+		var side := run.cross(Vector3.UP)
+		_shoot_cam(target + side * 9.0 + run * 5.0 + Vector3(0, 2.4, 0), target + Vector3(0, 1.4, 0), 60.0)
+		await _frames(2)
+		truck.launch(-run * 15.0)
+		var hit_at := -1
+		for f in 140:
+			await get_tree().physics_frame
+			if hit_at < 0 and Smash.items[best]["broken"]:
+				hit_at = f
+				await _shot("look_smash_%d_%s_a.png" % [k, kind])
+			if hit_at >= 0 and f == hit_at + 14:
+				await _shot("look_smash_%d_%s_b.png" % [k, kind])
+			if hit_at >= 0 and f == hit_at + 40:
+				await _shot("look_smash_%d_%s_c.png" % [k, kind])
+				break
+		_check("smash: the truck at 54 km/h wrecked a %s" % kind, hit_at >= 0)
+		truck.launch(Vector3.ZERO)
+		k += 1
+	# a bench, a loose one: it flies, then breaks
+	var bench: RigidBody3D = null
+	var bd := 1e9
+	for b in world.level_root.find_children("Knock_*", "RigidBody3D", true, false):
+		if (b as Node).get_meta("kind", "") != "bench":
+			continue
+		var d: float = (b as Node3D).global_position.distance_to(home)
+		if d < bd and _clear_run((b as Node3D).global_position, 17.0, false) != Vector3.ZERO:
+			bd = d
+			bench = b
+	if bench != null:
+		var bp := bench.global_position
+		var run := _clear_run(bp, 17.0, false)
+		truck.place(Vector3(bp.x, 0, bp.z) + run * 17.0 + Vector3(0, 0.3, 0), atan2(run.x, run.z))
+		await _frames(12)
+		var side := run.cross(Vector3.UP)
+		_shoot_cam(bp + side * 8.0 + run * 4.0 + Vector3(0, 2.2, 0), bp + Vector3(0, 1.0, 0), 60.0)
+		truck.launch(-run * 15.0)
+		var wb: WeakRef = weakref(bench)
+		var gone := -1
+		for f in 120:
+			await get_tree().physics_frame
+			if gone < 0 and wb.get_ref() == null:
+				gone = f
+			if gone >= 0 and f == gone + 6:
+				await _shot("look_smash_bench.png")
+				break
+		_check("smash: a bench hit at 54 km/h broke", gone >= 0)
+	else:
+		_check("smash: found a bench", false)
+	await _look_smash_junk(home)
+
+
+## The junk out in front of the storage units: it stands on the ground, it's loose, and the truck
+## going past along the units wrecks it (PIVOT_SMASH=junk: just this).
+func _look_smash_junk(home: Vector3) -> void:
+	var truck = world.truck
+	for kind in ["gnome", "piano", "couch", "box", "lamp"]:
+		var junk: RigidBody3D = null
+		var jd := 1e9
+		# (by kind: only the first one under a parent keeps its "Knock_..." name, the rest get
+		# made-up unique ones)
+		for b in world.level_root.find_children("*", "RigidBody3D", true, false):
+			if (b as Node).get_meta("kind", "") != kind or (b as Node).is_queued_for_deletion():
+				continue
+			var d: float = (b as Node3D).global_position.distance_to(home)
+			if d < jd:
+				jd = d
+				junk = b
+		if junk == null:
+			_check("smash: found a storage unit's %s" % kind, false)
+			continue
+		var jp := junk.global_position
+		var box: AABB = junk.get_meta("box")
+		_check("smash: the %s stands on the ground (bottom at %.2f m)" % [kind, jp.y + box.position.y], absf(jp.y + box.position.y) < 0.12)
+		# the unit it came out of: straight behind it (one way or the other)
+		var space := get_viewport().get_world_3d().direct_space_state
+		var n_in := junk.global_basis.z.normalized()
+		var wall := {}
+		for sgn in [1.0, -1.0]:
+			var ray := PhysicsRayQueryParameters3D.create(jp + Vector3(0, 1.0, 0), jp + Vector3(0, 1.0, 0) + n_in * sgn * 4.0, 1)
+			wall = space.intersect_ray(ray)
+			if not wall.is_empty():
+				n_in *= sgn
+				break
+		if wall.is_empty():
+			_check("smash: found the unit behind the %s" % kind, false)
+			continue
+		var along := n_in.cross(Vector3.UP)
+		var face: Vector3 = wall["position"]
+		var lane := jp + n_in * (face - jp).dot(n_in) - n_in * (0.45 + 1.15)  # the truck's side 0.45 m off the doors
+		lane.y = 0.0
+		# coming from whichever end has room for the truck
+		var tb := BoxShape3D.new()
+		tb.size = Vector3(2.6, 2.3, 6.0)
+		var tq := PhysicsShapeQueryParameters3D.new()
+		tq.shape = tb
+		tq.collision_mask = 1
+		tq.exclude = [truck.get_rid()]
+		for sgn in [1.0, -1.0]:
+			tq.transform = Transform3D(Basis(Vector3.UP, atan2(along.x, along.z)), lane + along * sgn * 12.0 + Vector3(0, 1.65, 0))
+			if space.intersect_shape(tq, 1).is_empty():
+				along *= sgn
+				break
+		_shoot_cam(jp - n_in * 6.0 + along * 2.5 + Vector3(0, 2.2, 0), jp + Vector3(0, 0.6, 0), 60.0)
+		await _frames(4)
+		if kind in ["gnome", "piano"]:
+			await _shot("look_smash_junk_%s_a.png" % kind)
+		await get_tree().physics_frame
+		truck.place(lane + Vector3(0, 0.3, 0) + along * 12.0, atan2(along.x, along.z))
+		await _frames(10)
+		var wj: WeakRef = weakref(junk)
+		truck.launch(-along * 12.0)
+		var broke := -1
+		for f in 150:
+			await get_tree().physics_frame
+			if broke < 0 and wj.get_ref() == null:
+				broke = f
+			if broke >= 0 and f == broke + 10:
+				if kind in ["gnome", "piano"]:
+					await _shot("look_smash_junk_%s_b.png" % kind)
+				break
+		truck.launch(Vector3.ZERO)
+		_check("smash: the truck going past wrecked a %s" % kind, broke >= 0)
+
+
+## A clear run-up to `p`: the direction (on the ground, pointing from `p` back to where the
+## truck would start, `dist` metres away), or zero if every way in is blocked. A truck-sized
+## box is swept along the way, so thin poles and sign posts count too.
+func _clear_run(p: Vector3, dist: float, high_ok: bool, ignore: Array = []) -> Vector3:
+	var space := get_viewport().get_world_3d().direct_space_state
+	var box := BoxShape3D.new()
+	box.size = Vector3(2.7, 2.3 if not high_ok else 1.4, 1.0)
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = box
+	q.collision_mask = 1
+	q.exclude = [world.truck.get_rid()] + ignore
+	for a in 16:
+		var dir := Vector3(sin(a * TAU / 16.0), 0, cos(a * TAU / 16.0))
+		var start := Vector3(p.x, 1.65 if not high_ok else 1.2, p.z) + dir * dist
+		var end := Vector3(p.x, start.y, p.z) + dir * 2.2
+		q.transform = Transform3D(Basis(Vector3.UP, atan2(dir.x, dir.z)), start)
+		q.motion = end - start
+		if not space.intersect_shape(q, 1).is_empty():
+			continue
+		var res := space.cast_motion(q)
+		if res.size() < 1 or float(res[0]) < 1.0:
+			continue
+		# on the road or the pavement, not on a lawn behind a fence
+		var down := PhysicsRayQueryParameters3D.create(Vector3(p.x, 3.0, p.z) + dir * dist, Vector3(p.x, -1.0, p.z) + dir * dist)
+		var hit := space.intersect_ray(down)
+		if hit.is_empty() or (hit["position"] as Vector3).y > 0.4:
+			continue
+		return dir
+	return Vector3.ZERO
+
+
+## PIVOT_LOOK=close (writes look_close_*.png)
+func _look_close() -> void:
+	world.hud.visible = false
+	world.local_player().visible = false
+	var spots := [[1, 1, "city"], [3, 0, "city2"], [0, 3, "suburb"], [4, 1, "city3"]]
+	for s in spots:
+		var r: Rect2 = City._block_rect(s[0], s[1])
+		# on the north sidewalk, a step away from the buildings
+		var p := Vector3(r.get_center().x + 2.0, 1.7, r.position.y + 1.0)
+		_shoot_cam(p, p + Vector3(0.6, 0.3, 4.0), 70.0)
+		await _frames(6)
+		await _shot("look_close_%s_wall.png" % s[2])
+		_shoot_cam(p, p + Vector3(-1.5, -1.6, 1.2), 70.0)
+		await _frames(4)
+		await _shot("look_close_%s_pavement.png" % s[2])
+		_shoot_cam(p + Vector3(0.0, 0.0, -5.0), p + Vector3(12.0, -1.4, -9.0), 70.0)
+		await _frames(4)
+		await _shot("look_close_%s_road.png" % s[2])
+		_shoot_cam(p + Vector3(0.0, 0.0, -4.0), p + Vector3(60.0, 2.0, -4.5), 65.0)
+		await _frames(6)
+		await _shot("look_close_%s_far.png" % s[2])
+	var t: Vector3 = world.truck.global_position
+	_shoot_cam(t + world.truck.global_basis * Vector3(2.6, 1.7, 3.5), t + Vector3(0, 1.2, 0), 60.0)
+	await _frames(4)
+	await _shot("look_close_truck.png")
 
 
 ## A night job: the night sky (stars, moon), street lights and lit windows, the fair at night.

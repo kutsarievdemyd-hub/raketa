@@ -6,8 +6,10 @@ render_mode cull_back, diffuse_burley, specular_schlick_ggx;
 
 uniform float lit : hint_range(0.0, 1.0) = 0.0;      // lamp on inside
 uniform float curtain : hint_range(0.0, 1.0) = 0.0;  // curtains half drawn
+uniform float daylight : hint_range(0.0, 1.0) = 1.0; // by day a lamp inside barely shows
 uniform vec3 sky_tint : source_color = vec3(0.62, 0.76, 0.92);
 uniform vec2 pane = vec2(1.2, 1.5);
+uniform vec3 frame_col : source_color = vec3(0.95, 0.94, 0.9);
 
 #include "res://shaders/holes.gdshaderinc"
 
@@ -35,6 +37,7 @@ void fragment() {
 	if (hole_count > 0 && in_hole(v_world)) {
 		discard;
 	}
+	float L = lit * mix(1.0, 0.3, daylight);
 	float s1 = h1(v_seed);
 	float s2 = h1(v_seed + 7.3);
 	float s3 = h1(v_seed + 19.1);
@@ -63,7 +66,7 @@ void fragment() {
 		room = vec3(0.92, 0.91, 0.88);
 		// ceiling lamp glow
 		float lamp = 1.0 - smoothstep(0.0, 0.45, length(p.xz - vec2(0.0, -dep * 0.5)));
-		room += vec3(1.0, 0.85, 0.6) * lamp * (0.4 + lit * 2.0);
+		room += vec3(1.0, 0.85, 0.6) * lamp * (0.4 + L * 2.0);
 	} else if (t == tx) {
 		room = wall * 0.82;
 		// a door or a tall bookcase on one side
@@ -81,26 +84,26 @@ void fragment() {
 	vec3 inside = room * depth_fade;
 	vec3 day = inside * inside * 0.75;
 	vec3 night = inside * vec3(1.0, 0.82, 0.58) * 1.25;
-	vec3 col = mix(day, night, lit);
+	vec3 col = mix(day, night, L);
 	vec2 uv = UV;
 	// curtains
 	float cur = curtain > 0.5 ? 0.24 + 0.06 * s2 : 0.04 + 0.05 * s3;
 	float wave = 0.5 + 0.5 * sin(uv.x * 70.0);
 	vec3 cur_col = mix(palette(fract(s3 + 0.6)), vec3(0.96, 0.62, 0.72), step(0.7, s1)) * (0.75 + 0.25 * wave);
 	bool in_cur = uv.x < cur || uv.x > 1.0 - cur;
-	if (in_cur) col = cur_col * mix(0.55, 1.1, lit);
+	if (in_cur) col = cur_col * mix(0.55, 1.1, L);
 	// glass: fresnel reflection of the sky
 	vec3 n = vec3(0.0, 0.0, 1.0);
 	float fres = pow(1.0 - clamp(dot(-d, n), 0.0, 1.0), 3.0);
 	float refl = mix(0.06, 0.6, fres) * (in_cur ? 0.3 : 1.0);
 	vec3 sky = mix(sky_tint, vec3(0.95, 0.92, 0.88), clamp(-d.y * 2.0 + 0.3, 0.0, 1.0));
-	col = mix(col, sky * 0.6, refl * (1.0 - lit * 0.6));
+	col = mix(col, sky * 0.6, refl * (1.0 - L * 0.6));
 	// window cross (mullions)
 	float fx = abs(uv.x - 0.5);
 	float fy = abs(uv.y - 0.36);
 	bool frame = fx < 0.018 || fy < 0.014 || uv.x < 0.02 || uv.x > 0.98 || uv.y < 0.015 || uv.y > 0.985;
 	if (frame) {
-		ALBEDO = vec3(0.95, 0.94, 0.9);
+		ALBEDO = frame_col;
 		ROUGHNESS = 0.6;
 		EMISSION = vec3(0.0);
 	} else {

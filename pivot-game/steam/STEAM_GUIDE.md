@@ -39,7 +39,7 @@
 
 Ще треба:
 - **Опис**: короткий (до 300 символів) і довгий. Чорновик короткого:
-  > Carry a couch up nine flights of stairs with your friends. The elevator is broken. The client is watching. The truck tips over if you take corners too fast. Co-op physics chaos for 1–4 movers, 30 jobs, zero training.
+  > Carry a couch up nine flights of stairs with your friends. The elevator is broken. The client is watching. The truck tips over if you take corners too fast. Co-op physics chaos for 1–4 movers, 43 jobs by truck, boat, train and plane, zero training.
 - **Теги**: Co-op, Online Co-Op, Physics, Funny, Comedy, First-Person, Casual, Simulation, Driving, Multiplayer.
 - **Системні вимоги**:
   - Windows 10/11, 64-bit;

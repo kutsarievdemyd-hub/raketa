@@ -9,8 +9,11 @@ import os
 import random
 import sys
 
+import bpy
+from mathutils import Vector
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from make_models import (INK, METAL, RUBBER, WHITE, WOOD_DARK, box, cyl, export, lathe, mat,  # noqa: E402
+from make_models import (INK, METAL, RUBBER, WHITE, WOOD_DARK, box, cyl, export, finish, lathe, mat,  # noqa: E402
                          reset, sphere, text, torus)
 
 R90 = math.radians(90)
@@ -99,41 +102,45 @@ def bench():
     export("bench.glb")
 
 
+def lumpy(radius, loc, material, seed, scale=(1, 1, 1), segs=18, rings=11, amp=0.11):
+    """A clump of leaves: a ball with a bumpy, cauliflower surface."""
+    from mathutils import noise
+    o = sphere(radius, loc, material, scale=scale, segs=segs, rings=rings)
+    off = Vector((seed * 7.31, seed * 3.17, seed * 5.53))
+    for v in o.data.vertices:
+        n = v.co.normalized()
+        bump = noise.noise(v.co * 1.8 + off) * 0.75 + noise.noise(v.co * 3.6 + off) * 0.25
+        v.co += n * radius * amp * bump
+    o.data.update()
+    return o
+
+
 def tree():
+    """A street tree: a planter with soil and a root flare, a trunk that forks into branches,
+    and a crown of a dozen bumpy leaf clumps in two greens ("Leaf", "Leaf2": the game tints
+    them by season and makes them sway)."""
     reset()
+    rnd = random.Random(42)
     box((1.1, 1.1, 0.3), (0, 0, 0.15), mat("Planter", "#9A9184", 0.8), bevel=0.03)
     box((0.95, 0.95, 0.04), (0, 0, 0.29), mat("Soil", "#3B2A1E", 1.0), bevel=0.0)
-    cyl(0.12, 2.4, (0, 0, 1.4), BARK, r2=0.08)
-    cyl(0.05, 0.8, (0.25, 0, 2.0), BARK, rot=(0, math.radians(40), 0), r2=0.03)
-    for (x, y, z, r, m) in [(0, 0, 3.0, 0.95, LEAF), (0.55, 0.2, 2.6, 0.65, LEAF2), (-0.5, -0.25, 2.7, 0.7, LEAF2),
-                            (0.1, 0.45, 3.5, 0.6, LEAF2), (-0.2, -0.3, 3.55, 0.55, LEAF)]:
-        sphere(r, (x, y, z), m, segs=20, rings=12)
+    cyl(0.26, 0.22, (0, 0, 0.41), BARK, r2=0.14, verts=14)   # the root flare
+    cyl(0.14, 2.3, (0, 0, 1.4), BARK, r2=0.085, verts=14)
+    # branches out of the top of the trunk, toward the clumps
+    clumps = [(0, 0, 3.05, 0.9, LEAF), (0.62, 0.22, 2.7, 0.62, LEAF2), (-0.58, -0.25, 2.75, 0.66, LEAF2),
+              (0.12, 0.6, 3.45, 0.58, LEAF2), (-0.22, -0.4, 3.6, 0.55, LEAF), (0.45, -0.45, 3.2, 0.52, LEAF),
+              (-0.5, 0.42, 3.15, 0.55, LEAF), (0.05, 0.05, 3.85, 0.5, LEAF2), (0.75, -0.1, 3.3, 0.42, LEAF2),
+              (-0.78, 0.05, 3.25, 0.44, LEAF), (0.3, 0.55, 2.55, 0.42, LEAF), (-0.25, -0.62, 2.6, 0.42, LEAF2)]
+    for (x, y, z, r, m) in clumps[1:7]:
+        d = Vector((x, y, z - 2.35))
+        mid = Vector((0, 0, 2.35)) + d * 0.5
+        bpy.ops.mesh.primitive_cone_add(radius1=0.06, radius2=0.025, depth=d.length * 0.9, location=mid, vertices=7)
+        o = bpy.context.object
+        o.rotation_mode = "QUATERNION"
+        o.rotation_quaternion = Vector((0, 0, 1)).rotation_difference(d.normalized())
+        finish(o, BARK)
+    for i, (x, y, z, r, m) in enumerate(clumps):
+        lumpy(r, (x, y, z), m, i + 1, scale=(1.0, 1.0, 0.86 + rnd.random() * 0.2))
     export("tree.glb")
-
-
-def car():
-    """A small, round, very parked hatchback."""
-    reset()
-    paint = mat("CarPaint", "#7FC8A9", 0.3, 0.2)
-    box((1.7, 3.6, 0.75), (0, 0, 0.62), paint, bevel=0.22, segments=5)
-    box((1.5, 2.0, 0.65), (0, -0.25, 1.2), paint, bevel=0.25, segments=5)
-    box((1.52, 1.6, 0.45), (0, -0.25, 1.25), GLASS, bevel=0.15, segments=4)
-    for sx in (-0.78, 0.78):
-        for sy in (-1.15, 1.15):
-            cyl(0.33, 0.24, (sx, sy, 0.33), RUBBER, rot=(0, R90, 0), bevel=0.05)
-            cyl(0.16, 0.26, (sx, sy, 0.33), CHROME, rot=(0, R90, 0))
-    for sx in (-0.55, 0.55):
-        sphere(0.13, (sx, 1.78, 0.72), mat("Headlight", "#FFF7D6", 0.1, emit="#FFF2C0"), scale=(1, 0.4, 1))
-        box((0.3, 0.05, 0.14), (sx, -1.8, 0.75), mat("TailLight", "#E63946", 0.2), bevel=0.03)
-    box((1.6, 0.12, 0.16), (0, 1.82, 0.42), CHROME, bevel=0.05)
-    box((1.6, 0.12, 0.16), (0, -1.82, 0.42), CHROME, bevel=0.05)
-    box((0.5, 0.02, 0.14), (0, 1.88, 0.42), mat("Plate", "#FFFDF4", 0.5), bevel=0.01)
-    ftext("OOPS 1", (0, 1.9, 0.42), 0.08, INK)
-    # a parking ticket on the windscreen
-    box((0.14, 0.2, 0.005), (0.4, 0.65, 1.47), PAPER_Y, rot=(math.radians(-38), 0, 0.2), bevel=0.0)
-    export("car.glb")
-
-
 def bicycle():
     reset()
     paint = RED
@@ -450,7 +457,7 @@ def light_switch():
 
 
 if __name__ == "__main__":
-    for f in [trash_can, trash_bags, cone, bench, tree, car, bicycle, news_box, hydrant, wet_floor, pizza_boxes,
+    for f in [trash_can, trash_bags, cone, bench, tree, bicycle, news_box, hydrant, wet_floor, pizza_boxes,
               notice_board, umbrella_stand, wall_clock, extinguisher, shoes, parcels,
               armchair, bookshelf, coffee_table, grandfather_clock, coat_rack, knitting_basket, side_table_phone,
               cat_tree, curtains, photo_frames, light_switch]:

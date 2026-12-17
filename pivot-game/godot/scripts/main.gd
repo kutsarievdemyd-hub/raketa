@@ -67,6 +67,9 @@ func _start_world() -> void:
 
 func _clear_menu() -> void:
 	if _menu_scene != null:
+		# out of the tree right away, so its town's physics bodies are gone before the game's town
+		# is built: two whole towns at once is more bodies than the physics engine holds
+		remove_child(_menu_scene)
 		_menu_scene.queue_free()
 		_menu_scene = null
 	if _ui != null:
@@ -75,11 +78,16 @@ func _clear_menu() -> void:
 
 
 func _show_menu(message: String) -> void:
+	var left := world != null
 	if world != null:
 		world.queue_free()
 		world = null
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_clear_menu()
+	if left:
+		# the town the game was in goes at the end of this frame (we may be inside one of its own
+		# buttons, so it can't just be pulled out): build the menu's town after that
+		await get_tree().process_frame
 	_build_menu_scene()
 	_build_menu_ui(message)
 

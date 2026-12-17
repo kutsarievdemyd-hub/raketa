@@ -8,8 +8,11 @@ import math
 import os
 import sys
 
+import bmesh
+import bpy
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from make_models import INK, METAL, RUBBER, WHITE, box, cyl, export, join, mat, reset, sphere, text, torus  # noqa: E402
+from make_models import INK, METAL, RUBBER, WHITE, box, cyl, export, finish, join, mat, reset, sphere, text, torus  # noqa: E402
 
 R90 = math.radians(90)
 
@@ -31,25 +34,79 @@ def ftext(s, loc, size, material, extrude=0.006, name=None):
     return text(s, loc, size, material, rot=(R90, 0, math.pi), extrude=extrude, name=name)
 
 
+def _join_all(name):
+    """One object per model, one surface per material: a lamp post is drawn in 2 calls, not 9."""
+    objs = [o for o in bpy.context.scene.objects if o.type == "MESH"]
+    return join(objs, name)
+
+
+def _half_tube(radius, depth, loc, material, thick=0.012):
+    """The top half of a hollow tube along Y: a signal light's visor."""
+    bpy.ops.mesh.primitive_cylinder_add(radius=radius, depth=depth, location=(0, 0, 0), rotation=(R90, 0, 0),
+                                        vertices=20, end_fill_type="NOTHING")
+    o = bpy.context.object
+    bpy.ops.object.transform_apply(rotation=True)
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.z < -0.02], context="VERTS")
+    bm.to_mesh(o.data)
+    bm.free()
+    sol = o.modifiers.new("Solid", "SOLIDIFY")
+    sol.thickness = thick
+    o.location = loc
+    return finish(o, material)
+
+
 def street_lamp():
     reset()
-    cyl(0.16, 0.3, (0, 0, 0.15), DARK, r2=0.1)
-    cyl(0.06, 4.6, (0, 0, 2.4), DARK)
-    cyl(0.04, 1.2, (0, 0.5, 4.75), DARK, rot=(R90, 0, 0))
-    box((0.35, 0.5, 0.12), (0, 1.05, 4.75), DARK, bevel=0.04)
-    box((0.28, 0.4, 0.04), (0, 1.05, 4.68), GLOW, bevel=0.01)
+    # base: an octagonal plinth, a tapered skirt with a little wiring door, and collars
+    cyl(0.21, 0.12, (0, 0, 0.06), DARK, verts=8, bevel=0.02)
+    cyl(0.17, 0.55, (0, 0, 0.395), DARK, r2=0.1, verts=24)
+    torus(0.152, 0.022, (0, 0, 0.15), DARK)
+    torus(0.1, 0.02, (0, 0, 0.68), DARK)
+    box((0.11, 0.03, 0.2), (0, 0.137, 0.34), DARK, bevel=0.01, rot=(math.radians(-5), 0, 0))
+    # the pole tapers up to a ball finial, with a ring halfway
+    cyl(0.068, 4.1, (0, 0, 2.72), DARK, r2=0.05)
+    torus(0.062, 0.016, (0, 0, 2.7), DARK)
+    torus(0.054, 0.014, (0, 0, 4.5), DARK)
+    sphere(0.075, (0, 0, 4.82), DARK, segs=20, rings=10)
+    cyl(0.03, 0.14, (0, 0, 4.94), DARK, r2=0.004, verts=12)
+    # the arm, a brace with a scroll in it, and a cobra-head lamp with the glowing lens under it
+    cyl(0.036, 1.08, (0, 0.54, 4.62), DARK, rot=(-R90, 0, 0), r2=0.03)
+    cyl(0.017, 0.8, (0, 0.33, 4.32), DARK, rot=(math.radians(-46), 0, 0), verts=12)
+    torus(0.135, 0.014, (0, 0.3, 4.44), DARK, rot=(0, R90, 0))
+    sphere(0.25, (0, 1.14, 4.61), DARK, scale=(0.74, 1.24, 0.38), segs=28, rings=14)
+    sphere(0.205, (0, 1.16, 4.565), GLOW, scale=(0.74, 1.18, 0.3), segs=24, rings=12)
+    _join_all("StreetLamp")
     export("street_lamp.glb")
 
 
 def traffic_light():
     reset()
-    cyl(0.08, 4.2, (0, 0, 2.1), YELLOW)
-    cyl(0.05, 2.4, (0, 1.2, 4.1), YELLOW, rot=(R90, 0, 0))
+    # plinth, a fat yellow base and the pole, with collars and a cap
+    cyl(0.2, 0.14, (0, 0, 0.07), DARK, verts=8, bevel=0.02)
+    cyl(0.125, 0.5, (0, 0, 0.39), YELLOW, r2=0.092, verts=24)
+    cyl(0.085, 3.8, (0, 0, 2.5), YELLOW, r2=0.07)
+    torus(0.088, 0.018, (0, 0, 0.66), YELLOW)
+    torus(0.074, 0.016, (0, 0, 4.0), YELLOW)
+    sphere(0.08, (0, 0, 4.41), YELLOW, segs=20, rings=10)
+    # the push-to-cross button, at hand height on the sidewalk side
+    box((0.11, 0.08, 0.17), (0, -0.115, 1.12), YELLOW, bevel=0.02)
+    cyl(0.03, 0.02, (0, -0.16, 1.1), DARK, rot=(R90, 0, 0), verts=16)
+    # the mast arm out over the road, held up by a tie rod from the top of the pole
+    cyl(0.056, 2.62, (0, 1.31, 4.1), YELLOW, rot=(-R90, 0, 0), r2=0.04)
+    cyl(0.014, 1.53, (0, 0.76, 4.265), DARK, rot=(math.radians(-100.2), 0, 0), verts=10)
+    cyl(0.045, 0.06, (0, 2.62, 4.1), YELLOW, rot=(R90, 0, 0), verts=16)
     for y in (1.6, 2.4):
-        box((0.36, 0.3, 1.0), (0, y, 3.6), YELLOW, bevel=0.06)
+        box((0.1, 0.12, 0.1), (0, y, 4.08), DARK, bevel=0.015)                      # bracket
+        box((0.36, 0.3, 1.0), (0, y, 3.6), YELLOW, bevel=0.06)                       # head
+        box((0.62, 0.025, 1.2), (0, y + 0.16, 3.6), DARK, bevel=0.012)              # backboard
         for k, m in enumerate([RED_L, AMBER, GREEN]):
-            cyl(0.1, 0.05, (0, y - 0.16, 3.92 - k * 0.32), m if k != 1 else AMBER, rot=(R90, 0, 0))
-            box((0.26, 0.12, 0.03), (0, y - 0.2, 4.03 - k * 0.32), INK, bevel=0.0)
+            z = 3.92 - k * 0.32
+            cyl(0.115, 0.02, (0, y - 0.152, z), DARK, rot=(R90, 0, 0), verts=24)    # lens rim
+            sphere(0.1, (0, y - 0.16, z), m, scale=(1, 0.32, 1), segs=20, rings=10)  # domed lens
+            _half_tube(0.125, 0.2, (0, y - 0.25, z), DARK)                           # visor
+    _join_all("TrafficLight")
     export("traffic_light.glb")
 
 

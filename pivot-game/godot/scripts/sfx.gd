@@ -69,6 +69,12 @@ func _build() -> void:
 	water.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	water.loop_end = int(2.0 * RATE)
 	_sounds["water"] = water
+	# something big hits the sea: a whump of white water and a bloop
+	var sp := [0.0]
+	_sounds["splash"] = _make(1.3, func(t: float) -> float:
+		sp[0] = lerpf(sp[0], randf_range(-1.0, 1.0), 0.35)
+		var bloop := sin(TAU * (190.0 - 130.0 * minf(t * 4.0, 1.0)) * t) * exp(-t * 8.0) * 0.55
+		return sp[0] * 1.7 * exp(-t * 3.0) * minf(1.0, t * 60.0) + bloop)
 	# an extinguisher letting go: a long hiss with sputters
 	var hs := [0.0]
 	_sounds["hiss"] = _make(3.2, func(t: float) -> float:

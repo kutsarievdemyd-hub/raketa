@@ -165,11 +165,12 @@ func _physics_process(delta: float) -> void:
 		var v := (pos - prev) / maxf(delta, 0.001)
 		if v.length() > 4.0 and v.length() < 40.0:
 			flying.append([pos, v])
+	var far: float = 90.0 * [1.0, 1.7, 2.6][Net.gfx]  # people further off just keep their clock
 	for w in walkers:
 		var node: Node3D = w["node"]
 		var m: Node3D = w["model"]
 		w["say_cd"] -= delta
-		if cam != null and cam.global_position.distance_to(node.global_position) > 90.0 and w["down"] < 0.0:
+		if cam != null and cam.global_position.distance_to(node.global_position) > far and w["down"] < 0.0:
 			# far away: just keep the clock (lag stays), skip the work
 			node.visible = false
 			continue

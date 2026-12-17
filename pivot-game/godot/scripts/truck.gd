@@ -8,6 +8,7 @@ const Art = preload("res://scripts/art.gd")
 const City = preload("res://scripts/city.gd")
 const Fx = preload("res://scripts/fx.gd")
 const Crumple = preload("res://scripts/crumple.gd")
+const Smash = preload("res://scripts/smash.gd")
 
 const W := 2.3
 const L := 4.4
@@ -59,6 +60,7 @@ var _headlights: Array = []
 ## transform change during the last physics step (players standing in the back ride along)
 var frame_delta := Transform3D.IDENTITY
 var _prev_xform: Transform3D
+var _sweep_prev := Vector3.INF
 
 var net_xform: Transform3D
 var _wheel_nodes: Array = []   # [node, base transform, is_front]
@@ -103,8 +105,34 @@ var _pend_frame := 0
 var _crash_cd := 0.0
 var dents := 0.0               # how bent the truck is (all the dents' depths added up)
 var limp := 0.0                # host: engine power lost to crashes (0 .. 0.35)
+
+## What this vehicle is and how big. These are the truck's; the ship, the train and the
+## plane (scripts that extend this one) set their own in _build().
+var kind := "truck"
+var cargo_lo := Vector3(-W / 2, 0.4, -L / 2)       # the cargo space, in the vehicle's frame
+var cargo_hi := Vector3(W / 2, 3.1, L / 2 + 0.2)
+var seat_spots: Array = SEATS
+var door_spots: Array = DOORS
+var hull_c := HULL_C
+var hull_e := HULL_E
+var sweep_lo := Vector3(-W * 0.5 - 0.08, 0.15, -4.5)   # what it ploughs through (Smash)
+var sweep_hi := Vector3(W * 0.5 + 0.08, 3.25, L * 0.5 + 0.15)
+var ramp_frame := Transform3D(Basis(), HINGE)        # the ramp's hinge; its +z points out
+var ramp_size := Vector2(W - 0.04, 2.4)
+var ramp_open_angle := RAMP_OPEN
+var ramp_closed_angle := RAMP_CLOSED
+var engine_pitch := 1.0
+var engine_pos := Vector3(0, 1.0, -3.6)
+var horn_pitch := 1.0
+var nose_point := Vector3(0, 1.2, -4.4)   # the front (what it smashes shop windows and poles with)
+var steam_spots: Array = [Vector3(0.3, 1.4, -4.0), Vector3(-0.4, 1.2, -4.0), Vector3(0, 2.4, -3.0)]
+## The open ramp rests on whatever is under its far end (the ship's and the plane's do).
+var ramp_fits_ground := false
+var _sunk := 0.0
 var _steaming := 0
 var _lights_out: Array = [false, false]   # headlights smashed (left, right)
+
+const SEA_LEVEL := -1.2    # the water (islands.gd SEA_Y)
 
 ## The outside of the truck (local): centre and half size, bumpers and mirrors aside.
 const HULL_C := Vector3(0, 1.775, -0.95)
@@ -115,16 +143,47 @@ func setup(w: Node, host: bool) -> void:
 	world = w
 	is_host = host
 	name = "Truck"
-	mass = 1800.0
 	add_to_group("truck")
-	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
-	center_of_mass = Vector3(0, 1.65, -1.0)
 	can_sleep = false
-	linear_damp = 0.05
-	angular_damp = 0.4
 	contact_monitor = true
 	max_contacts_reported = 8
 	process_physics_priority = -10
+	# Collision layers: 1 world/items, 2 truck body, 4 truck proxy, 8 players.
+	# Players never touch the dynamic truck body (a character would shove 1.8 tonnes around);
+	# they walk on a kinematic proxy with the same shapes that follows the truck exactly.
+	collision_layer = 2
+	collision_mask = 1 | 32  # 32: walls only trucks run into (the rail gate)
+	_proxy = AnimatableBody3D.new()
+	_proxy.sync_to_physics = false
+	_proxy.top_level = true
+	_proxy.collision_layer = 4
+	_proxy.collision_mask = 0
+	add_child(_proxy)
+	_build()
+	_ray_exclude = [get_rid()]
+	if _ramp_body != null:
+		_ray_exclude.append(_ramp_body.get_rid())
+
+	_engine = AudioStreamPlayer3D.new()
+	_engine.stream = world.sfx._sounds.get("engine")
+	_engine.volume_db = -8.0
+	_engine.unit_size = 6.0
+	_engine.position = engine_pos
+	add_child(_engine)
+
+	if not is_host:
+		freeze = true
+		freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+		contact_monitor = false
+
+
+## The truck itself: its model and shapes, the cargo box, the lights and the ramp.
+func _build() -> void:
+	mass = 1800.0
+	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
+	center_of_mass = Vector3(0, 1.65, -1.0)
+	linear_damp = 0.05
+	angular_damp = 0.4
 	var pm := PhysicsMaterial.new()
 	pm.friction = 0.6
 	physics_material_override = pm
@@ -139,17 +198,6 @@ func setup(w: Node, host: bool) -> void:
 	if _steering_wheel != null:
 		_steering_base = _steering_wheel.transform
 
-	# Collision layers: 1 world/items, 2 truck body, 4 truck proxy, 8 players.
-	# Players never touch the dynamic truck body (a character would shove 1.8 tonnes around);
-	# they walk on a kinematic proxy with the same shapes that follows the truck exactly.
-	collision_layer = 2
-	collision_mask = 1
-	_proxy = AnimatableBody3D.new()
-	_proxy.sync_to_physics = false
-	_proxy.top_level = true
-	_proxy.collision_layer = 4
-	_proxy.collision_mask = 0
-	add_child(_proxy)
 	for body in [self, _proxy]:
 		Art.shape_box(body, Vector3(0, 0.75, 0), Vector3(W, 0.12, L))
 		Art.shape_box(body, Vector3(-W / 2, 1.95, 0), Vector3(0.1, 2.4, L))
@@ -177,53 +225,51 @@ func setup(w: Node, host: bool) -> void:
 	_line_cargo_box()
 	# headlights: dark by day, on for night jobs
 	for sx in [-0.78, 0.78]:
-		var hl := SpotLight3D.new()
-		hl.light_color = Color("#FFF1D6")
-		hl.light_energy = 0.0
-		hl.spot_range = 32.0
-		hl.spot_angle = 34.0
-		hl.spot_attenuation = 0.7
-		hl.shadow_enabled = sx < 0.0
-		hl.position = Vector3(sx, 1.05, -4.25)
-		hl.rotation_degrees = Vector3(-6.0, 0.0, 0.0)
-		add_child(hl)
-		_headlights.append(hl)
-		var bulb := Art.mesh_box(self, Vector3(sx, 1.05, -4.2), Vector3(0.36, 0.2, 0.04), Art.glow(Color("#FFF4DC"), 3.0))
-		bulb.visible = false
-		_headlights.append(bulb)
+		_add_headlight(Vector3(sx, 1.05, -4.25), sx < 0.0)
+	_make_ramp(Art.flat(Color("#C9CED6"), 0.35, 0.7), 6, 0.38)
 
-	# the ramp / tailgate panel (visual), hinged at the cargo floor edge
+
+## A headlight (a spot that's dark by day) and its glowing lens.
+func _add_headlight(at: Vector3, shadow: bool, energy_range := 32.0) -> void:
+	var hl := SpotLight3D.new()
+	hl.light_color = Color("#FFF1D6")
+	hl.light_energy = 0.0
+	hl.spot_range = energy_range
+	hl.spot_angle = 34.0
+	hl.spot_attenuation = 0.7
+	hl.shadow_enabled = shadow
+	hl.position = at
+	hl.rotation_degrees = Vector3(-6.0, 0.0, 0.0)
+	add_child(hl)
+	_headlights.append(hl)
+	var bulb := Art.mesh_box(self, at + Vector3(0, 0, 0.05), Vector3(0.36, 0.2, 0.04), Art.glow(Color("#FFF4DC"), 3.0))
+	bulb.visible = false
+	_headlights.append(bulb)
+
+
+## The loading ramp (down when parked, up as the tailgate when driving): a panel on a hinge
+## at ramp_frame, and, while it's down, a walkable collider on a kinematic body of its own.
+func _make_ramp(m: Material, slats: int, slat_gap: float) -> void:
 	_ramp_pivot = Node3D.new()
-	_ramp_pivot.position = HINGE
+	_ramp_pivot.transform = ramp_frame
 	add_child(_ramp_pivot)
-	Art.mesh_box(_ramp_pivot, Vector3(0, -0.04, 1.2), Vector3(W - 0.04, 0.08, 2.4), Art.flat(Color("#C9CED6"), 0.35, 0.7))
-	for i in 6:
-		Art.mesh_box(_ramp_pivot, Vector3(0, 0.005, 0.3 + i * 0.38), Vector3(W - 0.3, 0.02, 0.05), Art.flat(Color("#8E949C"), 0.5, 0.6))
-
-	# the ramp's walkable collider lives on its own kinematic body (it only exists while parked)
+	Art.mesh_box(_ramp_pivot, Vector3(0, -0.04, ramp_size.y * 0.5), Vector3(ramp_size.x, 0.08, ramp_size.y), m)
+	for i in slats:
+		Art.mesh_box(_ramp_pivot, Vector3(0, 0.005, 0.3 + i * slat_gap), Vector3(ramp_size.x - 0.26, 0.02, 0.05), Art.flat(Color("#8E949C"), 0.5, 0.6))
 	_ramp_body = AnimatableBody3D.new()
 	_ramp_body.sync_to_physics = false
 	_ramp_body.top_level = true
-	_ramp_shape = Art.shape_box(_ramp_body, Vector3(0, -0.04, 1.2), Vector3(W - 0.04, 0.08, 2.4))
+	_ramp_shape = Art.shape_box(_ramp_body, Vector3(0, -0.04, ramp_size.y * 0.5), Vector3(ramp_size.x, 0.08, ramp_size.y))
 	add_child(_ramp_body)
 	add_collision_exception_with(_ramp_body)
-	_ray_exclude = [get_rid(), _ramp_body.get_rid()]
-
-	_engine = AudioStreamPlayer3D.new()
-	_engine.stream = world.sfx._sounds.get("engine")
-	_engine.volume_db = -8.0
-	_engine.unit_size = 6.0
-	_engine.position = Vector3(0, 1.0, -3.6)
-	add_child(_engine)
-
-	if not is_host:
-		freeze = true
-		freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
-		contact_monitor = false
 
 
 func place(pos: Vector3, yaw: float) -> void:
 	global_transform = Transform3D(Basis(Vector3.UP, yaw), pos)
+	# straight to the physics server as well: the node's own update waits for the next
+	# transform flush, and a teleport made after a frame is drawn (a screenshot, say) would lose
+	# the race with the body's state sync and snap back where it was
+	PhysicsServer3D.body_set_state(get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, global_transform)
 	net_xform = global_transform
 	_prev_xform = global_transform
 	linear_velocity = Vector3.ZERO
@@ -250,16 +296,34 @@ func driver() -> int:
 	return seats[0]
 
 
+## Can whoever is in it get out right now? (Not out of a plane in the air.)
+func can_exit() -> bool:
+	return true
+
+
+## For the HUD: what getting in is called, the keys while seated, and the dial.
+func hud_info() -> Dictionary:
+	var mph := absf(speed) * 2.237
+	var lat := absf(angular_velocity.y * speed)
+	return {"enter": "drive", "keys": [["WASD", "drive"], ["E", "get out"]], "horn": "honk",
+		"value": mph, "unit": "mph", "max": 45.0, "danger": mph > 30.0 or lat > 6.0 or absf(global_basis.x.y) > 0.2, "extra": ""}
+
+
+## Where the cargo goes in: the top of the ramp (the HUD's arrow points here).
+func load_point() -> Vector3:
+	return global_transform * (ramp_frame.origin + Vector3(0, 0.8, 0))
+
+
 func seat_of(peer: int) -> int:
 	return seats.find(peer)
 
 
 func seat_transform(i: int) -> Transform3D:
-	return global_transform * Transform3D(Basis(), SEATS[i])
+	return global_transform * Transform3D(Basis(), seat_spots[i])
 
 
 func door_position(i: int) -> Vector3:
-	return global_transform * DOORS[i]
+	return global_transform * (door_spots[i] as Vector3)
 
 
 func is_upright() -> bool:
@@ -268,7 +332,7 @@ func is_upright() -> bool:
 
 func local_cargo_point(p: Vector3) -> bool:
 	var l: Vector3 = global_transform.affine_inverse() * p
-	return absf(l.x) < W / 2 and l.z > -L / 2 and l.z < L / 2 + 0.2 and l.y > 0.4 and l.y < 3.1
+	return l.x > cargo_lo.x and l.x < cargo_hi.x and l.z > cargo_lo.z and l.z < cargo_hi.z and l.y > cargo_lo.y and l.y < cargo_hi.y
 
 
 # ---------------------------------------------------------------- physics (host)
@@ -280,6 +344,7 @@ func _physics_process(delta: float) -> void:
 		global_transform = global_transform.interpolate_with(net_xform, 0.4)
 	frame_delta = global_transform * _prev_xform.affine_inverse()
 	_prev_xform = global_transform
+	_smash_sweep(delta)
 
 	# ramp: open when parked with nobody driving, closed (tailgate) otherwise
 	if is_host:
@@ -307,26 +372,66 @@ func _physics_process(delta: float) -> void:
 			_pend_dv = 0.0
 			world.on_truck_crash(cdv, _pend_vel, _pend_dvec, _hit_obj if near else null, _hit_pos if near else Vector3.INF)
 			_prev_vel = linear_velocity  # it may have been sent on through a wall
-	var target := RAMP_OPEN if ramp_open else RAMP_CLOSED
-	ramp_angle = move_toward(ramp_angle, target, delta * 2.2)
-	_ramp_pivot.rotation.x = ramp_angle
-	_tailgate.disabled = ramp_angle > RAMP_CLOSED + 0.3
-	_tailgate_proxy.disabled = _tailgate.disabled
-	_ramp_shape.disabled = ramp_angle < RAMP_OPEN - 0.05
+	if is_host and kind != "ship":
+		# in the sea: it sinks, slowly, and then the tow boat fishes it out
+		if global_position.y < SEA_LEVEL - 0.6:
+			_sunk += delta
+			linear_velocity *= 0.94
+			angular_velocity *= 0.9
+			if _sunk > 2.5:
+				_sunk = 0.0
+				world.on_vehicle_sunk()
+		else:
+			_sunk = 0.0
+	if ramp_fits_ground and _ramp_pivot != null and ramp_open:
+		_fit_ramp()
+	if _ramp_pivot != null:
+		var target := ramp_open_angle if ramp_open else ramp_closed_angle
+		ramp_angle = move_toward(ramp_angle, target, delta * 2.2)
+		_ramp_pivot.transform = ramp_frame * Transform3D(Basis(Vector3.RIGHT, ramp_angle), Vector3.ZERO)
+		_ramp_shape.disabled = ramp_angle < ramp_open_angle - 0.05
+		if _tailgate != null:
+			_tailgate.disabled = ramp_angle > ramp_closed_angle + 0.3
+			_tailgate_proxy.disabled = _tailgate.disabled
 	_place_ramp_body()
+
+
+## The open ramp's angle: down to whatever is under its far end (a quay, a platform, the
+## tarmac), or hanging down over open water.
+func _fit_ramp() -> void:
+	var hinge: Vector3 = global_transform * ramp_frame.origin
+	var out: Vector3 = (global_basis * ramp_frame.basis * Vector3(0, 0, 1))
+	out.y = 0.0
+	if out.length() < 0.1:
+		return
+	out = out.normalized()
+	var tip := hinge + out * ramp_size.y * 0.97
+	var q := PhysicsRayQueryParameters3D.create(tip + Vector3(0, 1.2, 0), tip - Vector3(0, 4.0, 0), 1)
+	q.exclude = _ray_exclude
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	var want := deg_to_rad(65.0)
+	if not hit.is_empty():
+		var drop: float = hinge.y - float(hit["position"].y) - 0.02
+		want = asin(clampf(drop / ramp_size.y, -0.5, 0.97))
+	ramp_open_angle = lerpf(ramp_open_angle, want, 0.2)
 
 
 func _place_ramp_body() -> void:
 	if _proxy != null:
 		_proxy.global_transform = global_transform
 	if _ramp_body != null:
-		_ramp_body.global_transform = global_transform * Transform3D(Basis(Vector3.RIGHT, ramp_angle), HINGE)
+		_ramp_body.global_transform = global_transform * ramp_frame * Transform3D(Basis(Vector3.RIGHT, ramp_angle), Vector3.ZERO)
 
 
 func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	if not is_host:
 		return
 	_contacts(state)
+	_drive(state)
+
+
+## The truck's driving: springs and tyres on six raycast wheels, engine, brakes, steering.
+func _drive(state: PhysicsDirectBodyState3D) -> void:
 	var dt := state.step
 	var xf := state.transform
 	var up := xf.basis.y
@@ -444,13 +549,13 @@ func hull_point(d: Vector3) -> Vector3:
 	var t := INF
 	for i in 3:
 		if absf(d[i]) > 0.0001:
-			t = minf(t, HULL_E[i] / absf(d[i]))
-	return HULL_C + d * t if t != INF else HULL_C
+			t = minf(t, hull_e[i] / absf(d[i]))
+	return hull_c + d * t if t != INF else hull_c
 
 
 ## A local point brought inside the hull's box.
 func into_hull(p: Vector3) -> Vector3:
-	return HULL_C + (p - HULL_C).clamp(-HULL_E, HULL_E)
+	return hull_c + (p - hull_c).clamp(-hull_e, hull_e)
 
 
 # ---------------------------------------------------------------- visuals
@@ -516,14 +621,15 @@ func _add_toys() -> void:
 
 var _exhaust: CPUParticles3D
 
-func _add_exhaust() -> void:
-	var pipe := Art.mesh_box(self, Vector3(-0.85, 0.42, L / 2 + 0.05), Vector3(0.09, 0.09, 0.3), Art.flat(Color("#55585E"), 0.4, 0.6))
-	pipe.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+func _add_exhaust(at := Vector3(-0.85, 0.42, L / 2 + 0.22), dir := Vector3(0, 0.4, 1), big := 1.0) -> void:
+	if kind == "truck":
+		var pipe := Art.mesh_box(self, Vector3(-0.85, 0.42, L / 2 + 0.05), Vector3(0.09, 0.09, 0.3), Art.flat(Color("#55585E"), 0.4, 0.6))
+		pipe.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var p := CPUParticles3D.new()
 	p.amount = 24
 	p.lifetime = 1.2
 	p.local_coords = false
-	p.direction = Vector3(0, 0.4, 1)
+	p.direction = dir
 	p.spread = 18.0
 	p.initial_velocity_min = 0.6
 	p.initial_velocity_max = 1.4
@@ -537,8 +643,8 @@ func _add_exhaust() -> void:
 	curve.add_point(Vector2(1, 1.6))
 	p.scale_amount_curve = curve
 	var sm := SphereMesh.new()
-	sm.radius = 0.12
-	sm.height = 0.24
+	sm.radius = 0.12 * big
+	sm.height = 0.24 * big
 	sm.radial_segments = 8
 	sm.rings = 4
 	p.mesh = sm
@@ -552,7 +658,7 @@ func _add_exhaust() -> void:
 	g.set_color(1, Color(0.8, 0.8, 0.82, 0.0))
 	p.color_ramp = g
 	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	p.position = Vector3(-0.85, 0.42, L / 2 + 0.22)
+	p.position = at
 	p.emitting = false
 	add_child(p)
 	_exhaust = p
@@ -588,7 +694,7 @@ func _swing_toys(delta: float) -> void:
 
 
 func _skids(delta: float) -> void:
-	if delta <= 0.0 or not is_inside_tree():
+	if delta <= 0.0 or not is_inside_tree() or kind != "truck":
 		return
 	var v := (global_position - _skid_prev_pos) / delta
 	_skid_prev_pos = global_position
@@ -658,17 +764,31 @@ func _skids(delta: float) -> void:
 		_skid_last[side] = p
 
 
+## Trees, lamp posts, fences, bus stops... in the way at speed give way (every peer does this
+## itself, from where the truck is); the truck loses the speed it took to plough through.
+func _smash_sweep(delta: float) -> void:
+	if world == null:
+		return
+	var v := linear_velocity
+	if not is_host:
+		v = Vector3.ZERO if _sweep_prev == Vector3.INF else (global_position - _sweep_prev) / maxf(delta, 0.001)
+	_sweep_prev = global_position
+	var lost := Smash.sweep(world, global_transform, sweep_lo, sweep_hi, v, mass)
+	if is_host and lost > 0.0:
+		linear_velocity -= v.normalized() * lost
+
+
 func _process(delta: float) -> void:
 	if crashes > _damage_shown:
 		_damage_shown += 1
 		_show_damage(_damage_shown)
 		var tr = world.anchors.get("traffic") if world != null else null
 		if tr != null:
-			tr.on_truck_crash(global_transform * Vector3(0, 0, -3.5), -global_basis.z * signf(speed if speed != 0.0 else 1.0) * maxf(absf(speed), 4.0))
+			tr.on_truck_crash(global_transform * Vector3(0, 0, nose_point.z + 0.9), -global_basis.z * signf(speed if speed != 0.0 else 1.0) * maxf(absf(speed), 4.0))
 		get_tree().call_group("flocks", "scare_from", global_position)
 		if world != null and world.anchors.has("shops"):
-			City.smash_shop(world, world.anchors["shops"], global_transform * Vector3(0, 1.2, -4.4))
-			City.bend_pole(world, world.anchors["bendables"], global_transform * Vector3(0, 0, -4.3), -global_basis.z)
+			City.smash_shop(world, world.anchors["shops"], global_transform * nose_point)
+			City.bend_pole(world, world.anchors["bendables"], global_transform * Vector3(0, 0, nose_point.z + 0.1), -global_basis.z)
 	_spin += speed * delta / WHEEL_R
 	for e in _wheel_nodes:
 		var n: Node3D = e[0]
@@ -693,7 +813,7 @@ func _process(delta: float) -> void:
 		_engine.play()
 	elif not driving and _engine.playing:
 		_engine.stop()
-	_engine.pitch_scale = 0.6 + clampf(absf(speed) / 12.0, 0.0, 1.4) + absf(throttle) * 0.15
+	_engine.pitch_scale = (0.6 + clampf(absf(speed) / 12.0, 0.0, 1.4) + absf(throttle) * 0.15) * engine_pitch
 
 
 # ---------------------------------------------------------------- network
@@ -729,7 +849,7 @@ func unflip() -> void:
 ## Every crash leaves a mark (every peer does this from the synced crash count). The dents
 ## and the bits that fall off come from dent(); this is the movers' "repair" and the frame.
 func _show_damage(level: int) -> void:
-	if level == 4:
+	if level == 4 and kind == "truck":
 		# the "repair": duct tape, crossed, on both sides
 		for sx in [-1.0, 1.0]:
 			for k in [-1.0, 1.0]:
@@ -760,7 +880,7 @@ func dent(p: Vector3, push: Vector3, radius: float, dv: float, seed: int) -> voi
 		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
-	if p.z < -3.3 and p.y > 0.9 and dv > 6.0:
+	if kind == "truck" and p.z < -3.3 and p.y > 0.9 and dv > 6.0:
 		_crack_windshield(crashes + rng.randi() % 9)
 	Crumple.dent(model, self, p, push, radius, ["Wheel", "SteeringWheel", "Column", "Cup", "FuzzyDie", "Seat"])
 	dents += push.length()
@@ -804,11 +924,11 @@ func dent(p: Vector3, push: Vector3, radius: float, dv: float, seed: int) -> voi
 	# it's had enough: steam from the front
 	if dents > 0.45 and _steaming == 0:
 		_steaming = 1
-		Fx.steam(self, Vector3(0.3, 1.4, -4.0))
+		Fx.steam(self, steam_spots[0])
 	elif dents > 1.1 and _steaming == 1:
 		_steaming = 2
-		Fx.steam(self, Vector3(-0.4, 1.2, -4.0))
-		Fx.steam(self, Vector3(0, 2.4, -3.0))
+		Fx.steam(self, steam_spots[1])
+		Fx.steam(self, steam_spots[2])
 
 
 ## The middle of a part, in the truck's frame.
@@ -876,7 +996,7 @@ func _line_cargo_box() -> void:
 	var ply := StandardMaterial3D.new()
 	ply.albedo_color = Color("#D9BD93")
 	ply.normal_enabled = true
-	ply.normal_texture = load("res://assets/textures/wood_normal.png")
+	ply.normal_texture = load(Art.tex_path("wood", "normal"))
 	ply.normal_scale = 0.5
 	ply.roughness = 0.8
 	ply.uv1_triplanar = true  # object space: the grain rides along with the truck

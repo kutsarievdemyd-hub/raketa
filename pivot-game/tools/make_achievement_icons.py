@@ -27,6 +27,10 @@ ICONS = {
     "star_collector": (("STAR", "COLLECTOR"), (245, 183, 0), "100"),
     "small_business": (("SMALL", "BUSINESS"), (43, 179, 163), "$$"),
     "career_mover": (("CAREER", "MOVER"), (255, 122, 26), "♛"),
+    "sea_legs": (("SEA", "LEGS"), (46, 134, 171), "⚓"),
+    "all_aboard": (("ALL", "ABOARD"), (59, 104, 192), "≡"),
+    "frequent_flyer": (("FREQUENT", "FLYER"), (59, 167, 255), "✈"),
+    "glug": (("GLUG", "GLUG"), (43, 179, 163), "~"),
 }
 
 

@@ -13,6 +13,10 @@ const SfxScript = preload("res://scripts/sfx.gd")
 const VoiceScript = preload("res://scripts/voice.gd")
 const HudScript = preload("res://scripts/hud.gd")
 const TruckScript = preload("res://scripts/truck.gd")
+const ShipScript = preload("res://scripts/ship.gd")
+const TrainScript = preload("res://scripts/train.gd")
+const PlaneScript = preload("res://scripts/plane.gd")
+const Fx = preload("res://scripts/fx.gd")
 const Jobs = preload("res://scripts/jobs.gd")
 const Career = preload("res://scripts/career.gd")
 const Achievements = preload("res://scripts/achievements.gd")
@@ -35,6 +39,7 @@ var par_time := 540.0
 var time: float = 0.0
 var rage: float = 0.0
 var level_root: Node3D
+var _draw_k := 1.0  # the draw distance factor the level was built with
 var players_root: Node3D
 var players: Dictionary = {}  # peer id -> player
 var items: Array = []
@@ -78,9 +83,10 @@ var _crash_cd := 0.0
 
 
 ## Host: property the movers wrecked on the way (billed at the end).
-var city_damage := {"hydrants": 0, "windows": 0, "poles": 0, "cars": 0, "walls": 0}
-const CITY_PRICES := {"hydrants": 75, "windows": 150, "poles": 60, "cars": 250, "walls": 400}
-const CITY_NAMES := {"hydrants": "hydrant", "windows": "shop window", "poles": "lamp post", "cars": "car", "walls": "wall"}
+var city_damage := {"hydrants": 0, "windows": 0, "poles": 0, "cars": 0, "walls": 0, "trees": 0, "props": 0}
+const CITY_PRICES := {"hydrants": 75, "windows": 150, "poles": 60, "cars": 250, "walls": 400, "trees": 90, "props": 40}
+const CITY_NAMES := {"hydrants": "hydrant", "windows": "shop window", "poles": "lamp post", "cars": "car", "walls": "wall",
+	"trees": "tree", "props": "street fixture"}
 var _truck_said := 0   # dispatch has commented on the truck's state (1 = hurt, 2 = totaled)
 
 
@@ -202,16 +208,24 @@ func apply_gfx() -> void:
 	_env.volumetric_fog_sky_affect = 0.0
 	_env.volumetric_fog_ambient_inject = 0.15
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if q >= 1 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	_sun.directional_shadow_max_distance = [60.0, 100.0, 150.0][q]
-	_sun.directional_shadow_split_1 = 0.08 if q >= 1 else 0.25
-	_sun.directional_shadow_split_2 = 0.22
-	_sun.directional_shadow_split_3 = 0.5
+	_sun.directional_shadow_max_distance = [60.0, 150.0, 250.0][q]
+	_sun.directional_shadow_split_1 = [0.25, 0.07, 0.05][q]
+	_sun.directional_shadow_split_2 = [0.22, 0.18, 0.15][q]
+	_sun.directional_shadow_split_3 = [0.5, 0.42, 0.4][q]
 	_sun.directional_shadow_blend_splits = q >= 2
 	RenderingServer.directional_shadow_atlas_set_size(4096 if q >= 1 else 2048, true)
 	var vp := get_viewport()
 	if vp != null:
-		vp.msaa_3d = Viewport.MSAA_2X if q >= 1 else Viewport.MSAA_DISABLED
-		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+		# MSAA keeps edges clean; SMAA instead of FXAA, which smeared the textures
+		vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][q]
+		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if q == 0 else Viewport.SCREEN_SPACE_AA_SMAA
+	# the big texture set on Medium and High, the small one on Low
+	Art.set_texture_quality(q == 0)
+	# draw distance: everything already in the level stretches to the new setting
+	var k := City.draw_k()
+	if level_root != null and not is_equal_approx(k, _draw_k):
+		City.rescale_ranges(level_root, k / _draw_k)
+	_draw_k = k
 
 
 ## Day, or the "night" twist: moonlight, a dark blue sky, glowing windows and headlights.
@@ -232,10 +246,11 @@ func _time_of_day(night: bool) -> void:
 	_env.glow_intensity = 1.1 if night else 0.6
 	_env.glow_bloom = 0.22 if night else 0.08
 	_env.fog_light_color = Color("#1E2648") if night else Color("#D3E1F2")
-	_env.fog_density = 0.0030 if night else 0.0006
+	_env.fog_density = 0.0019 if night else 0.0005
 	_sun.light_color = Color("#A8BCFF") if night else Color("#FFD9A8")
 	_sun.light_energy = 0.55 if night else 2.5
 	_sun.rotation_degrees = Vector3(-48.0, 70.0, 0.0) if night else Vector3(-32.0, 145.0, 0.0)
+	City.set_daylight(0.0 if night else 1.0)
 
 
 func _build_level() -> void:
@@ -247,6 +262,7 @@ func _build_level() -> void:
 	level_root.name = "Level"
 	add_child(level_root)
 	anchors = Level.build(level_root)
+	_draw_k = City.draw_k()
 	if anchors.has("traffic"):
 		anchors["traffic"].world = self
 	if anchors.has("people"):
@@ -256,8 +272,23 @@ func _build_level() -> void:
 	job = Jobs.get_job(job_id)
 	par_time = float(job["par"]) * (0.6 if Jobs.has_twist(job, "rush") else 1.0)
 	_job_sites()
-	_clear_truck_lane()
-	truck = TruckScript.new()
+	# the job says how the stuff travels: the truck, or a boat, a train or a plane
+	match String(job.get("transport", "truck")):
+		"ship":
+			truck = ShipScript.new()
+		"train":
+			truck = TrainScript.new()
+			var line: Dictionary = anchors["transport"]["station"]
+			truck.x_min = line["x_min"]
+			truck.x_max = line["x_max"]
+			# the boxcar's door opens on the platform side, whichever way the train faces
+			var dock: Dictionary = anchors["transport"][job["dock"]]
+			truck.side = 1.0 if (Basis(Vector3.UP, float(dock["yaw"])) * Vector3.RIGHT).dot(dock["away"]) > 0.0 else -1.0
+		"plane":
+			truck = PlaneScript.new()
+		_:
+			_clear_truck_lane()
+			truck = TruckScript.new()
 	truck.setup(self, host)
 	level_root.add_child(truck)
 	truck.place(anchors["truck_pos"], anchors["truck_yaw"])
@@ -325,9 +356,9 @@ func _build_level() -> void:
 		["More Parcels for 4B", "parcels", 5.0, Vector3(0.2, 0.38, 0), Vector3(0.9, 0.76, 0.46), Vector3(-3.4, 3.22, -4.85), PI],
 		["Knitting Basket", "knitting_basket", 1.5, Vector3(0, 0.15, 0), Vector3(0.44, 0.3, 0.44), Vector3(-10.2, 3.22, -1.3), 0.0],
 		["Rotary Phone Table", "side_table_phone", 4.0, Vector3(0, 0.4, 0), Vector3(0.5, 0.8, 0.5), Vector3(-11.5, 3.22, -7.6), 0.0],
-		["Yard Sale Pizza (cold)", "pizza_boxes", 1.0, Vector3(0, 0.1, 0), Vector3(0.44, 0.2, 0.44), pk + Vector3(-4.8, 0.45, -4.6), 0.4],
-		["Unsold Parcels", "parcels", 5.0, Vector3(0.2, 0.38, 0), Vector3(0.9, 0.76, 0.46), pk + Vector3(-5.6, 0.02, -6.6), 0.5],
-		["Traffic Cone", "cone", 2.0, Vector3(0, 0.36, 0), Vector3(0.36, 0.72, 0.36), anchors["truck_pos"] + Vector3(6.5, 0.0, 0.4), 0.0],
+		["Yard Sale Pizza (cold)", "pizza_boxes", 1.0, Vector3(0, 0.1, 0), Vector3(0.44, 0.2, 0.44), anchors["junk_spots"][0], 0.4],
+		["Unsold Parcels", "parcels", 5.0, Vector3(0.2, 0.38, 0), Vector3(0.9, 0.76, 0.46), anchors["junk_spots"][1], 0.5],
+		["Traffic Cone", "cone", 2.0, Vector3(0, 0.36, 0), Vector3(0.36, 0.72, 0.36), anchors["junk_spots"][2], 0.0],
 	]
 	for j in junk.size():
 		var s: Array = junk[j]
@@ -360,6 +391,10 @@ func _build_level() -> void:
 	if job["drop"] is String and job["drop"] == "higgins":
 		client_model.position = anchors["client_pos"]
 		client_model.rotation.y = PI * 0.8
+	elif anchors.has("client_spot"):
+		# at the dock, by the far side of the drop-off zone, watching the boat (train, plane) come in
+		client_model.position = anchors["client_spot"]
+		client_model.rotation.y = float(anchors["client_yaw"])
 	else:
 		# waiting at the front door of the new place
 		var into: float = anchors["drop_into"]
@@ -369,6 +404,9 @@ func _build_level() -> void:
 	# the beacons for this job
 	anchors["markers"] = City.make_marker(level_root, anchors["dropoff"], Color("#3DDC84"), "DROP-OFF\n" + drop_name) \
 		+ City.make_marker(level_root, anchors["pickup_mark"], Color("#FFC93C"), "PICKUP\n" + pickup_name)
+	if anchors.has("arrive") and anchors["arrive"].distance_to(anchors["dropoff"]) > 30.0:
+		# and one where the boat (train, plane) has to get to
+		anchors["markers"] += City.make_marker(level_root, anchors["arrive"], Color("#5BC0EB"), "")
 
 	state = State.PLAYING
 	time = 0.0
@@ -389,8 +427,8 @@ func _build_level() -> void:
 	_grip_strain.clear()
 	_prickle.clear()
 	_grip_block.clear()
-	stats = {"hits": 0, "drills": 0, "sneezes": 0, "fell": 0, "crashes": 0, "flips": 0, "top_speed": 0.0, "per": {}}
-	city_damage = {"hydrants": 0, "windows": 0, "poles": 0, "cars": 0, "walls": 0}
+	stats = {"hits": 0, "drills": 0, "sneezes": 0, "fell": 0, "swims": 0, "sunk": 0, "crashes": 0, "flips": 0, "top_speed": 0.0, "per": {}}
+	city_damage = {"hydrants": 0, "windows": 0, "poles": 0, "cars": 0, "walls": 0, "trees": 0, "props": 0}
 	_truck_said = 0
 	_was_flipped = false
 
@@ -405,8 +443,19 @@ func _site(v) -> Dictionary:
 		return {"front": City.PICKUP, "into": 1.0, "name": "1 Maple Ln", "higgins": false}
 	if v is String and v == "higgins":
 		return {"front": City.DROPOFF, "into": -1.0, "name": "9 Higgins St", "higgins": true}
+	var tr: Dictionary = anchors.get("transport", {})
+	if v is String and tr.has(v):
+		# a port, a station or an airport: the stuff waits on the quay (the platform, the apron)
+		var t: Dictionary = tr[v]
+		return {"front": t["cargo"], "into": 1.0, "name": t["name"], "higgins": false, "hub": v}
 	var hs: Array = anchors["houses"]
-	var i := int(v) % hs.size()
+	if v is String and ":" in v:
+		# "cove:2": the island's third-nearest house to its harbour (station, airstrip)
+		var isle: String = v.get_slice(":", 0)
+		var list: Array = anchors["isle_houses"][isle]
+		var ih: Dictionary = hs[int(list[int(v.get_slice(":", 1)) % list.size()])]
+		return {"front": ih["front"], "into": ih["into"], "name": "%d %s" % [ih["number"], ih["street"]], "higgins": false, "dock": isle}
+	var i := int(v) % int(anchors.get("main_houses", hs.size()))
 	var h: Dictionary = hs[i]
 	return {"front": h["front"], "into": h["into"], "name": "%d %s" % [h["number"], STREETS[mini(i / 8, STREETS.size() - 1)]], "higgins": false}
 
@@ -420,17 +469,65 @@ func _job_sites() -> void:
 	var pk: Vector3 = ps["front"]
 	anchors["pickup"] = pk
 	anchors["pickup_mark"] = pk + Vector3(0, 0, -6.0 * into)
+	for k in ["arrive", "arrive_name", "client_spot", "client_yaw"]:
+		anchors.erase(k)
 	if job_id != 0:
 		anchors["truck_pos"] = pk + Vector3(6.2, 0.02, -15.3 * into)
 		anchors["truck_yaw"] = City.TRUCK_YAW
 		anchors["spawns"] = [pk + Vector3(-2.0, 0.1, -9.6 * into), pk + Vector3(-0.6, 0.1, -9.6 * into),
 			pk + Vector3(0.8, 0.1, -9.6 * into), pk + Vector3(2.2, 0.1, -9.6 * into)]
 		anchors["spawn_yaw"] = PI if into > 0.0 else 0.0
+	# odd bits of junk about the place: a cold pizza and some parcels at the pickup, a cone by the truck
+	anchors["junk_spots"] = [pk + Vector3(-4.8, 0.45, -4.6), pk + Vector3(-5.6, 0.02, -6.6), anchors["truck_pos"] + Vector3(6.5, 0.0, 0.4)]
+	if String(job.get("transport", "truck")) != "truck":
+		# a boat (train, plane) job: it waits at its dock, and has to get to the one by the drop-off
+		var dock: Dictionary = anchors["transport"][job["dock"]]
+		anchors["truck_pos"] = dock["pos"]
+		anchors["truck_yaw"] = dock["yaw"]
+		var dest: Dictionary = anchors["transport"][ds.get("hub", ds.get("dock", job["dock"]))]
+		anchors["arrive"] = dest["pos"]
+		anchors["arrive_name"] = dest["name"]
+		anchors["junk_spots"][2] = pk + Vector3(4.6, 0.02, -9.6 * into)  # (not by the dock: it'd go for a swim)
+	if ps.has("hub"):
+		# the crew starts on the quay (platform, apron) by the stuff, facing it
+		var t: Dictionary = anchors["transport"][ps["hub"]]
+		var face: Vector3 = t["face"]
+		var side := face.cross(Vector3.UP)
+		var sp: Vector3 = t["spawn"]
+		anchors["pickup_mark"] = pk
+		anchors["spawns"] = [sp - side * 2.1, sp - side * 0.7, sp + side * 0.7, sp + side * 2.1]
+		anchors["spawn_yaw"] = atan2(-face.x, -face.z)
+		# and the junk lies at the other end of the cargo bay
+		var away: Vector3 = t["away"]
+		var across := away.cross(Vector3.UP)
+		var lay: Array = t["lay"]
+		var end := -1.0 if (sp - pk).dot(across) > 0.0 else 1.0
+		var j0: Vector3 = pk + across * end * (absf(float(lay[0] if end < 0.0 else lay[1])) + 1.5)
+		anchors["junk_spots"] = [j0 + Vector3(0, 0.45, 0), j0 + away * 1.7 + Vector3(0, 0.02, 0), j0 - away * 1.8 + Vector3(0, 0.02, 0)]
 	if ds["higgins"]:
 		anchors["dropoff"] = City.DROPOFF
 		anchors["drop_front"] = City.DROPOFF
 		anchors["drop_into"] = 1.0
 		drop_rect = AABB()
+	elif ds.has("hub"):
+		# everything goes into the marked bay on the quay (platform, apron)
+		var t: Dictionary = anchors["transport"][ds["hub"]]
+		var away: Vector3 = t["away"]
+		var across := away.cross(Vector3.UP)
+		var lay: Array = t["lay"]
+		var cg: Vector3 = t["cargo"]
+		var a: Vector3 = cg + across * float(lay[0]) + away * float(lay[2])
+		var b: Vector3 = cg + across * float(lay[1]) + away * float(lay[3])
+		var lo := a.min(b)
+		var hi := a.max(b)
+		var centre := Vector3((lo.x + hi.x) * 0.5, cg.y, (lo.z + hi.z) * 0.5)
+		anchors["dropoff"] = centre
+		anchors["drop_front"] = centre
+		anchors["drop_into"] = 1.0
+		drop_rect = AABB(Vector3(lo.x, cg.y - 0.5, lo.z), Vector3(hi.x - lo.x, 4.0, hi.z - lo.z))
+		_drop_zone_visual(centre, Vector2(hi.x - lo.x, hi.z - lo.z))
+		anchors["client_spot"] = cg + away * (float(lay[3]) + 1.3)
+		anchors["client_yaw"] = atan2(away.x, away.z)
 	else:
 		var df: Vector3 = ds["front"]
 		var di: float = ds["into"]
@@ -456,21 +553,23 @@ func _clear_truck_lane() -> void:
 			car.queue_free()
 
 
-## A glowing rectangle on the lawn with little flags: put everything here.
-func _drop_zone_visual(c: Vector3) -> void:
+## A glowing rectangle on the lawn (the quay, the platform) with little flags: put everything here.
+func _drop_zone_visual(c: Vector3, size := Vector2(5.8, 4.6)) -> void:
+	var hx := size.x * 0.5
+	var hz := size.y * 0.5
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.albedo_color = Color(0.24, 0.86, 0.52, 0.22)
-	Art.mesh_box(level_root, c + Vector3(0, 0.03, 0), Vector3(5.8, 0.02, 4.6), m)
+	Art.mesh_box(level_root, c + Vector3(0, 0.03, 0), Vector3(size.x, 0.02, size.y), m)
 	var edge := Art.glow(Color("#3DDC84"), 1.4)
 	for sz in [-1.0, 1.0]:
-		Art.mesh_box(level_root, c + Vector3(0, 0.04, sz * 2.3), Vector3(5.8, 0.03, 0.08), edge)
+		Art.mesh_box(level_root, c + Vector3(0, 0.04, sz * hz), Vector3(size.x, 0.03, 0.08), edge)
 	for sx in [-1.0, 1.0]:
-		Art.mesh_box(level_root, c + Vector3(sx * 2.9, 0.04, 0), Vector3(0.08, 0.03, 4.6), edge)
+		Art.mesh_box(level_root, c + Vector3(sx * hx, 0.04, 0), Vector3(0.08, 0.03, size.y), edge)
 	for sx in [-1.0, 1.0]:
 		for sz in [-1.0, 1.0]:
-			var flag := c + Vector3(sx * 2.9, 0, sz * 2.3)
+			var flag := c + Vector3(sx * hx, 0, sz * hz)
 			Art.mesh_box(level_root, flag + Vector3(0, 0.45, 0), Vector3(0.04, 0.9, 0.04), Art.flat(Color("#F4F1EA"), 0.5))
 			Art.mesh_box(level_root, flag + Vector3(0.14, 0.78, 0), Vector3(0.26, 0.18, 0.02), edge)
 
@@ -500,6 +599,9 @@ func _job_items(host: bool) -> void:
 	# biggest first, in rows across the lawn
 	var order := list.duplicate()
 	order.sort_custom(func(a, b): return a.half_extents.x * a.half_extents.z > b.half_extents.x * b.half_extents.z)
+	if job["pickup"] is String and anchors.get("transport", {}).has(job["pickup"]):
+		_hub_items(order, anchors["transport"][job["pickup"]], host)
+		return
 	var x := -2.8
 	var z := 3.2
 	var row_depth := 0.0
@@ -518,6 +620,34 @@ func _job_items(host: bool) -> void:
 		row_depth = maxf(row_depth, d)
 		it.position = pos
 		it.rotation.y = 0.0 if into > 0.0 else PI
+		level_root.add_child(it)
+		it.spawn = it.transform
+		it.setup_network_role(host)
+
+
+## The cargo waiting in rows in the marked bay of a port (station, airport), the first row
+## nearest the boat (train, plane).
+func _hub_items(order: Array, t: Dictionary, host: bool) -> void:
+	var away: Vector3 = t["away"]
+	var across := away.cross(Vector3.UP)
+	var lay: Array = t["lay"]
+	var cg: Vector3 = t["cargo"]
+	var a0: float = float(lay[0]) + 0.3
+	var a1: float = float(lay[1]) - 0.3
+	var depth: float = float(lay[2]) + 0.3
+	var a := a0
+	var row := 0.0
+	for it in order:
+		var w: float = it.half_extents.x * 2.0
+		var d: float = it.half_extents.z * 2.0
+		if a + w > a1 and a > a0:
+			a = a0
+			depth += row + 0.35
+			row = 0.0
+		it.position = cg + across * (a + w * 0.5) + away * (depth + d * 0.5) + Vector3(0, it.half_extents.y + 0.04, 0)
+		it.rotation.y = atan2(-across.z, across.x)
+		a += w + 0.35
+		row = maxf(row, d)
 		level_root.add_child(it)
 		it.spawn = it.transform
 		it.setup_network_role(host)
@@ -680,6 +810,10 @@ func _do_interact(id: int) -> void:
 	var p = players[id]
 	var seat: int = truck.seat_of(id)
 	if seat >= 0:
+		if not truck.can_exit():
+			# (not at 2,000 feet, you don't)
+			dispatch("no_exit", 8.0)
+			return
 		# get out next to the door (or on top if it's lying on its side)
 		truck.seats[seat] = 0
 		if seat == 0:
@@ -698,7 +832,7 @@ func _do_interact(id: int) -> void:
 		dispatch("flipped_back")
 		client_says("client_flip")
 		return
-	for i in 2:
+	for i in truck.seats.size():
 		if truck.seats[i] == 0 and p.global_position.distance_to(truck.door_position(i)) < 2.6 and truck.is_upright():
 			p.release(false)
 			truck.seats[i] = id
@@ -743,9 +877,51 @@ func _c_honk() -> void:
 func _do_honk(id: int) -> void:
 	if truck == null or truck.seat_of(id) < 0:
 		return
-	_event_all("sfx", ["honk", truck.global_position + Vector3(0, 1.0, 0), 0.0, 1.0, 0.0])
+	var big: bool = truck.kind != "truck"  # a ship's horn (a train's, a plane's) carries further
+	_event_all("sfx", ["honk", truck.global_position + Vector3(0, 1.0, 0), 4.0 if big else 0.0, truck.horn_pitch, 0.0])
 	if karen != null and not karen.gone and truck.global_position.distance_to(karen.global_position) < 15.0:
 		npc_say(karen, "karen_horn")
+
+
+## Host: the truck (or the plane) went into the sea. Glug. It's fished out and put back where
+## it started, with whoever was in it; whatever was strapped down comes too. The rest sinks
+## (and turns up back at the pickup, soggy).
+func on_vehicle_sunk() -> void:
+	if truck == null:
+		return
+	stats["crashes"] += 1
+	stats["sunk"] += 1
+	rage = minf(100.0, rage + 8.0)
+	_event_all("splash", [truck.global_position + Vector3(0, 1.0, 0), 2.2])
+	dispatch("sunk", 0.0, true)
+	client_says("client_tip")
+	truck.throttle = 0.0
+	truck.steer_input = 0.0
+	truck.place(anchors["truck_pos"], anchors["truck_yaw"])
+
+
+## Host: somebody (or something big) fell in the sea.
+func on_splash(pos: Vector3, strength: float) -> void:
+	_event_all("splash", [pos, strength])
+
+
+## A mover fell in the sea (each peer moves its own mover, so it says so).
+func report_splash(pos: Vector3) -> void:
+	if multiplayer.is_server():
+		_mover_splash(pos)
+	else:
+		_c_splash.rpc_id(1, pos)
+
+
+@rpc("any_peer", "reliable")
+func _c_splash(pos: Vector3) -> void:
+	_mover_splash(pos)
+
+
+func _mover_splash(pos: Vector3) -> void:
+	on_splash(pos, 1.0)
+	stats["swims"] += 1
+	dispatch("splash", 25.0)
 
 
 ## Host: the truck hit something hard. `pre`: its velocity just before, `dvec`: how much
@@ -1078,6 +1254,9 @@ func _s_event(ev: String, args: Array) -> void:
 		"tdent":
 			if truck != null:
 				truck.dent(args[0], args[1], args[2], args[3], args[4])
+		"splash":
+			Fx.splash(level_root, args[0], args[1])
+			sfx.play_at("splash", args[0], -4.0 + 4.0 * float(args[1]), randf_range(0.85, 1.1))
 
 
 @rpc("authority", "reliable")
@@ -1351,7 +1530,9 @@ func _rules_delivery(delta: float) -> void:
 				_finish(true)
 		return
 	_zone_timer = 0.0
-	if done > 0 and truck != null and truck.global_position.distance_to(anchors["dropoff"]) < 30.0:
+	var near: bool = truck != null and (truck.global_position.distance_to(anchors["dropoff"]) < 30.0 \
+		or anchors.has("arrive") and truck.global_position.distance_to(anchors["arrive"]) < 45.0)
+	if done > 0 and near:
 		hint = "Put everything in the drop-off zone!" if done < total - 1 or time < par_time else "Press G to hand over what's here"
 	elif truck != null and truck.driver() == 0 and _strap_tips < 400:
 		var loose := 0
@@ -1589,6 +1770,7 @@ func _finish(won: bool) -> void:
 	r["won"] = won
 	r["par"] = par_time
 	r["flips"] = int(stats.get("flips", 0))
+	r["sunk"] = int(stats.get("sunk", 0))
 	r["broke"] = items.any(func(x): return not x.junk and x.is_broken())
 	if won:
 		Career.record(job_id, stars, int(total))

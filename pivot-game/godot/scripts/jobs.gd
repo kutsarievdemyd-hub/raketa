@@ -54,8 +54,11 @@ const CATALOG := {
 	"harp": ["Golden Harp", "harp", 16.0, 1100.0, 2.4],
 }
 
-## Jobs. pickup / drop: "maple" (1 Maple Ln), "higgins" (Apt 9, 9 Higgins St) or a house
-## number (an index into the city's suburban houses). par: seconds before the client gets
+## Jobs. pickup / drop: "maple" (1 Maple Ln), "higgins" (Apt 9, 9 Higgins St), a house
+## number (an index into the city's suburban houses), a port / station / airport ("port",
+## "station", "airport", "crate", "cove", "palm") or a house on an island ("cove:2": the
+## island's third-nearest house to its harbour). "transport": "ship", "train" or "plane"
+## (the truck if not given), waiting at "dock". par: seconds before the client gets
 ## impatient. need: stars (total) to unlock. Twists: "drill", "sneeze", "karen", "rush"
 ## (half the par time), "fragile" (everything breaks twice as easily), "heavy" (no solo
 ## lifting of 40kg+), "neighbour" (a nosy neighbour stands in the way), "night".
@@ -209,6 +212,31 @@ const JOBS := [
 	 "pickup": 39, "drop": 68, "par": 540.0, "need": 86,
 	 "items": ["flamingo", "flamingo", "flamingo", "disco", "drum", "box", "box", "trophy"], "twists": ["night"],
 	 "blurb": "Flamingos, a disco ball and a drum, to a pool party at midnight, clear across town. The flamingos will try to fly away."},
+	# boats, trains and planes: out to the islands and back
+	{"title": "Sea Legs", "client": "Captain Barnacle", "tag": "40 years at sea · retiring to the seaside · gets seasick", "look": "ped_worker",
+	 "pickup": "port", "drop": "cove:0", "transport": "ship", "dock": "port", "par": 600.0, "need": 10,
+	 "items": ["rocker", "globe", "painting", "aquarium", "bookshelf", "box", "box"], "twists": [],
+	 "blurb": "Captain Barnacle is retiring to Clamshell Cove. Load the boat at Pier 9 and sail his things over. Mind the aquarium: the fish get seasick too."},
+	{"title": "Crate Expectations", "client": "Mr. Pallet", "tag": "opening a crate shop · loves crates · may be a crate", "look": "ped_courier",
+	 "pickup": "station", "drop": "crate:0", "transport": "train", "dock": "station", "par": 600.0, "need": 14,
+	 "items": ["box", "box", "box", "parcels", "parcels", "books", "mystery", "bicycle"], "twists": ["sneeze"],
+	 "blurb": "Mr. Pallet is opening a crate shop on Crate Island. The crates go by train. The crates are in crates."},
+	{"title": "Island Hopper", "client": "Bianca Breeze", "tag": "influencer · 2 million followers · no luggage limit", "look": "ped_business",
+	 "pickup": "airport", "drop": "palm:0", "transport": "plane", "dock": "airport", "par": 660.0, "need": 19,
+	 "items": ["mirror", "lava", "flamingo", "flamingo", "plant", "painting", "box", "box"], "twists": ["fragile"],
+	 "blurb": "Bianca is moving to Palm Isle for the content. Fly her things over from Gate 1. Land gently: she's filming."},
+	{"title": "Fish & Ships", "client": "Salty Sue", "tag": "runs a chippy · smells of vinegar · LOUD", "look": "ped_chef",
+	 "pickup": "cove:2", "drop": "port", "transport": "ship", "dock": "cove", "par": 660.0, "need": 40,
+	 "items": ["fridge", "fridge", "microwave", "washer", "kitchen", "kitchen", "box"], "twists": ["heavy"],
+	 "blurb": "Salty Sue is moving her chippy to the big city. Two fridges full of fish, by boat. The fish find this funny."},
+	{"title": "Last Train Home", "client": "Granny Gauge", "tag": "drove trains for 40 years · trusts none of you", "look": "ped_granny",
+	 "pickup": "crate:4", "drop": "station", "transport": "train", "dock": "crate", "par": 720.0, "need": 50,
+	 "items": ["piano", "clock", "armchair", "rocker", "crt", "books", "box"], "twists": ["night", "heavy"],
+	 "blurb": "Granny Gauge is moving back to the mainland on the last train. With her piano. Brake early. She's timing you."},
+	{"title": "Holiday's Over", "client": "The Sunburns", "tag": "two weeks on Palm Isle · one sunburn each · twelve souvenirs", "look": "ped_tourist",
+	 "pickup": "palm:3", "drop": "airport", "transport": "plane", "dock": "palm", "par": 660.0, "need": 62,
+	 "items": ["flamingo", "flamingo", "cactus", "plant", "drum", "guitar", "box", "box", "mystery"], "twists": ["rush", "sneeze"],
+	 "blurb": "The Sunburns' holiday is over and their flight home is you. Fly to Palm Isle, load up their souvenirs and get them back to Pivot International."},
 ]
 
 

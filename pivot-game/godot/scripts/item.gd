@@ -143,6 +143,8 @@ func apply_hold(holder_vel: Vector3, local_point: Vector3, target: Vector3, play
 
 
 var _last_bonk: float = -10.0
+const SEA_Y := -1.2
+var _wet := false
 
 
 func _physics_process(_delta: float) -> void:
@@ -172,6 +174,15 @@ func _physics_process(_delta: float) -> void:
 	if global_position.y < -8.0:
 		_fell()
 		return
+	if global_position.y < SEA_Y:
+		# in the sea: a splash going in, then it sinks slowly (and turns up back at the pickup)
+		if not _wet:
+			_wet = true
+			world.on_splash(global_position, clampf(mass / 40.0, 0.3, 1.5))
+		linear_velocity *= 0.95
+		angular_velocity *= 0.95
+		return
+	_wet = false
 	# a heavy thing flying into a mover knocks them flat
 	if mass >= 1.5 and pre_speed > 5.5 and world.time - _last_bonk > 1.0:
 		var holders: Array = world.holders_of(self)

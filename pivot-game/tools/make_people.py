@@ -16,6 +16,27 @@ SKIN = mat("PedSkin", "#F2C9A8", 0.6)
 SKIN2 = mat("PedSkin2", "#B57A55", 0.6)
 
 
+def limbs(radius, height, skin, shoe="#2B2F36", right=None, left=None, hands=True):
+    """Little shoes peeking out under the bean, and mitten hands at its sides; `right` and
+    `left` put a hand where it holds something (a briefcase, a leash, a coffee)."""
+    import bpy
+    sm = mat("Shoe" + shoe.lstrip("#"), shoe, 0.5)
+    parts = []
+    for sx in (-1, 1):
+        parts.append(box((radius * 0.42, radius * 0.72, 0.11), (sx * radius * 0.42, radius * 0.8, 0.055), sm, bevel=0.045))
+        parts.append(box((radius * 0.43, radius * 0.2, 0.025), (sx * radius * 0.42, radius * 1.05, 0.013), mat("Sole", "#F4F1EA", 0.7), bevel=0.01))
+    if hands:
+        for sx, at in ((1, right), (-1, left)):
+            p = at if at is not None else (sx * (radius * 1.06 + 0.035), 0.05, height * 0.4)
+            parts.append(sphere(0.072, p, skin, scale=(0.85, 1.0, 1.1), segs=16, rings=10))
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in parts:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = parts[0]
+    bpy.ops.object.join()
+    bpy.context.object.name = "Limbs"
+
+
 def businessman():
     reset()
     suit = mat("Suit", "#3D5A80", 0.6)
@@ -30,6 +51,7 @@ def businessman():
     torus(0.06, 0.012, (0.5, 0.05, 0.64), METAL, rot=(R90, 0, 0), name="Handle")
     # phone glued to the ear
     box((0.06, 0.12, 0.02), (-0.3, 0.05, 1.3), INK, bevel=0.01, rot=(0, R90, 0), name="Phone")
+    limbs(0.4, 1.6, SKIN, "#1B1F3B", right=(0.5, 0.05, 0.69), left=(-0.36, 0.07, 1.22))
     export("ped_business.glb")
 
 
@@ -45,6 +67,7 @@ def jogger():
     for sx in (-1, 1):
         sphere(0.03, (sx * 0.28, 0.05, 1.24), WHITE, name="Earbud")
     cyl(0.05, 0.22, (0.45, 0.1, 0.65), mat("Bottle", "#4D96FF", 0.2), name="Bottle")
+    limbs(0.38, 1.5, SKIN2, "#FF6B9A", right=(0.45, 0.1, 0.66))
     export("ped_jogger.glb")
 
 
@@ -63,6 +86,7 @@ def granny():
     box((0.32, 0.26, 0.5), (0.48, -0.1, 0.32), mat("Tartan", "#2E7D32", 0.8), bevel=0.05, name="Trolley")
     cyl(0.07, 0.04, (0.48, -0.1, 0.05), INK, rot=(0, R90, 0), name="TrolleyWheel")
     cyl(0.015, 0.5, (0.48, -0.22, 0.75), METAL, name="TrolleyHandle")
+    limbs(0.4, 1.35, SKIN, "#7A2E3A", right=(0.48, -0.22, 0.98))
     export("ped_granny.glb")
 
 
@@ -77,6 +101,7 @@ def kid():
     # balloon on a string
     cyl(0.006, 1.0, (0.35, 0, 1.3), WHITE, name="String")
     sphere(0.22, (0.35, 0, 1.95), mat("Balloon", "#FF6B9A", 0.2), scale=(1, 1, 1.15), name="Balloon")
+    limbs(0.33, 1.05, SKIN2, "#E63946", right=(0.35, 0.0, 0.8))
     export("ped_kid.glb")
 
 
@@ -95,6 +120,7 @@ def dog_walker():
         sphere(0.05, (0.35 + sx * 0.09, 0.88, 0.4), mat("DogEar", "#8C5A3C", 0.8), scale=(0.7, 0.6, 1.4), name="DogEar")
     sphere(0.025, (0.35, 1.01, 0.31), INK, name="DogNose")
     cyl(0.006, 0.8, (0.35, 0.45, 0.5), mat("Leash", "#E63946", 0.5), rot=(math.radians(60), 0, 0), name="Leash")
+    limbs(0.4, 1.55, SKIN, "#F4F1EA", right=(0.35, 0.11, 0.7))
     export("ped_dog.glb")
 
 
@@ -115,6 +141,7 @@ def worker():
     box((0.22, 0.04, 0.05), (0, 0.3, 1.22), mat("Moustache", "#5A3420", 0.8), bevel=0.02, name="Moustache")
     eyes(1.36, 0.27, 0.1, 0.07, 0.03)
     box((0.14, 2.2, 0.06), (0.36, 0.0, 1.62), mat("Plank", "#C49A6C", 0.8), bevel=0.01, name="Plank")
+    limbs(0.44, 1.6, SKIN, "#6B4A2F", right=(0.43, 0.28, 1.52))
     export("ped_worker.glb")
 
 
@@ -137,6 +164,7 @@ def tourist():
     box((0.18, 0.1, 0.12), (0, 0.42, 0.95), INK, bevel=0.02, name="Camera")
     cyl(0.04, 0.06, (0, 0.49, 0.95), mat("LensRing", "#59606A", 0.2, 0.8), rot=(R90, 0, 0), name="Lens")
     box((0.5, 0.02, 0.36), (0.45, 0.25, 0.85), mat("Map", "#F6EAD2", 0.9), rot=(0, 0, 0.4), bevel=0.0, name="Map")
+    limbs(0.43, 1.55, SKIN, "#C49A6C", right=(0.47, 0.2, 0.76), left=(-0.15, 0.45, 0.9))
     export("ped_tourist.glb")
 
 
@@ -154,6 +182,7 @@ def skater():
     for dy in (-0.28, 0.28):
         for dx in (-0.07, 0.07):
             cyl(0.035, 0.03, (0.47 + dx * 0.25, 0.05 + dy, 0.75 + dx), mat("SkateWheel", "#FFE680", 0.4), rot=(R90, 0, R90), name="Wheel")
+    limbs(0.39, 1.5, SKIN2, "#1B1F3B", right=(0.5, 0.06, 0.5))
     export("ped_skater.glb")
 
 
@@ -170,6 +199,7 @@ def courier():
     box((0.5, 0.02, 0.18), (0, -0.8, 1.05), mat("BagLabel", "#FFFFFF", 0.6), bevel=0.0, name="BagLabel")
     for sx in (-1, 1):
         box((0.06, 0.4, 0.04), (sx * 0.22, -0.2, 1.15), mat("Strap", "#1B1F3B", 0.6), bevel=0.01, name="Strap")
+    limbs(0.4, 1.55, SKIN, "#2B2F36", right=(0.24, 0.33, 0.98), left=(-0.24, 0.33, 0.98))
     export("ped_courier.glb")
 
 
@@ -195,6 +225,7 @@ def parent():
     cyl(0.015, 0.55, (0, 0.45, 0.85), METAL, rot=(math.radians(-60), 0, 0), name="PramHandle")
     for (x, y) in ((-0.22, 0.75), (0.22, 0.75), (-0.22, 1.18), (0.22, 1.18)):
         cyl(0.09, 0.04, (x, y, 0.09), INK, rot=(0, R90, 0), name="PramWheel")
+    limbs(0.41, 1.55, SKIN2, "#C9B79C", right=(0.13, 0.45, 0.85), left=(-0.42, 0.25, 0.86))
     export("ped_parent.glb")
 
 
@@ -212,6 +243,7 @@ def chef():
     torus(0.38, 0.04, (0, 0, 1.1), mat("Neckerchief", "#E63946", 0.6), name="Neckerchief")
     eyes(1.36, 0.27, 0.1, 0.07, 0.03)
     cyl(0.06, 0.75, (0.46, 0.2, 0.9), mat("Baguette", "#D9A05B", 0.7), rot=(math.radians(30), math.radians(15), 0), name="Baguette")
+    limbs(0.45, 1.6, SKIN, "#1B1F3B", right=(0.46, 0.2, 0.8))
     export("ped_chef.glb")
 
 
@@ -232,6 +264,7 @@ def mime():
     eyes(1.3, 0.27, 0.1, 0.07, 0.03)
     for sx in (-1, 1):  # white gloves up, against the invisible wall
         sphere(0.09, (sx * 0.32, 0.38, 1.05), mat("Glove", "#FFFFFF", 0.6), scale=(1, 0.5, 1.2), name="Glove")
+    limbs(0.4, 1.55, SKIN, "#1B1F3B", hands=False)
     export("ped_mime.glb")
 
 

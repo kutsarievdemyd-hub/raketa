@@ -494,7 +494,7 @@ static func _burst(world: Node, parent: Node3D, b: Dictionary, h: Dictionary, di
 				for bit in sh.get("bits", []):
 					if is_instance_valid(bit):
 						bit.queue_free()
-	if glassy or b["kind"] == "house":
+	if glassy or b["kind"] == "house" or b.get("style", "") == "glass":
 		Fx.shards(parent, c + n * 0.3, [Color("#DDF2FF"), Color("#BFE3F5"), Color("#FFFFFF")], 22, 0.08, 4.0, true)
 	# hide house numbers and other little labels that would now float in the air
 	for l in parent.find_children("*", "Label3D", true, false):

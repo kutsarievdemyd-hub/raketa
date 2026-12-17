@@ -40,7 +40,13 @@ const LINES := {
 		"Señora Espina's cacti. Six feet tall, and they do not want a hug. Carry them in short bursts.",
 		"Tiffany's wedding is in one hour. A cake, a chandelier and two flamingos. Don't ask about the flamingos.",
 		"Lord Fancypants III. Armour, a golden harp and an antique toilet, up to Apt 9. All priceless. Especially the toilet.",
-		"Brody's pool party. Three inflatable flamingos at midnight. They will try to fly away. Don't let them."
+		"Brody's pool party. Three inflatable flamingos at midnight. They will try to fly away. Don't let them.",
+		"Captain Barnacle is retiring to Clamshell Cove. Load the boat at Pier 9 and sail his things over. He gets seasick. So might you.",
+		"Mr. Pallet is opening a crate shop on Crate Island. The crates go by train. The crates are in crates. Don't ask.",
+		"Bianca Breeze is moving to Palm Isle for the content. Fly her things over from Gate 1. Land gently. She's filming.",
+		"Salty Sue is moving her chippy to the mainland. Two fridges full of fish, by boat. The fish think it's funny.",
+		"Granny Gauge drove trains for forty years. Tonight she takes the last train home, with her piano. Brake early.",
+		"The Sunburns' holiday is over and their flight home is you. Fly to Palm Isle, load twelve souvenirs and bring them back."
 	],
 	"twist_rush": [
 		"It's a rush job. Half the usual time. Go, go, go!"
@@ -74,6 +80,29 @@ const LINES := {
 	],
 	"tut_truck": [
 		"Hop in the truck with E. W drives, S brakes. Gently."
+	],
+	"tut_ship": [
+		"Boat job! E at the wheelhouse door takes the helm. W ahead, A and D steer, Space is full astern. Come into the dock slowly and she ties herself up."
+	],
+	"tut_train": [
+		"Train job! E in the cab. W gets her going, S slows her down, Space brakes. She stays on the rails. You stay on the train."
+	],
+	"tut_plane": [
+		"Plane job! E in the cockpit. Hold W down the runway until she lifts. W climbs, S descends, A and D turn. Land slow, on the wheels, not in the sea."
+	],
+	"sunk": [
+		"...and it's in the sea. The sea is not a road. We've fished it out and put it back where it started. You're paying for the fishing.",
+		"Glug, glug. That's the sound of your bonus. It's back at the start, dripping. Whatever wasn't strapped down is swimming home.",
+		"Did you just park in the sea? We pulled it out. Strap things down next time, the fish don't need a couch."
+	],
+	"splash": [
+		"Mover overboard! Climb out and try walking on the dry bits.",
+		"That was the sea. It's wet. You're wet now. Back to work.",
+		"Somebody fell in! Don't worry, the company swimming lessons come out of your pay."
+	],
+	"no_exit": [
+		"Do NOT open the door up there. Land first. Then get out.",
+		"Please stay seated until the plane has come to a complete stop. On the ground. Ideally not in the sea."
 	],
 	"tut_strap": [
 		"Strap the cargo down: look at it and press F. Loose cargo is flying cargo."

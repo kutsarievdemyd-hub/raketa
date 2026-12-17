@@ -139,7 +139,7 @@ func _process(delta: float) -> void:
 			_last_line = world.client_line
 			_line_pop = 1.0
 		_voice_triggers()
-		# the floating PICKUP / DROP-OFF labels hide when you're right there
+		# the PICKUP / DROP-OFF light columns hide when you're right there
 		var cam := get_viewport().get_camera_3d()
 		if cam != null and world.anchors.has("markers"):
 			for l in world.anchors["markers"]:
@@ -180,12 +180,12 @@ func _voice_triggers() -> void:
 		elif me.seat == 0:
 			_tutorial("tut_arrow")
 		elif me.near_truck_prompt() == "enter_driver":
-			_tutorial("tut_truck")
-		elif world.truck != null and world.anchors.has("dropoff") and world.truck.global_position.distance_to(world.anchors["dropoff"]) < 35.0:
+			_tutorial("tut_truck" if world.truck.kind == "truck" else "tut_" + String(world.truck.kind))
+		elif world.truck != null and world.anchors.has("dropoff") and world.truck.global_position.distance_to(world.anchors.get("arrive", world.anchors["dropoff"])) < 35.0:
 			_tutorial("tut_couch" if world.job_id == 0 else "tut_zone")
 		elif world.time > 100.0:
 			_tutorial("tut_shout")
-	if me.seat == 0 and world.truck != null:
+	if me.seat == 0 and world.truck != null and world.truck.kind == "truck":
 		var t = world.truck
 		if absf(t.angular_velocity.y * t.speed) > 6.2 or absf(t.global_basis.x.y) > 0.2:
 			_radio_once("corners", 25.0)
@@ -944,6 +944,8 @@ func _objective(me) -> Array:
 		real.append(it)
 		if truck.local_cargo_point(it.global_position):
 			loaded += 1
+	if world.anchors.has("arrive"):
+		return _objective_by(truck, me, real, loaded, drop)
 	if truck.global_position.distance_to(drop) > 35.0:
 		var waiting := false
 		for it in real:
@@ -965,6 +967,35 @@ func _objective(me) -> Array:
 	if world.drop_rect.size == Vector3.ZERO:
 		return ["Up to Apt 9 · everything inside  %d/%d" % [inside, real.size()], drop, UI.ACCENT]
 	return ["Into the drop-off zone  %d/%d   ·  G hand over" % [inside, real.size()], drop, UI.ACCENT]
+
+
+const GO_TO := {"ship": "Sail to %s", "train": "Take the train to %s", "plane": "Fly to %s. Land gently."}
+const NOUN := {"ship": "boat", "train": "train", "plane": "plane"}
+
+
+## Boat (train, plane) jobs: load it up, get it to the dock by the drop-off, and carry
+## everything the last bit of the way.
+func _objective_by(truck, me, real: Array, loaded: int, drop: Vector3) -> Array:
+	var noun: String = NOUN.get(truck.kind, "truck")
+	var dest: String = world.anchors["arrive_name"]
+	var inside := 0
+	var left := 0  # still sitting where it started
+	for it in real:
+		if world.is_delivered(it):
+			inside += 1
+		elif not truck.local_cargo_point(it.global_position) and it.global_position.distance_to(world.anchors["pickup"]) < 60.0:
+			left += 1
+	if truck.global_position.distance_to(world.anchors["arrive"]) > 45.0:
+		if left > 0 and truck.global_position.distance_to(world.anchors["truck_pos"]) < 60.0:
+			return ["Load the %s  %d/%d" % [noun, loaded, real.size()], truck.load_point(), UI.YELLOW]
+		if me != null and me.seat == 0:
+			return [String(GO_TO.get(truck.kind, "Drive to %s")) % dest, world.anchors["arrive"], UI.GREEN]
+		if loaded < real.size() and left > 0:
+			return ["Find the rest of the stuff  %d/%d" % [loaded, real.size()], world.anchors["pickup"], UI.YELLOW]
+		return ["All aboard! Next stop: %s" % dest, truck.door_position(0), UI.GREEN]
+	if inside == 0 and loaded == 0 and left > 0:
+		return ["You forgot the stuff. Back to %s!" % world.pickup_name, world.anchors["pickup"], UI.YELLOW]
+	return ["Carry it all to %s  %d/%d   ·  G hand over" % [world.drop_name, inside, real.size()], drop, UI.ACCENT]
 
 
 func _draw_objective(me) -> void:
@@ -997,34 +1028,42 @@ func _draw_objective(me) -> void:
 	_untilt()
 
 
-## Truck prompts (get in / flip it back) and, while driving, a speedometer sticker.
+## Truck (boat, train, plane) prompts: get in / flip it back; while driving, a speedometer
+## sticker with a little note on top (the altitude, "DOCKED").
 func _draw_truck(sz: Vector2, c: Vector2, me, _now: float) -> void:
 	if me == null or world.truck == null or not world.results.is_empty():
 		return
 	var truck = world.truck
+	var info: Dictionary = truck.hud_info()
 	var bold := UI.bold()
 	var title := UI.title()
 	var pr: String = me.near_truck_prompt()
-	var labels := {"enter_driver": "drive", "enter_passenger": "ride along", "flip": "flip it back"}
+	var labels := {"enter_driver": info["enter"], "enter_passenger": "ride along", "flip": "flip it back"}
 	if labels.has(pr) and me.hover_item() == null:
 		_key_row(Vector2(c.x, c.y + 52), [["E", labels[pr]]])
 	if me.seat < 0:
 		return
-	# speedometer: a little dial in the corner, red when you're asking for trouble
-	var mph := absf(truck.speed) * 2.237
-	var lat := absf(truck.angular_velocity.y * truck.speed)
-	var danger: bool = mph > 30.0 or lat > 6.0 or absf(truck.global_basis.x.y) > 0.2
+	# the dial: red when you're asking for trouble
+	var value: float = info["value"]
+	var danger: bool = info["danger"]
 	var dc := Vector2(sz.x - 92, sz.y - 92)
 	draw_circle(dc, 62, Color(INK, 0.55))
 	draw_arc(dc, 54, PI * 0.75, PI * 2.25, 40, Color(CREAM, 0.25), 6.0)
-	var f := clampf(mph / 45.0, 0.0, 1.0)
+	var f := clampf(value / float(info["max"]), 0.0, 1.0)
 	draw_arc(dc, 54, PI * 0.75, PI * 0.75 + PI * 1.5 * f, 40, UI.RED if danger else UI.YELLOW, 6.0)
-	_t(title, Vector2(dc.x - 60, dc.y + 10), "%d" % int(mph), 34, CREAM, HORIZONTAL_ALIGNMENT_CENTER, 120, 6)
-	_t(bold, Vector2(dc.x - 60, dc.y + 30), "mph", 13, Color(CREAM, 0.7), HORIZONTAL_ALIGNMENT_CENTER, 120)
+	_t(title, Vector2(dc.x - 60, dc.y + 10), "%d" % int(value), 34, CREAM, HORIZONTAL_ALIGNMENT_CENTER, 120, 6)
+	_t(bold, Vector2(dc.x - 60, dc.y + 30), String(info["unit"]), 13, Color(CREAM, 0.7), HORIZONTAL_ALIGNMENT_CENTER, 120)
+	var extra: String = info["extra"]
+	if extra != "":
+		var ew := bold.get_string_size(extra, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 24.0
+		var er := Rect2(dc.x - ew * 0.5, dc.y - 98, ew, 26)
+		draw_style_box(UI.flat(Color(UI.RED if danger else UI.SLATE, 0.9), 13), er)
+		_t(bold, Vector2(er.position.x, er.position.y + 18), extra, 15, CREAM, HORIZONTAL_ALIGNMENT_CENTER, ew)
 	if _show_keys():
-		var keys: Array = [["WASD", "drive"], ["E", "get out"]]
+		var keys: Array = [["E", "get out"]]
 		if me.seat == 0:
-			keys.append(["H", "honk"])
+			keys = (info["keys"] as Array).duplicate()
+			keys.append(["H", info["horn"]])
 		_key_row(Vector2(c.x, sz.y - 30), keys)
 
 

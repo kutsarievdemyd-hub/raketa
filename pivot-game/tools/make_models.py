@@ -252,7 +252,53 @@ def mover():
     # mustache, because why not
     m = sphere(0.09, (-0.07, 0.38, 0.92), INK, scale=(1.3, 0.5, 0.45), name="MustacheL")
     m = sphere(0.09, (0.07, 0.38, 0.92), INK, scale=(1.3, 0.5, 0.45), name="MustacheR")
+    mover_gear(cap)
     export("mover.glb")
+
+
+def mover_gear(cap):
+    """Work boots, a tool belt, a pocket with a pencil and a logo on the cap: small things
+    the other movers notice when you walk past them carrying a fridge."""
+    leather = mat("BootLeather", "#8A5A32", 0.65)
+    sole = mat("BootSole", "#2A2420", 0.9)
+    lace = mat("BootLace", "#E9DCC2", 0.8)
+    belt = mat("ToolBelt", "#6B4423", 0.6)
+    tape = mat("TapeMeasure", "#FFC21A", 0.4)
+    pocket = mat("VestPocket", "#24324A", 0.6)
+    parts = []
+    for sx in (-1, 1):
+        x = sx * 0.19
+        parts.append(box((0.2, 0.36, 0.16), (x, 0.24, 0.08), leather, bevel=0.06))       # boot
+        parts.append(box((0.22, 0.38, 0.045), (x, 0.245, 0.022), sole, bevel=0.015))     # sole
+        parts.append(sphere(0.1, (x, 0.38, 0.075), leather, scale=(1.0, 0.75, 0.62)))   # round toe
+        for k in range(3):  # laces across the tongue
+            parts.append(box((0.11, 0.018, 0.012), (x, 0.26 + 0.045 * k, 0.163 - 0.012 * k), lace, bevel=0.004,
+                             rot=(math.radians(-14), 0, 0)))
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in parts:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = parts[0]
+    bpy.ops.object.convert(target="MESH")
+    bpy.ops.object.join()
+    bpy.context.object.name = "Boots"
+    # tool belt worn over the vest, with a pouch, a tape measure and a hammer hanging off it
+    b = torus(0.47, 0.035, (0, 0, 0.405), belt, name="ToolBelt")
+    b.scale = (1.0, 1.0, 1.3)
+    bpy.ops.object.transform_apply(scale=True)
+    box((0.12, 0.04, 0.085), (0, 0.5, 0.405), METAL, bevel=0.012, name="Buckle")
+    box((0.18, 0.1, 0.2), (-0.37, 0.34, 0.35), belt, bevel=0.035, name="Pouch", rot=(0, 0, math.radians(47)))
+    box((0.19, 0.03, 0.07), (-0.385, 0.355, 0.43), belt, bevel=0.012, name="PouchFlap", rot=(0, 0, math.radians(47)))
+    cyl(0.072, 0.06, (0.52, 0.02, 0.38), tape, rot=(0, math.radians(90), 0), name="TapeMeasure")
+    box((0.03, 0.05, 0.03), (0.54, 0.07, 0.33), INK, bevel=0.008, name="TapeTab")
+    box((0.05, 0.17, 0.05), (-0.37, -0.37, 0.405), METAL, bevel=0.012, name="HammerHead", rot=(0, 0, math.radians(-135)))
+    cyl(0.017, 0.27, (-0.37, -0.37, 0.26), WOOD_DARK, name="HammerHandle")
+    # chest pocket on the vest, with a pencil in it
+    box((0.15, 0.04, 0.13), (0.17, 0.445, 0.75), pocket, bevel=0.02, name="Pocket", rot=(0, 0, math.radians(21)))
+    cyl(0.011, 0.16, (0.15, 0.452, 0.83), mat("Pencil", "#FFB627", 0.5), name="Pencil")
+    cyl(0.011, 0.025, (0.15, 0.452, 0.922), mat("Eraser", "#F28AA0", 0.6), name="Eraser")
+    # a tiny company logo on the cap
+    text("FM", (0, 0.322, 1.5), 0.08, mat("CapLogo", "#FFD23F", 0.5), rot=(math.radians(68), 0, math.radians(180)),
+         extrude=0.006, name="CapLogo")
 
 
 def hand():

@@ -24,6 +24,10 @@ const LIST := {
 	"star_collector": ["Star Collector", "Collect 100 stars."],
 	"small_business": ["Small Business Owner", "Have $10,000 in the bank."],
 	"career_mover": ["Career Mover", "Earn stars on every job in town."],
+	"sea_legs": ["Sea Legs", "Deliver a job by boat."],
+	"all_aboard": ["All Aboard", "Deliver a job by train."],
+	"frequent_flyer": ["Frequent Flyer", "Deliver a job by plane."],
+	"glug": ["Glug Glug", "Drive something into the sea."],
 }
 
 
@@ -56,6 +60,8 @@ static func from_results(r: Dictionary, job: Dictionary) -> void:
 	var won: bool = bool(r.get("won", false))
 	if r.get("flips", 0) > 0:
 		unlock("flip")
+	if r.get("sunk", 0) > 0:
+		unlock("glug")
 	if r.get("broke", false):
 		unlock("modern_art")
 	if r.has("city_bill"):
@@ -64,6 +70,13 @@ static func from_results(r: Dictionary, job: Dictionary) -> void:
 		unlock("fired")
 		return
 	unlock("hired")
+	match String(job.get("transport", "")):
+		"ship":
+			unlock("sea_legs")
+		"train":
+			unlock("all_aboard")
+		"plane":
+			unlock("frequent_flyer")
 	if int(r.get("stars", 0)) >= 5:
 		unlock("five_star")
 	var perfect: bool = int(r.get("missing", 1)) == 0

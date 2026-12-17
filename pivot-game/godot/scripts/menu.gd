@@ -17,6 +17,8 @@ const ACCENT := Color("#2BB3A3")
 const ACCENT_DARK := Color("#1F8C80")
 const STAR := Color("#F5B700")
 const LOCK := Color("#B9B2A4")
+const BY_TAG := {"ship": "BOAT", "train": "TRAIN", "plane": "PLANE"}
+const BY_CHIP := {"ship": "By boat: sail it over", "train": "By train: all aboard", "plane": "By plane: fly it in"}
 const TWIST_TEXT := {"drill": "A neighbour is drilling", "sneeze": "Dusty: everyone sneezes", "karen": "Karen is on the stairs",
 	"rush": "Rush job: less time", "fragile": "Everything is extra fragile", "heavy": "Heavy stuff needs two movers",
 	"neighbour": "A nosy neighbour", "night": "Night shift"}
@@ -244,6 +246,12 @@ func _page_jobs() -> Control:
 		nm.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		nm.clip_text = true
 		h.add_child(nm)
+		# boat, train and plane jobs say so
+		var by: String = BY_TAG.get(String(j.get("transport", "")), "")
+		if by != "":
+			var tagl := _label(by, 13, Color("#2E86AB") if open else LOCK)
+			tagl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			h.add_child(tagl)
 		var st := Career.stars(i)
 		var right := _label("★".repeat(st) + "☆".repeat(5 - st) if open else "needs %d★" % j["need"], 16, STAR if open else LOCK)
 		right.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -330,6 +338,8 @@ func _fill_detail(i: int) -> void:
 	info.add_theme_constant_override("v_separation", 6)
 	_detail.add_child(info)
 	info.add_child(_chip("Time %d:%02d" % [int(j["par"]) / 60, int(j["par"]) % 60], ACCENT, 15))
+	if j.has("transport"):
+		info.add_child(_chip(BY_CHIP.get(String(j["transport"]), ""), Color("#2E86AB"), 15))
 	for t in j["twists"]:
 		info.add_child(_chip(TWIST_TEXT.get(t, t), Color("#D9534F") if t in ["rush", "fragile", "heavy"] else Color("#5B6B85"), 15))
 	var fill := Control.new()

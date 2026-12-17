@@ -150,6 +150,77 @@ static func dust(parent: Node, pos: Vector3, strength: float = 1.0, col: Color =
 			n.queue_free())
 
 
+## Something fell in the sea: a white burst and a ring of foam on the water.
+static func splash(parent: Node, pos: Vector3, strength: float = 1.0) -> void:
+	if parent == null or not parent.is_inside_tree():
+		return
+	var p := CPUParticles3D.new()
+	p.one_shot = true
+	p.explosiveness = 0.9
+	p.amount = int(clampf(18.0 * strength, 10.0, 60.0))
+	p.lifetime = 1.1
+	p.direction = Vector3.UP
+	p.spread = 28.0
+	p.initial_velocity_min = 2.5 * sqrt(strength)
+	p.initial_velocity_max = 5.5 * sqrt(strength)
+	p.gravity = Vector3(0, -9.8, 0)
+	p.scale_amount_min = 0.6
+	p.scale_amount_max = 1.5 * sqrt(strength)
+	var curve := Curve.new()
+	curve.add_point(Vector2(0, 0.6))
+	curve.add_point(Vector2(0.4, 1.0))
+	curve.add_point(Vector2(1, 0.2))
+	p.scale_amount_curve = curve
+	var sm := SphereMesh.new()
+	sm.radius = 0.11
+	sm.height = 0.22
+	sm.radial_segments = 8
+	sm.rings = 4
+	p.mesh = sm
+	if _dust_mat == null:
+		_dust_mat = StandardMaterial3D.new()
+		_dust_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_dust_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_dust_mat.vertex_color_use_as_albedo = true
+	p.material_override = _dust_mat
+	var g := Gradient.new()
+	g.set_color(0, Color(1, 1, 1, 0.9))
+	g.set_color(1, Color(0.75, 0.92, 1.0, 0.0))
+	p.color_ramp = g
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(p)
+	p.global_position = pos
+	p.emitting = true
+	# the ring of foam left on the water
+	var ring := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.5 * strength
+	tm.outer_radius = 0.8 * strength
+	tm.rings = 24
+	tm.ring_segments = 6
+	ring.mesh = tm
+	var rm := StandardMaterial3D.new()
+	rm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	rm.albedo_color = Color(1, 1, 1, 0.75)
+	ring.material_override = rm
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ring.scale = Vector3(1, 0.05, 1)
+	parent.add_child(ring)
+	ring.global_position = Vector3(pos.x, pos.y + 0.03, pos.z)
+	var tw := ring.create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(ring, "scale", Vector3(3.2, 0.05, 3.2), 1.8)
+	tw.tween_property(rm, "albedo_color", Color(1, 1, 1, 0.0), 1.8)
+	tw.chain().tween_callback(ring.queue_free)
+	var t := p.get_tree().create_timer(2.0)
+	var wp: WeakRef = weakref(p)
+	t.timeout.connect(func() -> void:
+		var n = wp.get_ref()
+		if n != null:
+			n.queue_free())
+
+
 static func _track(b: Node3D, life: float) -> void:
 	_debris.append(b)
 	while _debris.size() > MAX_DEBRIS:

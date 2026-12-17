@@ -5,7 +5,7 @@ shader_type spatial;
 render_mode cull_disabled;
 
 uniform vec4 albedo : source_color = vec4(1.0);
-uniform sampler2D albedo_tex : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform bool use_tex = false;
 uniform float roughness = 0.6;
 uniform vec3 inner : source_color = vec3(0.92, 0.88, 0.8);
