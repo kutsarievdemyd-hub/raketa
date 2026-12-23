@@ -218,6 +218,15 @@ static func parked(root: Node3D, kind: String, col: Color, pos: Vector3, yaw: fl
 	return b
 
 
+## Where the driver's eyes are in a car of `kind` (i 1: the passenger's), and how big people are in it.
+const RIDER := 0.8
+
+static func seat(kind: String, i := 0) -> Vector3:
+	var spec: Dictionary = KINDS.get(kind, KINDS["car"])
+	var cab: Vector4 = spec["cab"]
+	return Vector3(-0.36 if i == 0 else 0.36, lerpf(spec["body"], cab.y, 0.62), cab.w - cab.z * 0.5 + 0.72)
+
+
 ## Rolls the wheels of a car model by `angle` (radians around the axle).
 static func spin_wheels(m: Node3D, angle: float) -> void:
 	var wheels: Array = m.get_meta("wheels", [])

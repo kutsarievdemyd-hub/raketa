@@ -9,6 +9,7 @@ const Art = preload("res://scripts/art.gd")
 const Cars = preload("res://scripts/cars.gd")
 const CarBody = preload("res://scripts/car_body.gd")
 const Fx = preload("res://scripts/fx.gd")
+const Folk = preload("res://scripts/folk.gd")
 const LANE := 3.4  # lane centre, from the block's curb
 const SPEED := 7.0
 const LOOK := 7.5  # how far ahead a car looks for things in its way
@@ -46,6 +47,77 @@ func add_loop(block: Rect2, count: int, rng: RandomNumberGenerator) -> void:
 		_by_id[_next_id] = cars[cars.size() - 1]
 		_next_id += 1
 		_place(cars[cars.size() - 1], 0.0)
+
+
+# ---------------------------------------------------------------- who's at the wheel
+
+const DRIVERS := {"ped_driver": 2.0, "ped_hair": 2.0, "ped_teacher": 2.0, "ped_doctor": 1.0, "ped_business": 2.0, "ped_lady": 2.0, "ped_office": 2.0,
+	"ped_granny": 1.5, "ped_grandpa": 1.5, "ped_student": 1.5, "ped_punk": 1.0, "ped_mechanic": 1.0, "ped_farmer": 1.0, "ped_nun": 0.7, "ped_beach": 1.0,
+	"ped_barista": 1.0, "ped_clerk": 1.0, "ped_mayor": 0.4, "ped_pilot": 0.4, "ped_fisher": 0.5, "ped_mime": 0.4, "ped_steward": 0.5, "ped_biker": 0.5}
+const RIDERS := {"ped_girl": 2.0, "ped_kid": 1.0, "ped_granny": 1.0, "ped_grandpa": 1.0, "ped_lady": 1.0, "ped_student": 1.5, "ped_hair": 1.0, "ped_skater": 1.0}
+
+## Everybody in car `id`: [kind, looks] of the driver and perhaps of a passenger; the same everywhere.
+static func crew_of(id: int, car_kind: String) -> Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = id * 104729 + 71
+	var out: Array = [["ped_driver" if car_kind == "car_taxi" else Folk.pick(DRIVERS, rng), rng.randi() & 0xFFFFF | 1]]
+	if rng.randf() < 0.3:
+		out.append([Folk.pick(RIDERS, rng), rng.randi() & 0xFFFFF | 1])
+	return out
+
+
+## They're only there while somebody's near enough to see them.
+func _crew(car: Dictionary, near: bool) -> void:
+	if near == car.has("who"):
+		return
+	if not near:
+		for f in car["who"]:
+			f.queue_free()
+		car.erase("who")
+		return
+	var who: Array = []
+	var crew := crew_of(car["id"], car["kind"])
+	for i in crew.size():
+		var f: Node3D = Folk.make(crew[i][0], crew[i][1])
+		f.seat_at(Cars.seat(car["kind"], i), "drive" if i == 0 else "along", Cars.RIDER)
+		f.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+		(car["body"] as Node3D).add_child(f)
+		who.append(f)
+	car["who"] = who
+
+
+## The car's a wreck: whoever was in it is thrown out at once if it was bad, or climbs out in a
+## moment, and has a word to say either way.
+func _bail_out(id: int, kind: String, rb: RigidBody3D, who: Array, push: Vector3, rng: RandomNumberGenerator) -> void:
+	var ppl = world.anchors.get("people")
+	if ppl == null:
+		return
+	var crew := crew_of(id, kind)
+	var line := rng.randi()
+	for i in crew.size():
+		var hard := push.length() > 13.0 and i == 0
+		var wait := 0.05 if hard else rng.randf_range(1.3, 2.6)
+		var f = who[i] if i < who.size() else null
+		if f != null:
+			f.act("scared")
+			f.open_wide(wait + 0.5)
+		var side := -1.0 if i == 0 else 1.0
+		var fly := push * 0.7 + Vector3(0, 4.5, 0) if hard else Vector3.ZERO
+		var body: WeakRef = weakref(rb)
+		var fig: WeakRef = weakref(f)
+		get_tree().create_timer(wait).timeout.connect(func() -> void:
+			var b = body.get_ref()
+			if b == null or world == null or not b.is_inside_tree():
+				return
+			if fig.get_ref() != null:
+				fig.get_ref().queue_free()
+			var spec: Dictionary = Cars.KINDS.get(kind, Cars.KINDS["car"])
+			var at: Vector3 = b.global_transform * Vector3(side * (float(spec["w"]) * 0.5 + 0.5), 0.35, 0.0)
+			at.y = maxf(at.y, b.global_position.y + 0.1)
+			var out: Vector3 = fly if hard else (at - b.global_position).normalized() * 1.6 + Vector3(0, 1.2, 0)
+			if hard:
+				at = b.global_position + Vector3(0, 1.5, 0) + push.normalized() * 1.2
+			ppl.throw_out(1000000 + id * 2 + i, crew[i][0], crew[i][1], Transform3D(Basis(Vector3.UP, b.global_rotation.y), at), out, "driver_crash" if i == 0 else "", line, world.truck))
 
 
 # ---------------------------------------------------------------- online
@@ -239,6 +311,7 @@ func _physics_process(delta: float) -> void:
 		elif car["model"].rotation.z != 0.0:
 			car["model"].rotation.z = 0.0
 		_place(car, t, near2 < roll2)
+		_crew(car, near2 < (roll2 * 0.75 if car.has("who") else roll2 * 0.6))
 
 
 ## The driver has opinions about your driving (out loud).
@@ -356,10 +429,17 @@ func wreck(id: int, xf: Transform3D, push: Vector3, by: Node3D = null) -> void:
 	add_child(rb)
 	rb.global_transform = xf
 	Art.smooth(rb)
-	old.queue_free()
 	world.street.add_wreck(id, rb)
 	rb.add_to_group("cars_moved")
 	wrecks.append(rb)
+	var who: Array = car.get("who", [])
+	for f in who:
+		old.remove_child(f)
+		if push == Vector3.ZERO:
+			f.queue_free()
+		else:
+			rb.add_child(f)
+	old.queue_free()
 	if push == Vector3.ZERO:
 		rb.full_model()
 		return
@@ -385,7 +465,7 @@ func wreck(id: int, xf: Transform3D, push: Vector3, by: Node3D = null) -> void:
 	Fx.steam(rb, Vector3(0, 1.0, -float(spec["l"]) * 0.5 + 0.5))
 	if world != null and world.sfx != null:
 		world.sfx.play_at("crash", xf.origin, 2.0, 0.75)
-	_driver_yells(rb)
+	_bail_out(id, kind, rb, who, push, rng)
 	if world != null and world.has_method("on_city_damage"):
 		world.on_city_damage("cars")
 		world.on_car_wrecked(rb)

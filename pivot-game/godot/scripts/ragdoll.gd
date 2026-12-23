@@ -32,6 +32,7 @@ var calm := 0.0
 var limp := 1.6              # how long they stay down at least
 var done: Callable           # called with (where, yaw) when they get up
 var _stars: Node3D
+var _smooth := Node.PHYSICS_INTERPOLATION_MODE_INHERIT
 
 
 ## Lets go of `f`: it flies off at `vel` (m/s), tumbling. `done`: what happens when they're up.
@@ -64,6 +65,7 @@ func _build(vel: Vector3, spin: float) -> void:
 	who.still = true
 	var base := Art.shown(who) if who.is_inside_tree() else who.global_transform
 	base.basis = base.basis.orthonormalized()
+	_smooth = who.physics_interpolation_mode
 	who.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	var size: float = who.size
 	var g := {}
@@ -240,7 +242,7 @@ func rise() -> void:
 		who.still = false
 		who.act("cower")
 		who.quick = 5.0
-		Art.smooth(who)
+		who.physics_interpolation_mode = _smooth
 		who.reset_physics_interpolation()
 		who._apply(0.0, false)
 		if done.is_valid():

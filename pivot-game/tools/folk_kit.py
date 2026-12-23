@@ -34,7 +34,7 @@ def stance(bd):
         AT["Fore" + n] = np.array([s * (0.236 + k + w), 0.945 + 0.2 * w, 0.0])
         AT["Hand" + n] = np.array([s * (0.290 + k + w * 1.25), 0.722 + 0.25 * w, 0.0])
 
-SKIN, CLOTH, KNIT, DENIM, HAIR, PLAIN, METAL, EYE, FUR = range(9)   # what it's made of
+SKIN, CLOTH, KNIT, DENIM, HAIR, PLAIN, METAL, EYE, FUR, WOOD = range(10)   # what it's made of
 TOP, BOTTOM = 1, 2   # which cloth the game may dye
 NONE, STRIPES, PINS, PLAID, DOTS, FLOWERS, CHECKS, ZIGZAG, CAMO = range(9)   # patterns
 

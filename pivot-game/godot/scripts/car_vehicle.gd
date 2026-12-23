@@ -69,7 +69,7 @@ func _build_car() -> void:
 		grip_r = 0.16
 		grip_turn = 0.4   # (it's close to your nose in a car: whole mittens would hide the road)
 		mitten = 0.42
-	rider_scale = 0.8
+	rider_scale = Cars.RIDER
 	# the physics wheels sit where the model's wheels are
 	c_wheel_r = spec["wr"]
 	c_wheelbase = spec["wb"]
@@ -99,9 +99,8 @@ func _build_car() -> void:
 		Art.shape_box(body, Vector3(0, (0.3 + top) * 0.5, 0), Vector3(w, top - 0.3, l))
 		Art.shape_box(body, Vector3(0, (top + cab.y) * 0.5, cab.w), Vector3(cab.x, cab.y - top, cab.z))
 	# the driver behind the windscreen, on the left like the truck's
-	var eye_z: float = cab.w - cab.z * 0.5 + 0.72
-	var eye_y: float = lerpf(top, cab.y, 0.62)
-	seat_spots = [Vector3(-0.36, eye_y, eye_z), Vector3(0.36, eye_y, eye_z)]
+	seat_spots = [Cars.seat(car_kind, 0), Cars.seat(car_kind, 1)]
+	var eye_z: float = seat_spots[0].z
 	door_spots = [Vector3(-(w * 0.5 + 0.55), 0.0, eye_z), Vector3(w * 0.5 + 0.55, 0.0, eye_z)]
 	seats = [0, 0]
 	cargo_lo = Vector3(0, -100, 0)

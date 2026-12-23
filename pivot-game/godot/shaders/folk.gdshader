@@ -183,7 +183,12 @@ void fragment() {
 		CLEARCOAT = 0.8;
 		CLEARCOAT_ROUGHNESS = 0.05;
 		spec = 0.6;
+	} else if (stuff == 9) {     // planed wood
+		float s = noise(vec2(UV.x * 300.0, UV.y * 9.0)) * 0.6 + noise(vec2(UV.x * 900.0, UV.y * 20.0)) * 0.4;
+		c *= 0.78 + 0.44 * s;
+		spec = 0.3;
 	} else if (stuff == 8) {
+		c *= hair_k;
 		float s = noise(UV * vec2(420.0, 90.0));
 		c *= 0.75 + 0.5 * s;
 		n = bump(n, VERTEX, s * 0.0016 * smoothstep(0.004, 0.001, fw));
@@ -196,6 +201,7 @@ void fragment() {
 		r = mix(r, 0.95, s);
 	}
 	NORMAL = n;
+	c = min(c, vec3(0.9));       // (a dye on something light: nothing's whiter than paper)
 	ALBEDO = c * mix(vec3(1.0), c * 0.6 + 0.4, 1.0 - ao);
 	ROUGHNESS = r;
 	METALLIC = metal;

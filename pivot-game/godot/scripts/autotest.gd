@@ -4404,7 +4404,226 @@ func _look_faces() -> void:
 		k += 1
 
 
-## PIVOT_LOOK=people: every kind of passer-by in a row on Maple Ln (look_people.png)
+## PIVOT_LOOK=me: what you see of yourself (standing, looking down, about to take something,
+## carrying, punching, at the wheel), and what the others see of the crew.
+func _look_me() -> void:
+	var p = world.local_player()
+	var only := OS.get_environment("PIVOT_ME")
+	world.hud.visible = false
+	var couch = world.items[0]
+	var at: Vector3 = couch.global_position
+	var from := at + Vector3(0.0, 0.1, 2.3)
+	from.y = p.global_position.y
+	_fp(true)
+	world.hud.visible = false
+	if only == "" or "own" in only:
+		_put(p, from, at)
+		await _secs(0.7)
+		await _shot("me_1_hover.png")
+		p.test_look_at = null
+		p.pitch = -1.25
+		await _secs(0.5)
+		await _shot("me_2_down.png")
+		p.test_look_at = at
+		await _secs(0.2)
+		p.test_grab = true
+		await _secs(0.4)
+		p.test_look_at = null
+		p.pitch = 0.0
+		await _secs(0.7)
+		await _shot("me_3_carry.png")
+		p.test_grab = false
+		p.release()
+		p.yaw += PI
+		await _secs(0.4)
+		p.test_move = Vector2(0, -1)
+		await _secs(0.5)
+		p.pitch = -0.75
+		await _secs(0.2)
+		await _shot("me_4_walk.png")
+		p.test_move = Vector2.ZERO
+		p.pitch = 0.0
+		p._swing = 0.0
+		await get_tree().create_timer(0.07).timeout
+		p._swing = 0.10
+		await _shot("me_5_punch.png")
+	if only == "" or "crew" in only:
+		_fp(false)
+		world.hud.visible = false
+		var c: Vector3 = _open_ground(at)
+		var a = _bot(97, "Dana", 2, c + Vector3(-1.1, 0, 0.0), 0.0)
+		var b = _bot(98, "Kevin", 1, c + Vector3(0.9, 0, 0.2), 0.3)
+		var d = _bot(99, "Sam", 3, c + Vector3(-3.0, 0, -0.4), -0.7)
+		couch.global_transform = Transform3D(Basis(), c + Vector3(-0.1, 0.9, -1.6))
+		couch.freeze = true
+		a.grab_item = couch.item_id
+		a.grab_local = Vector3(-0.7, 0.1, 0.2)
+		b.grab_item = couch.item_id
+		b.grab_local = Vector3(0.7, 0.1, 0.2)
+		_shoot_cam(c + Vector3(-0.8, 1.7, -4.8), c + Vector3(-0.8, 0.95, 0), 52.0)
+		await _secs(0.8)
+		await _shot("me_6_crew.png")
+		d.est_velocity = Vector3(0, 0, -3)
+		d.stunned = true
+		await _secs(0.35)
+		await _shot("me_7_bowled.png")
+		d.stunned = false
+		couch.freeze = false
+	if only == "" or "cab" in only:
+		for id in [97, 98, 99]:
+			if world.players.has(id):
+				world.players[id].grab_item = -1
+		_fp(true)
+		world.hud.visible = false
+		_put(p, world.truck.door_position(0) + Vector3(0, 0.1, 0), null)
+		await _secs(0.3)
+		p.test_interact = true
+		await _secs(1.0)
+		await _shot("me_8_cab.png")
+		p.pitch = -0.7
+		await _secs(0.3)
+		await _shot("me_9_cab_down.png")
+		world.truck.seats[1] = 97 if world.players.has(97) else 0
+		p.pitch = -0.1
+		p.yaw -= 1.1
+		await _secs(0.4)
+		await _shot("me_a_mate.png")
+		p.yaw += 1.1
+		p.flip_view()
+		_fp(false)
+		world.hud.visible = false
+		var t: Transform3D = world.truck.global_transform
+		_shoot_cam(t * Vector3(-3.2, 2.6, -5.6), t * Vector3(-0.5, 1.9, -2.2), 40.0)
+		await _secs(0.4)
+		await _shot("me_b_outside.png")
+
+
+## Somewhere near `at` with nothing within five metres of it.
+func _open_ground(at: Vector3) -> Vector3:
+	var space := (world as Node3D).get_world_3d().direct_space_state
+	var q := PhysicsShapeQueryParameters3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(8.0, 1.6, 9.0)
+	q.shape = box
+	q.collision_mask = 1 | 2 | 16
+	for r in range(6, 60, 3):
+		for k in 12:
+			var c := at + Vector3(cos(TAU * k / 12.0), 0, sin(TAU * k / 12.0)) * r
+			var ray := PhysicsRayQueryParameters3D.create(Vector3(c.x, 6, c.z), Vector3(c.x, -1, c.z), 1)
+			var hit := space.intersect_ray(ray)
+			if hit.is_empty() or hit["position"].y > 0.3:
+				continue
+			c.y = hit["position"].y
+			q.transform = Transform3D(Basis(), c + Vector3(0, 1.1, -1.5))
+			if space.intersect_shape(q, 1).is_empty():
+				return c
+	return at
+
+
+## PIVOT_LOOK=drivers (with --freeroam): who's at the wheel out there, dragging one of them out,
+## a punch or two in the street, a crash, and changing seats (writes drv_*.png).
+func _look_drivers() -> void:
+	var p = world.local_player()
+	var only := OS.get_environment("PIVOT_DRV")
+	var tr = world.anchors["traffic"]
+	var ppl = world.anchors["people"]
+	world.hud.visible = false
+	var shot := 0
+	if only == "" or "cars" in only:
+		_fp(false)
+		for n in 6:
+			var car: Dictionary = tr.cars[n * 5 % tr.cars.size()]
+			var body: Node3D = car["body"]
+			p.global_position = body.global_position + Vector3(0, 40, 0)
+			p.set_physics_process(false)
+			for i in 3:
+				_shoot_cam(body.global_transform * Vector3(-1.6, 1.55, -4.6), body.global_transform * Vector3(-0.1, 1.05, 0.0), 38.0)
+				await _frames(1)
+			await _shot("drv_1_%d.png" % n)
+			if n == 1:
+				_shoot_cam(body.global_transform * Vector3(-2.6, 1.5, -0.6), body.global_transform * Vector3(-0.1, 1.05, -0.1), 40.0)
+				await _shot("drv_1_side.png")
+		p.set_physics_process(true)
+	if only == "" or "jack" in only:
+		var best := {}
+		for car in tr.cars:
+			if best.is_empty() or (car["body"] as Node3D).global_position.length() < (best["body"] as Node3D).global_position.length():
+				best = car
+		var body: Node3D = best["body"]
+		best["wait"] = 5.0
+		print("JACK car %d %s crew %s" % [best["id"], best["kind"], str(tr.crew_of(best["id"], best["kind"]))])
+		_put(p, body.global_transform * Vector3(-1.75, 0.2, 0.2), body.global_position + Vector3(0, 1, 0))
+		_fp(false)
+		_shoot_cam(body.global_transform * Vector3(-5.0, 2.1, -3.4), body.global_transform * Vector3(-0.9, 0.8, 0.0), 50.0)
+		world.hud.visible = false
+		await _secs(0.25)
+		_put(p, body.global_transform * Vector3(-1.75, 0.2, 0.2), body.global_position + Vector3(0, 1, 0))
+		_shoot_cam(body.global_transform * Vector3(-5.0, 2.1, -3.4), body.global_transform * Vector3(-0.9, 0.8, 0.0), 50.0)
+		await _shot("drv_2_before.png")
+		p.test_interact = true
+		for k in 6:
+			await _secs(0.35 if k < 3 else 1.2)
+			await _shot("drv_2_%d.png" % k)
+		var v = world.vehicle_of(p.peer_id)
+		print("JACK in ", v, " seat ", p.seat)
+		if v != null:
+			world.request_seat()
+			await _secs(0.4)
+			print("SEAT now ", p.seat, " ", v.seats)
+			await _shot("drv_3_seat.png")
+			world.request_seat()
+			await _secs(0.3)
+			print("SEAT now ", p.seat, " ", v.seats)
+			p.test_interact = true
+			await _secs(0.4)
+	if only == "" or "punch" in only:
+		var got = null
+		var bd := INF
+		for w in ppl.walkers:
+			if not w.path or w.kind != ("ped_punk" if "punk" in only else "ped_business"):
+				continue
+			var c: Vector3 = w.crowd.center
+			if c.length() < bd:
+				bd = c.length()
+				got = w
+		p.global_position = got.crowd.center + Vector3(0, 30, 0)
+		_shoot_cam(got.crowd.center + Vector3(0, 12, 1), got.crowd.center, 60.0)
+		await _secs(0.4)
+		var f := Vector3(-sin(got.yaw), 0, -cos(got.yaw))
+		_put(p, got.at + f * 1.25 + Vector3(0, 0.1, 0), got.at + Vector3(0, 1.2, 0))
+		_fp(false)
+		world.hud.visible = false
+		var right := f.cross(Vector3.UP)
+		for k in 9:
+			if k in [0, 3]:
+				var id: int = ppl.in_front(p.global_position, got.at - p.global_position)
+				print("PUNCH in front: ", id, " want ", got.id, " state ", got.state, " hits ", got.hits)
+				p._punch()
+			_shoot_cam(got.at + right * 3.6 + f * 0.6 + Vector3(0, 1.5, 0), got.at + f * 0.5 + Vector3(0, 0.95, 0), 50.0)
+			await _secs(0.12 if k in [0, 3, 4] else 0.4)
+			await _shot("drv_4_%d.png" % k)
+			if k == 2:
+				_put(p, got.at + (p.global_position - got.at).normalized() * 1.2, got.at + Vector3(0, 1.2, 0))
+	if only == "" or "crash" in only:
+		var car: Dictionary = tr.cars[7]
+		var body: Node3D = car["body"]
+		var xf := body.global_transform
+		p.global_position = xf.origin + Vector3(0, 40, 0)
+		p.set_physics_process(false)
+		_fp(false)
+		world.hud.visible = false
+		for k in 2:
+			_shoot_cam(xf * Vector3(-5.0, 2.4, -7.0), xf * Vector3(0, 0.8, -1.0), 52.0)
+			await _frames(2)
+		var hard := 16.0 if "hard" in only else 7.0
+		world.wreck_traffic(car["id"], body.global_transform, -body.global_basis.z * -hard + Vector3(0, 0.5, 0), world.truck)
+		for k in 7:
+			await _secs(0.25 if k < 3 else 0.9)
+			await _shot("drv_5_%d.png" % k)
+		p.set_physics_process(true)
+
+
+## PIVOT_LOOK=people: a walk round the town to see who's about (PIVOT_N pictures, PIVOT_PEOPLE: from which block on)
 func _look_people() -> void:
 	var ppl = world.anchors["people"]
 	# a walk round the town: the liveliest street of every sort, from eye height

@@ -99,6 +99,12 @@ class Person:
 	var fresh := true            # hasn't been put anywhere yet
 	var errand := ""             # (extras: what they're up to)
 	var clock := 0.0
+	# indoors
+	var gone_for_good := false
+	var staff := false           # says hello
+	var looks_about := 0.0       # seconds till they look at something else (0: they don't)
+	var chair: Node3D = null     # what they're sitting on, and where that was
+	var chair_at := Vector3.ZERO
 	# the dog, the balloon
 	var pet: Node3D = null
 	var pet_at := Vector3.ZERO
@@ -123,6 +129,7 @@ const BEND := 1.0
 
 var world: Node
 var walkers: Array = []          # everybody (also those who only sit about), in the same order everywhere
+var others: Dictionary = {}      # those who come and go (indoors, thrown out of cars): number -> Person
 var crowds: Array = []
 var extras: Crowd = null         # who turns up in the course of things (drivers, thrown out)
 var _clock := -1.0
@@ -191,8 +198,8 @@ func add_loop(block: Rect2, count: int, rng: RandomNumberGenerator, sort := "cit
 
 
 ## Somebody at a place: `pose` as in Folk.POSES; `chat` puts them with whoever came before.
-func add_at(c: Crowd, kind: String, looks: int, pos: Vector3, yaw: float, pose: String, seat := 0.0, hold := "") -> Person:
-	var p := _add(c, kind, looks)
+func add_at(c: Crowd, kind: String, looks: int, pos: Vector3, yaw: float, pose: String, seat := 0.0, hold := "", id := -1) -> Person:
+	var p := _add(c, kind, looks, id)
 	p.spot = pos
 	p.yaw0 = yaw
 	p.yaw = yaw
@@ -258,20 +265,12 @@ func add_place(center: Vector3, reach: float) -> Crowd:
 
 
 static func pick(from: Dictionary, rng: RandomNumberGenerator) -> String:
-	var sum := 0.0
-	for k in from:
-		sum += float(from[k])
-	var x := rng.randf() * sum
-	for k in from:
-		x -= float(from[k])
-		if x <= 0.0:
-			return k
-	return from.keys()[0]
+	return Folk.pick(from, rng)
 
 
-func _add(c: Crowd, kind: String, looks: int) -> Person:
+func _add(c: Crowd, kind: String, looks: int, id := -1) -> Person:
 	var p := Person.new()
-	p.id = walkers.size()
+	p.id = walkers.size() if id < 0 else id
 	p.kind = kind
 	p.crowd = c
 	p.clock = float(looks % 1000) * 0.01
@@ -290,7 +289,10 @@ func _add(c: Crowd, kind: String, looks: int) -> Person:
 	elif kind == "ped_kid":
 		p.line = _string(0.0025, Color("#F4F1EA"))
 		p.balloon = _balloon(looks)
-	walkers.append(p)
+	if id < 0:
+		walkers.append(p)
+	else:
+		others[id] = p
 	c.people.append(p)
 	return p
 
@@ -366,6 +368,123 @@ func _balloon(looks: int) -> MeshInstance3D:
 	m.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(m)
 	return m
+
+
+# ------------------------------------------------------------------ indoors
+
+const INSIDE := 2000000      # their numbers: this + 64 for every building
+const STAFF := {"bakery": {"ped_chef": 2, "ped_barista": 1}, "cafe": {"ped_barista": 1}, "restaurant": {"ped_waiter": 3, "ped_chef": 1}, "salon": {"ped_hair": 1},
+	"laundry": {"ped_clerk": 2, "ped_granny": 1}, "boutique": {"ped_clerk": 2, "ped_lady": 1, "ped_hair": 1}, "furniture": {"ped_clerk": 2, "ped_business": 1},
+	"books": {"ped_teacher": 2, "ped_student": 1}, "store": {"ped_clerk": 1}, "convenience": {"ped_clerk": 2, "ped_student": 1, "ped_punk": 0.6},
+	"supermarket": {"ped_clerk": 1}, "gym": {"ped_jogger": 1}, "dance": {"ped_beach": 1}, "garage": {"ped_mechanic": 1}, "office": {"ped_office": 2, "ped_business": 2},
+	"warehouse": {"ped_worker": 1, "ped_driver": 1}, "hangar": {"ped_mechanic": 2, "ped_pilot": 1}, "church": {"ped_nun": 1}, "school": {"ped_teacher": 1},
+	"terminal": {"ped_steward": 2, "ped_pilot": 1}, "hotel": {"ped_steward": 2, "ped_clerk": 1}, "storage": {"ped_guard": 1}, "parking": {"ped_guard": 1},
+	"cinema": {"ped_waiter": 1}, "museum": {"ped_guard": 1}, "library": {"ped_teacher": 1}, "bank": {"ped_clerk": 2, "ped_guard": 1}, "cityhall": {"ped_mayor": 1, "ped_office": 1},
+	"drill": {"ped_fire": 1}, "lobby": {"ped_guard": 2, "ped_granny": 1}}
+const DROP_IN := {
+	"office": {"ped_business": 3, "ped_office": 4, "ped_lady": 1, "ped_courier": 1}, "school": {"ped_student": 4, "ped_girl": 3}, "gym": {"ped_jogger": 3, "ped_punk": 1, "ped_beach": 1, "ped_mayor": 0.6},
+	"garage": {"ped_driver": 2, "ped_biker": 2, "ped_lady": 1}, "warehouse": {"ped_driver": 2, "ped_mechanic": 1, "ped_business": 1}, "hangar": {"ped_pilot": 2, "ped_mechanic": 1},
+	"church": {"ped_granny": 3, "ped_grandpa": 2, "ped_lady": 1, "ped_mayor": 0.6, "ped_business": 1}, "terminal": {"ped_business": 2, "ped_lady": 2, "ped_beach": 2, "ped_student": 1, "ped_steward": 1, "ped_pilot": 1},
+	"dance": {"ped_lady": 2, "ped_girl": 2, "ped_granny": 1, "ped_punk": 1}, "museum": {"ped_teacher": 2, "ped_student": 2, "ped_lady": 1, "ped_grandpa": 1, "ped_mime": 1},
+	"library": {"ped_student": 4, "ped_teacher": 1, "ped_grandpa": 1, "ped_granny": 1}, "hotel": {"ped_business": 2, "ped_beach": 2, "ped_lady": 2, "ped_pilot": 1},
+	"drill": {"ped_fire": 1}, "storage": {"ped_driver": 1, "ped_punk": 1}}
+const ANYONE := {"ped_lady": 3, "ped_business": 2, "ped_office": 3, "ped_student": 3, "ped_granny": 2, "ped_grandpa": 2, "ped_hair": 1, "ped_teacher": 1, "ped_punk": 1,
+	"ped_beach": 1, "ped_girl": 1, "ped_mime": 0.5, "ped_nun": 0.5, "ped_farmer": 0.7, "ped_fisher": 0.5, "ped_police": 0.7, "ped_doctor": 0.7, "ped_driver": 0.7}
+const AT_HOME := {"ped_granny": 3, "ped_grandpa": 3, "ped_lady": 1, "ped_teacher": 1, "ped_student": 2, "ped_girl": 1, "ped_hair": 1, "ped_punk": 1, "ped_farmer": 0.6,
+	"ped_mime": 0.5, "ped_beach": 0.6, "ped_office": 1, "ped_clerk": 1}
+const PRIVATE := ["bath", "bathroom", "bedroom", "wc", "nursery", "kids"]
+## where one sits on it: [x, z, how high, turned (radians)]
+const SEATS := {"cafe_chair": [[0.0, -0.02, 0.48, 0.0]], "dining_chair": [[0.0, -0.02, 0.49, 0.0]], "office_chair": [[0.0, -0.03, 0.49, 0.0]],
+	"armchair": [[0.0, -0.08, 0.60, 0.0]], "couch": [[-0.48, -0.08, 0.56, 0.0], [0.48, -0.08, 0.56, 0.0]], "stool": [[0.0, 0.0, 0.73, 0.0]],
+	"pew": [[-0.72, 0.0, 0.47, 0.0], [0.05, 0.0, 0.47, 0.0], [0.75, 0.0, 0.47, 0.0]], "school_desk": [[0.0, -0.36, 0.45, PI]], "barber_chair": [[0.0, -0.08, 0.51, 0.0]],
+	"booth": [[-0.74, 0.12, 0.49, -PI * 0.5], [0.74, -0.1, 0.49, PI * 0.5]], "bench": [[-0.42, 0.0, 0.47, 0.0], [0.42, 0.0, 0.47, 0.0]],
+	"cinema_seats": [[-0.6, -0.02, 0.49, 0.0], [0.0, -0.02, 0.49, 0.0]], "rocking_chair": [[0.0, -0.02, 0.54, 0.0]]}
+## how full the chairs are, and what people do in them
+const SITTING := {"cafe": [0.45, "eat"], "restaurant": [0.5, "eat"], "bakery": [0.4, "eat"], "office": [0.6, "desk"], "school": [0.7, "desk"], "church": [0.22, "sit"],
+	"cinema": [0.4, "slouch"], "salon": [0.7, "sit"], "hotel": [0.4, "sit"], "terminal": [0.45, "sit"], "laundry": [0.4, "slouch"], "library": [0.45, "desk"],
+	"books": [0.5, "sit"], "museum": [0.3, "sit"], "bank": [0.35, "sit"], "cityhall": [0.35, "sit"], "dance": [0.3, "sit"], "garage": [0.3, "slouch"]}
+
+## Whoever is in room `root` of building `b` (the same people for everybody): `n` more at most.
+func move_in(c: Crowd, b: int, theme: String, root: Node3D, rng: RandomNumberGenerator, n: int) -> void:
+	if theme in PRIVATE or n <= 0:
+		return
+	var home := not STAFF.has(theme)
+	var most := c.people.size() + n
+	var xf := root.global_transform
+	var turn := xf.basis.get_euler().y
+	var spots: Array = root.get_meta("spots", [])
+	var taken: Array = []
+	# behind the counter first
+	for s in spots:
+		if c.people.size() >= most:
+			return
+		if not s[0] in ["keeper", "cook"]:
+			continue
+		if s[0] == "cook" and home and rng.randf() < 0.5:
+			continue
+		var kind := pick(AT_HOME, rng) if home else ("ped_chef" if s[0] == "cook" and theme in ["restaurant", "cafe", "bakery"] else pick(STAFF[theme], rng))
+		var p := add_at(c, kind, rng.randi(), xf * (s[1] as Vector3), turn + float(s[2]), "cook" if s[0] == "cook" else _pose_of(["till", "till", "work", "clasp"], rng), 0.0, "", INSIDE + b * 64 + c.people.size())
+		p.staff = not home
+		taken.append(s[1])
+		_settled(p)
+	# then the chairs
+	var sit: Array = SITTING.get(theme, [0.3 if home else 0.0, "sit"])
+	for ch in root.get_children():
+		var model := String(ch.get_meta("kind", ""))
+		if not SEATS.has(model):
+			continue
+		for e in SEATS[model]:
+			if rng.randf() > float(sit[0]) or c.people.size() >= most:
+				continue
+			var q: Transform3D = (ch as Node3D).transform
+			var at: Vector3 = q * Vector3(e[0], 0, e[1])
+			at.y = 0.035
+			var kind := _sitter(AT_HOME if home else DROP_IN.get(theme, ANYONE), rng)
+			var pose := String(sit[1])
+			if model in ["armchair", "couch", "bench", "rocking_chair", "barber_chair"] and pose in ["eat", "desk"]:
+				pose = "sit"
+			var p := add_at(c, kind, rng.randi(), xf * at, turn + q.basis.get_euler().y + float(e[3]), pose, float(e[2]), "", INSIDE + b * 64 + c.people.size())
+			if pose == "sit" and rng.randf() < 0.4 and p.node.hold == "":
+				p.node.hold = "phone2"
+			p.chair = ch
+			p.chair_at = (ch as Node3D).global_position
+			taken.append(at)
+			_settled(p)
+	# and who's just looking round
+	for s in spots:
+		if c.people.size() >= most:
+			return
+		if s[0] != "guest" or taken.any(func(o: Vector3) -> bool: return o.distance_to(s[1]) < 0.75):
+			continue
+		if home and rng.randf() < 0.6:
+			continue
+		var p := add_at(c, pick(AT_HOME if home else DROP_IN.get(theme, ANYONE), rng), rng.randi(), xf * (s[1] as Vector3), turn + float(s[2]),
+			_pose_of(["stand", "cross", "reach", "behind", "akimbo"], rng), 0.0, "", INSIDE + b * 64 + c.people.size())
+		p.looks_about = rng.randf_range(2.0, 9.0)
+		taken.append(s[1])
+		_settled(p)
+
+
+## (lit by the lamps in there, and not by the sun through the roof)
+func _settled(p: Person) -> void:
+	Art.indoors(p.node)
+	p.node.phase = p.clock
+
+
+## The building's shut again.
+func move_out(c: Crowd) -> void:
+	for p: Person in c.people.duplicate():
+		_leave(p)
+	crowds.erase(c)
+
+
+## Somebody who's in there, the nearest to `pos`.
+func one_in(c: Crowd, pos: Vector3) -> Person:
+	var best: Person = null
+	for p: Person in c.people:
+		if p.state != DOWN and not p.fresh and (best == null or p.at.distance_squared_to(pos) < best.at.distance_squared_to(pos)):
+			best = p
+	return best
 
 
 # ------------------------------------------------------------------ the line they walk
@@ -580,6 +699,8 @@ func _move(p: Person, delta: float, dist: float, far: float, me: Node3D, cam: Ca
 		elif p.path:
 			f.act("stand")
 		else:
+			if p.looks_about > 0.0 or p.chair != null or p.staff:
+				_at_home(p, delta, me)
 			f.act(p.pose)
 			p.yaw = lerp_angle(p.yaw, p.yaw0, 1.0 - exp(-delta * 6.0))
 		if (p.mood_t > 0.0 or p.leap_t > 0.0) and is_instance_valid(p.foe):
@@ -601,6 +722,33 @@ func _move(p: Person, delta: float, dist: float, far: float, me: Node3D, cam: Ca
 		_walk_dog(p, delta, dist)
 	elif p.balloon != null:
 		_hold_balloon(p, delta, dist)
+
+
+## Indoors: the staff greet whoever walks in, the customers look at one thing after another, and
+## nobody stays sitting on a chair that's gone.
+func _at_home(p: Person, delta: float, me: Node3D) -> void:
+	if p.chair_at != Vector3.ZERO and (not is_instance_valid(p.chair) or p.chair.global_position.distance_squared_to(p.chair_at) > 0.06):
+		p.chair = null
+		p.chair_at = Vector3.ZERO
+		p.lift = 0.0
+		p.pose = "stand"
+		p.looks_about = 4.0
+		p.mood = "scared"
+		p.mood_t = 1.4
+		p.node.open_wide(1.0)
+		return
+	if p.looks_about > 0.0:
+		p.looks_about -= delta
+		if p.looks_about <= 0.0:
+			p.looks_about = randf_range(5.0, 12.0)
+			p.pose = ["stand", "reach", "cross", "stand", "behind", "akimbo", "reach"][randi() % 7]
+			p.yaw0 += randf_range(-0.9, 0.9)
+	if p.staff and p.say_cd <= 0.0 and me != null and me.seat < 0 and me.global_position.distance_squared_to(p.at) < 20.0:
+		p.say_cd = 75.0
+		p.mood = "wave"
+		p.mood_t = 1.5
+		p.foe = me
+		_say(p, "ped_hello")
 
 
 func _next_mood(p: Person) -> void:
@@ -802,6 +950,8 @@ func _bye_balloon(p: Person) -> void:
 
 
 func _up_again(at: Vector3, yaw: float, p: Person) -> void:
+	if p.gone_for_good:
+		return
 	p.state = ON
 	p.yaw = yaw
 	var base := p.spot
@@ -1064,10 +1214,8 @@ func in_front(from: Vector3, dir: Vector3, reach := 1.7) -> int:
 
 ## Everybody: number `id` takes a punch from `by` (a player).
 func punched(id: int, by: Node3D, dir: Vector3, hard := 1.0) -> void:
-	if id < 0 or id >= walkers.size():
-		return
-	var p: Person = walkers[id]
-	if p.fresh or p.state == DOWN:
+	var p: Person = walkers[id] if id >= 0 and id < walkers.size() else others.get(id)
+	if p == null or p.fresh or p.state == DOWN:
 		return
 	p.hits += 1
 	p.foe = by
@@ -1121,13 +1269,15 @@ func _fight(p: Person, delta: float, base: Vector3, me: Node3D) -> void:
 
 ## Somebody who wasn't there before: thrown out of their car, say. They pick themselves up, tell
 ## you what they think, and run.
-func throw_out(kind: String, looks: int, xf: Transform3D, vel: Vector3, group: String, line: int, by: Node3D = null) -> Person:
+func throw_out(id: int, kind: String, looks: int, xf: Transform3D, vel: Vector3, group: String, line: int, by: Node3D = null) -> Person:
+	if others.has(id):
+		_leave(others[id])
 	if extras == null:
 		extras = add_place(xf.origin, 10.0)
 	extras.shown = true
 	extras.center = xf.origin
 	extras.reach = 60.0
-	var p := _add(extras, kind, looks)
+	var p := _add(extras, kind, looks, id)
 	p.fresh = false
 	p.at = xf.origin
 	p.spot = xf.origin
@@ -1144,6 +1294,17 @@ func throw_out(kind: String, looks: int, xf: Transform3D, vel: Vector3, group: S
 	if group != "" and world.get("voice") != null:
 		world.voice.at(p.node, group, line, "Driver", Color("#FF9A8A"), true)
 	return p
+
+
+## One of those who come and go is off.
+func _leave(p: Person) -> void:
+	others.erase(p.id)
+	p.crowd.people.erase(p)
+	p.fresh = true
+	p.gone_for_good = true
+	for n in [p.node, p.pet, p.line, p.balloon]:
+		if n != null and is_instance_valid(n):
+			n.queue_free()
 
 
 func _errand(p: Person, delta: float, dist: float, cam: Camera3D) -> void:
@@ -1164,6 +1325,4 @@ func _errand(p: Person, delta: float, dist: float, cam: Camera3D) -> void:
 			# out of sight, out of mind
 			var hidden := dist > 45.0 or (dist > 14.0 and cam.is_position_behind(p.at + Vector3(0, 1, 0)))
 			if p.clock > 3.0 and (hidden or p.clock > 25.0):
-				p.crowd.people.erase(p)
-				p.node.queue_free()
-				p.fresh = true
+				_leave(p)

@@ -1,21 +1,37 @@
-## Dents and bits falling off. The vertices of a model near a hit get pushed in (with a few
-## wrinkles), the normals are redone so the dent catches the light, and loose parts (a
-## bumper, a mirror) can come off as their own little rigid bodies. A dented mesh becomes
-## that node's own copy, so other cars of the same model keep their shape.
+## Dents and bits falling off. The metal round a hit folds in: wherever it was hit (a big flat
+## panel is cut finer there first, so it can bend in the middle), and never twice alike. The work
+## is done on another thread and the new shape swapped in when it's ready, a frame or two later,
+## so that nothing stutters in the very moment you crash. Loose parts (a bumper, a mirror) come
+## off as their own little rigid bodies; glass cracks, crazes and drops out, pane by pane.
 extends RefCounted
 
 const Art = preload("res://scripts/art.gd")
 const Fx = preload("res://scripts/fx.gd")
+const Self = preload("res://scripts/crumple.gd")
+
+## The paint of these comes off where the metal's folded (its scuffs are in the vertex colours).
+const PAINTS := ["CarPaint", "TaxiPaint", "TruckBlue", "TruckWhite", "Fender", "BusPaint", "BusTrim", "EnginePaint", "PolicePaint"]
+
+static var _arrays := {}         # mesh -> its arrays, surface by surface (so the card needn't be asked)
+static var _bent := {}           # MeshInstance3D's id -> the arrays it has now (the worker's own)
+static var _jobs: Array = []
+static var _lock := Mutex.new()
+static var _task := -1
+static var _busy := false
+static var _scuffed := {}        # a paint -> the same with scuffs
 
 
 ## Dents every mesh under `root` around `p`, pushing along `push` (both in `ref`'s local
 ## space; |push| = how deep at the centre, in metres), fading out over `radius`.
 ## Meshes whose node (or parent) name starts with something in `skip` are left alone.
-static func dent(root: Node3D, ref: Node3D, p: Vector3, push: Vector3, radius: float, skip: Array = []) -> int:
+## Returns how many meshes will be bent.
+static func dent(root: Node3D, ref: Node3D, p: Vector3, push: Vector3, radius: float, skip: Array = [], seed: int = -1) -> int:
 	if root == null or ref == null or not root.is_inside_tree():
 		return 0
+	if seed < 0:
+		seed = randi()
 	var ref_inv := ref.global_transform.affine_inverse()
-	var moved := 0
+	var parts: Array = []
 	for node in root.find_children("*", "MeshInstance3D", true, false):
 		var mi := node as MeshInstance3D
 		if mi.mesh == null or not mi.is_visible_in_tree() or mi.has_meta("no_dent"):
@@ -31,83 +47,306 @@ static func dent(root: Node3D, ref: Node3D, p: Vector3, push: Vector3, radius: f
 		var ab: AABB = xf * mi.get_aabb()
 		if not ab.grow(radius).has_point(p):
 			continue
-		moved += _dent_mesh(mi, xf, p, push, radius)
-	return moved
+		# (a thing no bigger than the dent goes with it in one piece, more or less)
+		parts.append([mi.get_instance_id(), learn(mi.mesh) if not mi.has_meta("bent") else [], xf])
+		mi.set_meta("bent", true)
+	if parts.is_empty():
+		return 0
+	_lock.lock()
+	_jobs.append([parts, p, push, radius, seed])
+	var start := not _busy
+	_busy = true
+	_lock.unlock()
+	if start:
+		if _task >= 0:
+			WorkerThreadPool.wait_for_task_completion(_task)
+		_task = WorkerThreadPool.add_task(_work, true, "dents")
+	return parts.size()
 
 
-static func _dent_mesh(mi: MeshInstance3D, xf: Transform3D, p: Vector3, push: Vector3, radius: float) -> int:
-	var src: Mesh = mi.mesh
+## Waits till every dent is in (tests, screenshots).
+static func settle() -> void:
+	while _busy:
+		OS.delay_msec(1)
+
+
+## A mesh's arrays, read back from the card once and kept.
+static func learn(m: Mesh) -> Array:
+	if not _arrays.has(m):
+		var a: Array = []
+		for s in m.get_surface_count():
+			a.append([m.surface_get_arrays(s), m.surface_get_material(s)])
+		_arrays[m] = a
+	return _arrays[m]
+
+
+## All of a model's, ahead of time (while the loading card's up).
+static func learn_all(root: Node, skip: Array = []) -> void:
+	for mi in root.find_children("*", "MeshInstance3D", true, false):
+		var no := false
+		for sk in skip:
+			no = no or String(mi.name).begins_with(sk)
+		if not no and mi.mesh != null:
+			learn(mi.mesh)
+
+
+static func _work() -> void:
+	while true:
+		_lock.lock()
+		if _jobs.is_empty():
+			_busy = false
+			_lock.unlock()
+			return
+		var j: Array = _jobs.pop_front()
+		_lock.unlock()
+		var n := FastNoiseLite.new()
+		n.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+		n.fractal_type = FastNoiseLite.FRACTAL_NONE
+		n.seed = int(j[4]) & 0xFFFF
+		var folds := FastNoiseLite.new()
+		folds.noise_type = FastNoiseLite.TYPE_CELLULAR
+		folds.cellular_return_type = FastNoiseLite.RETURN_DISTANCE2_SUB
+		folds.fractal_type = FastNoiseLite.FRACTAL_NONE
+		folds.seed = (int(j[4]) >> 7) & 0xFFFF
+		for part in j[0]:
+			var had: Array = _bent.get(part[0], part[1])
+			if had.is_empty():
+				continue
+			var got := _bend(had, part[2], j[1], j[2], j[3], n, folds)
+			if got.is_empty():
+				continue
+			_bent[part[0]] = got
+			var mesh := ArrayMesh.new()
+			for s in got:
+				mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, s[0])
+				mesh.surface_set_material(mesh.get_surface_count() - 1, s[1])
+			_swap.bind(part[0], mesh).call_deferred()
+
+
+static func _swap(id: int, mesh: ArrayMesh) -> void:
+	var mi := instance_from_id(id) as MeshInstance3D if is_instance_id_valid(id) else null
+	if mi == null:
+		_forget.bind(id).call_deferred()
+		return
+	var over: Array = []
+	for s in mi.get_surface_override_material_count():
+		over.append(mi.get_surface_override_material(s))
+	mi.mesh = mesh
+	for s in mini(over.size(), mesh.get_surface_count()):
+		var m: Material = over[s] if over[s] != null else mesh.surface_get_material(s)
+		if m is BaseMaterial3D and m.resource_name in PAINTS:
+			mi.set_surface_override_material(s, _scuff(m))
+		elif over[s] != null:
+			mi.set_surface_override_material(s, over[s])
+
+
+static func _forget(id: int) -> void:
+	if not _busy:
+		_bent.erase(id)
+
+
+static func _scuff(m: BaseMaterial3D) -> BaseMaterial3D:
+	if m.vertex_color_use_as_albedo:
+		return m
+	if not _scuffed.has(m):
+		var c: BaseMaterial3D = m.duplicate()
+		c.vertex_color_use_as_albedo = true
+		_scuffed[m] = c
+	return _scuffed[m]
+
+
+const FINE := 0.13           # metres: no edge near a hit is longer than this
+
+## One mesh, bent. `xf`: its place in the space `p` and `push` are in. [] if it wasn't touched.
+static func _bend(had: Array, xf: Transform3D, p: Vector3, push: Vector3, radius: float, n: FastNoiseLite, folds: FastNoiseLite) -> Array:
+	var out: Array = []
+	var any := false
 	var inv := xf.affine_inverse()
-	var push_m := inv.basis * push
+	var depth := push.length()
+	var dir := push / maxf(depth, 0.0001)
+	var side := dir.cross(Vector3.UP if absf(dir.y) < 0.8 else Vector3.RIGHT).normalized()
+	var up := side.cross(dir)
+	n.frequency = 1.0 / radius * 1.3
+	folds.frequency = 1.0 / radius * 2.1
 	var r2 := radius * radius
-	var out := ArrayMesh.new()
-	var moved := 0
-	var n_surf := src.get_surface_count()
-	var overrides: Array = []
-	for s in n_surf:
-		overrides.append(mi.get_surface_override_material(s))
-	for s in n_surf:
-		var arr := src.surface_get_arrays(s)
+	for s in had:
+		var arr: Array = (s[0] as Array).duplicate()
 		var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
-		var touched := false
+		var q := PackedVector3Array()
+		q.resize(verts.size())
+		var near := false
 		for i in verts.size():
-			var q: Vector3 = xf * verts[i]
-			var dd := q.distance_squared_to(p)
+			q[i] = xf * verts[i]
+		if not _touches(q, arr[Mesh.ARRAY_INDEX], p, r2):
+			out.append(s)
+			continue
+		_refine(arr, q, p, radius)
+		verts = arr[Mesh.ARRAY_VERTEX]
+		var col: PackedColorArray = arr[Mesh.ARRAY_COLOR] if arr[Mesh.ARRAY_COLOR] != null else PackedColorArray()
+		var paint: bool = s[1] != null and (s[1] as Material).resource_name in PAINTS
+		if paint and col.is_empty():
+			col.resize(verts.size())
+			col.fill(Color.WHITE)
+		var moved := PackedByteArray()
+		moved.resize(verts.size())
+		for i in verts.size():
+			var v := q[i]
+			var dd := v.distance_squared_to(p)
 			if dd >= r2:
 				continue
-			var k := 1.0 - sqrt(dd) / radius
-			k = k * k * (3.0 - 2.0 * k)
-			# crumples, not a smooth dimple: the push wavers with position
-			var wr := sin(q.x * 9.1 + q.y * 5.3 + q.z * 2.1) * sin(q.z * 7.7 - q.y * 3.1 + q.x * 1.3)
-			verts[i] = verts[i] + push_m * (k * (1.0 + 0.45 * wr))
-			touched = true
-			moved += 1
-		if touched:
-			arr[Mesh.ARRAY_VERTEX] = verts
-			var old_n = arr[Mesh.ARRAY_NORMAL]
-			arr[Mesh.ARRAY_NORMAL] = _normals(verts, arr[Mesh.ARRAY_INDEX], old_n if old_n != null else PackedVector3Array())
-			arr[Mesh.ARRAY_TANGENT] = null
-		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-		out.surface_set_material(s, src.surface_get_material(s))
-	if moved == 0:
-		return 0
-	mi.mesh = out
-	for s in overrides.size():
-		if overrides[s] != null:
-			mi.set_surface_override_material(s, overrides[s])
-	return moved
+			near = true
+			var t := sqrt(dd) / radius
+			var k := 1.0 - t * t
+			k *= k
+			# in, by more here and less there; folded into facets with ridges between them; and what's
+			# pushed in has to come out somewhere: a lip round the rim
+			var a := n.get_noise_3dv(v)
+			var f := folds.get_noise_3dv(v) + 0.5
+			var in_ := k * (1.0 + 0.5 * a) - 0.38 * k * (1.0 - f) - 0.10 * smoothstep(0.55, 0.85, t) * (1.0 - smoothstep(0.85, 1.0, t))
+			var across := n.get_noise_3d(v.y * 1.7 + 31.0, v.z * 1.7, v.x * 1.7) * 0.30 * k
+			var over_ := n.get_noise_3d(v.z * 1.7, v.x * 1.7 + 57.0, v.y * 1.7) * 0.22 * k
+			q[i] = v + dir * (depth * in_) + side * (depth * across) + up * (depth * over_)
+			verts[i] = inv * q[i]
+			moved[i] = 1
+			if paint:
+				var worn := clampf(k * depth * 3.2 * (0.45 + 0.9 * f) + maxf(0.0, a) * k * 0.35, 0.0, 0.62)
+				col[i] = col[i] * Color(1.0 - worn, 1.0 - worn * 0.97, 1.0 - worn * 0.92, 1.0)
+		if not near:
+			out.append(s)
+			continue
+		any = true
+		arr[Mesh.ARRAY_VERTEX] = verts
+		if paint:
+			arr[Mesh.ARRAY_COLOR] = col
+		if arr[Mesh.ARRAY_NORMAL] != null:
+			arr[Mesh.ARRAY_NORMAL] = _normals(verts, arr[Mesh.ARRAY_INDEX], arr[Mesh.ARRAY_NORMAL], moved)
+		arr[Mesh.ARRAY_TANGENT] = null
+		out.append([arr, s[1]])
+	return out if any else []
 
 
-## Smooth normals from the triangles (split vertices keep their hard edges). Same winding
-## as Godot's own generate_normals(); flipped if that disagrees with the old normals.
-static func _normals(v: PackedVector3Array, idx, old: PackedVector3Array) -> PackedVector3Array:
+## Does any triangle come within reach of `p`?
+static func _touches(q: PackedVector3Array, idx: PackedInt32Array, p: Vector3, r2: float) -> bool:
+	for v in q:
+		if v.distance_squared_to(p) < r2:
+			return true
+	# (a big one may, without any of its corners)
+	for t in range(0, idx.size() - 2, 3):
+		var a := q[idx[t]]
+		var b := q[idx[t + 1]]
+		var c := q[idx[t + 2]]
+		if a.distance_squared_to(b) + b.distance_squared_to(c) < r2 * 0.5:
+			continue
+		for e in [[a, b], [b, c], [c, a]]:
+			if Geometry3D.get_closest_point_to_segment(p, e[0], e[1]).distance_squared_to(p) < r2:
+				return true
+		var pl := Plane(a, b, c)
+		if absf(pl.distance_to(p)) * absf(pl.distance_to(p)) < r2 and Geometry3D.ray_intersects_triangle(p + pl.normal * 9.0, -pl.normal, a, b, c) != null:
+			return true
+	return false
+
+
+## Cuts the triangles near `p` finer. Whether an edge is cut depends on the edge alone, so that
+## the triangles on both sides of it agree and no crack opens between them.
+static func _refine(arr: Array, q: PackedVector3Array, p: Vector3, radius: float) -> void:
+	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+	var fine := maxf(FINE, radius * 0.13)
+	var f2 := fine * fine
+	var r2 := radius * radius * 1.1
+	var done := PackedInt32Array()
+	var work := idx
+	for pass_ in 6:
+		var mids := {}
+		var next := PackedInt32Array()
+		var cut_any := false
+		for t in range(0, work.size() - 2, 3):
+			var v := [work[t], work[t + 1], work[t + 2]]
+			var m := [-1, -1, -1]
+			var n := 0
+			for e in 3:
+				var a: int = v[e]
+				var b: int = v[(e + 1) % 3]
+				if q[a].distance_squared_to(q[b]) <= f2:
+					continue
+				if Geometry3D.get_closest_point_to_segment(p, q[a], q[b]).distance_squared_to(p) > r2:
+					continue
+				var key := (mini(a, b) << 32) | maxi(a, b)
+				if not mids.has(key):
+					mids[key] = _middle(arr, q, a, b)
+				m[e] = mids[key]
+				n += 1
+			if n == 0:
+				done.append_array(PackedInt32Array(v))
+				continue
+			cut_any = true
+			if n == 3:
+				next.append_array(PackedInt32Array([v[0], m[0], m[2], m[0], v[1], m[1], m[2], m[1], v[2], m[0], m[1], m[2]]))
+			elif n == 2:
+				# (the corner between the two cut edges comes off; the rest is a quad)
+				var c := 0 if m[1] < 0 else 1 if m[2] < 0 else 2
+				var a: int = v[c]
+				var b: int = v[(c + 1) % 3]
+				var d: int = v[(c + 2) % 3]
+				var ab: int = m[c]
+				var da: int = m[(c + 2) % 3]
+				next.append_array(PackedInt32Array([a, ab, da, ab, b, d, ab, d, da]))
+			else:
+				var c := 0 if m[0] >= 0 else 1 if m[1] >= 0 else 2
+				var a: int = v[c]
+				var b: int = v[(c + 1) % 3]
+				var d: int = v[(c + 2) % 3]
+				next.append_array(PackedInt32Array([a, m[c], d, m[c], b, d]))
+		work = next
+		if not cut_any:
+			break
+	done.append_array(work)
+	arr[Mesh.ARRAY_INDEX] = done
+
+
+## A new vertex halfway along an edge.
+static func _middle(arr: Array, q: PackedVector3Array, a: int, b: int) -> int:
+	var i := q.size()
+	q.append((q[a] + q[b]) * 0.5)
+	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	v.append((v[a] + v[b]) * 0.5)
+	arr[Mesh.ARRAY_VERTEX] = v
+	if arr[Mesh.ARRAY_NORMAL] != null:
+		var n: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+		n.append((n[a] + n[b]).normalized())
+		arr[Mesh.ARRAY_NORMAL] = n
+	if arr[Mesh.ARRAY_COLOR] != null:
+		var c: PackedColorArray = arr[Mesh.ARRAY_COLOR]
+		c.append(c[a].lerp(c[b], 0.5))
+		arr[Mesh.ARRAY_COLOR] = c
+	for k in [Mesh.ARRAY_TEX_UV, Mesh.ARRAY_TEX_UV2]:
+		if arr[k] != null:
+			var u: PackedVector2Array = arr[k]
+			u.append((u[a] + u[b]) * 0.5)
+			arr[k] = u
+	return i
+
+
+## Smooth normals for the vertices that moved, from their triangles (split vertices keep their
+## hard edges). Same winding as Godot's own generate_normals().
+static func _normals(v: PackedVector3Array, ids: PackedInt32Array, old: PackedVector3Array, moved: PackedByteArray) -> PackedVector3Array:
 	var nrm := PackedVector3Array()
 	nrm.resize(v.size())
-	var ids: PackedInt32Array = idx if idx != null else PackedInt32Array()
-	if ids.is_empty():
-		ids.resize(v.size())
-		for i in v.size():
-			ids[i] = i
 	for t in range(0, ids.size() - 2, 3):
 		var a := ids[t]
 		var b := ids[t + 1]
 		var c := ids[t + 2]
+		if moved[a] + moved[b] + moved[c] == 0:
+			continue
 		var fn := (v[a] - v[c]).cross(v[a] - v[b])
 		nrm[a] += fn
 		nrm[b] += fn
 		nrm[c] += fn
-	var agree := 0.0
 	for i in nrm.size():
 		var n := nrm[i]
-		if n.length_squared() < 1e-14:
-			nrm[i] = old[i] if i < old.size() else Vector3.UP
+		if moved[i] == 0 or n.length_squared() < 1e-16:
+			nrm[i] = old[i]
 		else:
 			nrm[i] = n.normalized()
-			if i < old.size():
-				agree += nrm[i].dot(old[i])
-	if agree < 0.0:
-		for i in nrm.size():
-			nrm[i] = -nrm[i]
 	return nrm
 
 
@@ -228,3 +467,145 @@ static func smash_glass(mi: MeshInstance3D, parent: Node, at: Vector3) -> void:
 	_hit_glass(mi).set_shader_parameter("crazed", 1.0)
 	mi.set_meta("smashed", true)
 	Fx.shards(parent, at, [Color("#DDF2FF"), Color("#BFE3F5"), Color("#FFFFFF")], 14, 0.06, 3.0, true)
+
+
+static var _panes := {}          # a car's glass (one mesh) -> its panes, each a mesh of its own
+
+## A car's windows, one by one: `glass` (all of them in one mesh) is taken apart where they don't
+## touch, the first time any of them is hit.
+static func panes(glass: MeshInstance3D) -> Array:
+	if glass == null:
+		return []
+	if glass.has_meta("panes"):
+		return (glass.get_meta("panes") as Array).filter(func(e): return is_instance_valid(e))
+	if not _panes.has(glass.mesh):
+		_panes[glass.mesh] = _take_apart(learn(glass.mesh))
+	var out: Array = []
+	var over := glass.material_override
+	for m in _panes[glass.mesh]:
+		var mi := MeshInstance3D.new()
+		mi.name = "Pane_%d" % out.size()
+		mi.mesh = m
+		mi.material_override = over
+		mi.cast_shadow = glass.cast_shadow
+		mi.layers = glass.layers
+		mi.visibility_range_end = glass.visibility_range_end
+		mi.visibility_range_end_margin = glass.visibility_range_end_margin
+		glass.add_child(mi)
+		out.append(mi)
+	glass.mesh = null
+	glass.set_meta("panes", out)
+	return out
+
+
+static func _take_apart(surfs: Array) -> Array:
+	var out: Array = []
+	for s in surfs:
+		var arr: Array = s[0]
+		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+		# (vertices in the same place are the same vertex)
+		var at := {}
+		var root := PackedInt32Array()
+		root.resize(v.size())
+		for i in v.size():
+			var key := (v[i] * 2000.0).round()
+			if not at.has(key):
+				at[key] = i
+			root[i] = at[key]
+		var find := func(i: int) -> int:
+			while root[i] != i:
+				root[i] = root[root[i]]
+				i = root[i]
+			return i
+		for t in range(0, idx.size() - 2, 3):
+			var a: int = find.call(idx[t])
+			for k in [1, 2]:
+				var b: int = find.call(idx[t + k])
+				if a != b:
+					root[b] = a
+		var groups := {}
+		for t in range(0, idx.size() - 2, 3):
+			var g: int = find.call(idx[t])
+			if not groups.has(g):
+				groups[g] = PackedInt32Array()
+			(groups[g] as PackedInt32Array).append_array(PackedInt32Array([idx[t], idx[t + 1], idx[t + 2]]))
+		for g in groups:
+			var tris: PackedInt32Array = groups[g]
+			var map := {}
+			var na: Array = []
+			na.resize(Mesh.ARRAY_MAX)
+			var nv := PackedVector3Array()
+			var nn := PackedVector3Array()
+			var ni := PackedInt32Array()
+			for i in tris:
+				if not map.has(i):
+					map[i] = nv.size()
+					nv.append(v[i])
+					nn.append(arr[Mesh.ARRAY_NORMAL][i])
+				ni.append(map[i])
+			na[Mesh.ARRAY_VERTEX] = nv
+			na[Mesh.ARRAY_NORMAL] = nn
+			na[Mesh.ARRAY_INDEX] = ni
+			var m := ArrayMesh.new()
+			m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, na)
+			m.surface_set_material(0, s[1])
+			_arrays[m] = [[na, s[1]]]
+			out.append(m)
+	return out
+
+
+## The glass of a vehicle takes a knock at `p` (in `ref`'s space) of `dv` m/s: the pane that's
+## nearest gets it worst. A star of cracks; crazed all over; gone. Returns the worst of it (0..3).
+static func knock_glass(list: Array, ref: Node3D, p: Vector3, dv: float, seed: int, vel: Vector3) -> int:
+	var worst := 0
+	var inv := ref.global_transform.affine_inverse()
+	var i := 0
+	for mi: MeshInstance3D in list:
+		i += 1
+		if not is_instance_valid(mi) or mi.mesh == null or not mi.is_inside_tree() or mi.has_meta("gone"):
+			continue
+		var to := mi.global_transform.affine_inverse() * (ref.global_transform * p)
+		var near := on_glass(mi, to)
+		var e := dv - float(near[1]) * 6.5
+		if e < 1.6:
+			continue
+		var n := int(mi.get_meta("cracks", 0))
+		if e > 10.5 or (mi.has_meta("smashed") and e > 3.5):
+			drop_glass(mi, vel, seed + i)
+			worst = 3
+		elif e > 6.0 or n >= 3:
+			if not mi.has_meta("smashed"):
+				var c := mi.global_transform * mi.get_aabb().get_center()
+				smash_glass(mi, ref.get_parent(), c)
+				worst = maxi(worst, 2)
+		else:
+			crack(mi, near[0], clampf(0.16 + e * 0.07, 0.2, 0.7), seed + i * 13)
+			mi.set_meta("cracks", n + 1)
+			worst = maxi(worst, 1)
+	return worst
+
+
+## A pane drops out of its frame in a thousand bits.
+static func drop_glass(mi: MeshInstance3D, vel: Vector3, _seed: int) -> void:
+	if mi.has_meta("gone"):
+		return
+	mi.set_meta("gone", true)
+	mi.set_meta("smashed", true)
+	mi.visible = false
+	if _burst == null:
+		_burst = load("res://scripts/burst.gd")
+	var ab := mi.get_aabb()
+	var c := mi.global_transform * ab.get_center()
+	# (its own plane: thin the way it's thinnest)
+	var ax := ab.size.min_axis_index()
+	var b := mi.global_basis.orthonormalized()
+	var z: Vector3 = b[ax]
+	var x: Vector3 = b[(ax + 1) % 3]
+	var size := Vector2(ab.size[(ax + 1) % 3], ab.size[(ax + 2) % 3])
+	var w: Node = mi.get_tree().get_first_node_in_group("world")
+	var parent: Node = w.level_root if w != null and w.get("level_root") != null else mi.get_tree().current_scene
+	_burst.glass(parent, Transform3D(Basis(x, z.cross(x), z), c), size, vel, mi.global_position.y - 1.2)
+
+
+static var _burst: GDScript = null

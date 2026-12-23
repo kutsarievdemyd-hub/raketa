@@ -42,6 +42,7 @@ const City = preload("res://scripts/city.gd")
 const Breakage = preload("res://scripts/breakage.gd")
 const Shells = preload("res://scripts/shells.gd")
 const Folk = preload("res://scripts/folk.gd")
+const Traffic = preload("res://scripts/traffic.gd")
 
 enum State { PLAYING, WON, LOST }
 
@@ -448,7 +449,7 @@ func _build_level() -> void:
 	cat.area_max = anchors["cat_max"]
 	banana = _npc("banana", anchors["banana_pos"])
 
-	client_model = Art.folded(job.get("look", "client"))
+	client_model = Folk.make(job.get("look", "client"))
 	Art.indoors(client_model)
 	level_root.add_child(client_model)
 	if job["drop"] is String and job["drop"] == "higgins":
@@ -463,7 +464,8 @@ func _build_level() -> void:
 		var into: float = anchors["drop_into"]
 		client_model.position = anchors["drop_front"] + Vector3(1.6, 0.0, -1.2 * into)
 		client_model.rotation.y = 0.0 if into > 0.0 else PI
-	Art.label(client_model, Vector3(0, 2.0, 0), job["client"], 36, Color("#E2D6FF"))
+	Art.label(client_model, Vector3(0, 0.25 + 1.76 * client_model.size, 0), job["client"], 36, Color("#E2D6FF"))
+	client_model.set_meta("bubble_h", 0.5 + 1.76 * client_model.size)
 	client_model.visible = not free_roam
 	# the beacons for this job
 	anchors["markers"] = [] if free_roam else City.make_marker(level_root, anchors["dropoff"], Color("#3DDC84"), "DROP-OFF\n" + drop_name) \
@@ -1132,7 +1134,7 @@ func _make_stolen(a: Array) -> void:
 	v.headlights(Jobs.has_twist(job, "night"))
 	vehicles[vi] = v
 	if src == "traffic":
-		_flee(xf, int(a[6]) if a.size() > 6 else 0)
+		_flee(int(a[5]), String(a[1]), xf, int(a[6]) if a.size() > 6 else 0)
 
 
 ## Would a vehicle of v's size at `pos` facing `yaw` have something solid right in front of it?
@@ -1149,27 +1151,23 @@ func _nose_blocked(v, pos: Vector3, yaw: float, skip: Array[RID]) -> bool:
 	return not get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
 
 
-## The traffic car's driver: out of the door and off down the pavement, telling everyone.
-func _flee(xf: Transform3D, line: int) -> void:
-	var looks := ["ped_business", "ped_worker", "ped_tourist", "ped_granny", "ped_jogger"]
-	var m := Art.folded(looks[absi(line) % looks.size()])
-	var who := Node3D.new()
-	who.add_child(m)
-	level_root.add_child(who)
-	var side := xf.basis.x.normalized()
-	who.global_position = xf.origin - side * 1.4 + Vector3(0, 0.02, 0)
-	var away := (-side + xf.basis.z.normalized() * 0.4).normalized()
-	who.rotation.y = atan2(-away.x, -away.z)
-	who.set_meta("bubble_h", 1.9)
-	if line >= 0 and voice != null:
-		voice.at(who, "carjacked", line, "Driver", Color("#FF9A8A"), true)
-	var tw := who.create_tween()
-	tw.tween_property(who, "global_position", who.global_position + away * 14.0, 4.0)
-	tw.parallel().tween_method(func(t: float) -> void:
-		if is_instance_valid(m):
-			m.position.y = absf(sin(t * 18.0)) * 0.12
-			m.rotation.z = sin(t * 18.0) * 0.12, 0.0, 4.0, 4.0)
-	tw.tween_callback(who.queue_free).set_delay(2.5)
+## Whoever was in the traffic car: dragged out onto the road by the collar. They get up, shake a
+## fist and run for it.
+func _flee(id: int, kind: String, xf: Transform3D, line: int) -> void:
+	var ppl = anchors.get("people")
+	if ppl == null:
+		return
+	var crew: Array = Traffic.crew_of(id, kind)
+	var spec: Dictionary = Cars.KINDS.get(kind, Cars.KINDS["car"])
+	for i in crew.size():
+		var side := -1.0 if i == 0 else 1.0
+		var b := xf.basis.orthonormalized()
+		var at := xf.origin + b * Vector3(side * (float(spec["w"]) * 0.5 + 0.55), 0.30, 0.1)
+		var by = null
+		for p in players.values():
+			if by == null or p.global_position.distance_to(at) < by.global_position.distance_to(at):
+				by = p
+		ppl.throw_out(1000000 + id * 2 + i, crew[i][0], crew[i][1], Transform3D(b, at), b * Vector3(side * 3.0, 1.9, 0.6), "carjacked" if i == 0 else "", line, by)
 
 
 ## Host: too many taken cars lying about: the oldest ones nobody is near go back to their owners.
@@ -1216,6 +1214,83 @@ func _apply_drive(id: int, throttle: float, steer: float, handbrake: bool) -> vo
 	v.throttle = clampf(throttle, -1.0, 1.0)
 	v.steer_input = clampf(steer, -1.0, 1.0)
 	v.handbrake = handbrake
+
+
+## C: over to the other seat (from the passenger's to the wheel and back), if nobody's in it.
+func request_seat() -> void:
+	if multiplayer.is_server():
+		_do_seat(multiplayer.get_unique_id())
+	else:
+		_c_seat.rpc_id(1)
+
+
+@rpc("any_peer", "reliable")
+func _c_seat() -> void:
+	_do_seat(multiplayer.get_remote_sender_id())
+
+
+func _do_seat(id: int) -> void:
+	var v = vehicle_of(id)
+	if v == null or v.seats.size() < 2:
+		return
+	var cur: int = v.seat_of(id)
+	var n: int = v.seats.size()
+	for k in range(1, n):
+		var to: int = (cur + k) % n
+		if int(v.seats[to]) != 0:
+			continue
+		v.seats[cur] = 0
+		v.seats[to] = id
+		if cur == 0:
+			v.throttle = 0.0
+			v.steer_input = 0.0
+			v.handbrake = false
+		var vi := vehicles.find(v)
+		_event_all("seat", [id, -1, vi])
+		_event_all("seat", [id, to, vi])
+		_event_all("sfx", ["grab", v.global_position + Vector3(0, 1.5, 0), -8.0, 0.8, 0.0])
+		return
+	_event_to(id, "center", ["That seat's taken", 2.0])
+
+
+## A punch: `what` is who or what was in the way ("player", "ped", "karen", "item", "glass" or
+## "": thin air), `key` which one.
+func request_punch(what: String, key, dir: Vector3) -> void:
+	if multiplayer.is_server():
+		_do_punch(multiplayer.get_unique_id(), what, key, dir)
+	else:
+		_c_punch.rpc_id(1, what, key, dir)
+
+
+@rpc("any_peer", "reliable")
+func _c_punch(what: String, key, dir: Vector3) -> void:
+	_do_punch(multiplayer.get_remote_sender_id(), what, key, dir)
+
+
+func _do_punch(id: int, what: String, key, dir: Vector3) -> void:
+	var p = players.get(id)
+	if p == null or p.seat >= 0 or not dir.is_finite():
+		return
+	dir = dir.normalized()
+	_event_all("punch", [id, what, key, dir])
+	match what:
+		"player":
+			var to = players.get(int(key))
+			if to != null and to.global_position.distance_to(p.global_position) < 3.0:
+				_event_to(int(key), "bonk", [Vector3(dir.x, 0, dir.z) * 3.4, 0.7])
+		"karen":
+			if karen != null and not karen.gone and karen.global_position.distance_to(p.global_position) < 3.0:
+				karen.apply_central_impulse(Vector3(dir.x, 0.25, dir.z) * karen.mass * 3.0)
+				karen.on_shouted()
+				rage = minf(100.0, rage + 6.0)
+		"item":
+			var it = item_by_id(int(key))
+			if it != null and it.global_position.distance_to(p.global_position) < 4.0:
+				it.sleeping = false
+				it.apply_impulse(dir * minf(it.mass, 20.0) * 2.6)
+		"glass":
+			if key is Array and key.size() == 2:
+				break_glass(int(key[0]), int(key[1]), dir * 5.0)
 
 
 func request_honk() -> void:
@@ -1358,11 +1433,17 @@ func _wall_noise(i: int, k: int, poly: PackedVector2Array, seed: int) -> void:
 	if k >= 4 or big < 0.35 or time - _voice_t < 5.0:
 		return
 	_voice_t = time
+	var inside = null
 	if anchors.has("people") and anchors["people"] != null:
-		anchors["people"].on_honk(c)
+		anchors["people"].scare(c, 13.0, 5.0)
+		if sh.crowd != null:
+			inside = anchors["people"].one_in(sh.crowd, c)
 	var theme: String = sh.theme_at(c - s.n * 1.2)
 	var who: Array = HOLE_PEOPLE.get(theme, ["ped_house", "Resident"])
-	say_at(c - s.n * 2.0 + Vector3(0, 0.2, 0), "ped_f" if seed % 2 == 0 else "ped_m", who[0], who[1], Color("#FFE7BF"), seed >> 3)
+	if inside != null:
+		voice.at(inside.node, who[0], (seed >> 3) % maxi(1, voice.count(who[0])), who[1], Color("#FFE7BF"), true)
+	else:
+		say_at(c - s.n * 2.0 + Vector3(0, 0.2, 0), "ped_f" if seed % 2 == 0 else "ped_m", who[0], who[1], Color("#FFE7BF"), seed >> 3)
 	if me != null and theme in SHOP_ROOMS:
 		for v in vehicles:
 			if v != null and is_instance_valid(v) and v.seats.size() > 0 and v.seats[0] == me.peer_id \
@@ -1689,6 +1770,14 @@ func _s_event(ev: String, args: Array) -> void:
 		"bonk":
 			if me != null:
 				me.bonk(args[0], args[1])
+		"punch":
+			var pn = players.get(int(args[0]))
+			if pn != null:
+				if pn != me:
+					pn._swing = 0.0
+				sfx.play_at("whoosh" if String(args[1]) == "" else "bonk", pn.global_position + Vector3(0, 1.3, 0) + (args[3] as Vector3) * 0.8, -5.0, randf_range(1.05, 1.3))
+				if String(args[1]) == "ped" and anchors.get("people") != null:
+					anchors["people"].punched(int(args[2]), pn, args[3], 1.0)
 		"strap":
 			var sit = item_by_id(args[0])
 			if sit != null:
@@ -2157,15 +2246,18 @@ func _process(delta: float) -> void:
 	if me != null:
 		var lp: Vector3 = me.global_position
 		sfx.ambience(lp.x > -12.3 and lp.x < 5.3 and lp.z > -15.3 and lp.z < 0.0, delta)
-	# Mrs. Higgins: shakes her cane when angry, looks at the couch
-	_client_wobble += delta * (2.0 + rage * 0.08)
+	# Mrs. Higgins: shakes her fist when angry, looks at the couch, and at you when you come near
+	_client_wobble += delta
+	if client_model != null and client_model.visible:
+		var angry := rage > 30.0 and fmod(_client_wobble, 6.0 - rage * 0.04) < 0.6 + rage * 0.02
+		client_model.act("cheer" if state == State.WON else ("scared" if _shake > 0.5 else ("fist" if angry else "stand")))
+		client_model.watching = me if me != null and me.global_position.distance_to(client_model.global_position) < 5.0 else (items[0] if items.size() > 0 else null)
 	if client_model != null and items.size() > 0:
 		var to: Vector3 = items[0].global_position - client_model.global_position
 		to.y = 0
 		if to.length() > 0.1:
 			var target := Basis.looking_at(to.normalized(), Vector3.UP)
 			client_model.global_basis = client_model.global_basis.slerp(target, minf(1.0, delta * 2.0))
-		client_model.position.y = anchors["client_pos"].y + absf(sin(_client_wobble * 2.0)) * 0.05 * (rage / 50.0)
 
 
 # ---------------------------------------------------------------- events from items/NPCs (host)

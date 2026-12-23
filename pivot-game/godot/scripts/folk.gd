@@ -52,6 +52,7 @@ const POSES := {
 	"desk": {"hips": Vector3(0, -0.315, 0), "chest": Vector3(-8, 0, 0), "head": Vector3(-8, 0, 0), "l": Vector3(-0.13, 0.80, -0.40), "r": Vector3(0.13, 0.80, -0.40), "el": Vector3(-1, -0.4, 0.5), "er": Vector3(1, -0.4, 0.5), "fl": Vector3(-0.12, 0.085, -0.38), "fr": Vector3(0.12, 0.085, -0.38), "kl": Vector3(-0.1, 1, -0.6), "kr": Vector3(0.1, 1, -0.6)},
 	"eat": {"hips": Vector3(0, -0.315, 0), "chest": Vector3(-10, 0, 0), "head": Vector3(-10, 0, 0), "l": Vector3(-0.17, 0.80, -0.36), "r": Vector3(0.10, 1.02, -0.30), "el": Vector3(-1, -0.4, 0.5), "er": Vector3(1, -0.4, 0.3), "fl": Vector3(-0.12, 0.085, -0.30), "fr": Vector3(0.12, 0.085, -0.38), "kl": Vector3(-0.1, 1, -0.6), "kr": Vector3(0.1, 1, -0.6)},
 	"drive": {"hips": Vector3(0, -0.42, 0.02), "hip": Vector3(10, 0, 0), "chest": Vector3(2, 0, 0), "head": Vector3(-8, 0, 0), "l": Vector3(-0.17, 0.90, -0.43), "r": Vector3(0.17, 0.90, -0.43), "el": Vector3(-1, -0.7, 0.3), "er": Vector3(1, -0.7, 0.3), "hl": Vector3(-10, 0, 0), "hr": Vector3(-10, 0, 0), "fl": Vector3(-0.13, 0.13, -0.62), "fr": Vector3(0.13, 0.13, -0.62), "kl": Vector3(-0.15, 1, -0.3), "kr": Vector3(0.15, 1, -0.3)},
+	"along": {"hips": Vector3(0, -0.42, 0.02), "hip": Vector3(10, 0, 0), "chest": Vector3(2, 0, 0), "head": Vector3(-8, 0, 0), "l": Vector3(-0.15, 0.66, -0.30), "r": Vector3(0.15, 0.66, -0.30), "el": Vector3(-1, -0.4, 0.5), "er": Vector3(1, -0.4, 0.5), "fl": Vector3(-0.13, 0.13, -0.62), "fr": Vector3(0.13, 0.13, -0.58), "kl": Vector3(-0.15, 1, -0.3), "kr": Vector3(0.15, 1, -0.3)},
 	"ride": {"hips": Vector3(0, -0.20, 0), "chest": Vector3(-22, 0, 0), "head": Vector3(18, 0, 0), "l": Vector3(-0.24, 1.0, -0.50), "r": Vector3(0.24, 1.0, -0.50), "el": Vector3(-1, -0.5, 0.2), "er": Vector3(1, -0.5, 0.2), "fl": Vector3(-0.13, 0.25, -0.10), "fr": Vector3(0.13, 0.25, -0.10), "kl": Vector3(-0.1, 0.3, -1), "kr": Vector3(0.1, 0.3, -1)},
 	"lie": {"l": Vector3(-0.42, 1.0, 0.0), "r": Vector3(0.46, 1.22, 0.02), "el": Vector3(-0.2, -1, 0), "er": Vector3(0.2, -1, 0), "head": Vector3(0, 24, 6), "fl": Vector3(-0.19, 0.10, 0.02), "fr": Vector3(0.14, 0.12, -0.10), "kr": Vector3(0.6, 0, -1)},
 	"flail": {"l": Vector3(-0.52, 1.34, -0.12), "r": Vector3(0.50, 1.42, -0.16), "el": Vector3(-0.3, -1, 0.3), "er": Vector3(0.3, -1, 0.3), "chest": Vector3(12, 0, 0), "head": Vector3(-14, 0, 0), "fl": Vector3(-0.22, 0.22, -0.28), "fr": Vector3(0.24, 0.14, 0.16)},
@@ -88,6 +89,10 @@ var talk := 0.0              # seconds of talking left
 var quick := 9.0             # how fast it gets from one pose to the next
 var idle := true             # shifts its weight, looks about
 var still := false           # not even that (asleep; ragdolls)
+var mine := false            # whoever owns it moves it (a player, a driver), not tick()
+var reach: Array = [null, null]   # left, right: where in the world its hands are to be (arms are elastic round here)
+var twist := 0.0             # the trunk turned on the hips (radians)
+var nod := 0.0               # the head up or down (radians)
 
 var _q: Array = []
 var _hip := Vector3.ZERO
@@ -100,6 +105,9 @@ var _next := 0.0
 var _due := 0.0
 var _seed := 0.0
 var _far := false
+var _rk := PackedFloat32Array([0.0, 0.0])      # how much the arms follow `reach`
+var _ra: Array = [Vector3.ZERO, Vector3.ZERO]
+var _long := PackedFloat32Array([1.0, 1.0])
 
 
 # ------------------------------------------------------------------ making them
@@ -410,6 +418,12 @@ func speak(secs: float) -> void:
 
 var _punch := 0.0
 
+## Turns the head this far (radians, + is left), whatever else is going on.
+func glance(yaw: float) -> void:
+	_glance = Vector2(yaw / 0.8, 0.0)
+	_next = 2.0
+
+
 ## Throws a punch (on top of whatever else it's doing).
 func swing() -> void:
 	_punch = 0.42
@@ -424,11 +438,53 @@ func open_wide(secs: float) -> void:
 	sk.set_bone_pose_position(MOUTH, sk.get_bone_rest(MOUTH).origin)
 
 
+## One of `from` (name -> how likely).
+static func pick(from: Dictionary, rng: RandomNumberGenerator) -> String:
+	var sum := 0.0
+	for k in from:
+		sum += float(from[k])
+	var x := rng.randf() * sum
+	for k in from:
+		x -= float(from[k])
+		if x <= 0.0:
+			return k
+	return from.keys()[0]
+
+
+## Sits it in a seat: `eyes` is where its eyes go, `k` how big it is.
+func seat_at(eyes: Vector3, p: String, k: float) -> void:
+	hold = ""
+	act(p)
+	_apply(1.0, true)
+	k /= maxf(size, 0.9)
+	transform = Transform3D(Basis.from_scale(Vector3.ONE * k), eyes - eyes_in(p) * k * size)
+
+
+## No head (your own, seen through its eyes).
+func headless() -> void:
+	sk.set_bone_pose_scale(HEAD, Vector3.ONE * 0.001)
+	_bare = true
+
+var _bare := false
+
+
+## Where the eyes are in a pose (metres, somebody 1.76 m tall).
+static func eyes_in(n: String) -> Vector3:
+	var p := pose(n)
+	var q: Quaternion = p[0][HIPS]
+	var at: Vector3 = JOINT[HIPS] + p[1]
+	at += q * (JOINT[CHEST] - JOINT[HIPS])
+	q *= p[0][CHEST]
+	at += q * (JOINT[HEAD] - JOINT[CHEST])
+	q *= p[0][HEAD]
+	return at + q * (JOINT[LOOK] - JOINT[HEAD])
+
+
 ## Moves everybody. `eye`: where the camera is.
 static func tick(delta: float, eye: Vector3, frame: int) -> void:
 	for i in all.size():
 		var f: Node3D = all[i]
-		if not f.is_visible_in_tree():
+		if f.mine or not f.is_visible_in_tree():
 			continue
 		var d2: float = f.global_position.distance_squared_to(eye)
 		var every := 1 if d2 < 400.0 else (2 if d2 < 1600.0 else (4 if d2 < 4900.0 else 8))
@@ -505,16 +561,66 @@ func _apply(delta: float, now: bool, d2: float = 0.0) -> void:
 		elif i == ARM_R and hang != 0.0:
 			t = Quaternion(Vector3.BACK, hang) * t
 		elif i == CHEST:
-			t = t * Quaternion(Vector3.RIGHT, breath - stoop)
+			t = Quaternion(Vector3.UP, twist) * t * Quaternion(Vector3.RIGHT, breath - stoop)
 		elif i == HEAD:
 			if arms != "":
 				t = t * (over[0][HEAD] as Quaternion)
-			t = Quaternion(Vector3.UP, _turn.x) * t * Quaternion(Vector3.RIGHT, _turn.y - breath + stoop * 0.8)
+			t = Quaternion(Vector3.UP, _turn.x) * t * Quaternion(Vector3.RIGHT, _turn.y + nod - breath + stoop * 0.8)
 		var c: Quaternion = (_q[i] as Quaternion).slerp(t, k)
 		_q[i] = c
 		sk.set_bone_pose_rotation(i, c)
-	if now or d2 < 900.0:
+	if _rk[0] > 0.0 or _rk[1] > 0.0 or reach[0] != null or reach[1] != null:
+		_arms(delta)
+	if (now or d2 < 900.0) and not _bare:
 		_face(delta, going)
+
+
+const ARM_LONG := 0.4725     # shoulder to wrist
+const PALM := 0.075          # wrist to the middle of the hand
+
+## The hands go where `reach` says. If that's further than the arms are long, the arms are longer.
+func _arms(delta: float) -> void:
+	var inv := global_transform.affine_inverse()
+	var up: Quaternion = (_q[HIPS] as Quaternion) * (_q[CHEST] as Quaternion)
+	var cp: Vector3 = JOINT[HIPS] + _hip / size + (_q[HIPS] as Quaternion) * (JOINT[CHEST] - JOINT[HIPS])
+	for i in 2:
+		var a := ARM_L if i == 0 else ARM_R
+		if reach[i] != null:
+			var to: Vector3 = inv * (reach[i] as Vector3) / size
+			_ra[i] = to if _rk[i] <= 0.0 else (_ra[i] as Vector3).lerp(to, 1.0 - exp(-delta * 40.0))
+		_rk[i] = move_toward(_rk[i], 1.0 if reach[i] != null else 0.0, delta * 7.0)
+		var k := smoothstep(0.0, 1.0, _rk[i])
+		var x := 1.0
+		if k > 0.0:
+			var side := -1.0 if i == 0 else 1.0
+			var s: Vector3 = cp + up * (JOINT[a] - JOINT[CHEST])
+			var pole := Vector3(side * 0.7, -1.0, 0.25)
+			var d: Vector3 = _ra[i] - s
+			var l := maxf(d.length() - PALM, 0.05)
+			var wrist: Vector3 = s + d.normalized() * l
+			var q := _ik
+			_limb(q, up, s, a, wrist, pole, Vector3.RIGHT)
+			if l < ARM_LONG:
+				# (the hand goes on where the forearm points: once more, with that)
+				var fore: Quaternion = up * (q[a] as Quaternion) * (q[a + 1] as Quaternion)
+				wrist = _ra[i] - (fore * (JOINT[a + 2] - JOINT[a + 1])).normalized() * PALM
+				_limb(q, up, s, a, wrist, pole, Vector3.RIGHT)
+			else:
+				var j: Vector3 = JOINT[a + 2] - JOINT[a]
+				x = lerpf(1.0, sqrt(maxf(l * l - j.x * j.x - j.z * j.z, 0.01)) / absf(j.y), k)
+				var js := Vector3(j.x, j.y * x, j.z).normalized()
+				q[a] = (q[a] as Quaternion) * Quaternion(js, j.normalized())
+				q[a + 1] = Quaternion.IDENTITY
+			sk.set_bone_pose_rotation(a, (_q[a] as Quaternion).slerp(q[a], k))
+			sk.set_bone_pose_rotation(a + 1, (_q[a + 1] as Quaternion).slerp(q[a + 1], k))
+			if x > 1.0:
+				sk.set_bone_pose_rotation(a + 2, Quaternion.IDENTITY)
+		if x != _long[i]:
+			_long[i] = x
+			sk.set_bone_pose_scale(a, Vector3(1.0, x, 1.0))
+			sk.set_bone_pose_scale(a + 2, Vector3(1.0, 1.0 / x, 1.0))
+
+static var _ik: Array = range(18).map(func(_i): return Quaternion.IDENTITY)
 
 
 ## Eyes, lids, mouth: only when you're near enough to see them.

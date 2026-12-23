@@ -5,6 +5,7 @@
 extends RefCounted
 
 const Art = preload("res://scripts/art.gd")
+const Folk = preload("res://scripts/folk.gd")
 const Traffic = preload("res://scripts/traffic.gd")
 const People = preload("res://scripts/people.gd")
 const Fx = preload("res://scripts/fx.gd")
@@ -3771,14 +3772,18 @@ static func _statue(c: Dictionary, p: Vector3) -> void:
 	var stone := Art.flat(Color("#C9C2B2"), 0.8)
 	var bronze := Art.flat(Color("#9C7A3C"), 0.35, 0.8)
 	Art.solid(root, p + Vector3(0, 0.75, 0), Vector3(2.2, 1.5, 2.2), stone)
-	var m := Art.model("mover")
+	var m := Folk.make("mover", 0)
 	m.position = p + Vector3(0, 1.5, 0)
 	m.scale = Vector3.ONE * 1.25
 	m.rotation.y = PI * 0.75
 	root.add_child(m)
-	for mi in m.find_children("*", "MeshInstance3D", true, false):
-		mi.material_override = bronze
-	Art.mesh_box(root, p + Vector3(0, 3.0, 0) + Basis(Vector3.UP, PI * 0.75) * Vector3(0, 0, -0.55), Vector3(0.7, 0.5, 0.5), bronze, Basis(Vector3.UP, PI * 0.75 + 0.2))
+	m.act("carry")
+	m.nod = 0.25
+	m._apply(1.0, true)
+	m.still = true
+	m.mine = true
+	m.mi.material_override = bronze
+	Art.mesh_box(root, p + Vector3(0, 1.5 + 1.25 * 1.10, 0) + Basis(Vector3.UP, PI * 0.75) * Vector3(0, 0, -0.66), Vector3(0.56, 0.46, 0.5), bronze, Basis(Vector3.UP, PI * 0.75))
 	var plaque := Art.label(root, p + Vector3(0, 0.85, 1.13), "THE UNKNOWN MOVER\nHe pivoted.\n1987 - 1987", 22, Color("#3A2A10"), false)
 	plaque.outline_size = 0
 	Art.mesh_box(root, p + Vector3(0, 0.85, 1.11), Vector3(1.3, 0.45, 0.02), Art.flat(Color("#D9B15C"), 0.3, 0.8))

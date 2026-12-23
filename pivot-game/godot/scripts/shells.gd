@@ -486,9 +486,10 @@ func _doors(delta: float) -> void:
 		var here: Array = who.filter(func(p: Vector3) -> bool: return rect.has_point(Vector2(p.x, p.z)))
 		var wide_rect := rect.grow(6.0)
 		var by_car: Array = cars.filter(func(p: Vector3) -> bool: return wide_rect.has_point(Vector2(p.x, p.z)))
-		for p in sh.people:
-			if is_instance_valid(p) and (p as Node3D).is_inside_tree():
-				here.append((p as Node3D).global_position)
+		if sh.crowd != null:
+			for p in sh.crowd.people:
+				if p.panic > 0.0:
+					here.append(p.at)
 		for fit in sh.fits:
 			if not fit.has("leaves") or fit.has("lost"):
 				continue

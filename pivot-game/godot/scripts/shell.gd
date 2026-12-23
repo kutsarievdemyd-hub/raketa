@@ -30,7 +30,7 @@ var roots: Array = []          # the rooms' furniture, once it's in
 var todo: Array = []           # rooms still to furnish
 var occ: OccluderInstance3D
 var furnished := false
-var people: Array = []
+var crowd = null               # who's in (people.gd's)
 
 
 func setup(e: Dictionary) -> void:
@@ -440,7 +440,40 @@ func unfurnish() -> void:
 		if is_instance_valid(r):
 			(r as Node).queue_free()
 	roots.clear()
-	people.clear()
+	_all_out()
+
+
+func _exit_tree() -> void:
+	_all_out()
+
+
+func _all_out() -> void:
+	if crowd != null and is_instance_valid(_ppl):
+		_ppl.move_out(crowd)
+	crowd = null
+
+
+var _ppl: Node3D = null
+
+## Somebody's in, in some of them: a shop has its keeper and a customer or two, a home now and
+## then whoever lives there. The same people for every player.
+func _who_is_in(root: Node3D, theme: String, seed: int) -> void:
+	var w = get_parent().get("world")
+	if w == null or not w.anchors.has("people") or w.anchors["people"] == null:
+		return
+	_ppl = w.anchors["people"]
+	var own := RandomNumberGenerator.new()
+	own.seed = idx * 7919 + 17
+	var public: bool = _ppl.STAFF.has(theme)
+	if own.randf() > (0.88 if public else 0.45):
+		return
+	if crowd == null:
+		crowd = _ppl.add_place(position, Vector2(b["w"], b["d"]).length() * 0.5 + 1.0)
+	own.seed = seed + 5
+	var most: int = (4 if (b["w"] as float) * (b["d"] as float) < 110.0 else 6) if public else 1
+	if not public and crowd.people.size() >= 2 or crowd.people.size() >= 14:
+		return
+	_ppl.move_in(crowd, idx, theme, root, own, most)
 
 
 ## One room, or one bay of a wide one.
@@ -477,6 +510,7 @@ func _furnish(k: int, bay: int, bays: int) -> void:
 	Interiors.fixtures(root, looks[k], bw, d, H)
 	Interiors.furnish(root, rm["theme"], bw, d, H, rng, rm["kind"])
 	Art.indoors(root)
+	_who_is_in(root, rm["theme"], _seed(rm) + 31 * bay)
 
 
 ## Nothing goes in front of the room's doors, nothing tall in front of its windows, and nothing

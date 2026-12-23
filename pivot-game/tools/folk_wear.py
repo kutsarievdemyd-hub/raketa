@@ -868,7 +868,7 @@ def pram(F, c="#3E6FA8", inside="#F4EFE4"):
 
 def plank(F):
     """On the right shoulder, end to end across the whole pavement."""
-    F.add(rbox((0.205, 1.345, 0.05), (0.17, 0.042, 2.3), 0.006), "#D9AE74", HAIR, "Chest", 0.8)
+    F.add(rbox((0.205, 1.345, 0.05), (0.17, 0.042, 2.3), 0.006), "#D9AE74", WOOD, "Chest", 0.8)
     for z in (-1.02, 1.12):
         F.add(rbox((0.205, 1.345, z), (0.174, 0.046, 0.05), 0.004), "#D94F3D", CLOTH, "Chest", 0.8)
 

@@ -452,7 +452,78 @@ def ambience(r):
     return np.tanh(out * 0.115 * 1.2) / 1.2
 
 
+def boom(r):
+    """A tank goes up: the crack, the blow you feel, the roar rolling away, and the bits coming down."""
+    n = int(3.4 * SR)
+    x = np.zeros(n)
+    add(x, decay(noise(r, 0.12, 900.0, 9000.0, -2.0), 0.012, 0.0002), 0.0, 1.0)            # the crack
+    add(x, thump(1.4, 128.0, 31.0, 0.34, 0.07), 0.004, 2.1)                                 # the blow
+    add(x, thump(0.7, 72.0, 44.0, 0.16, 0.05), 0.03, 1.1)
+    roar = noise(r, 3.3, 34.0, 900.0, -5.0)
+    swell = np.abs(noise(r, 3.3, 1.5, 9.0)) * 0.55 + 0.5
+    add(x, decay(roar * swell, 0.62, 0.02), 0.01, 1.25)
+    hiss = noise(r, 2.6, 700.0, 5200.0, -4.0) * (0.4 + 0.6 * np.abs(noise(r, 2.6, 3.0, 24.0)))
+    add(x, decay(hiss, 0.34, 0.01), 0.02, 0.5)
+    for at, g in ((0.19, 0.30), (0.33, 0.20), (0.52, 0.13)):                                # off the houses
+        add(x, decay(noise(r, 0.9, 50.0, 620.0, -4.0), 0.16, 0.012), at * r.uniform(0.9, 1.1), g)
+    sheet(r, x, 30, 1.9, 0.26, 240.0, 2200.0)
+    shards(r, x, 34, 0.35, 2.7, 0.10)
+    grit(r, x, 44, 2.6, 0.2, 260.0, 2400.0)
+    return finish(x, -3.5, 1.5)
+
+
+def fire(r):
+    """A blaze, going round and round: a low flutter, and it spits."""
+    n = int(4.0 * SR)
+    f = np.maximum(np.fft.rfftfreq(n, 1.0 / SR), 1.0)
+
+    def loop(lo, hi, tilt):
+        s = np.fft.rfft(r.standard_normal(n))
+        g = 1.0 / np.sqrt(1.0 + (lo / f) ** 6) / np.sqrt(1.0 + (f / hi) ** 6) * 10.0 ** (tilt * np.log2(f / 1000.0) / 20.0)
+        y = np.fft.irfft(s * g, n)
+        return y / np.sqrt(np.mean(y ** 2))
+    x = loop(45.0, 420.0, -4.0) * (0.55 + 0.45 * np.abs(loop(2.0, 11.0, 0.0))) * 0.8
+    x += loop(500.0, 4200.0, -5.0) * (0.25 + 0.4 * np.abs(loop(3.0, 17.0, 0.0))) * 0.32
+    for _ in range(150):
+        at = int(r.uniform(0, n))
+        d = r.uniform(0.0012, 0.006)
+        b = decay(noise(r, d * 8 + 0.005, r.uniform(900, 2500), r.uniform(3000, 9000)), d, 0.0002) * r.uniform(0.2, 1.0) ** 2 * 1.5
+        i = (at + np.arange(len(b))) % n
+        x[i] += b
+    x /= np.sqrt(np.mean(x ** 2))
+    return np.tanh(x * 0.17 * 1.3) / 1.3
+
+
+def punch(r):
+    """A glove on a jacket, with somebody in it."""
+    x = np.zeros(int(0.34 * SR))
+    add(x, thump(0.25, 190.0, 82.0, 0.045, 0.018), 0.0, 1.2)
+    add(x, decay(noise(r, 0.12, 260.0, 2400.0, -3.0), 0.016, 0.0004), 0.0, 0.85)
+    add(x, decay(noise(r, 0.2, 120.0, 900.0, -3.0), 0.05, 0.002), 0.006, 0.45)
+    return finish(x, -8.0, 1.2)
+
+
+def woof(r):
+    """A dog with an opinion."""
+    sec = r.uniform(0.17, 0.22)
+    t = times(sec + 0.05)
+    u = np.clip(t / sec, 0.0, 1.0)
+    f0 = r.uniform(300.0, 360.0) * (0.72 + 0.55 * np.sin(np.pi * np.minimum(u * 1.25, 1.0)) ** 0.8)
+    ph = 2 * np.pi * np.cumsum(f0) / SR
+    src = np.zeros(len(t))
+    for k in range(1, 26):
+        src += np.sin(k * ph) / k ** 0.9
+    src += noise(r, sec + 0.05, 300.0, 5000.0, -3.0)[:len(t)] * 0.55
+    spec = np.fft.rfft(src)
+    fr = np.fft.rfftfreq(len(src), 1.0 / SR)
+    g = 0.05 + 1.0 / (1.0 + ((fr - 720.0) / 210.0) ** 2) + 0.7 / (1.0 + ((fr - 1350.0) / 260.0) ** 2) + 0.22 / (1.0 + ((fr - 2700.0) / 420.0) ** 2)
+    x = np.fft.irfft(spec * g, len(src))
+    env = np.minimum(1.0, t / 0.012) * np.exp(-np.maximum(t - 0.05, 0.0) / 0.05)
+    return finish(np.concatenate((x * env, np.zeros(int(0.03 * SR)))), -9.0, 1.4)
+
+
 SOUNDS = {   # name -> [maker, how many takes]
+    "boom": [boom, 3], "fire": [fire, 1], "punch": [punch, 3], "woof": [woof, 3],
     "crash": [crash, 3], "crunch": [crunch, 4], "shatter": [shatter, 3], "clang": [clang, 3], "clink": [clink, 3],
     "thud": [thud, 4], "bonk": [bonk, 3], "step": [step, 5], "land": [land, 2], "door": [door, 2], "rattle": [rattle, 2],
     "whoosh": [whoosh, 2], "honk": [honk, 1], "airhorn": [airhorn, 1], "drill": [drill, 1], "cash": [cash, 1],

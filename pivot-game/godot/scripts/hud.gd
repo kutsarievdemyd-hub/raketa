@@ -1191,6 +1191,8 @@ func _draw_truck(sz: Vector2, c: Vector2, me, _now: float) -> void:
 		if me.seat == 0:
 			keys = (info["keys"] as Array).duplicate()
 			keys.append(["H", info["horn"]])
+		if truck.seats.size() > 1:
+			keys.append(["C", "other seat"])
 		keys.append(["V", "camera"])
 		_key_row(Vector2(c.x, sz.y - 30), keys, _cards_right + 18.0)
 

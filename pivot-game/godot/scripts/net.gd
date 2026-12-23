@@ -14,10 +14,10 @@ const PORT := 7777
 const MAX_PLAYERS := 4
 
 const COLORS := [
-	Color("#FF7A1A"),  # orange
-	Color("#3BA7FF"),  # blue
-	Color("#7ED957"),  # green
-	Color("#C77DFF"),  # purple
+	Color("#2F7FD6"),  # blue, like the truck
+	Color("#F2B01E"),  # yellow
+	Color("#4FAE4A"),  # green
+	Color("#D8453B"),  # red
 ]
 
 var player_name: String = "Mover"
@@ -133,6 +133,7 @@ func _setup_input() -> void:
 	_key("honk", [KEY_H])
 	_key("strap", [KEY_F])
 	_key("view", [KEY_V])
+	_key("seat", [KEY_C])
 	_key("photo", [KEY_F12, KEY_P])
 	_mouse("grab", MOUSE_BUTTON_LEFT)
 	_mouse("throw", MOUSE_BUTTON_RIGHT)
@@ -149,6 +150,7 @@ func _setup_input() -> void:
 	_pad_button("honk", JOY_BUTTON_B)
 	_pad_button("strap", JOY_BUTTON_DPAD_UP)
 	_pad_button("view", JOY_BUTTON_RIGHT_STICK)
+	_pad_button("seat", JOY_BUTTON_DPAD_RIGHT)
 	_pad_button("sprint", JOY_BUTTON_LEFT_STICK)
 	_pad_axis("grab", JOY_AXIS_TRIGGER_RIGHT, 1.0)
 	_pad_axis("throw", JOY_AXIS_TRIGGER_LEFT, 1.0)

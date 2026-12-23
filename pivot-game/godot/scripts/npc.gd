@@ -3,6 +3,8 @@
 extends RigidBody3D
 
 const Art = preload("res://scripts/art.gd")
+const Folk = preload("res://scripts/folk.gd")
+const Pet = preload("res://scripts/pet.gd")
 
 var world: Node
 var kind: String = "cat"
@@ -23,7 +25,9 @@ var _retarget := 0.0
 var _talk_cd := 3.0
 var _slip_cd := 0.0
 var _face := Vector3.FORWARD
-var _wobble := 0.0
+var _went := 0.0       # metres walked
+var _was := Vector3.INF
+var _cross := 0.0      # seconds Karen still shakes her fist
 var _tag: Label3D  # "Karen (4B)": hidden while her speech bubble is up
 
 
@@ -49,8 +53,8 @@ func setup(w: Node, k: String, pos: Vector3) -> void:
 			cap.height = 1.6
 			cs.shape = cap
 			cs.position = Vector3(0, 0.8, 0)
-			model = Art.folded("karen")
-			_tag = Art.label(self, Vector3(0, 2.05, 0), "Karen (4B)", 36, Color("#FFB3E1"))
+			model = Folk.make("karen")
+			_tag = Art.label(self, Vector3(0, 2.1, 0), "Karen (4B)", 36, Color("#FFB3E1"))
 			_tag.no_depth_test = false
 		"cat":
 			mass = 4.0
@@ -59,7 +63,7 @@ func setup(w: Node, k: String, pos: Vector3) -> void:
 			sh.size = Vector3(0.34, 0.45, 0.8)
 			cs.shape = sh
 			cs.position = Vector3(0, 0.22, 0)
-			model = Art.folded("cat")
+			model = Pet.make("cat_grey")
 		"banana":
 			mass = 0.2
 			var bs := BoxShape3D.new()
@@ -154,6 +158,7 @@ func on_shouted() -> void:
 	if kind != "karen" or leaving or gone:
 		return
 	shouted_at += 1
+	_cross = 2.5
 	world.npc_say(self, "karen_shouted", "", mini(shouted_at - 1, 2))
 	_talk_cd = 4.0
 	if shouted_at >= 3:
@@ -193,7 +198,34 @@ func _process(delta: float) -> void:
 		var k := minf(1.0, delta * 15.0)
 		global_position = global_position.lerp(net_pos, k)
 		global_basis = Basis(global_basis.get_rotation_quaternion().slerp(net_rot, k))
-	# little idle wobble so they feel alive
-	_wobble += delta * 3.0
-	if model != null and kind != "banana":
-		model.scale = Vector3(1, 1.0 + sin(_wobble) * 0.025, 1)
+	if kind == "banana" or model == null:
+		return
+	# their feet go with the ground they cover
+	var at := Art.shown(self).origin
+	var step := Vector2(at.x - _was.x, at.z - _was.z).length() if _was != Vector3.INF else 0.0
+	_was = at
+	if step > 2.0:
+		step = 0.0
+	_went += step
+	_pace = lerpf(_pace, step / maxf(delta, 0.001), 1.0 - exp(-delta * 8.0))
+	var near: Node3D = null
+	for p in world.players.values():
+		if p.global_position.distance_to(at) < 6.0 and (near == null or p.global_position.distance_to(at) < near.global_position.distance_to(at)):
+			near = p
+	model.watching = near
+	if kind == "cat":
+		if _pace > 0.15:
+			model.walk(_went, _pace)
+		else:
+			model.act("sit" if fmod(Net.now(), 17.0) > 4.0 else "stand")
+		model.step(delta)
+		return
+	_cross -= delta
+	if _pace > 0.25:
+		model.walk("march", _went)
+	elif _cross > 0.0 or (near != null and world.voice != null and world.voice.is_talking(self)):
+		model.act("fist" if fmod(Net.now(), 1.1) < 0.7 else "akimbo")
+	else:
+		model.act("cross" if near != null else "stand")
+
+var _pace := 0.0

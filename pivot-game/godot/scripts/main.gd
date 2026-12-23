@@ -2,6 +2,8 @@
 extends Node
 
 const Art = preload("res://scripts/art.gd")
+const Folk = preload("res://scripts/folk.gd")
+const Pet = preload("res://scripts/pet.gd")
 const Level = preload("res://scripts/level.gd")
 const WorldScript = preload("res://scripts/world.gd")
 const AutotestScript = preload("res://scripts/autotest.gd")
@@ -25,6 +27,7 @@ var _job_info: Label
 var _job_title: Label
 var _job_buttons: Array = []
 var _menu_movers: Array = []
+var _menu_cat: Node3D
 
 
 func _ready() -> void:
@@ -134,17 +137,19 @@ func _build_menu_scene() -> void:
 	couch.position = Vector3(1.6, 1.0, 5.2)
 	couch.rotation = Vector3(deg_to_rad(-12), deg_to_rad(25), deg_to_rad(8))
 	_menu_scene.add_child(couch)
-	for spec in [[Vector3(0.6, 0, 4.4), 0, 0.6], [Vector3(2.9, 0.55, 6.0), 1, -2.4], [Vector3(-1.6, 0, 3.0), 2, 2.2]]:
-		var m := Art.model("mover")
+	for spec in [[Vector3(0.6, 0, 4.4), 0, 0.6, "carry"], [Vector3(2.9, 0.55, 6.0), 1, -2.4, "carry"], [Vector3(-1.6, 0, 3.0), 2, 2.2, "akimbo"]]:
+		var m := Folk.make(["mover", "mover2", "mover3"][spec[1]], 0)
 		m.position = spec[0]
 		m.rotation.y = spec[2]
-		Art.recolor(m, "Body", Net.COLORS[spec[1]])
+		m.colour(Net.COLORS[spec[1]])
 		_menu_scene.add_child(m)
+		m.act(spec[3])
 		_menu_movers.append(m)
-	var cat := Art.model("cat")
-	cat.position = Vector3(-0.6, 0, 1.6)
-	cat.rotation.y = 0.8
-	_menu_scene.add_child(cat)
+	_menu_cat = Pet.make("cat_grey", 0)
+	_menu_cat.position = Vector3(-0.6, 0, 1.6)
+	_menu_cat.rotation.y = 0.8
+	_menu_cat.act("sit")
+	_menu_scene.add_child(_menu_cat)
 	var banana := Art.model("banana")
 	banana.position = Vector3(0.2, 0, 3.4)
 	_menu_scene.add_child(banana)
@@ -190,11 +195,17 @@ func hop() -> void:
 		m.set_meta("y0", y0)
 		var tw := create_tween()
 		tw.tween_interval(i * 0.07)
+		m.act("cheer")
 		tw.tween_property(m, "position:y", y0 + 0.45, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 		tw.tween_property(m, "position:y", y0, 0.22).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
+		tw.tween_interval(1.2)
+		tw.tween_callback(m.act.bind("carry" if i < 2 else "akimbo"))
 
 
 func _process(delta: float) -> void:
+	if is_instance_valid(_menu_scene) and is_instance_valid(_menu_cam) and _menu_cam.current:
+		Folk.tick(delta, _menu_cam.global_position, Engine.get_process_frames())
+		_menu_cat.step(delta)
 	if Net.has_arg("--menushot") and _ui != null:
 		if _shot_t == 0.0:
 			match OS.get_environment("PIVOT_MENU_SCREEN"):
