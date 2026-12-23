@@ -899,7 +899,203 @@ def cardboard():
     save("cardboard", alb, h, rough, T, 1.0)
 
 
+def rug():
+    """A thick woven rug, white so that it can be any colour: loops of yarn, a kilim of zigzags
+    and diamonds a shade darker, the odd pulled thread. Tile 1.2 m."""
+    s = 1800
+    T = 1.2
+    n = 150
+    gx = U * n
+    gy = V * n
+    row = np.floor(gy).astype(np.int32)
+    gx = gx + (row % 2) * 0.5
+    col = np.floor(gx).astype(np.int32)
+    a = gx - col - 0.5
+    b = gy - row - 0.5
+    lid = row * 997 + col % n
+    loop = np.clip(1 - (np.hypot(a * 1.05, b * 1.25) / 0.56) ** 2, 0, 1)
+    fib = noise(1000, s + 2)
+    # the pattern, snapped to the loops: bands of zigzag with diamonds between
+    pu = (col % n + 0.5) / n
+    pv = (row % n + 0.5) / n
+    band = np.mod(pv * 3, 1.0)
+    zig = np.abs(np.mod(pu * 6, 1.0) - 0.5) * 2
+    z1 = np.abs(band - 0.18 - zig * 0.14) < 0.035
+    z2 = np.abs(band - 0.27 - zig * 0.14) < 0.022
+    dx = np.abs(np.mod(pu * 6 + 0.5, 1.0) - 0.5)
+    dy = np.abs(band - 0.68)
+    dia = (dx * 0.62 + dy) < 0.17
+    eye = (dx * 0.62 + dy) < 0.06
+    line = (np.abs(band - 0.45) < 0.012) | (np.abs(band - 0.93) < 0.012)
+    dark = np.where(z1 | (dia & ~eye), 0.74, np.where(z2 | line, 0.86, 1.0)).astype(f32)
+    pull = (hash01(lid, 5) < 0.004)
+    base = rgb(238, 234, 226) * (0.94 + 0.08 * hash01(lid, 1) + fib * 0.025)[..., None]
+    alb = base * (dark * (0.8 + 0.22 * loop))[..., None]
+    h = loop * 2.2 + fib * 0.08 + pull * 0.8 - (dark < 0.99) * 0.25
+    rough = 0.95 + fib * 0.02
+    save("rug", alb, h, rough, T, 0.9)
+
+
+def bathtile():
+    """White glazed wall tiles, 15 cm: pillowed edges, a wavy glaze, grey grout, and here and there
+    one with a flower somebody's aunt picked. Tinted per bathroom. Tile 1.2 m."""
+    s = 1900
+    T = 1.2
+    mm = T * 1000
+    n = 8
+    tx = np.floor(U * n).astype(np.int32)
+    ty = np.floor(V * n).astype(np.int32)
+    tid = ty * n + tx
+    ts = mm / n
+    px = (U * n - tx - 0.5) * ts
+    py = (V * n - ty - 0.5) * ts
+    e = -rounded_rect(px, py, ts / 2 - 1.6, ts / 2 - 1.6, 3.0)
+    face = sstep(-0.4, 0.5, e)
+    pillow = -2.2 * (1 - sstep(0.0, 7.0, e)) ** 2
+    wave = noise(26, s + 1) * 0.05 + (hash01(tid, 1) - 0.5) * 0.9 * px / ts + (hash01(tid, 2) - 0.5) * 0.9 * py / ts
+    glaze = rgb(246, 246, 243) * (0.965 + 0.045 * hash01(tid, 3))[..., None]
+    glaze = glaze * (1 + noise(12, s + 2) * 0.006)[..., None]
+    # the flowers
+    deco = np.isin(tid, [10, 29, 45, 56])
+    r = np.hypot(px, py)
+    ang = np.arctan2(py, px)
+    pet = sstep(1.0, -1.0, r - (22 + 15 * np.abs(np.cos(2.5 * ang)))) * deco
+    mid = sstep(1.0, -1.0, r - 10) * deco
+    ring = (1 - sstep(1.2, 2.4, np.abs(r - 55))) * deco
+    glaze = mix(glaze, rgb(120, 160, 196), np.clip(pet + ring, 0, 1) * 0.85)
+    glaze = mix(glaze, rgb(236, 190, 84), mid * 0.9)
+    f1, f2, _ = worley(90, s + 3)
+    craze = (1 - sstep(0.0, 0.03, f2 - f1)) * (hash01(tid, 6) < 0.2)
+    glaze = glaze * (1 - craze * 0.05)[..., None]
+    glaze = glaze * (0.93 + 0.07 * sstep(0, 5.0, e))[..., None]
+    grout = rgb(188, 188, 184) * (0.95 + 0.05 * noise(900, s + 4) - 0.1 * sstep(0.2, 1.8, noise(5, s + 5)))[..., None]
+    alb = mix(grout, glaze, face)
+    h = (wave + pillow) * face + (-2.0 + noise(900, s + 6) * 0.12) * (1 - face)
+    rough = (0.09 + craze * 0.06 + 0.02 * noise(9, s + 7)) * face + 0.88 * (1 - face)
+    save("bathtile", alb, h, rough, T, 1.0)
+
+
+def parquet():
+    """Oak herringbone, waxed: every block its own piece of wood. Tile 1.44 m (16 blocks across)."""
+    s = 2000
+    T = 1.44
+    mm = T * 1000
+    cells = 16
+    n = 4
+    gx = U * cells
+    gy = V * cells
+    i = np.floor(gx).astype(np.int32)
+    j = np.floor(gy).astype(np.int32)
+    fx = gx - i
+    fy = gy - j
+    k = np.mod(i - j, 2 * n)
+    flat = k < n
+    along = np.where(flat, k + fx, (2 * n - 1 - k) + fy) / n       # 0..1 along the block
+    across = np.where(flat, fy, fx)
+    bx = np.where(flat, np.mod(i - k, cells), i)
+    by = np.where(flat, j, np.mod(j - (2 * n - 1 - k), cells))
+    pid = (by * cells + bx) * 2 + flat
+    W = mm / cells
+    L = W * n
+    # grain: near parallel lines, some of them arched
+    wob = noise(8, s + 1)
+    cen = hash01(pid, 1)
+    arch = (along - cen) ** 2 * (2 + 5 * hash01(pid, 2))
+    dens = 6 + 7 * hash01(pid, 3)
+    ring = across * dens + arch * dens * 0.3 * (hash01(pid, 5) < 0.6) + wob * 0.6 + hash01(pid, 4) * 40
+    late = np.mod(ring, 1.0) ** 3
+    pores = np.where(flat, noise(1000, s + 8, 12.0, 0.0), noise(1000, s + 9, 12.0, np.pi / 2))
+    pore = sstep(1.2, 2.2, -pores)
+    tone = hash01(pid, 9)
+    light = mix(rgb(206, 158, 104), rgb(166, 114, 68), tone)
+    dark = mix(rgb(156, 108, 62), rgb(116, 74, 40), tone)
+    alb = mix(light, dark, late * 0.7 + pore * 0.35)
+    e = -rounded_rect((along - 0.5) * L, (across - 0.5) * W, L / 2 - 0.35, W / 2 - 0.35, 0.6)
+    seam = 1 - sstep(-0.3, 0.7, e)
+    alb = mix(alb, rgb(48, 28, 14), seam * 0.85)
+    alb *= (1 + noise(5, s + 10) * 0.02)[..., None]
+    h = late * 0.06 - pore * 0.08 - seam * 0.9 + (hash01(pid, 7) - 0.5) * 0.25 + (hash01(pid, 8) - 0.5) * 0.5 * (across - 0.5)
+    rough = 0.24 + pore * 0.12 + seam * 0.5 + 0.03 * noise(14, s + 12) + 0.06 * tone
+    save("parquet", alb, h, rough, T, 1.0)
+
+
+def marble():
+    """Polished marble slabs, 60 cm, each cut from another part of the block; brass strips between.
+    Tile 2.4 m."""
+    s = 2100
+    T = 2.4
+    mm = T * 1000
+    n = 4
+    tx = np.floor(U * n).astype(np.int32)
+    ty = np.floor(V * n).astype(np.int32)
+    tid = ty * n + tx
+    ts = mm / n
+    warp = noise(5, s + 1) * 0.5 + noise(13, s + 2) * 0.22 + noise(40, s + 3) * 0.06
+    vein_a = 1 - np.abs(noise(4, s + 4, 2.4, 0.7) + warp * 0.8)
+    vein_b = 1 - np.abs(noise(9, s + 5, 2.0, 0.9) + warp)
+    cloud = fbm(4, 4, s + 6)
+    # every slab from another place in it
+    ox = (hash01(np.arange(n * n), 1) * N).astype(np.int32)[tid]
+    oy = (hash01(np.arange(n * n), 2) * N).astype(np.int32)[tid]
+    ii = (np.arange(N)[:, None] + oy) % N
+    jj = (np.arange(N)[None, :] + ox) % N
+    turn = hash01(tid, 3) < 0.5
+    va = np.where(turn, vein_a[ii, jj], vein_a[jj, ii])
+    vb = np.where(turn, vein_b[ii, jj], vein_b[jj, ii])
+    cl = np.where(turn, cloud[ii, jj], cloud[jj, ii])
+    big = sstep(0.93, 0.995, va)
+    fine = sstep(0.95, 0.998, vb)
+    halo = sstep(0.6, 1.0, va)
+    base = ramp(0.55 + cl * 0.13, (0.0, (214, 210, 202)), (0.5, (236, 233, 226)), (1.0, (249, 247, 243)))
+    alb = mix(base, rgb(188, 184, 178), halo * 0.35)
+    alb = mix(alb, rgb(120, 116, 114), big * 0.62)
+    alb = mix(alb, rgb(168, 150, 120), fine * 0.45)
+    px = (U * n - tx - 0.5) * ts
+    py = (V * n - ty - 0.5) * ts
+    e = -rounded_rect(px, py, ts / 2 - 1.6, ts / 2 - 1.6, 0.6)
+    brass = 1 - sstep(-0.3, 0.3, e)
+    alb = mix(alb, rgb(196, 158, 84), brass)
+    alb *= (0.98 + 0.03 * hash01(tid, 5))[..., None]
+    h = -brass * 0.2 + big * -0.02
+    rough = 0.07 + 0.02 * noise(8, s + 9) + big * 0.05 + brass * 0.22
+    save("marble", alb, h, rough, T, 1.0)
+
+
+def checker():
+    """A diner's floor: black and white linoleum squares, marbled, waxed and walked on. Tile 1.2 m."""
+    s = 2200
+    T = 1.2
+    mm = T * 1000
+    n = 4
+    tx = np.floor(U * n).astype(np.int32)
+    ty = np.floor(V * n).astype(np.int32)
+    tid = ty * n + tx
+    chk = (tx + ty) % 2
+    ts = mm / n
+    px = (U * n - tx - 0.5) * ts
+    py = (V * n - ty - 0.5) * ts
+    e = -rounded_rect(px, py, ts / 2 - 0.4, ts / 2 - 0.4, 0.5)
+    seam = 1 - sstep(-0.3, 0.6, e)
+    st = np.where(hash01(tid, 1) < 0.5, noise(40, s + 1, 4.0, 0.0), noise(40, s + 2, 4.0, np.pi / 2))
+    mar = np.clip(0.5 + st * 0.22 + noise(120, s + 3) * 0.08, 0, 1)
+    white = mix(rgb(222, 216, 204), rgb(247, 244, 237), mar)
+    black = mix(rgb(26, 26, 30), rgb(58, 58, 66), mar)
+    alb = np.where((chk == 0)[..., None], white, black)
+    rr = np.random.default_rng(s + 4)
+    paths = []
+    for _ in range(220):
+        x, y, a, ln = rr.uniform(), rr.uniform(), rr.uniform(0, 2 * np.pi), rr.uniform(0.01, 0.05)
+        paths.append((walk(rr, (x, y), 4, ln / 4, 0.2, a), rr.uniform(0.6, 2.2)))
+    scuff = strokes(paths)
+    alb = mix(alb, np.where((chk == 0)[..., None], rgb(150, 144, 136), rgb(92, 92, 98)), scuff * 0.35)
+    alb = mix(alb, rgb(60, 56, 52), seam * 0.8)
+    h = (hash01(tid, 6) - 0.5) * 0.12 - seam * 0.5 + noise(60, s + 6) * 0.015 - scuff * 0.02
+    rough = 0.2 + 0.05 * noise(7, s + 7) + scuff * 0.25 + seam * 0.4
+    save("checker", alb, h, rough, T, 1.0)
+
+
 ALL = {
+    "rug": rug, "bathtile": bathtile, "parquet": parquet, "marble": marble, "checker": checker,
     "plaster": plaster, "stucco": stucco, "brick": brick, "stone": stone, "siding": siding,
     "glass": glass, "metal": metal, "shingles": shingles, "concrete": concrete, "paving": paving,
     "asphalt": asphalt, "grass": grass, "wood": wood_floor, "tiles": tiles, "wallpaper": wallpaper,

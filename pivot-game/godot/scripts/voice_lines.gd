@@ -420,6 +420,145 @@ const LINES := {
 		"Breakfast is at seven!",
 		"We do have a car park, you know."
 	],
+	"ped_leap": [
+		"WHOA! WHOA!",
+		"THAT'S A SIDEWALK!",
+		"MISSED ME!",
+		"THE ROAD IS OVER THERE!",
+		"LEARN TO STEER!"
+	],
+	"ped_punch": [
+		"OW! What was THAT for?!",
+		"I have a FAMILY!",
+		"HELP! FURNITURE PEOPLE!",
+		"MY FACE! I need that!",
+		"You hit like a cushion!",
+		"I'll remember that logo!"
+	],
+	"police_hit": [
+		"That's going on your RECORD!",
+		"You have the right to remain EMBARRASSED!",
+		"Assaulting an officer? With THAT?",
+		"License. Registration. ICE PACK."
+	],
+	"doctor_hit": [
+		"Is there a doctor in the... oh.",
+		"Two ribs. Maybe three. I'd know.",
+		"Take two aspirin and STAY AWAY FROM ME!",
+		"That'll be a fifty dollar co-pay!"
+	],
+	"vicar_hit": [
+		"I forgive you. MOSTLY.",
+		"Turn the other cheek? I'm OUT of cheeks!",
+		"There's a hymn for this. It's a loud one.",
+		"HE saw that, you know."
+	],
+	"punk_hit": [
+		"That was ACTUALLY pretty metal!",
+		"MY MOHAWK!",
+		"Rude! Respect. But rude!",
+		"You're SO going in my next song!"
+	],
+	"biker_hit": [
+		"You scratched the JACKET!",
+		"Wrong biker, pal!",
+		"My mother hits harder than that!",
+		"I was having a NICE DAY!"
+	],
+	"farmer_hit": [
+		"I've been kicked by better cows!",
+		"MY TURNIPS!",
+		"City folk...",
+		"That's no way to treat a vegetable!"
+	],
+	"fisher_hit": [
+		"The one that got away was THIS big!",
+		"MAN OVERBOARD! Oh, it's me.",
+		"I've been slapped by bigger fish!",
+		"You'll scare the cod!"
+	],
+	"mayor_hit": [
+		"There goes MY vote!",
+		"This will be in my SPEECH!",
+		"I CUT RIBBONS in this town!",
+		"Do you know who I AM?! ...Anyone?"
+	],
+	"grandpa_hit": [
+		"I survived DISCO, I'll survive this!",
+		"My GOOD hip!",
+		"In my day we were hit by HORSES!",
+		"Speak up, sonny, I'm lying down!"
+	],
+	"granny_hit": [
+		"I have a HANDBAG and I know how to USE it!",
+		"That was my NEW hip!",
+		"Wait till I tell the bridge club!",
+		"Your mother will HEAR about this!"
+	],
+	"kid_hit": [
+		"AGAIN! AGAIN!",
+		"I'm telling MOM!",
+		"WHEEEE!",
+		"You're a BAD mover!"
+	],
+	"student_hit": [
+		"Does this get me out of the exam?",
+		"MY THESIS!",
+		"I can't afford to be injured!",
+		"I had three hours of sleep. This helps."
+	],
+	"beach_hit": [
+		"My TAN!",
+		"Totally harshing the vibe!",
+		"I had SUNSCREEN on that side!",
+		"Sand. Everywhere. Again."
+	],
+	"teacher_hit": [
+		"See me AFTER class!",
+		"That's a DETENTION!",
+		"F! F minus!",
+		"I'm not angry. I'm DISAPPOINTED."
+	],
+	"pilot_hit": [
+		"MAYDAY! MAYDAY!",
+		"I usually do the flying.",
+		"That landing was NOT textbook.",
+		"Tray tables UP!"
+	],
+	"waiter_hit": [
+		"The SOUP!",
+		"I'll be adding a service charge!",
+		"Was everything to your liking?!",
+		"That was table seven's!"
+	],
+	"office_hit": [
+		"I have a MEETING!",
+		"This could have been an EMAIL!",
+		"My lawyer will call YOUR lawyer!",
+		"I'm working from home tomorrow!",
+		"HR IS GOING TO LOVE THIS!"
+	],
+	"dog_hit": [
+		"NOT in front of the dog!",
+		"He's never going to trust furniture again!",
+		"Bite him, Princess!",
+		"HOLD MY LEASH!"
+	],
+	"ped_hello": [
+		"Morning!",
+		"Nice overalls.",
+		"Heavy day?",
+		"You lot moved my aunt. She's still looking for the lid.",
+		"Mind the curb!",
+		"Lovely weather for a sofa.",
+		"Is that the famous truck?"
+	],
+	"ped_boom": [
+		"WHAT WAS THAT?!",
+		"RUUUUN!",
+		"NOT ON A TUESDAY!",
+		"IT'S THE MOVERS! IT'S ALWAYS THE MOVERS!"
+	],
 	"carjacked": [
 		"HEY! THAT'S MY CAR!",
 		"MY GROCERIES ARE IN THERE!",

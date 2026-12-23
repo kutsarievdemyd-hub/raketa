@@ -88,12 +88,19 @@ static func folded(name: String) -> Node3D:
 					fold[b.resource_name] = ["FoldShiny", 0.3, 0.0]
 				else:
 					fold[b.resource_name] = ["FoldMatt", 0.65, 0.0]
-		e = [merge_mesh(src, [], fold), src.transform]
+		var cols: Array = []
+		for g in src.find_children("*", "MeshInstance3D", true, false):
+			for s in (g as MeshInstance3D).mesh.get_surface_count():
+				var b := (g as MeshInstance3D).mesh.surface_get_material(s) as BaseMaterial3D
+				if b != null and not cols.has(b.albedo_color):
+					cols.append(b.albedo_color)
+		e = [merge_mesh(src, [], fold), src.transform, cols]
 		src.free()
 		_folded[name] = e
 	var root := Node3D.new()
 	root.name = name
 	root.transform = e[1]
+	root.set_meta("cols", e[2])   # (what flies off it when it breaks: its materials are white)
 	add_merged(root, e[0])
 	return root
 
@@ -444,7 +451,7 @@ const TONE := {"asphalt": Color(1.43, 1.5, 1.6)}
 # How much sky the textured surfaces give back at a glance along them. Brick, tarmac, render and
 # shingles hardly any: with the usual 0.5 every roof and road went pale in the distance.
 const MATTE := 0.18
-const SHINE := {"metal": 0.5, "glass": 0.5, "tiles": 0.5, "wood": 0.35}
+const SHINE := {"metal": 0.5, "glass": 0.5, "tiles": 0.5, "wood": 0.35, "bathtile": 0.5, "parquet": 0.4, "marble": 0.5, "checker": 0.45}
 
 ## The 2048 maps, or the 1024 ones in textures/lo (Settings > Graphics > Low).
 static var _lo_tex := false

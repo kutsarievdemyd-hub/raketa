@@ -104,6 +104,8 @@ var _pend_vel := Vector3.ZERO
 var _pend_dvec := Vector3.ZERO
 var _pend_frame := 0
 var _crash_cd := 0.0
+var _ploughed := 0.0             # host: speed left behind in walls since the last dent
+var seen_velocity := Vector3.ZERO   # guest: how fast the host's one is going, from where it was
 var dents := 0.0               # how bent the truck is (all the dents' depths added up)
 var limp := 0.0                # host: engine power lost to crashes (0 .. 0.35)
 
@@ -401,9 +403,12 @@ func _physics_process(delta: float) -> void:
 	_swing_toys(delta)
 	if not is_host:
 		var far := global_position.distance_to(net_xform.origin) > 12.0   # (fished out of the sea, put back)
+		var was := global_position
 		global_transform = net_xform if far else global_transform.interpolate_with(net_xform, 0.4)
 		if far:
 			reset_physics_interpolation()
+		else:
+			seen_velocity = seen_velocity.lerp((global_position - was) / maxf(delta, 0.001), 0.3)
 	frame_delta = global_transform * _prev_xform.affine_inverse()
 	_prev_xform = global_transform
 	_smash_sweep()
@@ -851,6 +856,28 @@ func _smash_sweep() -> void:
 	var lost := Smash.sweep(world, global_transform, sweep_lo, sweep_hi, v, mass)
 	if lost > 0.0:
 		linear_velocity -= v.normalized() * lost
+	# walls: they come apart where it goes through them, just before it does
+	if world.shells != null and kind != "ship":
+		v = linear_velocity
+		var slow: float = world.shells.plough(self, hull_c - hull_e, hull_c + hull_e, get_physics_process_delta_time())
+		if slow > 0.0:
+			linear_velocity -= v.normalized() * slow
+			_prev_vel = linear_velocity   # (that's not a crash: it went through)
+			_through(v, slow)
+
+
+## Went through a wall, `slow` m/s slower for it: the nose gets it, and you feel it.
+func _through(v: Vector3, slow: float) -> void:
+	if slow < 0.5:
+		return
+	_ploughed += slow
+	if _crash_cd > 0.0 or _ploughed < 1.6:
+		return
+	_crash_cd = 0.25
+	var f := v.normalized()
+	var at := global_transform * hull_point(global_basis.inverse() * f)
+	world.on_ploughed(self, clampf(_ploughed * 1.8, 3.0, 9.0), -f * _ploughed, at)
+	_ploughed = 0.0
 
 
 func _process(delta: float) -> void:

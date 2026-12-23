@@ -394,6 +394,9 @@ static func _fade(n: Node, dist: float) -> void:
 
 ## Colours the thing is made of (for the bits that fly off it).
 static func _colors(model: Node) -> Array:
+	var said := model if model.has_meta("cols") else model.get_child(0) if model.get_child_count() > 0 and model.get_child(0).has_meta("cols") else null
+	if said != null and not (said.get_meta("cols") as Array).is_empty():
+		return (said.get_meta("cols") as Array).duplicate()
 	var out: Array = []
 	for mi in model.find_children("*", "MeshInstance3D", true, false):
 		var mesh: Mesh = (mi as MeshInstance3D).mesh

@@ -15,6 +15,7 @@ const SIDE := 0.13   # what stands against a side wall keeps this far from it (t
 const BACK := 0.05   # ...and this far from the back wall
 const FRONT := -0.45 # the inside of the front wall
 
+const WHOLE := ["church", "cinema", "museum", "bank", "cityhall", "library", "foyer"]   # halls that aren't furnished a bay at a time
 const WALLPAPERS := ["#F3E3C3", "#CFE6D8", "#F6D3D8", "#D8DDF3", "#FFF1C9", "#E4D2F0", "#D7EEF2", "#F2DCC2"]
 const THEMES_HOUSE := ["living", "kitchen", "bedroom", "living"]
 const THEMES_CITY := ["living", "kitchen", "music", "den", "bedroom"]
@@ -80,6 +81,7 @@ const CLANGY := ["shop_shelf", "goods_shelf", "gondola", "cafe_chair", "office_c
 
 static var _aabbs: Dictionary = {}
 static var _smash: GDScript = null
+static var _rooms: GDScript = null
 
 
 # ------------------------------------------------------------------ what it is
@@ -116,7 +118,7 @@ static func look(theme: String, rng: RandomNumberGenerator) -> Dictionary:
 	match theme:
 		"office":
 			L["wall"] = Art.surface("plaster", 3.0, Color("#EEF0F2"))
-			L["floor"] = Art.surface("carpet", 1.0, pick.call(["#8C9BAE", "#9AA59A", "#A89B8C"]))
+			L["floor"] = Art.surface("rug", 1.2, pick.call(["#8AA0BA", "#93AB9A", "#B7A592"]))
 			L["fixture"] = "panels"
 			L["light"] = Color("#F2F6FF")
 			L["energy"] = 1.25
@@ -198,28 +200,128 @@ static func look(theme: String, rng: RandomNumberGenerator) -> Dictionary:
 			L["wall"] = Art.surface("plaster", 3.0, Color("#F1E3C6"))
 			L["floor"] = Art.surface("wood", 1.4, Color(0.82, 0.7, 0.6))
 			L["energy"] = 1.2
+		"kitchen_pro":
+			L["wall"] = Art.surface("bathtile", 1.2, Color("#F6F8F6"))
+			L["floor"] = Art.surface("bathtile", 1.6, Color("#A9B0B6"))
+			L["fixture"] = "panels"
+			L["light"] = Color("#F6F9FF")
+			L["energy"] = 1.3
+			L["skirt"] = Color("#8E98A3")
+		"wc", "bath":
+			L["wall"] = Art.surface("bathtile", 1.2, pick.call(["#CFE8EE", "#F6D9DE", "#D8EBD6", "#FFFFFF", "#F6E8C6"]))
+			L["floor"] = Art.surface("bathtile", 0.8, pick.call(["#7F9EA8", "#B79E88", "#8FA384", "#6E7A86"]))
+			L["light"] = Color("#FFF4E4")
+			L["skirt"] = Color("#FFFFFF")
+		"stock":
+			L["wall"] = Art.surface("plaster", 3.0, Color("#DAD7CF"))
+			L["floor"] = Art.surface("concrete", 2.0, Color("#B4B2AB"))
+			L["light"] = Color("#FFF1DC")
+			L["skirt"] = null
+		"staff", "crew":
+			L["wall"] = Art.surface("plaster", 3.0, pick.call(["#E9EFE4", "#F4EBDD", "#E4ECF2"]))
+			L["floor"] = Art.surface("tiles", 1.2, pick.call(["#C9BBA4", "#AEB8BE"]))
+			L["light"] = Color("#FFF1DC")
+		"hall":
+			L["wall"] = Art.surface("wallpaper", 1.8, pick.call(["#EFE0BF", "#D9E6DC", "#E9D9D2"]))
+			L["floor"] = Art.surface("tiles", 0.9, pick.call(["#C7B79C", "#A9A79F", "#B98F72"]))
+			L["light"] = Color("#FFDCA8")
+			L["skirt"] = Color("#6B4A2F")
+		"reception", "meeting":
+			L["wall"] = Art.surface("plaster", 3.0, pick.call(["#E8EDF2", "#F1EDE4", "#E3ECE8"]))
+			L["floor"] = Art.surface("parquet", 1.44, Color(0.92, 0.84, 0.74)) if theme == "reception" else Art.surface("rug", 1.2, Color("#7F9BB8"))
+			L["fixture"] = "panels"
+			L["light"] = Color("#FFF6EA")
+			L["energy"] = 1.25
+			L["skirt"] = Color("#5E646E")
+		"foyer":
+			L["wall"] = Art.surface("plaster", 3.0, Color("#8E2F3A"))
+			L["floor"] = Art.surface("rug", 1.6, Color("#8E2F3A"))
+			L["fixture"] = "chandelier"
+			L["light"] = Color("#FFD9A0")
+			L["energy"] = 1.35
+			L["skirt"] = Color("#D9B44A")
+		"corridor", "canteen":
+			L["wall"] = Art.surface("plaster", 3.0, Color("#EAF0D8") if theme == "corridor" else Color("#FBE9C6"))
+			L["floor"] = Art.surface("tiles", 1.1, Color("#CFC7B2") if theme == "corridor" else Color("#D9B08C"))
+			L["fixture"] = "panels"
+			L["light"] = Color("#F8F8F4")
+			L["energy"] = 1.25
+			L["skirt"] = Color("#4F8A6B")
+		"firebay":
+			L["wall"] = Art.surface("brick", 2.0, Color(0.95, 0.9, 0.86))
+			L["floor"] = Art.surface("concrete", 3.0, Color("#AEB2B5"))
+			L["ceil"] = Art.surface("concrete", 3.0, Color("#D3D3CE"))
+			L["fixture"] = "highbay"
+			L["light"] = Color("#F4F7FF")
+			L["energy"] = 1.4
+			L["skirt"] = Color("#C0392B")
+		"porch":
+			L["wall"] = Art.surface("plaster", 3.0, Color("#F3E9D6"))
+			L["floor"] = Art.surface("stone", 2.4, Color("#CFC8BC"))
+			L["skirt"] = Color("#6B4A2F")
+		"clockroom":
+			L["wall"] = Art.surface("brick", 2.0, Color(0.92, 0.72, 0.62))
+			L["floor"] = Art.surface("wood", 1.4, Color(0.7, 0.55, 0.42))
+			L["light"] = Color("#FFD9A0")
+			L["skirt"] = Color("#5B3A26")
+		"museum", "bank", "cityhall":
+			L["wall"] = Art.surface("plaster", 3.0, Color({"museum": "#5C7F78", "bank": "#EDE3CC", "cityhall": "#DCE3EA"}[theme]))
+			L["floor"] = Art.surface("marble", 2.4, Color({"museum": "#E9DEC8", "bank": "#FFFFFF", "cityhall": "#E4E8EA"}[theme]))
+			L["fixture"] = "chandelier"
+			L["light"] = Color("#FFE9C8")
+			L["energy"] = 1.4
+			L["skirt"] = Color("#6B4A2F")
+		"library":
+			L["wall"] = Art.surface("plaster", 3.0, Color("#D9C7A0"))
+			L["floor"] = Art.surface("parquet", 1.44, Color(0.86, 0.72, 0.6))
+			L["fixture"] = "chandelier"
+			L["light"] = Color("#FFE0B0")
+			L["energy"] = 1.35
+			L["skirt"] = Color("#5B3A26")
+		"diner":
+			L["wall"] = Art.surface("bathtile", 1.2, Color("#CDEBE4"))
+			L["floor"] = Art.surface("checker", 1.2, Color("#FFFFFF"))
+			L["fixture"] = "pendants"
+			L["light"] = Color("#FFEBD0")
+			L["energy"] = 1.35
+			L["skirt"] = Color("#D8453F")
+		"kitchen":
+			L["wall"] = Art.surface("plaster", 3.0, pick.call(["#FFF1C9", "#D7EEF2", "#F4E1D2", "#DDEBD6"]))
+			L["floor"] = Art.surface("tiles", 0.9, pick.call(["#D9C4A6", "#C3CDD2", "#CDB6A4"]))
+		"bedroom":
+			L["wall"] = Art.surface("wallpaper", 1.6, pick.call(["#D8DDF3", "#F6D3D8", "#D7EEF2", "#F2DCC2", "#DCEBD8"]))
+			L["floor"] = Art.surface("parquet", 1.44, Color(1.0, 0.94, 0.86)) if rng.randf() < 0.5 else Art.surface("wood", 1.4, Color(0.96, 0.84, 0.7))
+			L["light"] = Color("#FFDDB0")
 		"hotel":
 			L["wall"] = Art.surface("wallpaper", 1.6, Color("#F2DCC2"))
-			L["floor"] = Art.surface("carpet", 1.0, Color("#8C2F39"))
+			L["floor"] = Art.surface("marble", 2.4, Color("#FFF6E8"))
 			L["fixture"] = "chandelier"
 			L["energy"] = 1.2
 		_:
 			L["wall"] = Art.surface("wallpaper", 1.6, Color(WALLPAPERS[rng.randi() % WALLPAPERS.size()]))
 			L["floor"] = Art.surface("wood", 1.4, Color(1.0, 0.92, 0.82) if rng.randf() < 0.5 else Color(0.82, 0.7, 0.6))
+			if rng.randf() < 0.4:
+				L["floor"] = Art.surface("parquet", 1.44, Color(1.0, 0.93, 0.84))
 	return L
 
 
 ## The light, and what hangs from the ceiling to give it.
 static func fixtures(root: Node3D, L: Dictionary, w: float, d: float, H: float) -> void:
-	var lamp := OmniLight3D.new()
-	lamp.light_color = L["light"]
-	lamp.light_energy = L["energy"]
-	lamp.omni_range = maxf(4.5, d + 1.5)
-	lamp.position = Vector3(0, H - 0.5, -d * 0.55)
-	lamp.distance_fade_enabled = true
-	lamp.distance_fade_begin = 40.0
-	lamp.distance_fade_length = 15.0
-	root.add_child(lamp)
+	var along := maxi(1, roundi(w / 6.5))   # (a wide hall has a row of them)
+	for k in along:
+		var lamp := OmniLight3D.new()
+		lamp.light_color = L["light"]
+		lamp.light_energy = L["energy"]
+		lamp.omni_range = maxf(4.5, minf(d, 9.0) + 1.5)
+		lamp.position = Vector3((k - (along - 1) * 0.5) * w / along, H - 0.5, -d * 0.55)
+		lamp.distance_fade_enabled = true
+		lamp.distance_fade_begin = 40.0
+		lamp.distance_fade_length = 15.0
+		root.add_child(lamp)
+	if along > 1 and L["fixture"] == "chandelier":
+		for k in along:
+			deco(root, "chandelier", Vector3((k - (along - 1) * 0.5) * w / along, H - 0.96, -d * 0.55), 0.0)
+		return
 	match L["fixture"]:
 		"lamp":
 			deco(root, "ceiling_lamp", Vector3(0, H, -d * 0.55), 0.0)
@@ -320,33 +422,57 @@ static func _half(size: Vector2, yaw: float) -> Vector2:
 
 
 ## Room for a footprint of half size `e` at about (x, z): pushed in off the walls, and checked
-## against everything already in the room. Returns where it goes, or null if it doesn't fit.
-static func _claim(root: Node3D, x: float, z: float, e: Vector2):
+## against everything already in the room, and its doors (and, if it's `tall`, its windows).
+## Returns where it goes, or null if it doesn't fit. `along`: it may slide that way (x or z) by
+## as much as `slide` to find room.
+static func _claim(root: Node3D, x: float, z: float, e: Vector2, tall: bool = false, along := Vector2.ZERO, slide: float = 0.0):
 	if not root.has_meta("occ"):
 		return Vector2(x, z)
 	var w: float = root.get_meta("w")
 	var d: float = root.get_meta("d")
-	var x_max := w * 0.5 - SIDE - e.x
+	var x_lo := -w * 0.5 + (0.03 if root.get_meta("open_l", false) else SIDE) + e.x
+	var x_hi := w * 0.5 - (0.03 if root.get_meta("open_r", false) else SIDE) - e.x
 	var z_lo := -d + BACK + e.y
 	var z_hi := FRONT - e.y
-	if x_max < 0.0 or z_lo > z_hi:
+	if x_lo > x_hi or z_lo > z_hi:
 		return null
-	x = clampf(x, -x_max, x_max)
-	z = clampf(z, z_lo, z_hi)
-	var r := Rect2(x - e.x, z - e.y, e.x * 2.0, e.y * 2.0)
 	var occ: Array = root.get_meta("occ")
+	var low: Array = root.get_meta("low", []) if tall else []
+	var steps := 1 + 2 * int(slide / 0.12)
+	for k in steps:
+		var off := along * (0.12 * ((k + 1) / 2) * (1.0 if k % 2 == 0 else -1.0))
+		var at := Vector2(clampf(x + off.x, x_lo, x_hi), clampf(z + off.y, z_lo, z_hi))
+		var r := Rect2(at - e, e * 2.0)
+		if _is_free(r, occ, low):
+			occ.append(r)
+			return at
+	return null
+
+
+static func _is_free(r: Rect2, occ: Array, low: Array) -> bool:
+	var q := r.grow(-0.015)
 	for o in occ:
-		if r.grow(-0.015).intersects(o):
-			return null
-	occ.append(r)
-	return Vector2(x, z)
+		if q.intersects(o):
+			return false
+	for o in low:
+		if q.intersects(o):
+			return false
+	return true
+
+
+const TALL := 1.12    # (higher than a window sill)
+const DRAPED := ["living", "kitchen", "bedroom", "music", "den"]   # rooms with curtains
+
+static func is_tall(model: String) -> bool:
+	return model_aabb(model).end.y > TALL
 
 
 ## A thing you can shove about (and the truck can smash), the middle of its footprint at (x, z)
 ## (or as near as the walls let it). Nothing if there's no room for it there.
-static func put(root: Node3D, model: String, x: float, z: float, yaw: float, mass: float, quiet: bool = false) -> RigidBody3D:
+static func put(root: Node3D, model: String, x: float, z: float, yaw: float, mass: float, quiet: bool = false,
+		along := Vector2.ZERO, slide: float = 0.0) -> RigidBody3D:
 	var s3 := model_aabb(model).size
-	var at = _claim(root, x, z, _half(Vector2(s3.x, s3.z), yaw))
+	var at = _claim(root, x, z, _half(Vector2(s3.x, s3.z), yaw), is_tall(model), along, slide)
 	if at == null:
 		if root.has_meta("skipped") and not quiet:
 			(root.get_meta("skipped") as Array).append(model)
@@ -371,7 +497,7 @@ static func furniture(root: Node3D, model: String, pos: Vector3, yaw: float, mas
 	Art.shape_box(b, box.get_center(), size * 0.96)
 	b.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 	b.center_of_mass = box.get_center() - Vector3(0, size.y * 0.15, 0)
-	var m := Art.model(model)
+	var m := Art.folded(model)
 	b.add_child(m)
 	b.set_meta("kind", model)
 	b.set_meta("model", m)
@@ -416,7 +542,7 @@ static func block(root: Node3D, size: Vector3, x: float, z: float, yaw: float, m
 
 ## Something that doesn't move (on a wall, hanging from the ceiling).
 static func deco(root: Node3D, model: String, pos: Vector3, yaw: float) -> Node3D:
-	var m := Art.model(model)
+	var m := Art.folded(model)
 	m.position = pos
 	m.rotation.y = yaw
 	root.add_child(m)
@@ -429,7 +555,7 @@ static func on_top(body: RigidBody3D, model: String, at: Vector3, yaw: float, st
 	if body == null or not body.has_meta("model"):
 		return null
 	var holder: Node3D = body.get_meta("model")
-	var m := Art.model(model)
+	var m := Art.folded(model)
 	m.position = at - Vector3(0, model_aabb(model).position.y if stand else 0.0, 0)
 	m.rotation.y = yaw
 	holder.add_child(m)
@@ -437,61 +563,134 @@ static func on_top(body: RigidBody3D, model: String, at: Vector3, yaw: float, st
 
 
 ## Against the back wall, facing the hole, the middle of it at x.
-static func at_back(root: Node3D, model: String, x: float, d: float, mass: float) -> RigidBody3D:
-	return put(root, model, x, -d + BACK + foot(model, PI).y * 0.5, PI, mass)
+static func at_back(root: Node3D, model: String, x: float, d: float, mass: float, slide: float = 0.0, quiet: bool = false) -> RigidBody3D:
+	return put(root, model, x, -d + BACK + foot(model, PI).y * 0.5, PI, mass, quiet, Vector2.RIGHT, slide)
 
 
 ## Against a side wall (side -1: left, +1: right), facing into the room, its middle at z.
-static func at_side(root: Node3D, model: String, side: float, z: float, w: float, mass: float) -> RigidBody3D:
+## (Nothing where that side is open: the room goes on there.)
+static func at_side(root: Node3D, model: String, side: float, z: float, w: float, mass: float, slide: float = 0.9, quiet: bool = false) -> RigidBody3D:
+	if root.get_meta("open_l" if side < 0.0 else "open_r", false):
+		return null
 	var yaw := -PI / 2 if side < 0.0 else PI / 2
-	return put(root, model, side * (w * 0.5 - SIDE - foot(model, yaw).x * 0.5), z, yaw, mass)
+	return put(root, model, side * (w * 0.5 - SIDE - foot(model, yaw).x * 0.5), z, yaw, mass, quiet, Vector2.DOWN, slide)
 
 
-## A row of things against the back wall, as many as fit (in order), the row in the middle.
-static func back_row(root: Node3D, items: Array, w: float, d: float, gap: float = 0.1) -> Array:
-	var fit: Array = []
-	var total := 0.0
-	for e in items:
-		var fw: float = foot(e[0], PI).x
-		if total + fw + (gap if not fit.is_empty() else 0.0) > w - 2.0 * SIDE:
+## The stretches of a line across the room at depth z that are clear for something `deep` metres
+## deep: [Vector2(from, to), ...], the longest first.
+static func _stretches(root: Node3D, w: float, z: float, deep: float, tall: bool) -> Array:
+	var spans: Array = [Vector2(-w * 0.5 + (0.03 if root.get_meta("open_l", false) else SIDE), w * 0.5 - (0.03 if root.get_meta("open_r", false) else SIDE))]
+	var blocks: Array = (root.get_meta("occ", []) as Array).duplicate()
+	if tall:
+		blocks.append_array(root.get_meta("low", []))
+	for o in blocks:
+		var r: Rect2 = o
+		if r.position.y > z + deep * 0.5 - 0.02 or r.end.y < z - deep * 0.5 + 0.02:
 			continue
-		total += fw + (gap if not fit.is_empty() else 0.0)
-		fit.append([e[0], e[1], fw])
-	var x := -total * 0.5
+		var next: Array = []
+		for s in spans:
+			if r.end.x <= s.x or r.position.x >= s.y:
+				next.append(s)
+				continue
+			if r.position.x - s.x > 0.3:
+				next.append(Vector2(s.x, r.position.x))
+			if s.y - r.end.x > 0.3:
+				next.append(Vector2(r.end.x, s.y))
+		spans = next
+	spans.sort_custom(func(p: Vector2, q: Vector2) -> bool: return p.y - p.x > q.y - q.x)
+	return spans
+
+
+## A row of things along a line at depth z: as many as fit (in order), in the middle of the
+## longest clear stretch, and what doesn't fit there in the next one.
+static func _line(root: Node3D, items: Array, w: float, z_of: Callable, gap: float, yaw: float) -> Array:
+	var rest := items.duplicate()
 	var out: Array = []
-	for e in fit:
-		var b := at_back(root, e[0], x + e[2] * 0.5, d, e[1])
-		if b != null:
-			out.append(b)
-		x += e[2] + gap
+	var deep := 0.0
+	var tall := false
+	for e in items:
+		deep = maxf(deep, foot(e[0], yaw).y)
+		tall = tall or is_tall(e[0])
+	for s in _stretches(root, w, z_of.call(deep), deep, tall):
+		var fit: Array = []
+		var total := 0.0
+		for e in rest.duplicate():
+			var fw: float = foot(e[0], yaw).x
+			var more: float = fw + (gap if not fit.is_empty() else 0.0)
+			if total + more > s.y - s.x:
+				continue
+			total += more
+			fit.append([e[0], e[1], fw])
+			rest.erase(e)
+		var x: float = (s.x + s.y - total) * 0.5
+		for e in fit:
+			var b := put(root, e[0], x + e[2] * 0.5, z_of.call(foot(e[0], yaw).y), yaw, e[1])
+			if b != null:
+				out.append(b)
+			x += e[2] + gap
+		if rest.is_empty():
+			break
 	return out
+
+
+## A row of things against the back wall (round the doors in it).
+static func back_row(root: Node3D, items: Array, w: float, d: float, gap: float = 0.1) -> Array:
+	return _line(root, items, w, func(deep: float) -> float: return -d + BACK + deep * 0.5, gap, PI)
 
 
 ## A row of things across the room at depth z, facing the hole, the row in the middle.
 static func across(root: Node3D, items: Array, w: float, z: float, gap: float = 0.15, yaw: float = PI) -> Array:
-	var fit: Array = []
-	var total := 0.0
-	for e in items:
-		var fw: float = foot(e[0], yaw).x
-		if total + fw + (gap if not fit.is_empty() else 0.0) > w - 2.0 * SIDE:
-			continue
-		total += fw + (gap if not fit.is_empty() else 0.0)
-		fit.append([e[0], e[1], fw])
-	var x := -total * 0.5
-	var out: Array = []
-	for e in fit:
-		var b := put(root, e[0], x + e[2] * 0.5, z, yaw, e[1])
-		if b != null:
-			out.append(b)
-		x += e[2] + gap
-	return out
+	return _line(root, items, w, func(_deep: float) -> float: return z, gap, yaw)
 
 
-## On a wall: the back one (side 0) or a side one, its back flat against it.
+## On a wall: the back one (side 0) or a side one, its back flat against it. It moves along the
+## wall to where there's no door, no window and nothing else hanging; null if there's nowhere.
 static func on_wall(root: Node3D, model: String, side: float, x_or_z: float, y: float, w: float, d: float) -> Node3D:
+	if side != 0.0 and root.get_meta("open_l" if side < 0.0 else "open_r", false):
+		return null
+	var box := model_aabb(model)
+	var half := box.size.x * 0.5 + 0.03
+	var lo := -w * 0.5 + 0.06 + half if side == 0.0 else -d + 0.06 + half
+	var hi := w * 0.5 - 0.06 - half if side == 0.0 else FRONT - half
+	if lo > hi:
+		return null
+	var which := 0 if side == 0.0 else -1 if side < 0.0 else 1
+	var at = clear_wall(root, which, x_or_z, half, y + box.position.y, y + box.end.y, lo, hi)
+	if at == null:
+		return null
 	if side == 0.0:
-		return deco(root, model, Vector3(x_or_z, y, -d + 0.02), PI)
-	return deco(root, model, Vector3(side * (w * 0.5 - 0.02), y, x_or_z), -PI / 2 if side < 0.0 else PI / 2)
+		return deco(root, model, Vector3(at, y, -d + 0.02), PI)
+	return deco(root, model, Vector3(side * (w * 0.5 - 0.02), y, at), -PI / 2 if side < 0.0 else PI / 2)
+
+
+## The nearest place to `want` along wall `which` (0 the back, -1 the left, 1 the right) where
+## there's `half` metres of bare wall either side, from y0 to y1 up it: no door, no window (nor
+## its curtains) and nothing else hanging. It's taken from then on. Null if there's nowhere.
+static func clear_wall(root: Node3D, which: int, want: float, half: float, y0: float, y1: float, lo: float, hi: float):
+	if lo > hi:
+		return null
+	var hung: Array = root.get_meta("hung", [])
+	var holes: Array = root.get_meta("holes_in", [])
+	var drapes: float = 0.36 if root.get_meta("theme", "") in DRAPED else 0.0
+	for k in 41:
+		var at := clampf(want + 0.12 * ((k + 1) / 2) * (1.0 if k % 2 == 0 else -1.0), lo, hi)
+		var ok := true
+		for h in holes:
+			var more: float = drapes if h[3] > 0.45 else 0.0
+			if h[0] == which and at + half > h[1] - more and at - half < h[2] + more and y1 > h[3] - 0.04 and y0 < h[4] + 0.04 + more * 0.6:
+				ok = false
+				break
+		if ok:
+			for h in hung:
+				if h[0] == which and at + half > h[1] and at - half < h[2] and y1 > h[3] - 0.04 and y0 < h[4] + 0.04:
+					ok = false
+					break
+		if not ok:
+			continue
+		hung.append([which, at - half, at + half, y0, y1])
+		root.set_meta("hung", hung)
+		return at
+	return null
 
 
 ## In a corner, whichever one is free (the back ones first).
@@ -503,6 +702,8 @@ static func corner(root: Node3D, model: String, mass: float, rng: RandomNumberGe
 	if not back_first:
 		spots = [[sx, 0.0], [-sx, 0.0], [sx, -d], [-sx, -d]]
 	for sp in spots:
+		if root.get_meta("open_l" if sp[0] < 0.0 else "open_r", false):
+			continue   # (no corner there)
 		var b := put(root, model, sp[0] * w, sp[1], PI if sp[1] < 0.0 else 0.0, mass, true)
 		if b != null:
 			return b
@@ -561,8 +762,12 @@ static func _on_bump(other: Node, b: RigidBody3D) -> void:
 static func furnish(root: Node3D, theme: String, w: float, d: float, H: float, rng: RandomNumberGenerator, kind: String = "") -> void:
 	root.set_meta("w", w)
 	root.set_meta("d", d)
-	root.set_meta("occ", [])
+	root.set_meta("occ", (root.get_meta("clear", []) as Array).duplicate())
 	root.set_meta("skipped", [])
+	if _rooms == null:
+		_rooms = load("res://scripts/rooms.gd")
+	if _rooms.furnish(root, theme, w, d, H, rng, kind):
+		return
 	match theme:
 		"bakery":
 			_bakery(root, w, d, H, rng)
@@ -614,6 +819,7 @@ static func furnish(root: Node3D, theme: String, w: float, d: float, H: float, r
 			_drill(root, w, d, H, rng)
 		_:
 			_home(root, theme, w, d, H, rng)
+	_rooms.dress(root, theme, w, d, H, rng, kind)
 
 
 ## Where the counter goes: far enough from the back wall for the staff and the shelves behind.
@@ -625,7 +831,8 @@ static func _bakery(root: Node3D, w: float, d: float, H: float, rng: RandomNumbe
 	var zc := _counter_z(d)
 	if d >= 3.0:
 		back_row(root, [["bread_shelf", 40.0], ["drinks_fridge", 120.0], ["bread_shelf", 40.0]], w, d, 0.12)
-	var line := across(root, [["display_case", 90.0], ["shop_counter", 80.0]], w, zc, 0.1)
+	var again: bool = root.get_meta("again", false)
+	var line := across(root, [["display_case", 90.0], ["display_case", 90.0]] if again else [["display_case", 90.0], ["shop_counter", 80.0]], w, zc, 0.1)
 	if line.size() > 1:
 		on_top(line[1], "cake", Vector3(0.6, 1.0, 0.02), rng.randf() * TAU)
 	tables(root, w, zc + 0.95, FRONT, rng)
@@ -638,9 +845,16 @@ static func _cafe(root: Node3D, w: float, d: float, H: float, rng: RandomNumberG
 	var zc := _counter_z(d)
 	if d >= 3.0:
 		back_row(root, [["drinks_fridge", 120.0], ["bread_shelf", 40.0], ["bookshelf", 30.0]], w, d, 0.15)
-	var line := across(root, [["shop_counter", 80.0], ["display_case", 90.0]], w, zc, 0.1)
-	if line.size() > 0:
-		on_top(line[0], "coffee_machine", Vector3(0.6, 1.0, 0.04), PI)
+	if root.get_meta("again", false):
+		# the comfortable end: a fire, armchairs, somebody's half-finished novel
+		at_side(root, "fireplace", 1.0, -d * 0.5, w, 300.0, 1.5, true)
+		put(root, "couch", 0.0, -d * 0.5, -PI * 0.5, 45.0, true)
+		put(root, "coffee_table", 1.1, -d * 0.5, PI * 0.5, 14.0, true)
+		zc = -d + 0.6
+	else:
+		var line := across(root, [["shop_counter", 80.0], ["display_case", 90.0]], w, zc, 0.1)
+		if line.size() > 0:
+			on_top(line[0], "coffee_machine", Vector3(0.6, 1.0, 0.04), PI)
 	corner(root, "plant", 7.0, rng, false)
 	tables(root, w, zc + 0.95, FRONT, rng, true)
 	on_wall(root, "menu_cafe", 0.0 if d < 3.0 else -1.0, zc + 0.2 if d >= 3.0 else 0.0, 1.45 if d >= 3.0 else 1.9, w, d)
@@ -650,7 +864,10 @@ static func _restaurant(root: Node3D, w: float, d: float, H: float, rng: RandomN
 	back_row(root, [["kitchenette", 120.0], ["drinks_fridge", 120.0]], w, d, 0.2)
 	on_wall(root, "menu_food", -1.0, -d * 0.5 if d >= 3.6 else -d + 1.2, 1.5, w, d)
 	if d >= 4.2:
-		at_side(root, "shop_counter", 1.0, -d + 1.35, w, 80.0)
+		if not root.get_meta("open_r", false):
+			at_side(root, "shop_counter", 1.0, -d + 1.35, w, 80.0)
+		elif not root.get_meta("again", false):
+			at_side(root, "shop_counter", -1.0, -d + 1.35, w, 80.0)
 		tables(root, w, -d + 2.2, FRONT, rng, true)
 	else:
 		tables(root, w, -d + 1.0, FRONT, rng)
@@ -663,11 +880,17 @@ static func _salon(root: Node3D, w: float, d: float, H: float, rng: RandomNumber
 		zs.append(-d + 2.6)
 	for side in [-1.0, 1.0]:
 		for z in zs:
-			at_side(root, "salon_station", side, z, w, 60.0)
+			if at_side(root, "salon_station", side, z, w, 60.0) == null:
+				continue
 			var cx: float = side * (w * 0.5 - SIDE - 0.4 - 0.75)
 			put(root, "barber_chair", cx, z, PI / 2 if side < 0.0 else -PI / 2, 70.0)
-	var desk := put(root, "shop_counter", 0.0, -d + BACK + 0.36, PI, 80.0)
-	if kind in ["dog groomer", "groomer"]:
+	var desk: RigidBody3D = null
+	if root.get_meta("again", false):
+		back_row(root, [["mirror", 15.0], ["shop_shelf", 60.0], ["mirror", 15.0]], w, d, 0.2)
+	else:
+		desk = put(root, "shop_counter", 0.0, -d + BACK + 1.05, PI, 80.0, true, Vector2.RIGHT, 1.0)
+		back_row(root, [["shop_shelf", 60.0]], w, d, 0.2)
+	if kind in ["dog groomer", "groomer"] and desk != null:
 		on_top(desk, "cat_bed", Vector3(0.6, 1.0, 0.0), 0.3)
 		put(root, "cat_tree", rng.randf_range(-0.4, 0.4), -d * 0.5, rng.randf() * TAU, 9.0)
 	# the waiting corner by the door
@@ -763,8 +986,11 @@ static func _store(root: Node3D, w: float, d: float, H: float, rng: RandomNumber
 		gondola = put(root, "gondola", 0.0, -d + (2.25 if d >= 4.6 else 2.15), PI, 90.0)
 	if d >= 6.4:
 		put(root, "gondola", 0.0, -d + 4.15, PI, 90.0)
-	if d >= 3.2:
-		put(root, "shop_counter", w * 0.5 - SIDE - 0.33, -1.35, PI / 2, 80.0)
+	if kind == "fruit":
+		for x in [-0.95, 0.95]:
+			put(root, "fruit_stand", x, FRONT - 1.7, 0.0, 60.0, true, Vector2.DOWN, 1.6)
+	if d >= 3.2 and not root.get_meta("open_r", false):
+		put(root, "shop_counter", w * 0.5 - SIDE - (1.0 if w > 4.6 else 0.33), -1.5, PI / 2, 80.0, false, Vector2.DOWN, 1.0)
 	# a long shop has shelves down the wall too, as far as the till
 	if d >= 5.5:
 		var zr := -d + BACK + 0.75 + foot(shelf, -PI / 2).y * 0.5
@@ -794,10 +1020,18 @@ static func _store(root: Node3D, w: float, d: float, H: float, rng: RandomNumber
 static func _supermarket(root: Node3D, w: float, d: float, H: float, rng: RandomNumberGenerator) -> void:
 	back_row(root, [["shop_shelf", 60.0], ["shop_shelf", 60.0], ["shop_shelf", 60.0], ["shop_shelf", 60.0], ["shop_shelf", 60.0]], w, d, 0.05)
 	for side in [-1.0, 1.0]:
-		at_side(root, "drinks_fridge", side, FRONT - 0.4, w, 120.0)
+		for k in 5:
+			at_side(root, "drinks_fridge", side, -d + 1.4 + k * 1.0, w, 120.0, 0.0, true)
+	if not root.get_meta("again", false):
+		# the tills
+		for k in 2:
+			put(root, "shop_counter", -w * 0.5 + 1.3 + k * 2.6, FRONT - 1.5, PI / 2, 80.0, true, Vector2.RIGHT, 1.0)
+	else:
+		put(root, "fruit_stand", -w * 0.22, FRONT - 1.2, 0.0, 60.0, true, Vector2.RIGHT, 1.0)
+		put(root, "fruit_stand", w * 0.22, FRONT - 1.2, 0.0, 60.0, true, Vector2.RIGHT, 1.0)
 	# aisles: a row of gondolas every 1.9 m, the front metre kept clear
 	var z := -d + 0.51 + 0.9 + 0.455
-	while z + 0.455 < FRONT - 1.0:
+	while z + 0.455 < FRONT - 2.7:
 		across(root, [["gondola", 90.0], ["gondola", 90.0], ["gondola", 90.0]], w, z, 0.7)
 		z += 1.9
 	for k in 2:
@@ -808,10 +1042,15 @@ static func _supermarket(root: Node3D, w: float, d: float, H: float, rng: Random
 static func _convenience(root: Node3D, w: float, d: float, H: float, rng: RandomNumberGenerator) -> void:
 	back_row(root, [["drinks_fridge", 120.0], ["shop_shelf", 60.0], ["drinks_fridge", 120.0], ["shop_shelf", 60.0]], w, d, 0.05)
 	if d >= 4.4:
-		put(root, "gondola", 0.0, -d + 2.1, PI, 90.0)
-	var desk := put(root, "shop_counter", w * 0.5 - SIDE - 0.33, -1.35, PI / 2, 80.0)
-	on_top(desk, "coffee_machine", Vector3(0.6, 1.0, 0.04), PI)
-	at_side(root, "vending_machine", -1.0, -1.2, w, 200.0)
+		across(root, [["gondola", 90.0], ["gondola", 90.0]], w, -d + 2.1, 0.8)
+	if d >= 6.2:
+		across(root, [["gondola", 90.0], ["gondola", 90.0]], w, -d + 4.0, 0.8)
+	if not root.get_meta("again", false):
+		var desk := put(root, "shop_counter", -w * 0.5 + SIDE + 1.0, -1.5, -PI / 2, 80.0, false, Vector2.DOWN, 1.2)
+		on_top(desk, "coffee_machine", Vector3(0.6, 1.0, 0.04), PI)
+	at_side(root, "vending_machine", 1.0, -1.2, w, 200.0, 0.9, true)
+	at_side(root, "atm", 1.0, -2.4, w, 200.0, 0.9, true)
+	corner(root, "news_box", 20.0, rng, false)
 
 
 static func _gym(root: Node3D, w: float, d: float, H: float, rng: RandomNumberGenerator) -> void:
@@ -823,6 +1062,10 @@ static func _gym(root: Node3D, w: float, d: float, H: float, rng: RandomNumberGe
 			put(root, "treadmill", x, FRONT - tread.y * 0.5 - 0.15, PI, 90.0)
 	if d >= 3.4:
 		put(root, "weight_bench", w * 0.5 - SIDE - 1.0, -d * 0.55, PI, 60.0)
+		if d >= 5.0:
+			put(root, "weight_bench", w * 0.5 - SIDE - 1.0, -d * 0.55 + 1.7, PI, 60.0, true)
+			put(root, "weight_bench", -w * 0.25, -d * 0.62, PI, 60.0, true, Vector2.RIGHT, 0.6)
+	at_side(root, "lockers", -1.0, -d + 1.2, w, 120.0, 0.9, true)
 	at_side(root, "water_cooler", 1.0, FRONT - 0.4, w, 25.0)
 	var mat_m := Art.flat(Color("#2A9D8F"), 0.85)
 	for k in 2:
@@ -880,10 +1123,14 @@ static func _stain(root: Node3D, at: Vector3, r: float, rng: RandomNumberGenerat
 
 
 ## A car parked in here (on every peer the same: free roam can take it).
-static func _car(root: Node3D, pos: Vector3, yaw: float, rng: RandomNumberGenerator) -> void:
+static func _car(root: Node3D, pos: Vector3, yaw: float, rng: RandomNumberGenerator, only: String = "") -> void:
 	var cars = load("res://scripts/cars.gd")
 	var kinds := ["car", "car_sedan", "car_van", "car_pickup"]
 	var kind: String = kinds[rng.randi() % kinds.size()]
+	if only != "":
+		if not ResourceLoader.exists("res://assets/models/%s.glb" % only):
+			return
+		kind = only
 	var box := model_aabb(kind)
 	var at = null
 	for k in 4:  # a van is longer than a hatchback: edge it out from the back wall till it fits
@@ -968,8 +1215,8 @@ static func _parking(root: Node3D, w: float, d: float, H: float, rng: RandomNumb
 
 
 static func _cinema(root: Node3D, w: float, d: float, H: float, rng: RandomNumberGenerator) -> void:
-	var sw := w - 0.8
-	var sh := minf(1.6, H - 1.2)
+	var sh := clampf(H - 1.7, 1.2, 3.6)
+	var sw := minf(w - 0.8, sh * 2.35)
 	_flat(root, Vector3(0, 0.95 + sh * 0.5, -d + 0.03), Vector3(sw + 0.16, sh + 0.16, 0.04), Art.flat(Color("#101218"), 0.9))
 	var screen := _flat(root, Vector3(0, 0.95 + sh * 0.5, -d + 0.06), Vector3(sw, sh, 0.02), Art.glow(Color("#C9DDF5"), 0.9))
 	screen.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -978,21 +1225,33 @@ static func _cinema(root: Node3D, w: float, d: float, H: float, rng: RandomNumbe
 	var l2 := Art.label(root, Vector3(0, 0.95 + sh * 0.32, -d + 0.08), "this time it's personal", 34, Color("#1B1F3B"), false)
 	l2.outline_size = 0
 	var z := -d + 2.0
+	if d > 7.0:
+		z = -d + 2.9
+	var each: Array = []
+	for k in maxi(2, int(w / 2.6)):
+		each.append(["cinema_seats", 60.0])
 	while z < FRONT - 0.4:
-		across(root, [["cinema_seats", 60.0], ["cinema_seats", 60.0]], w, z, 0.3, 0.0)
+		across(root, each, w, z, 0.3, 0.0)
 		z += 1.05
+	_rooms.spot(root, "guest", rng.randf_range(-0.3, 0.3) * w, -d + 2.0, PI)
 
 
 static func _church(root: Node3D, w: float, d: float, H: float, rng: RandomNumberGenerator) -> void:
-	block(root, Vector3(1.6, 0.95, 0.7), 0.0, -d + BACK + 0.4, 0.0, Art.flat(Color("#F8F5EE"), 0.8), 80.0)
-	on_wall(root, "painting", 0.0, 0.0, 1.9, w, d)
-	for sx in [-1.0, 1.0]:
-		put(root, "plant", sx * 1.2, -d + 0.4, 0.0, 7.0)
-		on_wall(root, "wall_sconce", sx, -d * 0.5, 1.9, w, d)
+	var first: bool = not root.get_meta("again", false)
 	var z := -d + 1.9
+	if first:
+		_flat(root, Vector3(0, 0.05, -d + 1.0), Vector3(3.4, 0.03, 2.0), Art.surface("rug", 1.2, Color("#A3303A")))
+		put(root, "altar", 0.0, -d + BACK + 0.85, PI, 80.0, true, Vector2.RIGHT, 1.0)
+		for sx in [-1.0, 1.0]:
+			put(root, "plant", sx * 1.5, -d + 0.4, 0.0, 7.0, true)
+			on_wall(root, "wall_sconce", sx, -d * 0.5, 1.9, w, d)
+		z = -d + 2.9
+	at_side(root, "organ", 1.0, -d + 1.9, w, 400.0, 1.5, true)
+	# the carpet down the middle
+	_flat(root, Vector3(0, 0.042, (FRONT - d) * 0.5), Vector3(1.0, 0.012, d + FRONT), Art.surface("rug", 1.2, Color("#A3303A")))
 	while z < FRONT - 0.3:
 		if w >= 5.4:
-			across(root, [["pew", 70.0], ["pew", 70.0]], w, z, 0.5, 0.0)
+			_rooms.pairs(root, "pew", 70.0, w, z, 0.66, 0.08)
 		else:
 			across(root, [["pew", 70.0]], w, z, 0.5, 0.0)
 		z += 1.0
@@ -1025,20 +1284,35 @@ static func _terminal(root: Node3D, w: float, d: float, H: float, rng: RandomNum
 	at_side(root, "vending_machine", -1.0, FRONT - 0.6, w, 200.0)
 	put(root, "trash_can", w * 0.5 - SIDE - 0.3, FRONT - 0.35, 0.0, 9.0)
 	if FRONT - z > 1.6:
-		# room to queue: the check-in desk, and a plant nobody waters
-		at_side(root, "concierge_desk", 1.0, z + 0.55, w, 120.0)
+		# room to queue: the check-in desks, a rope to stand behind, and a plant nobody waters
+		if put(root, "check_in", -w * 0.2, z + 0.75, 0.0, 120.0, true, Vector2.RIGHT, 1.5) != null:
+			for x in [-w * 0.2 - 1.1, -w * 0.2 + 1.1]:
+				put(root, "rope_post", x, z + 2.0, 0.0, 10.0, true)
 		corner(root, "plant", 7.0, rng, false)
+		put(root, "luggage_cart", w * 0.28, z + 0.9, 0.4, 40.0, true, Vector2.RIGHT, 1.0)
 
 
 static func _hotel(root: Node3D, w: float, d: float, H: float, rng: RandomNumberGenerator) -> void:
-	back_row(root, [["plant", 7.0], ["concierge_desk", 120.0], ["plant", 7.0]], w, d, 0.4)
-	put(root, "suitcase", rng.randf_range(0.6, 1.2), -d + 1.65, rng.randf_range(-0.4, 0.4), 8.0)
+	var again: bool = root.get_meta("again", false)
+	if not again:
+		var desk := _line(root, [["concierge_desk", 120.0]], w, func(deep: float) -> float: return -d + 1.1 + deep * 0.5, 0.0, PI)
+		back_row(root, [["plant", 7.0], ["sideboard", 45.0], ["plant", 7.0]], w, d, 0.4)
+		if not desk.is_empty():
+			_rooms.words(root, "THE GRAND PIVOT", (desk[0] as Node3D).position.x, 2.3, w, d, Color("#8A6A22"), 0.0036)
+	else:
+		back_row(root, [["grandfather_clock", 40.0], ["sideboard", 45.0], ["bookshelf", 30.0]], w, d, 0.4)
+		put(root, "luggage_cart", rng.randf_range(-1.0, 1.0), -d + 2.0, rng.randf_range(-0.5, 0.5), 40.0, true, Vector2.RIGHT, 1.2)
+	put(root, "suitcase", rng.randf_range(0.6, 1.2), -d + 2.6, rng.randf_range(-0.4, 0.4), 8.0, true)
 	corner(root, "suitcase", 8.0, rng, false)
 	if d >= 3.8:
-		put(root, "couch", -1.15, -d * 0.45, -PI / 2, 45.0)
-		put(root, "coffee_table", -0.05, -d * 0.45, PI / 2, 14.0)
-		put(root, "armchair", 1.05, -d * 0.45, PI / 2, 25.0)
-	on_wall(root, "painting", 1.0, -d * 0.55, 1.6, w, d)
+		_rooms.rug(root, 0.0, -d * 0.4, 3.2, 2.5, Color("#8C2F39"), Color("#D9B44A"))
+		put(root, "couch", -1.15, -d * 0.4, -PI / 2, 45.0)
+		put(root, "coffee_table", -0.05, -d * 0.4, PI / 2, 14.0)
+		put(root, "armchair", 1.05, -d * 0.4, PI / 2, 25.0)
+	for s in [-1.0, 1.0]:
+		at_side(root, "fireplace" if s > 0.0 else "aquarium", s, -d * 0.45, w, 200.0, 1.0, true)
+		on_wall(root, "painting", s, -d * 0.55, 1.75, w, d)
+		on_wall(root, "wall_sconce", s, -d * 0.25, 1.9, w, d)
 
 
 ## A home: what's in it depends on the room.
@@ -1124,9 +1398,9 @@ static func _home(root: Node3D, theme: String, w: float, d: float, H: float, rng
 			"corner":
 				corner(root, model, mass, rng)
 	# a painting and a clock on the back wall, a rug on the floor
-	deco(root, "painting", Vector3(rng.randf_range(-0.3, 0.3) * w, 1.75, -d + 0.02), PI)
+	on_wall(root, "painting", 0.0, rng.randf_range(-0.3, 0.3) * w, 1.75, w, d)
 	if rng.randf() < 0.5:
-		deco(root, "wall_clock", Vector3(w * 0.3, 2.3, -d + 0.02), PI)
+		on_wall(root, "wall_clock", 0.0, w * 0.3, 2.2, w, d)
 	if theme in ["living", "bedroom", "music"] and d > 2.6:
 		var rug := Art.surface("carpet", 1.0, Color(WALLPAPERS[rng.randi() % WALLPAPERS.size()]).darkened(0.25))
 		_flat(root, Vector3(0, 0.036, -d * 0.6), Vector3(minf(w - 1.2, 2.4), 0.008, minf(d - 1.2, 1.7)), rug)

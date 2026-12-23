@@ -100,7 +100,8 @@ func catch_up(id: int) -> void:
 	if not _down.is_empty():
 		_s_gone.rpc_id(id, _down)
 	for e in _log:
-		world._s_event.rpc_id(id, e[0], e[1])
+		# (one more argument: it happened a while ago, so no dust and no noise)
+		world._s_event.rpc_id(id, e[0], e[1] + [true] if e[0] in ["cut", "glass"] else e[1])
 	for no in _bodies.keys():
 		var b = _bodies[no]
 		if no >= WRECK and is_instance_valid(b):

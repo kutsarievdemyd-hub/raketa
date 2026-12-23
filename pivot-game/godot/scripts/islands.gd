@@ -369,14 +369,24 @@ static func _sign(c: Dictionary, p: Vector3, face: Vector3, text: String, sub: S
 ## planes) can knock holes in it like any other.
 static func _hall(c: Dictionary, r: Rect2, h: float, wall: Material, n: Vector3, sign: String = "", sign_col: Color = Color("#2E5AAC")) -> void:
 	var root: Node3D = c["root"]
-	var body := Art.block(root, Vector3(r.position.x, 0, r.position.y), Vector3(r.end.x, h, r.end.y), wall)
-	var reg := City._register(c, body, r, h, "city", wall)
-	reg["interior"] = "terminal"
+	var ctr := Vector3(r.get_center().x, 0, r.get_center().y)
+	var ring := 3.4 if h < 7.0 else 5.4
+	var body := Art.solid(root, ctr + Vector3(0, h * 0.5, 0), Vector3(r.size.x, h, r.size.y), null, Basis(), false)
+	City._hull(root, ctr, Vector3(r.size.x, h, r.size.y), wall, ring)
+	var reg := City._register(c, body, r, h, "city", wall, n)
+	reg.merge({"interior": "terminal", "layout": "hall_and_stock", "behind": "office", "ring": ring})
 	City._roof(c, r, h)
 	var f := City._facade_base(r, n)
 	var t := Vector3(-n.z, 0, n.x)
 	var width := absf(Vector3(r.size.x, 0, r.size.y).dot(t))
 	City._windows(c, f, t, n, width, h, 1.8 if h < 7.0 else 4.0, false, {"plain": true})
+	# glass doors in the middle of it
+	var F := Transform3D(Basis(Vector3.UP.cross(-n), Vector3.UP, -n), f)
+	var steel := Art.holed(Art.flat(Color("#5A6270"), 0.4, 0.5))
+	City._gap(City._lpane(c, F, Vector3(0, 1.3, -0.04), Vector3(2.8, 2.6, 0.05), 0, 1.3, 3.2, 7.0), "door", "glass")
+	for dx in [-1.4, 0.0, 1.4]:
+		City._shut(City._lbox(c, F, Vector3(dx, 1.3, -0.07), Vector3(0.09, 2.6, 0.05), steel, false))
+	City._lbox(c, F, Vector3(0, 2.72, -0.55), Vector3(3.6, 0.12, 1.2), steel, false)
 	if sign != "":
 		var yaw := City._yaw_face(n)
 		var b := Basis(Vector3.UP, yaw)
@@ -918,16 +928,19 @@ static func _hangar(c: Dictionary, r: Rect2) -> void:
 	var root: Node3D = c["root"]
 	var metal := Art.holed(Art.surface("metal", 2.0, Color("#C9CED6")))
 	var h := 9.0
-	var body := Art.block(root, Vector3(r.position.x, 0, r.position.y), Vector3(r.end.x, h, r.end.y), metal)
-	var reg := City._register(c, body, r, h, "city", metal)
-	reg["interior"] = "hangar"
+	var ctr := Vector3(r.get_center().x, 0, r.get_center().y)
+	var body := Art.solid(root, ctr + Vector3(0, h * 0.5, 0), Vector3(r.size.x, h, r.size.y), null, Basis(), false)
+	City._hull(root, ctr, Vector3(r.size.x, h, r.size.y), metal, 8.4)
+	var reg := City._register(c, body, r, h, "city", metal, Vector3(-1, 0, 0))
+	reg.merge({"interior": "hangar", "layout": "hall", "ring": 8.4})
 	var roof := City._cyl(root, Vector3(r.get_center().x, h, r.get_center().y), r.size.y * 0.5, r.size.y * 0.5, r.size.x,
 		Art.surface("metal", 2.0, Color("#AEB5BF")), Basis(Vector3.BACK, PI / 2), 32)
 	roof.scale = Vector3(0.3, 1.0, 1.0)
-	Art.mesh_box(root, Vector3(r.position.x - 0.06, h * 0.42, r.get_center().y), Vector3(0.1, h * 0.84, r.size.y - 4.0), Art.flat(Color("#8D99AE"), 0.5, 0.4))
+	City._gap(Art.mesh_box(root, Vector3(r.position.x - 0.06, h * 0.42, r.get_center().y), Vector3(0.1, h * 0.84, r.size.y - 4.0), Art.flat(Color("#8D99AE"), 0.5, 0.4)),
+		"gate", "gate")
 	for k in 5:
-		Art.mesh_box(root, Vector3(r.position.x - 0.12, h * 0.42, r.position.y + 2.0 + k * (r.size.y - 4.0) / 4.0), Vector3(0.06, h * 0.84, 0.12),
-			Art.flat(Color("#5A6270"), 0.5, 0.5))
+		City._shut(Art.mesh_box(root, Vector3(r.position.x - 0.12, h * 0.42, r.position.y + 2.0 + k * (r.size.y - 4.0) / 4.0), Vector3(0.06, h * 0.84, 0.12),
+			Art.flat(Color("#5A6270"), 0.5, 0.5)))
 	var l := Art.label(root, Vector3(r.position.x - 0.2, h + 2.4, r.get_center().y), "HANGAR 1", 140, Color("#2B2F36"), false)
 	l.rotation.y = -PI / 2
 	l.outline_size = 0

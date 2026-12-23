@@ -40,6 +40,8 @@ const SHOP_ROOMS := ["bakery", "cafe", "restaurant", "salon", "laundry", "boutiq
 	"supermarket", "convenience", "gym", "dance", "garage"]
 const City = preload("res://scripts/city.gd")
 const Breakage = preload("res://scripts/breakage.gd")
+const Shells = preload("res://scripts/shells.gd")
+const Folk = preload("res://scripts/folk.gd")
 
 enum State { PLAYING, WON, LOST }
 
@@ -103,6 +105,7 @@ var _prickle: Dictionary = {}  # player id -> seconds spent holding a cactus
 var _client_wobble: float = 0.0
 var _was_flipped := false
 var _crash_cd := 0.0
+var shells                       # the town's buildings and which are open (shells.gd)
 
 
 
@@ -312,6 +315,10 @@ func _build_level() -> void:
 	add_child(level_root)
 	anchors = Level.build(level_root)
 	_draw_k = City.draw_k()
+	shells = Shells.new()
+	shells.name = "Shells"
+	shells.world = self
+	level_root.add_child(shells)
 	if anchors.has("traffic"):
 		anchors["traffic"].world = self
 	if anchors.has("people"):
@@ -1277,6 +1284,92 @@ func _c_splash(pos: Vector3) -> void:
 	_mover_splash(pos)
 
 
+## Everybody on foot and every vehicle on the move: what the buildings open for (shells.gd), as
+## [where, how fast, is it somebody on foot].
+func whereabouts() -> Array:
+	var out: Array = []
+	for p in players.values():
+		if is_instance_valid(p) and p.vehicle == null:
+			out.append([p.global_position, Vector3.ZERO, true])
+	for v in vehicles:
+		if v == null or not is_instance_valid(v):
+			continue
+		var vel: Vector3 = v.linear_velocity if v.is_host else v.seen_velocity
+		if vel.length() > 0.8 or v.seats.any(func(id: int) -> bool: return id != 0):
+			out.append([v.global_position, vel, false])
+	return out
+
+
+## Is there anybody, a vehicle or something to deliver in `r`? (Then that building stays open.)
+func anything_in(r: Rect2) -> bool:
+	for list in [players.values(), vehicles, items]:
+		for n in list:
+			if n != null and is_instance_valid(n) and r.has_point(Vector2(n.global_position.x, n.global_position.z)):
+				return true
+	return false
+
+
+## Host: something went through a wall (shells.gd): everybody gets the same hole.
+func wall_cut(i: int, k: int, poly: PackedVector2Array, vel: Vector3, seed: int, v = null, area: float = 0.0) -> void:
+	_event_all("cut", [i, k, poly, vel, seed])
+	if v == null:
+		return
+	on_city_damage("walls")
+	stats["crashes"] += 1
+	if area > 0.8:
+		if _crash_cd <= 0.0:
+			_crash_cd = 4.0
+			dispatch("house_hit")
+
+
+## Host: a pane of a building breaks (something was thrown at it).
+func break_glass(b: int, i: int, vel: Vector3) -> void:
+	if shells == null or not shells.opened.has(b):
+		return
+	var fit: Dictionary = shells.opened[b].fits[i]
+	if fit.has("smashed") or fit.has("lost"):
+		return
+	_event_all("glass", [b, i, vel])
+	on_city_damage("windows")
+
+
+var _voice_t := -99.0
+
+## Every player: a wall came down. The noise of it, and what whoever's in there has to say.
+func _wall_noise(i: int, k: int, poly: PackedVector2Array, seed: int) -> void:
+	var sh = shells.opened.get(i)
+	if sh == null or k >= sh.slabs.size():
+		return
+	var s = sh.slabs[k]
+	var bx: Rect2 = s.box_of(poly)
+	var c: Vector3 = s.at(bx.get_center(), -s.thick * 0.5)
+	var big := clampf(bx.size.x * bx.size.y / 6.0, 0.15, 1.0)
+	if s.hard > 0.5:
+		sfx.play_at("crash", c, lerpf(-6.0, 7.0, big), randf_range(0.5, 0.65))
+		sfx.play_at("crunch", c, lerpf(-6.0, 5.0, big), randf_range(0.4, 0.55))
+	else:
+		sfx.play_at("crunch", c, lerpf(-6.0, 2.0, big), randf_range(0.7, 0.9))
+	sfx.play_at("rattle", c, lerpf(-10.0, 0.0, big), randf_range(0.55, 0.75))
+	var me = local_player()
+	if me != null:
+		var near := clampf(1.0 - me.global_position.distance_to(c) / 30.0, 0.0, 1.0)
+		_shake = maxf(_shake, 0.65 * near * big)
+	get_tree().call_group("flocks", "scare_from", c)
+	if k >= 4 or big < 0.35 or time - _voice_t < 5.0:
+		return
+	_voice_t = time
+	if anchors.has("people") and anchors["people"] != null:
+		anchors["people"].on_honk(c)
+	var theme: String = sh.theme_at(c - s.n * 1.2)
+	var who: Array = HOLE_PEOPLE.get(theme, ["ped_house", "Resident"])
+	say_at(c - s.n * 2.0 + Vector3(0, 0.2, 0), "ped_f" if seed % 2 == 0 else "ped_m", who[0], who[1], Color("#FFE7BF"), seed >> 3)
+	if me != null and theme in SHOP_ROOMS:
+		for v in vehicles:
+			if v != null and is_instance_valid(v) and v.seats.size() > 0 and v.seats[0] == me.peer_id \
+					and (v as Node3D).global_position.distance_to(c) < 12.0:
+				Achievements.unlock("window_shopping")
+
+
 func _mover_splash(pos: Vector3) -> void:
 	on_splash(pos, 1.0)
 	stats["swims"] += 1
@@ -1295,6 +1388,12 @@ func on_truck_crash(dv: float, pre: Vector3 = Vector3.ZERO, dvec: Vector3 = Vect
 	if (dv > 7.0 or wall) and _crash_cd <= 0.0:
 		_crash_cd = 4.0
 		dispatch("house_hit" if wall else "crash")
+	_truck_dent(dv, dvec, at, v)
+
+
+## Host: vehicle `v` went through a wall and it cost it something.
+func on_ploughed(v, dv: float, dvec: Vector3, at: Vector3) -> void:
+	v.crashes += 1
 	_truck_dent(dv, dvec, at, v)
 
 
@@ -1529,7 +1628,7 @@ func dispatch(group: String, cooldown: float = 0.0, urgent: bool = false, idx: i
 
 
 func _event_all(ev: String, args: Array) -> void:
-	if ev in ["hole", "pane", "tdent"]:
+	if ev in ["hole", "pane", "tdent", "cut", "glass"]:
 		street.note(ev, args)
 	_s_event(ev, args)
 	_peers_rpc("_s_event", [ev, args])
@@ -1660,6 +1759,16 @@ func _s_event(ev: String, args: Array) -> void:
 			if test_mode:
 				print("hole built in %.1f ms" % ((Time.get_ticks_usec() - t0) / 1000.0))
 			_hole_voices(args[0], args[3])
+		"cut":
+			var t0 := Time.get_ticks_usec()
+			var late: bool = args.size() > 5
+			shells.cut(args[0], args[1], args[2], args[3], args[4], late)
+			if not late:
+				_wall_noise(args[0], args[1], args[2], args[4])
+			if test_mode:
+				print("wall cut in %.1f ms" % ((Time.get_ticks_usec() - t0) / 1000.0))
+		"glass":
+			shells.smash_glass(args[0], args[1], args[2], args.size() > 3)
 		"pane":
 			Level.break_pane(self, anchors.get("panes", []), args[0], args[1])
 		"tdent":
@@ -2041,6 +2150,9 @@ func _in_apartment(it) -> bool:
 
 func _process(delta: float) -> void:
 	_shake = maxf(0.0, _shake - delta * 1.2)
+	var eye := get_viewport().get_camera_3d()
+	if eye != null:
+		Folk.tick(delta, eye.global_position, Engine.get_process_frames())
 	var me = local_player()
 	if me != null:
 		var lp: Vector3 = me.global_position

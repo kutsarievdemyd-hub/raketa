@@ -11,6 +11,8 @@ static var _dust_mat: StandardMaterial3D
 
 ## The colors a model is made of (so shards of the vase look like the vase).
 static func colors_of(model: Node) -> Array:
+	if model.has_meta("cols") and not (model.get_meta("cols") as Array).is_empty():
+		return (model.get_meta("cols") as Array).duplicate()
 	var out: Array = []
 	for mi in model.find_children("*", "MeshInstance3D", true, false):
 		var mesh: Mesh = mi.mesh
@@ -737,6 +739,7 @@ static func fracture(parent: Node, model: Node3D, xf: Transform3D, box: AABB, ce
 								sm.set_shader_parameter("albedo_tex", src.albedo_texture)
 								sm.set_shader_parameter("use_tex", true)
 							sm.set_shader_parameter("roughness", src.roughness)
+							sm.set_shader_parameter("in_verts", src.vertex_color_use_as_albedo)
 						sm.set_shader_parameter("albedo", col)
 						sm.set_shader_parameter("inner", col.lightened(0.45))
 						sm.set_shader_parameter("to_body", Projection(rel))

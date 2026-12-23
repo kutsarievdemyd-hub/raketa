@@ -370,11 +370,11 @@ func _solo() -> void:
 	var car0: Node3D = world.anchors["traffic"].cars[0]["body"]
 	var car0_start: Vector3 = car0.global_position
 	# a pedestrian near us (far ones are frozen to save time)
-	var ped_w: Dictionary = world.anchors["people"].walkers[0]
+	var ped_w = null
 	for w in world.anchors["people"].walkers:
-		if (w["node"] as Node3D).global_position.distance_to(truck.global_position) < (ped_w["node"] as Node3D).global_position.distance_to(truck.global_position):
+		if w.path and not w.fresh and (ped_w == null or w.at.distance_to(truck.global_position) < ped_w.at.distance_to(truck.global_position)):
 			ped_w = w
-	var ped0: Vector3 = (ped_w["node"] as Node3D).global_position
+	var ped0: Vector3 = ped_w.at if ped_w != null else Vector3.ZERO
 	var cond0 := [couch.condition, vase.condition, box.condition]
 	var route: Array = City.ROUTE
 	var wp := 0
@@ -410,7 +410,7 @@ func _solo() -> void:
 	p.test_drive = Vector3.ZERO
 	await _secs(0.5)
 	var ppl = world.anchors["people"]
-	_check("pedestrians walk the sidewalks", ppl.walkers.size() > 20 and ped_w["node"].global_position.distance_to(ped0) > 3.0, "%d people" % ppl.walkers.size())
+	_check("pedestrians walk the sidewalks", ppl.walkers.size() > 20 and ped_w != null and ped_w.at.distance_to(ped0) > 3.0, "%d people" % ppl.walkers.size())
 	_check("city traffic drives around", car0.global_position.distance_to(car0_start) > 5.0, "%d cars" % world.anchors["traffic"].cars.size())
 	var arrived: bool = truck.global_position.distance_to(route[route.size() - 1]) < 9.0
 	_check("drives the route to Higgins St", arrived and truck.is_upright(), "%.0f s, at %s, waypoint %d/%d" % [t_trip, str(truck.global_position.snapped(Vector3.ONE)), wp, route.size()])
@@ -560,10 +560,13 @@ func _solo() -> void:
 
 	# a honk makes walkers hop
 	var ppl2 = world.anchors["people"]
-	var wk: Dictionary = ppl2.walkers[0]
-	var wnode: Node3D = wk["node"]
-	ppl2.on_honk(wnode.global_position)
-	_check("walkers jump at a honk", wk.get("hop", -1.0) >= 0.0)
+	var wk = null
+	for w in ppl2.walkers:
+		if not w.fresh and w.state == 0 and (wk == null or w.at.distance_to(p.global_position) < wk.at.distance_to(p.global_position)):
+			wk = w
+	if wk != null:
+		ppl2.on_honk(wk.at)
+	_check("walkers jump at a honk", wk != null and wk.hop >= 0.0)
 
 	await _job_tests()
 	_done()
@@ -3261,6 +3264,247 @@ func _look_houses() -> void:
 	await _shot("look_house_air.png")
 
 
+## PIVOT_LOOK=inside: opens a building of every sort (shells.gd) and looks at it from the street
+## and at each of its rooms. PIVOT_IN=bakery,house:3,school (a theme, a kind or a layout, and
+## which one of them), PIVOT_IN_ROOMS=0 for the outsides only, PIVOT_IN_ALONE=1 hides the town.
+func _look_inside() -> void:
+	const Shells := preload("res://scripts/shells.gd")
+	world.hud.visible = false
+	world.local_player().visible = false
+	var want := OS.get_environment("PIVOT_IN").split(",", false)
+	if want.is_empty():
+		want = PackedStringArray(["bakery", "house", "flats", "office", "warehouse", "cinema", "church", "civic", "hotel", "bays", "diner", "school",
+			"supermarket", "convenience", "units", "terminal", "hangar", "parking", "clockroom"])
+	for key in want:
+		var no := int(key.get_slice(":", 1)) if ":" in key else 0
+		var name_t: String = key.get_slice(":", 0)
+		var pick := -1
+		for i in Shells.bs.size():
+			var b: Dictionary = Shells.bs[i]
+			if not b.has("F"):
+				continue
+			if not b.has("plan"):
+				b["plan"] = load("res://scripts/plan.gd").of(b)
+			var themes: Array = b["plan"]["rooms"].map(func(r: Dictionary) -> String: return r["theme"])
+			var fits: bool = b["kind"] == name_t or b.get("layout", "") == name_t or b.get("interior", "") == name_t or name_t in themes \
+				or (name_t == "flats" and "hall" in themes and not b.has("layout")) or name_t == "#%d" % i
+			if fits:
+				if no == 0:
+					pick = i
+					break
+				no -= 1
+		if name_t.begins_with("as-"):
+			# (a kind of hall the town hasn't got: the diner stands in for it)
+			for i in Shells.bs.size():
+				if Shells.bs[i].get("interior", "") == "diner" or Shells.bs[i].get("was_diner", false):
+					pick = i
+			if pick >= 0:
+				var b2: Dictionary = Shells.bs[pick]
+				b2.merge({"was_diner": true, "layout": "civic", "hall_kind": name_t.trim_prefix("as-"), "ring": 4.8}, true)
+				b2.erase("interior")
+				world.shells.keep.erase(pick)
+				world.shells.shut(pick)
+				b2["plan"] = load("res://scripts/plan.gd").of(b2)
+		if pick < 0:
+			print("INSIDE no such building: ", key)
+			continue
+		var b: Dictionary = Shells.bs[pick]
+		var t0 := Time.get_ticks_usec()
+		var sh = world.shells.open(pick)
+		world.shells.keep[pick] = true
+		var t1 := Time.get_ticks_usec()
+		sh.furnish()
+		var worst := 0.0
+		while true:
+			var t2 := Time.get_ticks_usec()
+			var done: bool = sh.furnish_some()
+			worst = maxf(worst, (Time.get_ticks_usec() - t2) / 1000.0)
+			if done:
+				break
+		print("INSIDE %s #%d %.1fx%.1f ring %.1f  opened in %.1f ms, furnished in %.1f (worst step %.1f)  rooms %s  gaps %d" % [key, pick, b["w"], b["d"], b["ring"],
+			(t1 - t0) / 1000.0, (Time.get_ticks_usec() - t1) / 1000.0, worst,
+			" ".join(b["plan"]["rooms"].map(func(r: Dictionary) -> String: return "%s(%.1fx%.1f)" % [r["theme"], r["r"].size.x, r["r"].size.y])), b["gaps"].size()])
+		if DisplayServer.get_name() == "headless":
+			continue
+		var alone := OS.get_environment("PIVOT_IN_ALONE") == "1"
+		if alone:
+			for n in world.level_root.get_children():
+				if n is Node3D and n != world.shells and not n is Light3D:
+					n.visible = false
+		var F: Transform3D = b["F"]
+		var nm: String = key.replace(":", "_").replace("#", "n")
+		var wide: float = b["w"]
+		var back := clampf(wide * 0.62, 7.0, 17.0)
+		if OS.get_environment("PIVOT_IN_TOP") == "1":
+			# the whole floor from above, the ceiling left out: every room in one picture
+			await _shoot_plan(b, F)
+			await _shot("in_%s_0top.png" % nm)
+			_cam_flat(false)
+			continue
+		_shoot_cam(F * Vector3(wide * 0.24, 1.9, -back), F * Vector3(0, 1.9, 0), 66.0)
+		await _frames(4)
+		await _shot("in_%s_0out.png" % nm)
+		if OS.get_environment("PIVOT_IN_ROOMS") == "0":
+			continue
+		var k := 0
+		for rm in b["plan"]["rooms"]:
+			k += 1
+			var r: Rect2 = rm["r"]
+			var y: float = b["floor"]
+			var hi: float = minf(b["ring"] - 0.45, 2.35) if r.size.length() < 14.0 else minf(b["ring"] - 0.5, 3.4)
+			var from := Vector3(r.position.x + 0.35, y + hi, r.position.y + 0.35)
+			var to := Vector3(lerpf(r.position.x, r.end.x, 0.72), y + 0.7, lerpf(r.position.y, r.end.y, 0.72))
+			_shoot_cam(F * from, F * to, 82.0)
+			await _frames(3)
+			await _shot("in_%s_%d%s.png" % [nm, k, rm["theme"]])
+			if k >= int(OS.get_environment("PIVOT_IN_ROOMS")) and OS.has_environment("PIVOT_IN_ROOMS"):
+				break
+
+
+func _shoot_plan(b: Dictionary, F: Transform3D) -> void:
+	var vp := get_viewport().get_visible_rect().size
+	var mid := F * Vector3(0, float(b["ring"]) - 0.62, float(b["d"]) * 0.5)
+	_shoot_cam(mid, mid - Vector3(0, 1, 0.001), 60.0)
+	var cam := get_viewport().get_camera_3d()
+	cam.global_transform = Transform3D(Basis(F.basis.x.normalized(), F.basis.z.normalized(), Vector3.UP), mid)
+	if cam.global_basis.determinant() < 0.0:
+		cam.global_transform = Transform3D(Basis(-F.basis.x.normalized(), F.basis.z.normalized(), Vector3.UP), mid)
+	_cam_flat(true, maxf(float(b["d"]) + 0.6, (float(b["w"]) + 0.6) * vp.y / vp.x))
+	await _frames(5)
+
+
+func _cam_flat(on: bool, size: float = 10.0) -> void:
+	var cam := get_viewport().get_camera_3d()
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL if on else Camera3D.PROJECTION_PERSPECTIVE
+	cam.size = size
+
+
+## PIVOT_LOOK=at: pictures from anywhere: PIVOT_AT="x,y,z,to x,to y,to z[,fov];..." (building #i's own
+## frame with "#i:x,y,z,..."). PIVOT_AT_OPEN=1 opens the buildings the frames are of.
+func _look_at() -> void:
+	const Shells := preload("res://scripts/shells.gd")
+	world.hud.visible = false
+	world.local_player().visible = false
+	var k := 0
+	for spec in OS.get_environment("PIVOT_AT").split(";", false):
+		var F := Transform3D()
+		var nums: String = spec
+		if spec.begins_with("#"):
+			var i := int(spec.trim_prefix("#").get_slice(":", 0))
+			nums = spec.get_slice(":", 1)
+			F = Shells.bs[i]["F"]
+			if OS.get_environment("PIVOT_AT_OPEN") == "1":
+				var sh = world.shells.open(i)
+				world.shells.keep[i] = true
+				sh.furnish()
+				while not sh.furnish_some():
+					pass
+		var v := nums.split_floats(",")
+		_shoot_cam(F * Vector3(v[0], v[1], v[2]), F * Vector3(v[3], v[4], v[5]), v[6] if v.size() > 6 else 65.0)
+		await _frames(5)
+		await _shot("at_%02d.png" % k)
+		k += 1
+
+
+## PIVOT_LOOK=walls: the truck goes into buildings of every sort, off centre, at an angle and at
+## different speeds, and the hole has to be where the truck was. PIVOT_WALLS=3 how many of each.
+## With a screen it takes a picture of each (from outside, and from inside).
+func _look_walls() -> void:
+	const Shells := preload("res://scripts/shells.gd")
+	const Slab := preload("res://scripts/slab.gd")
+	world.hud.visible = false
+	world.local_player().visible = false
+	var seen := {}
+	var each := int(OS.get_environment("PIVOT_WALLS")) if OS.has_environment("PIVOT_WALLS") else 2
+	var only := OS.get_environment("PIVOT_IN").split(",", false)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var bad := 0
+	var worst := 0.0
+	var order := range(Shells.bs.size())
+	var shapes: Array = []
+	for i in order:
+		var b: Dictionary = Shells.bs[i]
+		if not b.has("F"):
+			continue
+		if not b.has("plan"):
+			b["plan"] = load("res://scripts/plan.gd").of(b)
+		var sort: String = b.get("layout", b["kind"] if b["kind"] == "house" else "shop" if b.get("shop", false) else "flats")
+		if seen.get(sort, 0) >= each or (not only.is_empty() and not sort in only):
+			continue
+		var run := _run_up(b, 14.0)
+		if run.is_empty():
+			continue
+		seen[sort] = seen.get(sort, 0) + 1
+		var n: Vector3 = run[1]
+		var along := n.cross(Vector3.UP)
+		var off := rng.randf_range(-1.6, 1.6)
+		var skew := rng.randf_range(-0.3, 0.3)
+		var hit: Vector3 = run[0] + along * off
+		hit.y = 0.0
+		var dir := (-n).rotated(Vector3.UP, skew)
+		var v := rng.randf_range(9.0, 17.0)
+		await get_tree().physics_frame
+		world.truck.place(hit - dir * 12.0 + Vector3(0, 0.3, 0), atan2(-dir.x, -dir.z))
+		for k in 25:
+			await get_tree().physics_frame
+		world.truck.launch(dir * v)
+		var before: Dictionary = b["cuts"].duplicate(true)
+		var slow := v
+		for k in 200:
+			world.truck.throttle = 1.0
+			var t0 := Time.get_ticks_usec()
+			await get_tree().physics_frame
+			worst = maxf(worst, (Time.get_ticks_usec() - t0) / 1000.0)
+			slow = world.truck.linear_velocity.length()
+			if slow < 0.7 or world.truck.global_position.distance_to(hit) > 26.0:
+				break
+		world.truck.throttle = 0.0
+		var holes: Array = []
+		var sh = world.shells.opened.get(i)
+		for k in b["cuts"]:
+			var had: int = (before[k] as Array).size() if before.has(k) else 0
+			if (b["cuts"][k] as Array).size() <= had:
+				continue
+			var s = sh.slabs[k]
+			var whole := Rect2()
+			for c in (b["cuts"][k] as Array).slice(had):
+				whole = Slab.box_of(c) if whole.size == Vector2.ZERO else whole.merge(Slab.box_of(c))
+			holes.append([k, s.at(whole.get_center(), -s.thick * 0.5), whole.size])
+		# where the truck's middle line meets the outside wall
+		var miss := INF
+		for h in holes:
+			if h[0] < 4:
+				var p: Vector3 = h[1] - hit
+				p.y = 0.0
+				miss = minf(miss, absf(p.dot(along)))
+		if not holes.is_empty():
+			shapes.append(b["cuts"][holes[0][0]][0])
+		var went: float = (world.truck.global_position - hit).dot(dir)
+		print("WALLS %-15s #%d  %.0f km/h, %.1f m off the middle, %+.0f deg -> holes %s, off by %.2f m, ended %.1f m in" % [sort, i, v * 3.6, off, rad_to_deg(skew),
+			" ".join(holes.map(func(h: Array) -> String: return "%d:%.1fx%.1f" % [h[0], h[2].x, h[2].y])), miss, went])
+		if holes.is_empty() or miss > 0.75:
+			bad += 1
+		if DisplayServer.get_name() != "headless":
+			_shoot_cam(hit + n * 7.5 + along * 4.5 + Vector3(0, 2.0, 0), hit + Vector3(0, 1.5, 0), 62.0)
+			await _frames(5)
+			await _shot("wall_%s_%d_out.png" % [sort, i])
+			var F: Transform3D = b["F"]
+			var inside := hit - n * 5.0 - along * 2.2 + Vector3(0, 1.75, 0)
+			_shoot_cam(inside, hit + Vector3(0, 1.3, 0), 78.0)
+			await _frames(4)
+			await _shot("wall_%s_%d_in.png" % [sort, i])
+	# no two holes alike
+	var same := 0
+	for x in shapes.size():
+		for y in x:
+			var p: PackedVector2Array = shapes[x]
+			var q: PackedVector2Array = shapes[y]
+			if p.size() == q.size() and p[0].distance_to(p[1]) == q[0].distance_to(q[1]):
+				same += 1
+	print("WALLS %s: %d bad, %d alike, slowest tick %.1f ms" % ["ok" if bad == 0 and same == 0 else "FAIL", bad, same, worst])
+
+
 ## Up close at eye height: walls, pavement, road and the truck should be sharp, not smeared.
 ## PIVOT_LOOK=smash: the truck ploughs through a tree, a lamp post, a bus stop, a fence and
 ## more, and a bench (look_smash_*.png); checks they all gave way.
@@ -4162,17 +4406,39 @@ func _look_faces() -> void:
 
 ## PIVOT_LOOK=people: every kind of passer-by in a row on Maple Ln (look_people.png)
 func _look_people() -> void:
-	var People = load("res://scripts/people.gd")
-	var base := City.PICKUP + Vector3(-20.0, 0.0, -11.0)
-	var row := Node3D.new()
-	world.level_root.add_child(row)
-	for k in People.MODELS.size():
-		var m: Node3D = load("res://assets/models/%s.glb" % People.MODELS[k]).instantiate()
-		m.position = base + Vector3(k * 1.25, 0.0, 0.0)
-		row.add_child(m)
-	_shoot_cam(base + Vector3(6.9, 1.7, -8.0), base + Vector3(6.9, 0.9, 0.0), 60.0)
-	await _frames(8)
-	await _shot("look_people.png")
+	var ppl = world.anchors["people"]
+	# a walk round the town: the liveliest street of every sort, from eye height
+	var want := OS.get_environment("PIVOT_PEOPLE")
+	var spots: Array = []
+	for c in ppl.crowds:
+		if c.length <= 0.0:
+			continue
+		var kinds := {}
+		for p in c.people:
+			kinds[p.kind] = true
+		spots.append([kinds.size(), c])
+	print("CROWD %d people in %d places" % [ppl.walkers.size(), ppl.crowds.size()])
+	var n := int(OS.get_environment("PIVOT_N")) if OS.get_environment("PIVOT_N") != "" else 8
+	var step := maxi(1, spots.size() / n)
+	for k in n:
+		var c = spots[(k * step + (int(want) if want != "" else 0)) % spots.size()][1]
+		_shoot_cam(c.center + Vector3(0, 30, 0), c.center, 60.0)
+		await _frames(6)
+		# in front of whoever has the most company
+		var best = null
+		var most := -1.0
+		for p in c.people:
+			var near := 0.0
+			for q in ppl._near(p.at, 14.0):
+				near += 1.0 / (1.0 + q.at.distance_to(p.at) * 0.1)
+			if near > most:
+				most = near
+				best = p
+		var fwd := Vector3(-sin(best.yaw), 0, -cos(best.yaw))
+		var eye: Vector3 = best.at + fwd * 5.0 + Vector3(-fwd.z, 0, fwd.x) * 1.6 + Vector3(0, 1.6, 0)
+		_shoot_cam(eye, best.at + Vector3(0, 1.0, 0) - fwd * 1.0, 58.0)
+		await _secs(0.25)
+		await _shot("look_people_%02d.png" % k)
 
 
 ## PIVOT_LOOK=interior: the lobby, the stairwell, the corridor and Apt 9 (look_in_*.png)

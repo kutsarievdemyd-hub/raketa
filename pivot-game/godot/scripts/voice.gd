@@ -108,6 +108,8 @@ func say(node: Node3D, line: String, who: String, color: Color, important: bool 
 		return 0.0
 	var secs := read_time(line)
 	hide_bubble(node)
+	if node.has_method("speak"):
+		node.speak(secs * 0.7)       # (their mouth moves: folk.gd)
 	var now := Net.now()
 	bubbles.append({"node": node, "who": who, "text": line, "color": color, "t0": now,
 		"until": now + secs, "h": _head(node), "big": important})
