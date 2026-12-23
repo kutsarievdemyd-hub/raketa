@@ -149,7 +149,7 @@ static func _same_look(m: Material) -> Variant:
 
 ## Every visible mesh under `src` (which needn't be in the tree) as one mesh in `src`'s frame:
 ## one surface per material, with levels of detail. `fold`: material name -> [group, roughness,
-## metallic], for the ones whose colours can go into the vertices of one shared surface.
+## metallic (, alpha)], for the ones whose colours can go into the vertices of one shared surface.
 static func merge_mesh(src: Node3D, skip: Array = [], fold: Dictionary = {}) -> ArrayMesh:
 	var groups := {}     # material id (or fold group) -> [material, [[arrays, transform, colour], ...]]
 	var order: Array = []
@@ -181,6 +181,8 @@ static func merge_mesh(src: Node3D, skip: Array = [], fold: Dictionary = {}) -> 
 				var f: Array = fold[mat.resource_name]
 				id = f[0]
 				tint = (mat as BaseMaterial3D).albedo_color
+				if f.size() > 3:
+					tint.a = f[3]
 				mat = _fold_mat(f[0], f[1], f[2])
 			if not groups.has(id):
 				groups[id] = [mat, []]
@@ -195,9 +197,9 @@ static func merge_mesh(src: Node3D, skip: Array = [], fold: Dictionary = {}) -> 
 		var want_tan := true
 		for p in parts:
 			var a: Array = p[0]
-			want_uv = want_uv or a[Mesh.ARRAY_TEX_UV] != null
+			want_uv = (want_uv or a[Mesh.ARRAY_TEX_UV] != null) and p[2] == null   # (plain colours need neither)
 			want_col = want_col or a[Mesh.ARRAY_COLOR] != null or p[2] != null
-			want_tan = want_tan and a[Mesh.ARRAY_TANGENT] != null
+			want_tan = want_tan and a[Mesh.ARRAY_TANGENT] != null and p[2] == null
 		var verts := PackedVector3Array()
 		var norms := PackedVector3Array()
 		var tans := PackedFloat32Array()
@@ -287,7 +289,7 @@ static func surface(tex: String, tile: float = 2.0, tint: Color = Color.WHITE) -
 	var m := StandardMaterial3D.new()
 	m.set_meta("tex", tex)
 	_load_maps(m)
-	m.albedo_color = tint
+	m.albedo_color = tint * TONE.get(tex, Color.WHITE)
 	m.normal_enabled = true
 	m.normal_scale = 0.8
 	m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
@@ -297,11 +299,18 @@ static func surface(tex: String, tile: float = 2.0, tint: Color = Color.WHITE) -
 	m.uv1_scale = Vector3.ONE / tile
 	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	m.metallic = METALLIC.get(tex, 0.0)
+	m.metallic_specular = SHINE.get(tex, MATTE)
 	_mats[key] = m
 	return m
 
 
 const METALLIC := {"metal": 0.55, "glass": 0.35}
+# The tarmac's stones are warm and so is the sun: together a road looked like a dirt track.
+const TONE := {"asphalt": Color(0.955, 1.0, 1.065)}
+# How much sky the textured surfaces give back at a glance along them. Brick, tarmac, render and
+# shingles hardly any: with the usual 0.5 every roof and road went pale in the distance.
+const MATTE := 0.18
+const SHINE := {"metal": 0.5, "glass": 0.5, "tiles": 0.5, "wood": 0.35}
 
 ## The 2048 maps, or the 1024 ones in textures/lo (Settings > Graphics > Low).
 static var _lo_tex := false
@@ -369,6 +378,7 @@ static func holed(m: Material) -> Material:
 	h.set_shader_parameter("tint", sm.albedo_color)
 	h.set_shader_parameter("roughness", sm.roughness)
 	h.set_shader_parameter("metallic", sm.metallic)
+	h.set_shader_parameter("shine", sm.metallic_specular)
 	if tex:
 		h.set_shader_parameter("albedo_tex", sm.albedo_texture)
 		h.set_shader_parameter("normal_tex", sm.normal_texture)

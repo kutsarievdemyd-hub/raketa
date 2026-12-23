@@ -1,4 +1,4 @@
-"""City props for Fragile Movers (street furniture, houses, rooftop clutter).
+"""City props for Fragile Movers (street furniture, rooftop clutter).
 
 Run (Blender 4.x):
     blender -b --python pivot-game/tools/make_city_props.py
@@ -136,40 +136,6 @@ def mailbox_blue():
     export("mailbox_blue.glb")
 
 
-def house(name, wall_hex, roof_hex, door_hex):
-    """A small suburban house, front (+Y) with a porch. 8 x 7 m, origin at front-center ground."""
-    reset()
-    wall = mat("HouseWall" + name, wall_hex, 0.8)
-    roofm = mat("HouseRoof" + name, roof_hex, 0.7)
-    trim = mat("Trim", "#FFFDF4", 0.5)
-    door = mat("HouseDoor" + name, door_hex, 0.5)
-    D = 7.0
-    box((8.0, D, 3.0), (0, -D / 2, 1.5), wall, bevel=0.05)
-    # pitched roof: two slabs
-    for s in (-1, 1):
-        box((8.6, 4.2, 0.18), (0, -D / 2 + s * 1.75, 3.95), roofm, bevel=0.05,
-            rot=(math.radians(-32 * s), 0, 0))
-    # gable triangles (approximated with a rotated box clipped by the roof)
-    box((7.9, 0.2, 2.0), (0, -0.12, 3.4), wall, bevel=0.02, rot=(0, 0, 0))
-    box((7.9, 0.2, 2.0), (0, -D + 0.12, 3.4), wall, bevel=0.02)
-    cyl(0.35, 1.6, (2.8, -D / 2 - 1.0, 5.0), mat("Chimney", "#8C4B3A", 0.8), verts=4)
-    # porch, steps, railing, door, windows
-    box((3.2, 1.8, 0.3), (0, 0.9, 0.15), mat("Porch", "#B98A57", 0.7), bevel=0.03)
-    box((1.4, 0.4, 0.15), (0, 1.95, 0.075), mat("Porch", "#B98A57", 0.7), bevel=0.02)
-    for x in (-1.5, 1.5):
-        cyl(0.07, 2.4, (x, 1.7, 1.5), trim)
-    box((3.4, 2.0, 0.1), (0, 0.9, 2.7), roofm, bevel=0.03)
-    box((1.0, 0.08, 2.0), (0, 0.02, 1.3), door, bevel=0.02)
-    sphere(0.05, (0.35, 0.08, 1.25), METAL)
-    for x in (-2.6, 2.6):
-        # (the windows themselves are the game's: you can look into them. See city.gd _suburb)
-        # flower box
-        box((1.3, 0.25, 0.2), (x, 0.15, 0.95), mat("FlowerBox", "#7A4B2A", 0.7), bevel=0.02)
-        for k in range(5):
-            sphere(0.08, (x - 0.5 + k * 0.25, 0.15, 1.1), mat("Flower%d" % (k % 3), ["#FF6B9A", "#FFD23F", "#B388FF"][k % 3], 0.6))
-    export(name + ".glb")
-
-
 def picket_fence():
     """4 m section, centered."""
     reset()
@@ -221,6 +187,28 @@ def ac_unit():
     export("ac_unit.glb")
 
 
+def _stripe(x, z, w, h, lean, t, material):
+    """A slanted stripe painted right through a board (in the XZ plane), cut square with its
+    top and bottom so that nothing sticks out."""
+    me = bpy.data.meshes.new("Stripe")
+    bm = bmesh.new()
+    pts = [(x - (w + lean) / 2, z - h / 2), (x + (w - lean) / 2, z - h / 2),
+           (x + (w + lean) / 2, z + h / 2), (x - (w - lean) / 2, z + h / 2)]
+    f = [bm.verts.new((px, t, pz)) for px, pz in pts]
+    b = [bm.verts.new((px, -t, pz)) for px, pz in pts]
+    bm.faces.new(f)
+    bm.faces.new(list(reversed(b)))
+    for i in range(4):
+        j = (i + 1) % 4
+        bm.faces.new((f[j], f[i], b[i], b[j]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(me)
+    bm.free()
+    o = bpy.data.objects.new("Stripe", me)
+    bpy.context.collection.objects.link(o)
+    return finish(o, material, smooth=False)
+
+
 def barrier():
     reset()
     for x in (-0.9, 0.9):
@@ -229,7 +217,7 @@ def barrier():
     for z in (0.55, 0.9):
         box((2.0, 0.05, 0.22), (0, 0, z), WHITE, bevel=0.02)
         for i in range(5):
-            box((0.2, 0.06, 0.22), (-0.8 + i * 0.4, 0, z), RED, bevel=0.0, rot=(0, math.radians(30), 0))
+            _stripe(-0.76 + i * 0.38, z, 0.19, 0.176, 0.17, 0.0262, RED)
     cyl(0.07, 0.06, (0.9, 0, 1.08), mat("BarrierLamp", "#FFA500", 0.2, emit="#FFA500"))
     export("barrier.glb")
 
@@ -356,8 +344,4 @@ if __name__ == "__main__":
     for f in [street_lamp, traffic_light, bus_stop, mailbox_blue, picket_fence, fountain, water_tank, ac_unit,
               barrier, signs, dumpster, pigeon, shop_awning]:
         f()
-    house("house_a", "#9AD1D4", "#5B4B8A", "#E63946")
-    house("house_b", "#F7D08A", "#7A3B2E", "#2E5AAC")
-    house("house_c", "#F4B6C2", "#3E5C76", "#2DA44E")
-    house("house_old", "#E9E3F5", "#6B4E9B", "#7E5BEF")
     print("ALL CITY PROPS DONE")

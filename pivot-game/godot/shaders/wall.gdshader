@@ -14,6 +14,7 @@ uniform float tile = 2.0;
 uniform float normal_scale = 0.8;
 uniform float roughness = 0.7;
 uniform float metallic = 0.0;
+uniform float shine = 0.5;
 uniform vec4 emission : source_color = vec4(0.0, 0.0, 0.0, 1.0);
 uniform float emission_energy = 0.0;
 
@@ -24,9 +25,13 @@ varying vec3 tri_w;
 void vertex() {
 	w_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	tri_pos = w_pos / tile * vec3(1.0, -1.0, 1.0);
-	tri_w = abs(normalize(mat3(MODEL_MATRIX) * NORMAL));
-	tri_w = pow(tri_w, vec3(4.0));  // sharp: slanted faces don't smear two projections
+	vec3 wn = abs(normalize(MODEL_NORMAL_MATRIX * NORMAL));
+	tri_w = pow(wn, vec3(4.0));  // sharp: slanted faces don't smear two projections
 	tri_w /= dot(tri_w, vec3(1.0));
+	// the relief runs with the projection, whatever tangents the mesh has (gables have none)
+	mat3 back = inverse(MODEL_NORMAL_MATRIX);
+	TANGENT = back * normalize(vec3(wn.y + wn.z, 0.0, -wn.x));
+	BINORMAL = back * normalize(vec3(0.0, wn.x + wn.z, -wn.y));
 }
 
 vec4 tri(sampler2D s) {
@@ -48,5 +53,6 @@ void fragment() {
 		ROUGHNESS = roughness;
 		METALLIC = metallic;
 	}
+	SPECULAR = shine;
 	EMISSION = emission.rgb * emission_energy;
 }

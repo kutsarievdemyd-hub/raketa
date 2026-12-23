@@ -131,7 +131,8 @@ def cyl(radius, depth, loc, material, rot=(0, 0, 0), name=None, verts=32, bevel=
 
 def torus(major, minor, loc, material, rot=(0, 0, 0), name=None):
     bpy.ops.mesh.primitive_torus_add(major_radius=major, minor_radius=minor, location=loc, rotation=rot,
-                                     major_segments=32, minor_segments=12)
+                                     major_segments=32 if major > 0.09 else 24 if major > 0.05 else 16,
+                                     minor_segments=12 if minor > 0.012 else 8 if minor > 0.006 else 6)
     return finish(bpy.context.object, material, name=name)
 
 
@@ -166,6 +167,7 @@ def text(s, loc, size, material, rot=(math.radians(90), 0, 0), extrude=0.01, nam
     o = bpy.context.object
     o.data.body = s
     o.data.size = size
+    o.data.resolution_u = 2 if size < 0.05 else 3 if size < 0.2 else 5  # (12 by default: 500 triangles for an S)
     o.data.extrude = extrude
     o.data.align_x = align
     o.data.align_y = "CENTER"
@@ -430,33 +432,69 @@ def cardboard_box():
     tape = mat("Tape", "#D8B46A", 0.35)
     label = mat("Label", "#F4F1EA", 0.8)
     red = mat("RedInk", "#C1272D", 0.7)
+    ink = mat("BoxInk", "#4A3420", 0.9)
+    front = (math.radians(90), 0, math.pi)  # readable from the front (+Y)
+    back = (math.radians(90), 0, 0)
     box((0.55, 0.42, 0.4), (0, 0, 0), card, bevel=0.01, name="Box")
-    box((0.12, 0.43, 0.003), (0, 0, 0.2), tape, bevel=0.0, name="Tape")
-    box((0.12, 0.003, 0.16), (0, 0.211, 0.12), tape, bevel=0.0, name="Tape")
-    box((0.2, 0.003, 0.12), (0.13, 0.211, -0.06), label, bevel=0.0, name="Label")
-    text("FRAGILE", (0.13, 0.213, -0.06), 0.045, red, name="Fragile")
+    box((0.12, 0.425, 0.003), (0, 0, 0.2), tape, bevel=0.0, name="Tape")
+    for s in (1, -1):
+        box((0.12, 0.003, 0.13), (0, s * 0.2105, 0.136), tape, bevel=0.0, name="Tape")
+    box((0.22, 0.003, 0.12), (0.13, 0.2105, -0.06), label, bevel=0.0, name="Label")
+    text("FRAGILE", (0.13, 0.2125, -0.045), 0.05, red, rot=front, extrude=0.001, name="Fragile")
+    text("(probably)", (0.13, 0.2125, -0.092), 0.025, red, rot=front, extrude=0.001, name="Fragile2")
+    # the other side: which way is up, printed on the cardboard
+    for x in (-0.19, 0.19):
+        box((0.022, 0.002, 0.075), (x, -0.2105, -0.055), ink, bevel=0.0)
+        cyl(0.036, 0.002, (x, -0.2105, 0.0), ink, rot=(math.radians(90), 0, 0), verts=3)
+        box((0.075, 0.002, 0.012), (x, -0.2105, -0.108), ink, bevel=0.0)
+    text("THIS WAY UP", (0, -0.2105, -0.05), 0.036, ink, rot=back, extrude=0.001)
+    text("(we'll see)", (0, -0.2105, -0.092), 0.024, ink, rot=back, extrude=0.001)
+    join([o for o in bpy.context.scene.objects if o.type == "MESH"], "Box")
     export("box.glb")
 
 
 def banana():
     reset()
     yellow = mat("Banana", "#FFE135", 0.5)
+    green = mat("BananaNeck", "#C9CF45", 0.55)
     brown = mat("Stem", "#5A3B1C", 0.8)
-    bpy.ops.curve.primitive_bezier_curve_add(location=(0, 0, 0.04))
-    c = bpy.context.object
-    c.data.bevel_depth = 0.035
-    c.data.bevel_resolution = 6
-    c.data.use_fill_caps = True
-    pts = c.data.splines[0].bezier_points
-    pts[0].co = Vector((-0.11, 0, 0.03))
-    pts[0].handle_left = Vector((-0.14, 0, 0.06))
-    pts[0].handle_right = Vector((-0.08, 0, -0.03))
-    pts[1].co = Vector((0.11, 0, 0.03))
-    pts[1].handle_left = Vector((0.08, 0, -0.03))
-    pts[1].handle_right = Vector((0.14, 0, 0.06))
-    bpy.ops.object.convert(target="MESH")
-    finish(bpy.context.object, yellow, name="Banana")
-    cyl(0.012, 0.03, (-0.125, 0, 0.1), brown, rot=(0, math.radians(-40), 0), name="Stem")
+    # swept along an arc: a woody stem, a greenish neck, a five-sided body, a blunt dark tip
+    prof = [(0.0, 0.0), (0.0, 0.010), (0.05, 0.0095), (0.09, 0.0095), (0.14, 0.013), (0.17, 0.018), (0.2, 0.023),
+            (0.235, 0.0275), (0.27, 0.031), (0.315, 0.034), (0.36, 0.036), (0.42, 0.0376), (0.48, 0.0385), (0.54, 0.0388),
+            (0.6, 0.0385), (0.66, 0.0376), (0.72, 0.036), (0.765, 0.0338), (0.81, 0.031), (0.845, 0.0279), (0.88, 0.024),
+            (0.93, 0.0165), (0.965, 0.0105), (1.0, 0.0095), (1.0, 0.0)]
+    R, m = 0.15, 20
+    a0, a1 = math.radians(-80), math.radians(66)
+    me = bpy.data.meshes.new("Banana")
+    bm = bmesh.new()
+    rings = []
+    for (t, r) in prof:
+        a = a0 + (a1 - a0) * t
+        c = Vector((R * math.sin(a), 0, R - R * math.cos(a) + 0.038))
+        out = Vector((math.sin(a), 0, -math.cos(a)))
+        ridge = 0.07 * min(1.0, r / 0.03)
+        ring = []
+        for i in range(m):
+            th = 2 * math.pi * i / m
+            q = r * (1.0 + ridge * math.cos(5 * th))
+            ring.append(bm.verts.new(c + out * (q * math.cos(th)) + Vector((0, q * math.sin(th), 0))))
+        rings.append(ring)
+    for k in range(len(rings) - 1):
+        for i in range(m):
+            j = (i + 1) % m
+            f = bm.faces.new((rings[k][i], rings[k][j], rings[k + 1][j], rings[k + 1][i]))
+            t = prof[k + 1][0]
+            f.material_index = 2 if t <= 0.05 or t > 0.965 else 1 if t <= 0.14 else 0
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.00005)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(me)
+    bm.free()
+    o = bpy.data.objects.new("Banana", me)
+    bpy.context.collection.objects.link(o)
+    for mm in (yellow, green, brown):
+        me.materials.append(mm)
+    for p in me.polygons:
+        p.use_smooth = True
     export("banana.glb")
 
 

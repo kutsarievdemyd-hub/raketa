@@ -91,7 +91,7 @@ func full_model() -> void:
 		return
 	var full := Cars.model(kind, model.get_meta("color", Color.WHITE))
 	full.transform = model.transform
-	var was := model.get_child(0) as GeometryInstance3D
+	var was := model.get_node("Far") as GeometryInstance3D
 	for g in full.find_children("*", "GeometryInstance3D", true, false):
 		g.visibility_range_end = was.visibility_range_end
 		g.visibility_range_end_margin = was.visibility_range_end_margin

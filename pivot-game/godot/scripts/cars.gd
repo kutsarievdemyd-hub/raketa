@@ -26,6 +26,9 @@ static func pick(rng: RandomNumberGenerator) -> String:
 ## Every car's lamps: bright lenses by day, properly on at night. (One material per kind, shared
 ## by all the cars of that kind, whole or merged.)
 static func night(on: bool) -> void:
+	_lamps = 5.0 if on else 1.0
+	if _far_mat != null:
+		_far_mat.set_shader_parameter("lamps", _lamps)
 	for kind in KINDS:
 		var src := Art.model(kind)
 		for mi in src.find_children("*", "MeshInstance3D", true, false):
@@ -57,6 +60,57 @@ const FOLD := {
 }
 static var _proxies: Dictionary = {}   # "kind|wheels" -> [mesh, paint surfaces, [[wheel name, mesh, transform]...], shadow]
 static var _paints: Dictionary = {}    # "kind|surface|colour" -> paint
+
+## Past this far (x City.draw_k) a car is one surface, without what's behind its dark glass:
+## what each material turns into there (see shaders/car_far.gdshader for the alphas).
+const FAR := 24.0
+const FOLD_FAR := {
+	"CarPaint": ["CarFar", 0.6, 0.0, 0.0], "TaxiPaint": ["CarFar", 0.6, 0.0, 0.0], "CarGlass": ["CarFar", 0.6, 0.0, 0.2],
+	"Hubcap": ["CarFar", 0.6, 0.0, 0.4], "Chrome": ["CarFar", 0.6, 0.0, 0.4], "MirrorGlass": ["CarFar", 0.6, 0.0, 0.4],
+	"Headlight": ["CarFar", 0.6, 0.0, 0.6], "TaxiSign": ["CarFar", 0.6, 0.0, 0.6], "TailLight": ["CarFar", 0.6, 0.0, 0.8],
+	"CarTrim": ["CarFar", 0.6, 0.0, 1.0], "CarSeat": ["CarFar", 0.6, 0.0, 1.0], "Rubber": ["CarFar", 0.6, 0.0, 1.0],
+	"Plate": ["CarFar", 0.6, 0.0, 1.0], "Ink": ["CarFar", 0.6, 0.0, 1.0], "CarAmber": ["CarFar", 0.6, 0.0, 1.0],
+	"Checker": ["CarFar", 0.6, 0.0, 1.0], "BedLiner": ["CarFar", 0.6, 0.0, 1.0], "Mattress": ["CarFar", 0.6, 0.0, 1.0],
+}
+static var _far: Dictionary = {}       # kind -> [mesh, its own paint (a taxi's)]
+static var _far_mat: ShaderMaterial
+static var _lamps := 1.0
+
+
+static func _far_data(kind: String) -> Array:
+	if not _far.has(kind):
+		var src := Art.model(kind)
+		var own: Variant = null
+		for mi in src.find_children("*", "MeshInstance3D", true, false):
+			for s in (mi as MeshInstance3D).mesh.get_surface_count():
+				var m := (mi as MeshInstance3D).mesh.surface_get_material(s) as BaseMaterial3D
+				if m != null and m.resource_name == "TaxiPaint":
+					own = m.albedo_color
+		_far[kind] = [Art.merge_mesh(src, ["Interior", "SteeringWheel"], FOLD_FAR), own]
+		src.free()
+	if _far_mat == null:
+		_far_mat = ShaderMaterial.new()
+		_far_mat.shader = load("res://shaders/car_far.gdshader")
+		_far_mat.set_shader_parameter("lamps", _lamps)
+	return _far[kind]
+
+
+## Up to where a car shows its seats and rolls its wheels, with the graphics setting it has now.
+static func near_range() -> float:
+	return FAR * [1.0, 1.5, 2.0, 2.6][Net.gfx]
+
+
+## How far a car made by proxy() is drawn (past near_range() the plain one stands in for it).
+static func set_range(car: Node3D, dist: float, margin: float = 6.0) -> void:
+	var near := minf(near_range(), dist)
+	for g in car.find_children("*", "GeometryInstance3D", true, false):
+		var gi := g as GeometryInstance3D
+		var whole := gi.name == "Far" or gi.name == "Shadow"
+		gi.visibility_range_end = dist if whole else near
+		gi.visibility_range_end_margin = margin if whole else 3.0
+		if gi.name == "Far":
+			gi.visibility_range_begin = near
+			gi.visibility_range_begin_margin = 3.0
 
 
 static func _proxy_data(kind: String, wheels: bool) -> Array:
@@ -125,6 +179,17 @@ static func proxy(kind: String, col: Color, wheels: bool = false) -> Node3D:
 		wm.transform = w[2]
 		wm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(wm)
+	var fd := _far_data(kind)
+	var fm := MeshInstance3D.new()
+	fm.name = "Far"
+	fm.mesh = fd[0]
+	fm.material_override = _far_mat
+	fm.set_instance_shader_parameter("paint", fd[1] if fd[1] != null else col)
+	fm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	fm.set_meta("keep", true)      # (its paint is its own: it can't go into a multimesh)
+	fm.set_meta("no_dent", true)
+	root.add_child(fm)
+	set_range(root, 150.0 * [1.0, 1.5, 2.0, 2.6][Net.gfx])
 	return root
 
 
@@ -146,13 +211,9 @@ static func parked(root: Node3D, kind: String, col: Color, pos: Vector3, yaw: fl
 	b.set_meta("color", col)
 	b.position = pos + Vector3(0, 0.02, 0)
 	b.rotation.y = yaw
-	var m := proxy(kind, col)
-	b.setup(m, kind)
+	b.setup(proxy(kind, col), kind)
 	root.add_child(b)
 	b.sleeping = true
-	for g in m.find_children("*", "GeometryInstance3D", true, false):
-		g.visibility_range_end = 150.0 * [1.0, 1.5, 2.0, 2.6][Net.gfx]
-		g.visibility_range_end_margin = 6.0
 	return b
 
 

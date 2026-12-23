@@ -296,23 +296,6 @@ static func _register(c: Dictionary, body: StaticBody3D, rect: Rect2, h: float, 
 	return e
 
 
-## Every material of a model swapped for its holed twin (suburban houses).
-static func _holed_model(root: Node) -> Material:
-	var wall: Material = null
-	for mi in root.find_children("*", "MeshInstance3D", true, false):
-		var mesh: Mesh = mi.mesh
-		for s in mesh.get_surface_count():
-			var m: Material = mi.get_surface_override_material(s)
-			if m == null:
-				m = mesh.surface_get_material(s)
-			if m == null:
-				continue
-			if wall == null and m.resource_name.begins_with("HouseWall"):
-				wall = m
-			mi.set_surface_override_material(s, Art.holed(m))
-	return wall
-
-
 # ------------------------------------------------------------------ helpers
 
 static func _block_rect(i: int, j: int) -> Rect2:
@@ -449,6 +432,7 @@ static func _instance_pass(root: Node) -> void:
 			bakes[key] = []
 		bakes[key].append(e)
 	var baked := 0
+	var indexed := {}
 	for key in bakes:
 		var list: Array = bakes[key]
 		if list.size() < 2:
@@ -461,7 +445,9 @@ static func _instance_pass(root: Node) -> void:
 		var inv := Transform3D(Basis(), center).affine_inverse()
 		var st := SurfaceTool.new()
 		for e in list:
-			st.append_from((e[0] as MeshInstance3D).mesh, 0, inv * (e[1] as Transform3D))
+			st.append_from(_with_index((e[0] as MeshInstance3D).mesh, indexed), 0, inv * (e[1] as Transform3D))
+		if OS.has_environment("PIVOT_DEBUG_LOD"):
+			_report_unindexed(list, first)
 		var mi2 := MeshInstance3D.new()
 		mi2.mesh = st.commit()
 		mi2.material_override = first.material_override if first.material_override != null else first.mesh.surface_get_material(0)
@@ -475,6 +461,36 @@ static func _instance_pass(root: Node) -> void:
 		baked += list.size()
 	if OS.has_environment("PIVOT_DEBUG_LOD"):
 		print("instance pass: %d meshes -> multimeshes, %d baked into %d" % [merged, baked, bakes.size()])
+
+
+## A mesh that has an index array. SurfaceTool takes in one without, but as soon as another mesh
+## in the bake has indices nothing points at its vertices and it silently isn't drawn (that's
+## how half the suburb lost its roofs).
+static func _with_index(mesh: Mesh, done: Dictionary) -> Mesh:
+	var am := mesh as ArrayMesh
+	if am == null or am.surface_get_array_index_len(0) > 0:
+		return mesh
+	if not done.has(am):
+		var st := SurfaceTool.new()
+		st.create_from(am, 0)
+		st.index()
+		done[am] = st.commit()
+	return done[am]
+
+
+static func _report_unindexed(list: Array, first: MeshInstance3D) -> void:
+	var bare := []
+	for e in list:
+		var am := (e[0] as MeshInstance3D).mesh as ArrayMesh
+		if am != null and am.surface_get_array_index_len(0) == 0:
+			var o: Vector3 = (e[1] as Transform3D).origin
+			bare.append("%s/%s (%.1f, %.1f, %.1f)" % [(e[0] as Node).get_parent().name, (e[0] as Node).name, o.x, o.y, o.z])
+	if bare.size() > 0 and bare.size() < list.size():
+		var mat: Material = first.material_override if first.material_override != null else first.mesh.surface_get_material(0)
+		var what := ""
+		if mat != null:
+			what = str(mat.get_meta("tex", mat.resource_name))
+		print("WAS LOST %d of %d [%s] %s" % [bare.size(), list.size(), what, ", ".join(bare.slice(0, 4))])
 
 
 ## Small things don't need to be drawn (or cast shadows) from across town: this cuts the
@@ -492,6 +508,8 @@ static func rescale_ranges(root: Node, ratio: float) -> void:
 		var gi := g as GeometryInstance3D
 		if gi.visibility_range_end > 0.0:
 			gi.visibility_range_end *= ratio
+		if gi.visibility_range_begin > 0.0:
+			gi.visibility_range_begin *= ratio
 
 
 static func _lod_pass(root: Node, shadow_min: float = 0.6) -> void:
@@ -531,6 +549,9 @@ static func _lod_pass(root: Node, shadow_min: float = 0.6) -> void:
 
 static func _fade(node: Node, dist: float) -> void:
 	dist *= draw_k()
+	if node.has_meta("proxy"):
+		Cars.set_range(node, dist)
+		return
 	for g in node.find_children("*", "GeometryInstance3D", true, false):
 		g.visibility_range_end = dist
 		g.visibility_range_end_margin = 4.0
@@ -3005,7 +3026,6 @@ static func _suburb(c: Dictionary, r: Rect2, has_pickup: bool) -> void:
 	var inner := r.grow(-SW)
 	var lots := 4
 	var lw := inner.size.x / lots
-	var models := ["house_a", "house_b", "house_c"]
 	for side in 2:
 		var n := Vector3(0, 0, -1) if side == 0 else Vector3(0, 0, 1)
 		var edge := inner.position.y if side == 0 else inner.end.y
@@ -3014,30 +3034,22 @@ static func _suburb(c: Dictionary, r: Rect2, has_pickup: bool) -> void:
 			var x := inner.position.x + lw * (k + 0.5)
 			var front := Vector3(x, 0, edge + into * 9.0)
 			var pickup := has_pickup and side == 0 and k == 1
-			var model: String = "house_old" if pickup else models[rng.randi() % models.size()]
-			# most lots get a house built to order (from the lot's own seed); some keep a model
+			# a house built to order, from the lot's own seed (the town's stream rolls what it always did)
 			var hsr := RandomNumberGenerator.new()
-			hsr.seed = hash("house|%.1f|%.1f" % [front.x, front.z])
 			var number: int = 2 + c["houses"].size() * 2
-			var house: Node3D = null
-			var hwall: Material = null
-			if not pickup and hsr.randf() < float(PROC_HOUSES.get(c.get("town", "old"), 0.6)):
-				hwall = _proc_house(c, hsr, front, into, number)
+			if pickup:
+				hsr.seed = 20   # Mrs. Higgins's old place: a pink cottage with a porch all along the front
 			else:
-				house = _prop(c, model, front, _yaw_model(n), Vector3.ZERO, 220.0)
+				rng.randi()
+				hsr.seed = hash("house|%.1f|%.1f" % [front.x, front.z])
+				hsr.randf()
+			var hwall := _proc_house(c, hsr, front, into, number)
 			c["houses"].append({"front": front, "into": into, "number": number})
 			var hbody := Art.solid(c["root"], front + Vector3(0, 2.6, into * 3.5), Vector3(8.0, 5.2, 7.0), null, Basis(), false)
-			if house != null:
-				hwall = _holed_model(house)
-			_register(c, hbody, Rect2(x - 4.0, minf(front.z, front.z + into * 7.0), 8.0, 7.0), 5.2, "house",
-				hwall if hwall != null else Art.flat(Color("#E9E3F5"), 0.8))
+			_register(c, hbody, Rect2(x - 4.0, minf(front.z, front.z + into * 7.0), 8.0, 7.0), 5.2, "house", hwall)
 			if pickup:
-				_model_house_windows(c, hsr, house)
 				continue
-			var wob := rng.randf_range(-0.02, 0.02)
-			if house != null:
-				house.rotation.y += wob
-				_model_house_windows(c, hsr, house)
+			rng.randf_range(-0.02, 0.02)
 			# walkway, mailbox, a tree
 			_flat(c, Rect2(x - 0.7, minf(edge, edge + into * 7.2), 1.4, 7.2), 0.02, c["paving"])
 			_prop(c, "mailbox_blue", Vector3(x + 2.2, 0, edge + into * 1.2), _yaw_model(n), Vector3(0.5, 1.2, 0.5), 60.0)
@@ -3070,12 +3082,11 @@ static func _suburb(c: Dictionary, r: Rect2, has_pickup: bool) -> void:
 
 
 # ------------------------------------------------------------------ suburban houses, made to order
-# The three modelled houses are still about, but most lots now get a house built here from
-# the lot's own seed: siding, brick or stucco; one storey, two, or one and a half with dormers;
+# Every lot gets a house built from its own seed: siding, brick or stucco; one storey, two, or
+# one and a half with dormers;
 # a gable or a hipped roof with real shingle rows; a porch, a chimney, shutters, window boxes.
 # Every house keeps the same 8 x 7 m footprint (the truck's collider, the drop zone in front).
 
-const PROC_HOUSES := {"old": 0.6, "new": 0.75, "outer": 0.75, "crate": 0.6, "cove": 1.0, "palm": 1.0}
 const SIDING_TINTS := [Color("#F4F1EA"), Color("#BFD7EA"), Color("#C9DDB8"), Color("#F6E3A8"), Color("#D5D5D0"), Color("#F2CBC4"),
 	Color("#B9C7D6"), Color("#E8D9C0"), Color("#CFE3E0")]
 const STUCCO_TINTS := [Color("#F3E6CF"), Color("#EBC9A8"), Color("#F7F4EC"), Color("#E3D3E8"), Color("#D8E8D0")]
@@ -3096,6 +3107,7 @@ static func _shingle_mat(tint: Color) -> StandardMaterial3D:
 	m.set_meta("tex", "shingles")
 	Art._load_maps(m)
 	m.albedo_color = tint
+	m.metallic_specular = Art.MATTE
 	m.normal_enabled = true
 	m.normal_scale = 1.0
 	m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
@@ -3275,15 +3287,6 @@ static func _house_window(c: Dictionary, sr: RandomNumberGenerator, hn: Node3D, 
 		c["flower"].append(Transform3D(w.basis * fb * Basis(Vector3.UP, PI), wp + Vector3(0, -1.08, 0) + n * 0.2))
 
 
-## The modelled houses' windows: the same ones you can look into as everywhere else.
-static func _model_house_windows(c: Dictionary, sr: RandomNumberGenerator, house: Node3D) -> void:
-	for x in [-2.6, 2.6]:
-		_house_window(c, sr, house, Vector3(x, 1.75, 0.0), Basis(), null, false, Vector2(1.0, 0.8))
-		_house_window(c, sr, house, Vector3(x * 0.8, 1.65, 7.0), Basis(Vector3.UP, PI), null, false, Vector2(1.0, 0.9))
-	for sx in [-1.0, 1.0]:
-		_house_window(c, sr, house, Vector3(sx * 4.0, 1.65, 3.5), Basis(Vector3.UP, -PI * 0.5 * sx), null, false, Vector2(1.0, 0.9))
-
-
 static func _proc_house(c: Dictionary, sr: RandomNumberGenerator, front: Vector3, into: float, number: int) -> Material:
 	var root: Node3D = c["root"]
 	var hn := Node3D.new()
@@ -3328,7 +3331,7 @@ static func _proc_house(c: Dictionary, sr: RandomNumberGenerator, front: Vector3
 	# white corner boards
 	for sx in [-1.0, 1.0]:
 		for sz in [0.0, 1.0]:
-			Art.mesh_box(hn, Vector3(sx * (W * 0.5 - 0.02), wh * 0.5 + 0.2, sz * D + (0.02 if sz == 0.0 else -0.02)), Vector3(0.2, wh - 0.4, 0.2), trim)
+			Art.mesh_box(hn, Vector3(sx * (W * 0.5 - 0.02), wh * 0.5 + 0.11, sz * D + (0.02 if sz == 0.0 else -0.02)), Vector3(0.2, wh - 0.58, 0.2), trim)
 	# the roof
 	var kind: String = ["gx", "gx", "gz", "hip", "hip", "gx"][sr.randi() % 6]
 	if plan == "half":
@@ -3455,7 +3458,7 @@ static func _proc_house(c: Dictionary, sr: RandomNumberGenerator, front: Vector3
 		Art.mesh_box(hn, Vector3(cx, ch + 0.05, D * 0.62), Vector3(1.0, 0.12, 1.0), Art.flat(Color("#5B6169"), 0.7))
 	# downpipes at the front corners
 	for sx in [-1.0, 1.0]:
-		Art.mesh_box(hn, Vector3(sx * (W * 0.5 + 0.08), wh * 0.5, -0.08), Vector3(0.09, wh, 0.09), gutter)
+		Art.mesh_box(hn, Vector3(sx * (W * 0.5 + 0.08), (wh - 0.24) * 0.5, -0.08), Vector3(0.09, wh - 0.24, 0.09), gutter)
 	_fade(hn, 220.0)
 	return wall
 
@@ -3668,24 +3671,125 @@ static func _outskirts(c: Dictionary) -> void:
 		(c[k] as Array).resize(sizes[k])
 	# (the town used to have a ring of skyline buildings round it: now it's the waterfront)
 	var rng: RandomNumberGenerator = c["rng"]
-	# hills on the horizon: far-off mountains out at sea now
+	# islands on the horizon, all round
 	var ctr := Vector2((ROAD_X[0] + ROAD_X[ROAD_X.size() - 1]) * 0.5, (ROAD_Z[0] + ROAD_Z[ROAD_Z.size() - 1]) * 0.5)
 	var grow: float = (ROAD_X[ROAD_X.size() - 1] - ROAD_X[0] + 50.0) / (ROAD_X[OLD_ROADS - 1] - ROAD_X[0] + 50.0)
-	var hill := Art.flat(Color("#6FA86A"), 0.95)
+	var spots: Array = []
 	for k in 22:
 		var ang := k / 22.0 * TAU + rng.randf_range(-0.05, 0.05)
 		var dist := rng.randf_range(340.0, 400.0) * grow * 3.4
-		var mi := MeshInstance3D.new()
-		var sm := SphereMesh.new()
-		sm.radius = rng.randf_range(90.0, 130.0) * grow * 1.6
-		sm.height = sm.radius * 2.0
-		mi.mesh = sm
-		mi.scale = Vector3(1.4, 0.5, 1.0)
-		mi.rotation.y = ang
-		mi.material_override = hill
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.position = Vector3(cos(ang) * dist + ctr.x, -30.0 * grow, sin(ang) * dist + ctr.y)
-		root.add_child(mi)
+		spots.append([ang, dist, rng.randf_range(90.0, 130.0) * grow * 1.6, Vector3(cos(ang) * dist + ctr.x, Islands.SEA_Y, sin(ang) * dist + ctr.y)])
+	_far_islands(root, spots)
+
+
+## Islands you never get to: hills with bays and ridges, a rim of sand, woods and bare rock on
+## the high ones. Four shapes, turned and stretched. `spots`: [angle, distance, radius, where].
+static func _far_islands(root: Node3D, spots: Array) -> void:
+	var own := RandomNumberGenerator.new()
+	own.seed = 909
+	var noises: Array = []
+	var where: Array = [[], [], [], []]
+	for s in 4:
+		var n := FastNoiseLite.new()
+		n.seed = 31 + s * 7
+		n.frequency = 0.9
+		n.fractal_octaves = 3
+		noises.append(n)
+	var woods: Array = []
+	for i in spots.size():
+		var rad: float = spots[i][2]
+		var s := i % 4
+		# (longer along the horizon than towards you, and no two next to each other as high)
+		var size := Vector3(rad * own.randf_range(0.75, 1.0), rad * [0.62, 0.3, 0.46, 0.24][s] * own.randf_range(0.85, 1.15), rad * own.randf_range(0.8, 1.05))
+		var xf := Transform3D(Basis(Vector3.UP, -float(spots[i][0]) + own.randf_range(-0.3, 0.3)) * Basis.from_scale(size), spots[i][3])
+		where[s].append(xf)
+		for t in 85:
+			var u := sqrt(own.randf()) * 0.88
+			var a := own.randf() * TAU
+			var h := _far_height(noises[s], u, a)
+			if h < 0.05 or h > 0.7 or (noises[s] as FastNoiseLite).get_noise_2d(cos(a) * u * 3.0 + 9.0, sin(a) * u * 3.0) < -0.12:
+				continue
+			var r := own.randf_range(7.0, 15.0)
+			var p: Vector3 = xf * Vector3(cos(a) * u, h, sin(a) * u)
+			woods.append([Transform3D(Basis.from_scale(Vector3(r, r * 0.8, r)), p + Vector3(0, r * 0.25, 0)),
+				Color("#4C8A49").lerp(Color("#86B765"), own.randf())])
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.vertex_color_is_srgb = true
+	m.roughness = 0.95
+	for s in 4:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = _far_mesh(noises[s])
+		mm.instance_count = where[s].size()
+		for k in where[s].size():
+			mm.set_instance_transform(k, where[s][k])
+		_far_mm(root, mm, m)
+	var ball := SphereMesh.new()
+	ball.radius = 1.0
+	ball.height = 2.0
+	ball.radial_segments = 8
+	ball.rings = 4
+	var wm := MultiMesh.new()
+	wm.transform_format = MultiMesh.TRANSFORM_3D
+	wm.use_colors = true
+	wm.mesh = ball
+	wm.instance_count = woods.size()
+	for k in woods.size():
+		wm.set_instance_transform(k, woods[k][0])
+		wm.set_instance_color(k, woods[k][1])
+	_far_mm(root, wm, m)
+
+
+static func _far_mm(root: Node3D, mm: MultiMesh, m: Material) -> void:
+	var mi := MultiMeshInstance3D.new()
+	mi.name = "FarIslands"
+	mi.multimesh = mm
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(mi)
+
+
+## How high a far island (1 across from the middle, 1 high) is at `u` of the way to its shore.
+static func _far_height(n: FastNoiseLite, u: float, a: float) -> float:
+	if u > 0.9:
+		return lerpf(0.02, -0.06, (u - 0.9) * 10.0)
+	var x := cos(a) * u
+	var z := sin(a) * u
+	var ridge := 1.0 - absf(n.get_noise_2d(x * 1.6, z * 1.6)) * 1.7
+	var dome := pow(1.0 - pow(u / 0.9, 2.0), 1.15)
+	return 0.02 + dome * (0.42 + 0.58 * ridge) * (1.0 + 0.25 * n.get_noise_2d(x * 5.0 + 40.0, z * 5.0))
+
+
+static func _far_mesh(n: FastNoiseLite) -> ArrayMesh:
+	var rings := 18
+	var segs := 60
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for j in rings + 1:
+		var u := float(j) / rings
+		for i in segs:
+			var a := TAU * i / segs
+			var h := _far_height(n, u, a)
+			# bays and headlands
+			var coast := 1.0 + 0.3 * n.get_noise_2d(cos(a) * 1.3 + 20.0, sin(a) * 1.3) * u
+			var tone := n.get_noise_2d(cos(a) * u * 4.0, sin(a) * u * 4.0 + 70.0)
+			var col := Color("#7DB266").lerp(Color("#5C9650"), clampf(0.5 + tone * 1.6, 0.0, 1.0))
+			if h > 0.62 + tone * 0.2:
+				col = Color("#A7A698").lerp(Color("#8F8D84"), clampf(0.5 + tone, 0.0, 1.0))
+			if u >= 0.86:
+				col = Color("#E9D9AE")
+			st.set_color(col)
+			st.add_vertex(Vector3(cos(a) * u * coast, h, sin(a) * u * coast))
+	for j in rings:
+		for i in segs:
+			var i2 := (i + 1) % segs
+			var p := j * segs + i
+			var q := j * segs + i2
+			for v in [p, p + segs, q, q, p + segs, q + segs]:
+				st.add_index(v)
+	st.generate_normals()
+	return st.commit()
 
 
 ## A ring of buildings facing in, just past the outer roads, so the city looks like it keeps going.

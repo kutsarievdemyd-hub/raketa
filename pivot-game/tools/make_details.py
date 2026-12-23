@@ -9,6 +9,7 @@ import os
 import random
 import sys
 
+import bmesh
 import bpy
 from mathutils import Vector
 
@@ -46,7 +47,7 @@ TEAL = mat("Teal", "#21A88F", 0.5)
 PINK = mat("Pink", "#FF8FC7", 0.6)
 PURPLE = mat("Purple", "#7E5BEF", 0.6)
 CREAM = mat("Cream", "#F6EAD2", 0.6)
-BLACK_BAG = mat("BinBag", "#1E1F24", 0.25)
+BLACK_BAG = mat("BinBag", "#24262C", 0.36)
 LEAF = mat("Leaf", "#3E8E41", 0.6)
 LEAF2 = mat("Leaf2", "#5DB65F", 0.6)
 BARK = mat("Bark", "#6B4A2F", 0.9)
@@ -73,11 +74,50 @@ def trash_can():
     export("trash_can.glb")
 
 
+def _bin_bag(x, y, s, seed, tie):
+    """A full bin bag: it slumps on the pavement, bulges where the rubbish pokes, creases gather
+    at the neck, and the ends stick up above the string."""
+    from mathutils import noise
+    prof = [(0.0, 0.0), (0.17, 0.0), (0.265, 0.018), (0.315, 0.07), (0.33, 0.14), (0.315, 0.215), (0.275, 0.29),
+            (0.21, 0.355), (0.135, 0.405), (0.07, 0.44), (0.034, 0.462), (0.03, 0.475), (0.052, 0.495), (0.088, 0.53),
+            (0.105, 0.565), (0.06, 0.56), (0.0, 0.535)]
+    steps = 36
+    off = Vector((seed * 5.1, seed * 2.7, seed * 3.9))
+    me = bpy.data.meshes.new("Bag")
+    bm = bmesh.new()
+    rings = []
+    for (r, z) in prof:
+        ring = []
+        for i in range(steps):
+            a = 2 * math.pi * i / steps
+            q = r
+            if 0.0 < z < 0.44:
+                d = Vector((math.cos(a), math.sin(a), z * 4.0))
+                q *= 1.0 + 0.2 * noise.noise(d * 1.5 + off) + 0.07 * noise.noise(d * 4.0 + off)
+            neck = min(1.0, max(0.0, (z - 0.2) / 0.2))      # the folds run up into the knot
+            q *= 1.0 + 0.13 * neck * (0.6 * math.sin(9 * a + seed) + 0.4 * math.sin(14 * a + 2.0 * seed))
+            ring.append(bm.verts.new((x + s * q * math.cos(a), y + s * q * math.sin(a) * 0.93, s * z)))
+        rings.append(ring)
+    for k in range(len(rings) - 1):
+        for i in range(steps):
+            j = (i + 1) % steps
+            bm.faces.new((rings[k][i], rings[k][j], rings[k + 1][j], rings[k + 1][i]))
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0002)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(me)
+    bm.free()
+    o = bpy.data.objects.new("Bag", me)
+    bpy.context.collection.objects.link(o)
+    me.materials.append(BLACK_BAG)
+    for p in me.polygons:
+        p.use_smooth = True
+    torus(0.036 * s, 0.011 * s, (x, y, 0.468 * s), tie)
+
+
 def trash_bags():
     reset()
-    for (x, y, s) in [(0, 0, 1.0), (0.45, 0.1, 0.85), (0.2, 0.42, 0.8)]:
-        sphere(0.32 * s, (x, y, 0.27 * s), BLACK_BAG, scale=(1, 0.9, 0.85))
-        sphere(0.08 * s, (x, y, 0.52 * s), BLACK_BAG, scale=(1, 1, 1.4))
+    for (x, y, s, seed, tie) in [(0, 0, 1.05, 1.0, RED), (0.5, 0.1, 0.88, 2.0, YELLOW), (0.2, 0.46, 0.82, 3.0, RED)]:
+        _bin_bag(x, y, s, seed, tie)
     export("trash_bags.glb")
 
 
@@ -161,12 +201,33 @@ def bicycle():
 
 def news_box():
     reset()
+    grey = mat("NewsPhoto", "#8F969E", 0.9)
     box((0.55, 0.45, 0.9), (0, 0, 0.55), BLUE, bevel=0.03)
-    box((0.45, 0.02, 0.35), (0, 0.23, 0.7), GLASS, bevel=0.01)
-    box((0.4, 0.01, 0.12), (0, 0.235, 0.98), PAPER, bevel=0.0)
-    ftext("DAILY\nGOSSIP", (0, 0.245, 0.99), 0.05, INK)
-    box((0.34, 0.01, 0.26), (0, 0.22, 0.68), PAPER, bevel=0.0)
-    ftext("MOVERS\nDROP\nCOUCH", (0, 0.232, 0.68), 0.055, INK)
+    # the window in its frame, and today's front page behind it
+    box((0.47, 0.016, 0.45), (0, 0.226, 0.63), INK, bevel=0.006)
+    box((0.41, 0.006, 0.39), (0, 0.233, 0.63), PAPER, bevel=0.0)
+    ftext("MOVERS\nDROP COUCH", (0, 0.2365, 0.745), 0.058, INK, extrude=0.0008)
+    box((0.17, 0.002, 0.13), (0.1, 0.2365, 0.585), grey, bevel=0.0)
+    box((0.11, 0.002, 0.03), (0.1, 0.2375, 0.56), RED, bevel=0.0)      # the couch, a moment later
+    box((0.11, 0.002, 0.03), (0.105, 0.2375, 0.59), RED, bevel=0.0, rot=(0, 0.25, 0))
+    for k in range(7):
+        box((0.15 if k % 3 != 2 else 0.1, 0.002, 0.008), (-0.095 + (0.0 if k % 3 != 2 else 0.025), 0.2365, 0.645 - k * 0.02),
+            grey, bevel=0.0)
+    for k in range(3):
+        box((0.36, 0.002, 0.008), (0, 0.2365, 0.495 - k * 0.02), grey, bevel=0.0)
+    # the coin box and the handle
+    box((0.13, 0.05, 0.1), (-0.15, 0.24, 0.915), CHROME, bevel=0.008)
+    box((0.006, 0.004, 0.04), (-0.15, 0.266, 0.925), INK, bevel=0.0)
+    box((0.2, 0.025, 0.022), (0.08, 0.245, 0.89), CHROME, bevel=0.006)
+    # its name on top, readable from both sides, and what it's worth on the sides and the back
+    box((0.5, 0.045, 0.18), (0, 0, 1.08), YELLOW, bevel=0.012)
+    for s in (1, -1):
+        text("DAILY GOSSIP", (0, s * 0.0235, 1.08), 0.068, INK, rot=(R90, 0, math.pi if s > 0 else 0), extrude=0.0015)
+        text("GOSSIP", (s * 0.2755, 0, 0.68), 0.115, WHITE, rot=(R90, 0, s * R90), extrude=0.0015)
+        text("fresh daily-ish", (s * 0.2755, 0, 0.585), 0.045, WHITE, rot=(R90, 0, s * R90), extrude=0.0015)
+        box((0.002, 0.4, 0.02), (s * 0.2755, 0, 0.52), YELLOW, bevel=0.0)
+    text("WE HEARD\nEVERYTHING", (0, -0.2255, 0.66), 0.075, WHITE, rot=(R90, 0, 0), extrude=0.0015)
+    box((0.45, 0.002, 0.02), (0, -0.2255, 0.52), YELLOW, bevel=0.0)
     for sx in (-0.2, 0.2):
         box((0.05, 0.05, 0.12), (sx, 0, 0.06), INK, bevel=0.01)
     export("news_box.glb")

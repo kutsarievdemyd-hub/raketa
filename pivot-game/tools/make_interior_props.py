@@ -35,7 +35,8 @@ DARK = mat("IntDark", "#2B2F36", 0.5, 0.3)
 PAPER = mat("IntPaper", "#FFFDF4", 0.9)
 GLASS = mat("IntMirror", "#CFE6F2", 0.05, 0.9)
 LED_RED = mat("LedRed", "#FF2A2A", 0.3, emit="#FF2A2A")
-EXIT_GREEN = mat("ExitGreen", "#19C25A", 0.4, emit="#2BFF7A")
+EXIT_GREEN = mat("ExitGreen", "#0E8F45", 0.4, emit="#0E8F45")
+EXIT_GREEN.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = 0.5
 WARM_GLOW = mat("WarmGlow", "#FFE7B8", 0.4, emit="#FFD89A")
 PORCELAIN = mat("Porcelain", "#FBF7EE", 0.2)
 LEAF = mat("IntLeaf", "#3E8E41", 0.6)
@@ -320,12 +321,16 @@ def exit_sign():
     """A glowing EXIT box with a running man. Origin on the wall, at its top."""
     reset()
     box((0.42, 0.1, 0.18), (0, 0.05, -0.12), WHITE, bevel=0.01)
+    # white letters that glow on a green that hardly does: the other way round it's a green blur
+    glow = mat("ExitWhite", "#F4FFF6", 0.4, emit="#E6FFEC")
+    glow.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = 1.1
     box((0.38, 0.012, 0.14), (0, 0.104, -0.12), EXIT_GREEN, bevel=0.004)
-    ftext("EXIT", (0.04, 0.112, -0.14), 0.07, WHITE, extrude=0.002)
-    sphere(0.014, (-0.13, 0.112, -0.08), WHITE, segs=8, rings=6)
-    box((0.016, 0.004, 0.05), (-0.13, 0.112, -0.115), WHITE, rot=(0, math.radians(20), 0), bevel=0.0)
+    text("EXIT", (0.045, 0.111, -0.121), 0.105, glow, rot=(R90, 0, math.pi), extrude=0.002)
+    sphere(0.015, (-0.128, 0.112, -0.078), glow, segs=10, rings=8)
+    box((0.018, 0.004, 0.05), (-0.13, 0.112, -0.115), glow, rot=(0, math.radians(20), 0), bevel=0.0)
+    box((0.05, 0.004, 0.011), (-0.128, 0.112, -0.103), glow, rot=(0, math.radians(-25), 0), bevel=0.0)
     for s in (-1, 1):
-        box((0.012, 0.004, 0.045), (-0.13 + s * 0.015, 0.112, -0.155), WHITE, rot=(0, s * math.radians(35), 0), bevel=0.0)
+        box((0.013, 0.004, 0.048), (-0.135 + s * 0.015, 0.112, -0.155), glow, rot=(0, s * math.radians(35), 0), bevel=0.0)
     box((0.02, 0.04, 0.02), (0, 0.02, 0.0), STEEL, bevel=0.004)
     export("exit_sign.glb")
 

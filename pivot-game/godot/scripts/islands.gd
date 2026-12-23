@@ -11,6 +11,7 @@ extends RefCounted
 const Art = preload("res://scripts/art.gd")
 const City = preload("res://scripts/city.gd")
 const Smash = preload("res://scripts/smash.gd")
+const Cars = preload("res://scripts/cars.gd")
 
 const SEA_Y := -1.2        # the water's surface (quays and streets are at 0)
 const FLOOR_Y := -9.0      # the sea floor (whatever sinks ends up here)
@@ -76,6 +77,7 @@ static func build(c: Dictionary) -> void:
 	_crate_island(c)
 	_cove(c)
 	_palm_isle(c)
+	_greens(c)
 	for k in keep:
 		if keep[k] == null:
 			c.erase(k)
@@ -162,48 +164,67 @@ static func _sand() -> StandardMaterial3D:
 	return _sand_mat
 
 
+## The slope of a beach: [out from the land's edge, height, how wet]. It starts a bit inland, on
+## top of the grass (or the water shows in the joint).
+static func _beach_slope() -> Array:
+	var w := SHORE_W
+	return [[-0.7, 0.03, 0.0], [w * 0.03, 0.0, 0.0], [w * 0.3, -0.42, 0.1], [w * 0.5, -1.05, 0.75], [w * 0.7, -1.9, 1.0], [w, -3.2, 1.0]]
+
+
+## Two triangles of beach between four points (p0 and p1 are rows of the slope).
+static func _beach_quad(st: SurfaceTool, q00: Vector3, q10: Vector3, q01: Vector3, q11: Vector3, wet0: float, wet1: float) -> void:
+	var c0 := Color(1, 1, 1).lerp(Color(0.66, 0.6, 0.52), wet0)
+	var c1 := Color(1, 1, 1).lerp(Color(0.66, 0.6, 0.52), wet1)
+	for tri in [[q00, q10, q11, c0, c0, c1], [q00, q11, q01, c0, c1, c1]]:
+		var v0: Vector3 = tri[0]
+		var v1: Vector3 = tri[1]
+		var v2: Vector3 = tri[2]
+		var nn := (v1 - v0).cross(v2 - v0)
+		if nn.length_squared() < 1e-8:
+			continue
+		nn = nn.normalized()
+		var order := [0, 1, 2]
+		if nn.y > 0.0:
+			# Godot's front faces wind clockwise seen from outside (from above, here)
+			order = [0, 2, 1]
+		else:
+			nn = -nn
+		for k in order:
+			st.set_normal(nn)
+			st.set_color(tri[3 + k])
+			st.add_vertex(tri[k])
+
+
 ## A sandy shore along an edge: from the street down under the water, wet where the waves
-## reach. `ext_a` / `ext_b`: run on past that end (round a corner to the next shore).
+## reach. `ext_a` / `ext_b`: it goes on round the corner at that end to the next shore.
 static func _shore(c: Dictionary, a: Vector3, b: Vector3, n: Vector3, ext_a: bool, ext_b: bool) -> void:
 	var root: Node3D = c["root"]
 	var w := SHORE_W
 	var along := b - a
 	var length := along.length()
 	var t := along / length
-	var s0 := -w if ext_a else 0.0
-	var s1 := length + (w if ext_b else 0.0)
-	var steps := maxi(2, int((s1 - s0) / 16.0))
-	# [out from the edge, height, how wet]
-	var prof := [[0.0, 0.02, 0.0], [w * 0.3, -0.42, 0.1], [w * 0.5, -1.05, 0.75], [w * 0.7, -1.9, 1.0], [w, -3.2, 1.0]]
+	var steps := maxi(2, int(length / 16.0))
+	var prof := _beach_slope()
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in steps:
-		var sa := lerpf(s0, s1, float(i) / steps)
-		var sb := lerpf(s0, s1, float(i + 1) / steps)
+		var sa := length * i / steps
+		var sb := length * (i + 1) / steps
 		for j in prof.size() - 1:
-			var p0: Array = prof[j]
-			var p1: Array = prof[j + 1]
-			var q00 := a + t * sa + n * float(p0[0]) + Vector3(0, float(p0[1]), 0)
-			var q10 := a + t * sb + n * float(p0[0]) + Vector3(0, float(p0[1]), 0)
-			var q01 := a + t * sa + n * float(p1[0]) + Vector3(0, float(p1[1]), 0)
-			var q11 := a + t * sb + n * float(p1[0]) + Vector3(0, float(p1[1]), 0)
-			var c0 := Color(1, 1, 1).lerp(Color(0.66, 0.6, 0.52), float(p0[2]))
-			var c1 := Color(1, 1, 1).lerp(Color(0.66, 0.6, 0.52), float(p1[2]))
-			for tri in [[q00, q10, q11, c0, c0, c1], [q00, q11, q01, c0, c1, c1]]:
-				var v0: Vector3 = tri[0]
-				var v1: Vector3 = tri[1]
-				var v2: Vector3 = tri[2]
-				var nn := (v1 - v0).cross(v2 - v0).normalized()
-				var order := [0, 1, 2]
-				if nn.y > 0.0:
-					# Godot's front faces wind clockwise seen from outside (from above, here)
-					order = [0, 2, 1]
-				else:
-					nn = -nn
-				for k in order:
-					st.set_normal(nn)
-					st.set_color(tri[3 + k])
-					st.add_vertex(tri[k])
+			var h0 := n * float(prof[j][0]) + Vector3(0, float(prof[j][1]), 0)
+			var h1 := n * float(prof[j + 1][0]) + Vector3(0, float(prof[j + 1][1]), 0)
+			_beach_quad(st, a + t * sa + h0, a + t * sb + h0, a + t * sa + h1, a + t * sb + h1, prof[j][2], prof[j + 1][2])
+	if ext_b:
+		# round the corner: the same slope in a quarter circle
+		for i in 10:
+			var d0 := n * cos(PI * 0.05 * i) + t * sin(PI * 0.05 * i)
+			var d1 := n * cos(PI * 0.05 * (i + 1)) + t * sin(PI * 0.05 * (i + 1))
+			for j in prof.size() - 1:
+				var r0 := maxf(0.0, float(prof[j][0]))
+				var r1 := float(prof[j + 1][0])
+				var y0 := Vector3(0, float(prof[j][1]), 0)
+				var y1 := Vector3(0, float(prof[j + 1][1]), 0)
+				_beach_quad(st, b + d0 * r0 + y0, b + d1 * r0 + y0, b + d0 * r1 + y1, b + d1 * r1 + y1, prof[j][2], prof[j + 1][2])
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
 	mi.material_override = _sand()
@@ -425,6 +446,77 @@ static func _main_coast(c: Dictionary) -> void:
 	_railing(c, Vector3(x1 - 0.5, 0, RAIL_Z + 9.0), Vector3(x1 - 0.5, 0, z1 - 2.0))
 
 
+## Lawns with trees where the main island's edges were bare tarmac: in the west, with the road to
+## the airport and its car park; in the east, with a walk along the quay.
+static func _greens(c: Dictionary) -> void:
+	var root: Node3D = c["root"]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 8642
+	c["rng"] = rng
+	c["town"] = "outer"
+	var x0: float = City.ROAD_X[0] - 60.0
+	var x1: float = City.ROAD_X[City.ROAD_X.size() - 1] + 60.0
+	var ex0: float = City.ROAD_X[0] - City.HW - City.SW
+	var ex1: float = City.ROAD_X[City.ROAD_X.size() - 1] + City.HW + City.SW
+	var ez0: float = City.ROAD_Z[0] - City.HW - City.SW
+	var ez1: float = City.ROAD_Z[City.ROAD_Z.size() - 1] + City.HW + City.SW
+	var lawn := Art.surface("grass", 4.0, Color(0.8, 0.9, 0.7))   # (the airport's, so they join up)
+	var I := Transform3D()
+	# west: a 12 m road to the apron, with the car park on its north side
+	var za := 94.0
+	var zb := 106.0
+	var lot := Rect2(-223.0, zb, 42.0, 26.0)
+	for r in [Rect2(x0, ez0, ex0 - x0, za - ez0), Rect2(x0, lot.end.y, ex0 - x0, ez1 - lot.end.y),
+			Rect2(x0, zb, lot.position.x - x0, lot.size.y), Rect2(lot.end.x, zb, ex0 - lot.end.x, lot.size.y)]:
+		City._flat(c, r, 0.012, lawn)
+	var k := x0 + 4.0
+	while k < ex0 - 2.0:
+		City._lline(c, I, k, 100.0, 3.0, 0.16, 0.012)
+		k += 6.5
+	for e in [[(x0 + ex0) * 0.5, za, ex0 - x0], [(x0 + lot.position.x) * 0.5, zb, lot.position.x - x0], [(lot.end.x + ex0) * 0.5, zb, ex0 - lot.end.x]]:
+		Art.mesh_box(root, Vector3(e[0], 0.05, e[1]), Vector3(e[2], 0.12, 0.25), c["curb"])
+	Art.mesh_box(root, Vector3(lot.get_center().x, 0.05, lot.end.y), Vector3(lot.size.x, 0.12, 0.25), c["curb"])
+	for x in [lot.position.x, lot.end.x]:
+		Art.mesh_box(root, Vector3(x, 0.05, lot.get_center().y), Vector3(0.25, 0.12, lot.size.y), c["curb"])
+	for row in [[lot.end.y - 3.0, 1.0], [lot.position.y + 3.0, -1.0]]:
+		for s in 15:
+			var x := lot.position.x + 1.6 + s * 2.77
+			if row[1] < 0.0 and s >= 6 and s <= 9:
+				continue   # the way in
+			City._lline(c, I, x, row[0], 0.12, 5.0, 0.012)
+			if s < 14 and not (row[1] < 0.0 and s == 5) and rng.randf() < 0.42:
+				Cars.parked(root, Cars.pick(rng), Color(Cars.COLORS[rng.randi() % Cars.COLORS.size()]), Vector3(x + 1.385, 0, row[0]),
+					City._yaw_model(Vector3(0, 0, row[1])) + rng.randf_range(-0.05, 0.05))
+	_sign(c, Vector3(-179.0, 0, za - 3.0), Vector3(1, 0, 0), "AIRPORT", "short stay · long stay · forgotten sofas", Color("#3D5A80"), 6.5)
+	k = x0 + 6.0
+	while k < ex0 - 9.0:
+		City._prop(c, "tree", Vector3(k, 0, za - 4.5), rng.randf() * TAU, Vector3(1.1, 0.3, 1.1), 160.0)
+		k += 8.0
+	# east: a paved walk along the railing, benches that look at the sea, lamps
+	for r in [Rect2(ex1, ez0, x1 - 7.6 - ex1, 84.0 - ez0), Rect2(ex1, 148.0, x1 - 7.6 - ex1, ez1 - 148.0)]:
+		City._flat(c, r, 0.012, lawn)
+	for e in [[ez0, 100.0], [128.0, ez1]]:
+		City._flat(c, Rect2(x1 - 7.6, e[0], 6.9, float(e[1]) - float(e[0])), 0.02, c["paving"])
+		var z: float = float(e[0]) + 8.0
+		var i := 0
+		while z < float(e[1]) - 6.0:
+			if i % 2 == 0:
+				City._prop(c, "bench", Vector3(x1 - 5.6, 0, z), City._yaw_model(Vector3(1, 0, 0)), Vector3(1.7, 0.48, 0.55), 90.0)
+			else:
+				City._prop(c, "street_lamp", Vector3(x1 - 6.8, 0, z), City._yaw_model(Vector3(1, 0, 0)), Vector3(0.22, 4.6, 0.22), 160.0)
+			i += 1
+			z += 13.0
+	# trees, in loose clumps
+	for area in [Rect2(x0 + 4.0, ez0 + 6.0, ex0 - x0 - 9.0, za - 12.0 - ez0), Rect2(x0 + 4.0, lot.end.y + 5.0, ex0 - x0 - 9.0, ez1 - lot.end.y - 10.0),
+			Rect2(ex1 + 5.0, ez0 + 6.0, x1 - 13.0 - ex1, 76.0 - ez0), Rect2(ex1 + 5.0, 154.0, x1 - 13.0 - ex1, ez1 - 160.0)]:
+		for t in int(area.get_area() / 1500.0) + 2:
+			var mid := Vector2(rng.randf_range(area.position.x, area.end.x), rng.randf_range(area.position.y, area.end.y))
+			for j in rng.randi_range(2, 5):
+				var p := mid + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(2.5, 9.0)
+				if area.has_point(p):
+					City._prop(c, "tree", Vector3(p.x, 0, p.y), rng.randf() * TAU, Vector3(1.1, 0.3, 1.1), 160.0)
+
+
 # ------------------------------------------------------------------ the port (north)
 
 static func _port(c: Dictionary) -> void:
@@ -549,7 +641,9 @@ static func _beach(c: Dictionary) -> void:
 	var z0: float = City.ROAD_Z[0] - 60.0
 	var ez0: float = City.ROAD_Z[0] - City.HW - City.SW
 	# the promenade (boards), then the sand to the water
-	var boards := Art.surface("wood", 1.6, Color(0.86, 0.72, 0.55))
+	var boards: StandardMaterial3D = Art.surface("wood", 1.6, Color(0.86, 0.72, 0.55)).duplicate()
+	boards.roughness_texture = null   # (weathered: varnished ones threw the sun back like a mirror)
+	boards.roughness = 0.82
 	City._flat(c, Rect2(x0, ez0 - 9.0, x1 - x0, 9.0), 0.02, boards)
 	City._flat(c, Rect2(x0, z0, x1 - x0, ez0 - 9.0 - z0), 0.025, Art.surface("stucco", 3.5, Color(0.97, 0.88, 0.66)))
 	_shore(c, Vector3(x1, 0, z0), Vector3(x0, 0, z0), Vector3(0, 0, -1), false, false)

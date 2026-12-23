@@ -89,7 +89,7 @@ func _s(car: Dictionary, t: float) -> float:
 	return car["s0"] + t * car["speed"] - car["lag"]
 
 
-func _place(car: Dictionary, t: float) -> void:
+func _place(car: Dictionary, t: float, roll: bool = false) -> void:
 	var s := _s(car, t)
 	var p := _sample(car, s)
 	var ahead := _sample(car, s + 2.0)
@@ -104,7 +104,8 @@ func _place(car: Dictionary, t: float) -> void:
 		if across < 6.0 and off < 2.2:
 			lift += 0.12 * (1.0 - off / 2.2)
 	body.global_transform = Transform3D(Basis(Vector3.UP, yaw), p + Vector3(0, lift, 0))
-	Cars.spin_wheels(car["model"], s / float(car["wr"]))
+	if roll:
+		Cars.spin_wheels(car["model"], s / float(car["wr"]))
 
 
 var _tick := 0
@@ -127,6 +128,7 @@ func _physics_process(delta: float) -> void:
 		eyes.append(cam.global_position)
 	var far: float = 160.0 * [1.0, 1.5, 2.0, 2.6][Net.gfx]  # a bit past where cars are drawn
 	var far2 := far * far
+	var roll2 := pow(Cars.near_range() + 8.0, 2.0)
 	_gather()
 	for i in cars.size():
 		var car: Dictionary = cars[i]
@@ -164,7 +166,7 @@ func _physics_process(delta: float) -> void:
 			car["model"].rotation.z = sin(car["alarm"] * 22.0) * 0.025 * minf(1.0, car["alarm"])
 		elif car["model"].rotation.z != 0.0:
 			car["model"].rotation.z = 0.0
-		_place(car, t)
+		_place(car, t, near2 < roll2)
 
 
 ## The driver has opinions about your driving (out loud).

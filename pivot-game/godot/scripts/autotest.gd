@@ -2375,6 +2375,10 @@ func _look_islands() -> void:
 		["station", Vector3(304.0, 2.9, 111.0), Vector3(380.0, 2.0, 104.0), 62.0],
 		["bridge", Vector3(470.0, 9.0, 30.0), Vector3(470.0, 6.0, 105.0), 60.0],
 		["airport", Vector3(-190.0, 80.0, 230.0), Vector3(-300.0, 0.0, 80.0), 55.0],
+		["airport_road", Vector3(-168.0, 2.4, 97.0), Vector3(-260.0, 3.0, 104.0), 62.0],
+		["quay_walk", Vector3(338.5, 1.8, 40.0), Vector3(334.0, 2.4, -40.0), 66.0],
+		["horizon", Vector3(341.0, 6.0, 200.0), Vector3(900.0, 30.0, 420.0), 40.0],
+		["corner", Vector3(-460.0, 26.0, -470.0), Vector3(-420.0, 0.0, -530.0), 55.0],
 		["crate", Vector3(700.0, 2.2, 54.0), Vector3(760.0, 5.0, 90.0), 62.0],
 		["crate_station", Vector3(600.0, 3.0, 114.0), Vector3(660.0, 2.0, 104.0), 62.0],
 		["cove", Vector3(60.0, 7.0, 690.0), Vector3(80.0, 5.0, 800.0), 60.0],
@@ -2519,9 +2523,10 @@ func _look_houses() -> void:
 	world.hud.visible = false
 	world.local_player().visible = false
 	var hs: Array = world.anchors["houses"]
+	var only := OS.get_environment("PIVOT_HOUSES").split(",", false)   # (PIVOT_HOUSES=3,12: only those)
 	var picks := [1, 3, 6, 9, 12, 17, 22, 28, 35, 41, 47, 55]
 	for k in picks:
-		if k >= hs.size():
+		if k >= hs.size() or (not only.is_empty() and not str(k) in only):
 			continue
 		var h: Dictionary = hs[k]
 		var f: Vector3 = h["front"]
@@ -2787,6 +2792,13 @@ func _look_merged() -> void:
 		b.position = base + Vector3(-24.0 + i * 4.6, 0, 3.0)
 		b.rotation.y = PI * 0.82
 		root.add_child(b)
+		b.get_node("Merged").visibility_range_end = 0.0
+		var f: Node3D = CarsScript.proxy(kinds[i], col)   # what stands in for it across the street
+		f.position = base + Vector3(-24.0 + i * 4.6, 0, 9.0)
+		f.rotation.y = PI * 0.82
+		root.add_child(f)
+		f.get_node("Merged").visible = false
+		f.get_node("Far").visibility_range_begin = 0.0
 	var props := ["tree", "bench", "mailbox_blue", "news_box", "trash_can", "bus_stop", "shopping_cart", "gnome", "hydrant", "street_lamp"]
 	for i in props.size():
 		var a: Node3D = ArtScript.model(props[i])
@@ -2807,12 +2819,12 @@ func _look_merged() -> void:
 		if k.has_node("Merged"):
 			print("MERGED %s: %s" % [k.name, line.left(400)])
 	await _frames(12)
-	_shoot_cam(base + Vector3(-15.0, 5.0, 15.0), base + Vector3(-14.5, 0.6, 0.0), 50.0)
+	_shoot_cam(base + Vector3(-15.0, 6.0, 21.0), base + Vector3(-14.5, 0.6, 3.0), 50.0)
 	await _frames(4)
 	await _shot("look_merged_cars.png")
 	for i in kinds.size():
 		var c := base + Vector3(-24.0 + i * 4.6, 0.7, 0.0)
-		_shoot_cam(c + Vector3(3.2, 1.2, 8.5), c, 42.0)
+		_shoot_cam(c + Vector3(3.2, 4.2, 18.5), c + Vector3(0, 0, 4.5), 42.0)
 		await _frames(3)
 		await _shot("look_merged_%s.png" % kinds[i])
 	_shoot_cam(base + Vector3(14.0, 5.5, 17.0), base + Vector3(13.5, 1.2, 0.0), 55.0)
@@ -3384,6 +3396,14 @@ func _look_people() -> void:
 func _try_env() -> void:
 	for e in OS.get_environment("PIVOT_ENV").split(",", false):
 		var kv := e.split(":")
+		if kv[0] == "shine":
+			for m in Art._mats.values():
+				if m is StandardMaterial3D and m.has_meta("tex") and not Art.SHINE.has(m.get_meta("tex")):
+					m.metallic_specular = float(kv[1])
+			for h in Art._holed.values():
+				if h is ShaderMaterial and h.get_shader_parameter("textured"):
+					h.set_shader_parameter("shine", float(kv[1]))
+			continue
 		world._env.set(kv[0], float(kv[1]))
 
 

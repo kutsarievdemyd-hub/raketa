@@ -109,7 +109,7 @@ RACK_BLUE = mat("RackBlue", "#2E5AAC", 0.45, 0.3)
 BEAM = mat("BeamOrange", "#F28C28", 0.45, 0.3)
 WIRE = mat("WireDeck", "#9AA3AD", 0.5, 0.6)
 PALLET = mat("PalletWood", "#C9A46A", 0.85)
-GLASS_T = glass("ClearGlass", "#E2F3FF", 0.22)
+GLASS_T = glass("ClearGlass", "#D3E8F5", 0.12)
 BOTTLE_G = glass("BottleGlass", "#9FD3F0", 0.45)
 WATER = glass("Water", "#7EC8F0", 0.7)
 
@@ -885,15 +885,27 @@ def vending_machine():
     W, D, H = 0.9, 0.8, 1.9
     body = mat("VendBlue", "#2E5AAC", 0.35, 0.2)
     inner = mat("VendInner", "#1B1F2A", 0.6)
-    box((W, D, H), (0, -0.02, H / 2), body, bevel=0.012)
-    box((0.58, 0.01, 1.3), (-0.13, D / 2 - 0.016, 1.05), inner, bevel=0.0)
+    # the cabinet is a shell: the snacks stand in a lit recess behind the glass
+    bay, back, front = 0.26, D / 2 - 0.28, D / 2 - 0.02
+    box((W, back + D / 2, H), (0, (back - D / 2) / 2, H / 2), body, bevel=0.0)
+    box((W, bay, 0.4), (0, (back + front) / 2, 0.2), body, bevel=0.0)
+    box((W, bay, H - 1.7), (0, (back + front) / 2, (H + 1.7) / 2), body, bevel=0.0)
+    box((0.03, bay, 1.3), (-0.435, (back + front) / 2, 1.05), body, bevel=0.0)
+    box((0.29, bay, 1.3), (0.305, (back + front) / 2, 1.05), body, bevel=0.0)
+    box((0.58, 0.004, 1.3), (-0.13, back + 0.003, 1.05), inner, bevel=0.0)
+    box((0.56, 0.03, 0.02), (-0.13, front - 0.03, 1.688), mat("VendLight", "#FFF8E8", 0.4, emit="#FFF3DC"), bevel=0.0)
     for r in range(5):
-        z = 0.5 + r * 0.25
-        box((0.56, 0.12, 0.01), (-0.13, D / 2 - 0.08, z), STEEL, bevel=0.0)
+        z = 0.43 + r * 0.25
+        box((0.58, bay - 0.05, 0.012), (-0.13, back + (bay - 0.05) / 2, z), STEEL, bevel=0.0)
+        box((0.58, 0.008, 0.035), (-0.13, front - 0.045, z), LABEL, bevel=0.0)
         for k in range(4):
-            x = -0.36 + k * 0.155
-            torus(0.04, 0.004, (x, D / 2 - 0.08, z + 0.06), STEEL, rot=(R90, 0, 0))
-            box((0.11, 0.035, 0.15), (x, D / 2 - 0.06, z + 0.085), random.choice(PROD), bevel=0.012)
+            x = -0.35 + k * 0.147
+            m = random.choice(PROD)
+            for q in range(2):
+                box((0.115, 0.03, 0.155), (x, front - 0.085 - q * 0.075, z + 0.088), m, bevel=0.012, segments=1)
+            box((0.075, 0.002, 0.05), (x, front - 0.0685, z + 0.1), LABEL, bevel=0.0)
+            for q in range(2):
+                torus(0.045, 0.0035, (x, front - 0.06 - q * 0.075, z + 0.055), STEEL, rot=(R90, 0, 0))
     box((0.58, 0.01, 1.3), (-0.13, D / 2 + 0.005, 1.05), GLASS_T, bevel=0.0)
     box((0.2, 0.012, 0.08), (0.32, D / 2 - 0.012, 1.45), GREEN_LED, bevel=0.0)
     for i in range(3):

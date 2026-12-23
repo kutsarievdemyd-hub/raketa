@@ -9,6 +9,9 @@ import os
 import random
 import sys
 
+import bmesh
+from mathutils import Vector
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from make_models import (INK, METAL, RUBBER, WHITE, WOOD_DARK, box, cyl, export, lathe, mat,  # noqa: E402
                          reset, sphere, text, torus)
@@ -246,13 +249,38 @@ def globe():
     reset()
     cyl(0.13, 0.04, (0, 0, 0.02), WOOD_DARK)
     cyl(0.02, 0.4, (0, 0, 0.22), WOOD_DARK)
-    sphere(0.24, (0, 0, 0.62), GLOBE_SEA)
-    for i in range(6):
-        a = random.uniform(0, math.tau)
-        b = random.uniform(-0.8, 0.8)
-        sphere(random.uniform(0.07, 0.12), (0.2 * math.cos(a) * math.cos(b), 0.2 * math.sin(a) * math.cos(b), 0.62 + 0.2 * math.sin(b)),
-               GLOBE_LAND, scale=(1, 1, 0.5))
-    torus(0.27, 0.012, (0, 0, 0.62), GOLD, rot=(0, R90, 0.4))
+    # one ball, some of its faces raised a little and painted as land (or as ice, at the poles)
+    from mathutils import noise
+    o = sphere(0.24, (0, 0, 0), GLOBE_SEA, segs=72, rings=36)
+    o.data.materials.append(GLOBE_LAND)
+    o.data.materials.append(mat("GlobeIce", "#F4FAFF", 0.4))
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    off = Vector((3.7, 1.9, 8.3))
+    land = []
+    for f in bm.faces:
+        d = f.calc_center_median().normalized()
+        n = noise.noise(d * 1.7 + off) + 0.45 * noise.noise(d * 3.9 + off)
+        if abs(d.z) > 0.93 + 0.05 * noise.noise(d * 5.0):
+            f.material_index = 2
+            land.append(f)
+        elif n > 0.1:
+            f.material_index = 1
+            land.append(f)
+    out = bmesh.ops.extrude_face_region(bm, geom=land)
+    for v in out["geom"]:
+        if isinstance(v, bmesh.types.BMVert):
+            v.co *= 1.022
+    bmesh.ops.delete(bm, geom=[f for f in land if f.is_valid], context="FACES")
+    bm.to_mesh(o.data)
+    bm.free()
+    for p in o.data.polygons:
+        p.use_smooth = True
+    o.rotation_euler = (0.0, 0.41, 0.0)     # it leans, like the real one
+    o.location = (0, 0, 0.62)
+    torus(0.275, 0.011, (0, 0, 0.62), GOLD, rot=(R90, 0, 0))
+    for s in (1, -1):
+        cyl(0.012, 0.05, (s * 0.262 * math.sin(0.41), 0, 0.62 + s * 0.262 * math.cos(0.41)), GOLD, rot=(0, 0.41, 0), verts=12)
     export("globe.glb")
 
 
