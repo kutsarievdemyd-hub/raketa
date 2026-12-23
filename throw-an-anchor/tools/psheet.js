@@ -1,0 +1,1 @@
+require('./lib')(1500,1200,async p=>{const b=await p.evaluate(()=>build());console.log(JSON.stringify(b.bad),b.n);const l=await p.evaluate(()=>Object.keys(window.PB).map(k=>'b/'+k));console.log((await p.evaluate(l=>psheet(l,6,250),l)).join('\n'));await p.screenshot({path:'base.png',fullPage:true})})
