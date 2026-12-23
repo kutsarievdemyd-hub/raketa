@@ -143,7 +143,6 @@ def house(name, wall_hex, roof_hex, door_hex):
     roofm = mat("HouseRoof" + name, roof_hex, 0.7)
     trim = mat("Trim", "#FFFDF4", 0.5)
     door = mat("HouseDoor" + name, door_hex, 0.5)
-    win = mat("HouseWindow", "#FFE2A8", 0.2, emit="#FFD58A")
     D = 7.0
     box((8.0, D, 3.0), (0, -D / 2, 1.5), wall, bevel=0.05)
     # pitched roof: two slabs
@@ -163,9 +162,7 @@ def house(name, wall_hex, roof_hex, door_hex):
     box((1.0, 0.08, 2.0), (0, 0.02, 1.3), door, bevel=0.02)
     sphere(0.05, (0.35, 0.08, 1.25), METAL)
     for x in (-2.6, 2.6):
-        box((1.3, 0.06, 1.1), (x, 0.01, 1.6), win, bevel=0.01)
-        box((1.5, 0.1, 0.12), (x, 0.05, 1.0), trim, bevel=0.02)
-        box((0.08, 0.08, 1.1), (x, 0.06, 1.6), trim, bevel=0.0)
+        # (the windows themselves are the game's: you can look into them. See city.gd _suburb)
         # flower box
         box((1.3, 0.25, 0.2), (x, 0.15, 0.95), mat("FlowerBox", "#7A4B2A", 0.7), bevel=0.02)
         for k in range(5):
@@ -237,6 +234,86 @@ def barrier():
     export("barrier.glb")
 
 
+def _width(o):
+    xs = [(o.matrix_world @ v.co).x for v in o.data.vertices]
+    return max(xs) - min(xs)
+
+
+def post_sign(name, title, sub):
+    """A park sign: three painted planks between two capped posts, lettered on both sides."""
+    reset()
+    wood = mat("SignWood", "#7A4E2E", 0.8)
+    dark = mat("SignPost", "#5A3820", 0.85)
+    cream = mat("SignCream", "#FFF1D0", 0.7)
+    y = 0.045
+    w = 0.0
+    for s in (1, -1):
+        rot = (R90, 0, math.pi if s > 0 else 0)
+        for t, z, size in ((title, 1.52, 0.21), (sub, 1.23, 0.1)):
+            o = text(t, (0, s * y, z), size, cream, rot=rot, extrude=0.007)
+            w = max(w, _width(o))
+    w += 0.34
+    for k in range(3):
+        box((w, 0.07, 0.215), (0, 0, 1.2 + 0.225 * k), wood, bevel=0.012)
+    for sx in (-1, 1):
+        x = sx * (w / 2 + 0.05)
+        box((0.12, 0.12, 1.86), (x, 0, 0.93), dark, bevel=0.012)
+        cyl(0.105, 0.09, (x, 0, 1.9), dark, r2=0.01, rot=(0, 0, math.radians(45)), verts=4)
+    _join_all(name.title().replace("_", ""))
+    export(name + ".glb")
+
+
+def sign_works():
+    """The yellow board where a road is being dug up, on folding legs, with its two lamps."""
+    reset()
+    face = mat("SignYellow", "#FFC93C", 0.45)
+    lamp = mat("BarrierLamp", "#FFA500", 0.2, emit="#FFA500")
+    z0, h = 1.06, 0.66
+    w = 0.0
+    for s in (1, -1):
+        rot = (R90, 0, math.pi if s > 0 else 0)
+        for t, z, size in (("ROAD WORK", z0 + 0.1, 0.23), ("on break since March", z0 - 0.16, 0.095)):
+            w = max(w, _width(text(t, (0, s * 0.026, z), size, INK, rot=rot, extrude=0.004)))
+    w += 0.28
+    box((w + 0.07, 0.03, h + 0.07), (0, 0, z0), INK, bevel=0.012)
+    box((w, 0.046, h), (0, 0, z0), face, bevel=0.012)
+    for sx in (-1, 1):
+        x = sx * (w / 2 - 0.12)
+        for sy in (-1, 1):
+            box((0.045, 0.03, 0.86), (x, sy * 0.19, 0.41), METAL, bevel=0.006, rot=(math.radians(-sy * 22), 0, 0))
+        box((0.05, 0.66, 0.03), (x, 0, 0.025), RUBBER, bevel=0.008)
+        cyl(0.02, 0.06, (x, 0, z0 + h / 2 + 0.05), INK, verts=12)
+        cyl(0.065, 0.05, (x, 0, z0 + h / 2 + 0.13), lamp, rot=(R90, 0, 0), verts=24, bevel=0.01)
+        torus(0.066, 0.01, (x, 0, z0 + h / 2 + 0.13), INK, rot=(R90, 0, 0))
+    _join_all("SignWorks")
+    export("sign_works.glb")
+
+
+def sign_yard():
+    """Cardboard on a stake, written with whatever was in the drawer."""
+    reset()
+    card = mat("SignCard", "#C79A63", 0.95)
+    stake = mat("SignPost", "#5A3820", 0.85)
+    tilt = math.radians(-4)
+    box((1.05, 0.02, 0.62), (0, 0, 0.86), card, bevel=0.004, rot=(0, tilt, 0))
+    box((0.05, 0.025, 1.1), (0.02, -0.022, 0.55), stake, bevel=0.004)
+    for t, z, size in (("YARD SALE", 1.02, 0.15), ("everything 50c", 0.84, 0.09), ("(except the couch)", 0.7, 0.075)):
+        text(t, (0, 0.011, z), size, INK, rot=(R90, tilt, math.pi), extrude=0.0015)
+    _join_all("SignYard")
+    export("sign_yard.glb")
+
+
+SIGNS = [("sign_park", "PIVOT PARK", "no couches on the grass"), ("sign_lake", "DROPPIT LAKE", "no swimming, no couches"),
+         ("sign_wheel", "THE BIG WHEEL", "smaller than it looks"), ("sign_skate", "SKATE PARK", "trucks at own risk")]
+
+
+def signs():
+    sign_works()
+    sign_yard()
+    for s in SIGNS:
+        post_sign(*s)
+
+
 def dumpster():
     reset()
     g = mat("Dumpster", "#2F6B4F", 0.5, 0.4)
@@ -277,7 +354,7 @@ def shop_awning():
 
 if __name__ == "__main__":
     for f in [street_lamp, traffic_light, bus_stop, mailbox_blue, picket_fence, fountain, water_tank, ac_unit,
-              barrier, dumpster, pigeon, shop_awning]:
+              barrier, signs, dumpster, pigeon, shop_awning]:
         f()
     house("house_a", "#9AD1D4", "#5B4B8A", "#E63946")
     house("house_b", "#F7D08A", "#7A3B2E", "#2E5AAC")

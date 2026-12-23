@@ -15,6 +15,7 @@ const Smash = preload("res://scripts/smash.gd")
 const Islands = preload("res://scripts/islands.gd")
 const Cars = preload("res://scripts/cars.gd")
 const Rides = preload("res://scripts/rides.gd")
+const Interiors = preload("res://scripts/interiors.gd")
 
 const ROAD_X := [-166.0, -102.0, -38.0, 26.0, 90.0, 154.0, 218.0, 282.0]  # centres of the roads that run along z
 const ROAD_Z := [-118.7, -54.7, 9.3, 73.3, 137.3, 201.3, 265.3, 329.3]  # centres of the roads that run along x
@@ -127,7 +128,7 @@ static func build(root: Node3D) -> Dictionary:
 		"town": "old", "landmarks_used": {}, "landmark_spots": [],
 		"dash": [], "zebra": [], "tuft": [], "lawns": [], "no_grass": [], "no_grass_round": [],
 		"sill": [], "ac": [], "flower": [], "bal_slab": [], "bal_rail": [], "bal_side": [],
-		"fe_plat": [], "fe_rail": [], "fe_stair": [], "line": [],
+		"fe_plat": [], "fe_rail": [], "fe_stair": [], "fe_ladder": [], "line": [],
 		"no_props": [
 			Rect2(-150.0, 72.0, 22.0, 11.0),  # the truck and the pickup lawn
 			Rect2(-150.0, 73.3, 60.0, 6.0),  # no parked cars right in front of the truck
@@ -346,7 +347,11 @@ static func _free_spot(c: Dictionary, p: Vector3) -> bool:
 static var _variant_meshes := {}
 static var _awning_mats := {}
 
+static var loose := OS.has_environment("PIVOT_ZF")   # (for autotest's _look_zfight: nothing batched)
+
 static func _instance_pass(root: Node) -> void:
+	if loose:
+		return
 	var groups := {}
 	for g in root.find_children("*", "MeshInstance3D", true, false):
 		var mi := g as MeshInstance3D
@@ -542,6 +547,7 @@ const KNOCKABLE := {
 	"coffee_table": 14.0, "coat_rack": 6.0, "cat_tree": 9.0,
 	"shopping_cart": 18.0, "porta_potty": 70.0, "gas_pump": 150.0, "pallet_boxes": 40.0, "stroller": 12.0,
 	"gnome": 6.0, "piano": 230.0, "couch": 45.0, "lamp": 5.0, "box": 7.0, "drum": 5.0,
+	"sign_works": 16.0, "sign_yard": 3.0, "sign_park": 48.0, "sign_lake": 48.0, "sign_wheel": 48.0, "sign_skate": 48.0,
 }
 const CLANGY := ["mailbox_blue", "news_box", "barrier", "trash_can", "bicycle", "coat_rack", "shopping_cart", "gas_pump", "stroller"]
 
@@ -1075,10 +1081,22 @@ static func _window_mat(lit: float, curtain: float, frame: Color = Color(0.95, 0
 	return m
 
 
-## Day or night: windows with a lamp on glow at night, and only just show by day.
+## Day or night: windows with a lamp on glow at night, and only just show by day. The street
+## lamps are on at night only, too.
 static func set_daylight(k: float) -> void:
 	for m in _win_mats.values():
 		(m as ShaderMaterial).set_shader_parameter("daylight", k)
+	var src := Art.model("street_lamp")
+	for mi in src.find_children("*", "MeshInstance3D", true, false):
+		var mesh: Mesh = mi.mesh
+		for s in mesh.get_surface_count():
+			var m := mesh.surface_get_material(s) as BaseMaterial3D
+			if m == null or m.resource_name != "LampGlow":
+				continue
+			if not m.has_meta("on"):
+				m.set_meta("on", m.emission_energy_multiplier)
+			m.emission_energy_multiplier = float(m.get_meta("on")) * lerpf(1.0, 0.06, k)
+	src.free()
 
 
 static func _mm(c: Dictionary, key: String, mesh: Mesh, m: Material, shadows: bool = false) -> void:
@@ -1094,9 +1112,62 @@ static func _mm(c: Dictionary, key: String, mesh: Mesh, m: Material, shadows: bo
 	var mmi := MultiMeshInstance3D.new()
 	mmi.name = "MM_" + key
 	mmi.multimesh = mm
+	if loose:
+		mmi.set_meta("xs", xs)
 	mmi.material_override = m
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	c["root"].add_child(mmi)
+
+
+## The same in squares of `cell` metres, gone past `far`: for fine detail.
+static func _mm_cells(c: Dictionary, key: String, mesh: Mesh, m: Material, cell: float, far: float) -> void:
+	var cells := {}
+	for x: Transform3D in c[key]:
+		var q := Vector2i(floori(x.origin.x / cell), floori(x.origin.z / cell))
+		if not cells.has(q):
+			cells[q] = []
+		cells[q].append(x)
+	for q in cells:
+		var xs: Array = cells[q]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = mesh
+		mm.instance_count = xs.size()
+		for i in xs.size():
+			mm.set_instance_transform(i, xs[i])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.name = "MM_%s_%d_%d" % [key, q.x, q.y]
+		mmi.multimesh = mm
+		mmi.material_override = m
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mmi.visibility_range_end = far
+		mmi.visibility_range_end_margin = 8.0
+		c["root"].add_child(mmi)
+
+
+## Boxes welded into one mesh: [[centre, size, basis (optional)], ...].
+static func _welded(parts: Array) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for p in parts:
+		st.append_from(_box(p[1]), 0, Transform3D(p[2] if p.size() > 2 else Basis(), p[0]))
+	return st.commit()
+
+
+## An iron railing `w` long and `h` high: its frame, or the bars that go in it.
+static func _railing(w: float, h: float, along_z: bool, bars: bool) -> ArrayMesh:
+	var q := Basis(Vector3.UP, PI * 0.5) if along_z else Basis()
+	var parts: Array = []
+	if bars:
+		var k := int(round(w / 0.16))
+		for i in range(1, k):
+			parts.append([q * Vector3(-w * 0.5 + w * i / k, 0.02, 0), Vector3(0.024, h - 0.12, 0.024), q])
+	else:
+		parts.append([q * Vector3(0, h * 0.5 - 0.025, 0), Vector3(w, 0.05, 0.065), q])
+		parts.append([q * Vector3(0, -h * 0.5 + 0.08, 0), Vector3(w, 0.04, 0.04), q])
+		for s in [-1.0, 1.0]:
+			parts.append([q * Vector3(s * (w * 0.5 - 0.02), 0, 0), Vector3(0.045, h, 0.045), q])
+	return _welded(parts)
 
 
 static func _box(size: Vector3) -> BoxMesh:
@@ -1133,17 +1204,30 @@ static func _flush(c: Dictionary) -> void:
 	bal_glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	bal_glass.roughness = 0.05
 	bal_glass.metallic_specular = 0.9
-	_mm(c, "gbal_glass", _box(Vector3(2.3, 0.95, 0.03)), bal_glass)
+	_mm(c, "gbal_glass", _box(Vector3(2.28, 0.95, 0.03)), bal_glass)
 	var iron := Art.flat(Color("#2B2F36"), 0.5, 0.6)
 	_mm(c, "sill", _box(Vector3(1.6, 0.08, 0.16)), trim)
 	_mm(c, "ac", _box(Vector3(0.62, 0.42, 0.45)), Art.holed(Art.flat(Color("#C9CED6"), 0.5, 0.3)), true)
 	_mm(c, "flower", _box(Vector3(1.1, 0.22, 0.24)), Art.holed(Art.flat(Color("#FF6B9A"), 0.7)), true)
-	_mm(c, "bal_slab", _box(Vector3(2.0, 0.12, 1.0)), trim, true)
-	_mm(c, "bal_rail", _box(Vector3(2.0, 0.9, 0.06)), iron, true)
-	_mm(c, "bal_side", _box(Vector3(0.06, 0.9, 0.95)), iron, true)
-	_mm(c, "fe_plat", _box(Vector3(2.4, 0.06, 1.1)), iron, true)
-	_mm(c, "fe_rail", _box(Vector3(2.4, 0.9, 0.04)), iron, true)
-	_mm(c, "fe_stair", _box(Vector3(2.0, 0.06, 0.7)), iron, true)
+	_mm(c, "bal_slab", _box(Vector3(1.98, 0.12, 0.98)), trim, true)
+	# railings: the frames everywhere, the bars (which cast no shadows) up close
+	for e in [["bal_rail", 2.0, false], ["bal_side", 0.95, true], ["fe_rail", 2.4, false]]:
+		_mm(c, e[0], _railing(e[1], 0.9, e[2], false), iron, true)
+		_mm_cells(c, e[0], _railing(e[1], 0.9, e[2], true), iron, 26.0, 75.0)
+	# fire escapes: slatted landings, flights of steps between two strings, a ladder at the bottom
+	var slats: Array = [[Vector3(0, -0.02, -0.4), Vector3(2.4, 0.07, 0.05)], [Vector3(0, -0.02, 0.4), Vector3(2.4, 0.07, 0.05)]]
+	for k in 5:
+		slats.append([Vector3(0, 0.02, -0.46 + k * 0.23), Vector3(2.4, 0.035, 0.17)])
+	_mm(c, "fe_plat", _welded(slats), iron, true)
+	var level := Basis(Vector3.BACK, -0.78)
+	var steps: Array = [[Vector3(0, 0, -0.33), Vector3(4.1, 0.14, 0.04)], [Vector3(0, 0, 0.33), Vector3(4.1, 0.14, 0.04)]]
+	for k in 12:
+		steps.append([Vector3(-1.9 + k * 0.345, 0, 0), Vector3(0.24, 0.035, 0.64), level])
+	_mm(c, "fe_stair", _welded(steps), iron, true)
+	var rungs: Array = [[Vector3(-0.22, 0, 0), Vector3(0.04, 2.0, 0.04)], [Vector3(0.22, 0, 0), Vector3(0.04, 2.0, 0.04)]]
+	for k in 7:
+		rungs.append([Vector3(0, -0.85 + k * 0.28, 0), Vector3(0.44, 0.03, 0.03)])
+	_mm(c, "fe_ladder", _welded(rungs), iron, true)
 	# no grass growing inside the houses (it shows once the truck opens one up)
 	var cells := {}
 	for b in c["buildings"]:
@@ -1443,6 +1527,7 @@ static func _city_block(c: Dictionary, r: Rect2, higgins: bool) -> void:
 	var rng: RandomNumberGenerator = c["rng"]
 	var inner := r.grow(-SW)
 	var d := rng.randf_range(11.0, 14.0)
+	var first: int = c["buildings"].size()
 	# north row (faces -z) and south row (faces +z) run the full width
 	_row(c, Vector2(inner.position.x, inner.position.y), Vector2(1, 0), inner.size.x, d, Vector3(0, 0, -1), true)
 	if not higgins:
@@ -1460,6 +1545,90 @@ static func _city_block(c: Dictionary, r: Rect2, higgins: bool) -> void:
 		for k in 2:
 			var p := _v(court.position + court.size * Vector2(rng.randf_range(0.25, 0.75), rng.randf_range(0.25, 0.75)))
 			_prop(c, "tree", p, rng.randf() * TAU, Vector3(1.1, 0.3, 1.1), 90.0)
+	_yard_windows(c, c["buildings"].slice(first), Rect2(court.position, Vector2(court.size.x, z_end - court.position.y)))
+	if higgins:
+		_next_door(c, inner)
+
+
+## Windows on the backs of a block's houses, where they look onto its courtyard. (From a random
+## stream of its own, so nothing else in town moves.)
+static func _yard_windows(c: Dictionary, backs: Array, court: Rect2) -> void:
+	if court.size.x < 4.0 or court.size.y < 4.0:
+		return
+	var rng: RandomNumberGenerator = c["rng"]
+	var own := RandomNumberGenerator.new()
+	own.seed = int(absf(court.position.x * 31.0 + court.position.y * 7.0)) + 77
+	c["rng"] = own
+	for b in backs:
+		var r: Rect2 = b["rect"]
+		var n := Vector3.ZERO
+		if absf(r.end.y - court.position.y) < 0.1:
+			n = Vector3(0, 0, 1)
+		elif absf(r.position.y - court.end.y) < 0.1:
+			n = Vector3(0, 0, -1)
+		elif absf(r.end.x - court.position.x) < 0.1:
+			n = Vector3(1, 0, 0)
+		elif absf(r.position.x - court.end.x) < 0.1:
+			n = Vector3(-1, 0, 0)
+		if n == Vector3.ZERO or b["kind"] != "city" or not b.get("landmark", "hotel") == "hotel":
+			continue
+		# the bit of its back wall that's on the yard
+		var lo := maxf(r.position.x, court.position.x)
+		var hi := minf(r.end.x, court.end.x)
+		if n.x != 0.0:
+			lo = maxf(r.position.y, court.position.y)
+			hi = minf(r.end.y, court.end.y)
+		if hi - lo < 4.2:
+			continue
+		var base := _facade_base(r, n)
+		if n.x == 0.0:
+			base.x = (lo + hi) * 0.5
+		else:
+			base.z = (lo + hi) * 0.5
+		var style: String = b.get("style", "")
+		var wsty := {"no_bal": true, "no_fe": true}
+		if style in ["loft", "deco"]:
+			wsty["prefix"] = "l"
+		elif style == "modern":
+			wsty["prefix"] = "m"
+		# (a glass tower is all glass above its stone foot)
+		_windows(c, base, Vector3(-n.z, 0, n.x), n, hi - lo, 4.4 if style == "glass" else float(b["h"]) - 0.3, 1.6, true, wsty)
+	c["rng"] = rng
+
+
+## Shops for the two houses west of the walk-up and the one east of it.
+const NEXT_DOOR := [["GROUNDS FOR DIVORCE", "coffee"], ["LIFT WITH YOUR KNEES", "gym"], ["WARDROBE MALFUNCTION", "furniture"]]
+
+## The houses either side of the walk-up, as good as any in town (they have shops, and rooms
+## behind their walls), and windows on the walk-up's own back. All from a random stream of
+## their own: the rest of the town stays as it was.
+static func _next_door(c: Dictionary, inner: Rect2) -> void:
+	var keep := {}
+	for k in ["rng", "shop_i", "shops"]:
+		keep[k] = c.get(k)
+	c["shops"] = NEXT_DOOR
+	c["shop_i"] = 0
+	var walls: Array = c["walls"]
+	var z0 := inner.end.y - 14.0
+	for e in [[inner.position.x, -20.6, "loft", 10.5, 7, [Vector3(-1, 0, 0)], 3], [-20.6, HOLE.position.x, "classic", 13.5, 4, [], 5],
+			[HOLE.end.x, inner.end.x, "deco", 10.5, 0, [Vector3(1, 0, 0)], 1]]:
+		var r2 := RandomNumberGenerator.new()
+		r2.seed = e[6]
+		var sr := RandomNumberGenerator.new()
+		sr.seed = 40 + int(e[6])
+		c["rng"] = r2
+		_styled(c, sr, e[2], Rect2(e[0], z0, e[1] - e[0], 14.0), Vector3(0, 0, 1), e[5], e[3], walls[e[4]], e[1] - e[0])
+	var r3 := RandomNumberGenerator.new()
+	r3.seed = 77
+	c["rng"] = r3
+	var wsty := {"no_bal": true, "no_fe": true}
+	for y0 in [1.6, 8.0]:
+		_windows(c, Vector3(-6.0, 0, -10.33), Vector3(1, 0, 0), Vector3(0, 0, -1), 11.0, y0 + 1.8, y0, false, wsty)
+	for k in keep:
+		if keep[k] == null:
+			c.erase(k)
+		else:
+			c[k] = keep[k]
 
 
 ## A row of buildings starting at `start` (min corner in x/z) going along `dir` for `length`,
@@ -1713,7 +1882,10 @@ static func _styled(c: Dictionary, sr: RandomNumberGenerator, style: String, rec
 	else:
 		_entrance(c, f, t, n, width)
 	var wsty: Dictionary = sp["win"]
-	_windows(c, f, t, n, width, h, 4.6, true, wsty)
+	var wfront := wsty.duplicate()
+	if shop:
+		wfront["sign"] = _sign_w(reg["shop_name"], width)
+	_windows(c, f, t, n, width, h, 4.6, true, wfront)
 	for sn in sides:
 		var sf := _facade_base(rect, sn)
 		var st := Vector3(-sn.z, 0, sn.x)
@@ -1997,7 +2169,7 @@ static func _row_extras(c: Dictionary, sr: RandomNumberGenerator, rect: Rect2, n
 	var uw := width / units
 	var keep := 1.8 if not shop else minf(width - 2.4, 8.0) * 0.5 + 0.9
 	var step := Art.flat(Color("#BDB6A8"), 0.85)
-	var lamp := Art.glow(Color("#FFE2A8"), 1.6)
+	var lamp := Art.lamp(Color("#FFE2A8"), 1.6)
 	for u in units:
 		var x := -width * 0.5 + (u + 0.5) * uw
 		var dx := x + (uw * 0.22 if u % 2 == 0 else -uw * 0.22)
@@ -2007,7 +2179,7 @@ static func _row_extras(c: Dictionary, sr: RandomNumberGenerator, rect: Rect2, n
 		var door := Art.holed(Art.flat(Color(SIGN_COLORS[sr.randi() % SIGN_COLORS.size()]).darkened(0.15), 0.5))
 		var d0 := f + t * dx
 		Art.mesh_box(root, d0 + Vector3(0, 0.36 + 1.12, 0) + n * 0.05, Vector3(1.0, 2.24, 0.08), door, b)
-		Art.mesh_box(root, d0 + Vector3(0, 2.88, 0) + n * 0.04, Vector3(1.0, 0.36, 0.06), Art.holed(Art.glow(Color("#FFE7BF"), 0.5)), b)
+		Art.mesh_box(root, d0 + Vector3(0, 2.88, 0) + n * 0.04, Vector3(1.0, 0.36, 0.06), Art.holed(Art.lamp(Color("#FFE7BF"), 0.5, Color("#7F97A6"))), b)
 		Art.mesh_box(root, d0 + Vector3(0, 3.12, 0) + n * 0.1, Vector3(1.4, 0.12, 0.2), c["trim"], b)
 		Art.mesh_box(root, d0 + Vector3(0, 0.09, 0) + n * 0.5, Vector3(1.5, 0.18, 1.0), step, b)
 		Art.mesh_box(root, d0 + Vector3(0, 0.27, 0) + n * 0.3, Vector3(1.5, 0.18, 0.6), step, b)
@@ -2025,6 +2197,7 @@ static func _landmark(c: Dictionary, sr: RandomNumberGenerator, kind: String, re
 	var zin := -n
 	var F := Transform3D(Basis(Vector3.UP.cross(zin), Vector3.UP, zin), _facade_base(rect, n))
 	c["landmark_spots"].append({"kind": kind, "frame": F, "w": width, "d": depth})
+	var from: int = c["buildings"].size()
 	match kind:
 		"church":
 			_church(c, sr, F, width, depth)
@@ -2042,6 +2215,8 @@ static func _landmark(c: Dictionary, sr: RandomNumberGenerator, kind: String, re
 			_garage(c, sr, F, rect, width, depth, h)
 		"clock":
 			_clock_tower(c, sr, F, width, depth, h)
+	for i in range(from, c["buildings"].size()):
+		c["buildings"][i]["landmark"] = kind
 
 
 ## A window (frame, glass, sill) on a landmark's front, at local x, y.
@@ -2065,7 +2240,7 @@ static func _church(c: Dictionary, sr: RandomNumberGenerator, F: Transform3D, w:
 	lreg["interior"] = "church"
 	_prism(root, F * Vector3(0, nh + 2.1, (4.6 + d) * 0.5), Vector3(nw + 0.8, 4.2, d - 4.6 + 0.6), slate, F.basis)
 	# stained glass down both sides of the nave
-	var glass := [Art.glow(Color("#3F6FD8"), 0.9), Art.glow(Color("#D8453F"), 0.9), Art.glow(Color("#F2C14E"), 0.9), Art.glow(Color("#3FAE6A"), 0.9)]
+	var glass := ["#3F6FD8", "#D8453F", "#F2C14E", "#3FAE6A"].map(func(k: String) -> Material: return Art.lamp(Color(k), 0.9, Color(k).darkened(0.25)))
 	var lead := Art.flat(Color("#2B2F36"), 0.6)
 	var z := 6.6
 	while z < d - 1.4:
@@ -2074,7 +2249,7 @@ static func _church(c: Dictionary, sr: RandomNumberGenerator, F: Transform3D, w:
 			_lbox(c, F, Vector3(x, 4.4, z), Vector3(0.06, 3.6, 1.36), lead, false)
 			for k in 3:
 				_lbox(c, F, Vector3(x + s * 0.02, 3.2 + k * 1.15, z), Vector3(0.06, 1.0, 1.1), glass[(k + int(z)) % glass.size()], false)
-			var dia := _lbox(c, F, Vector3(x, 6.45, z), Vector3(0.06, 0.6, 0.6), glass[2], false)
+			var dia := _lbox(c, F, Vector3(x + s * 0.012, 6.45, z), Vector3(0.06, 0.6, 0.6), glass[2], false)
 			dia.basis = F.basis * Basis(Vector3.RIGHT, PI * 0.25)
 		z += 2.8
 	# the bell tower over the door
@@ -2088,7 +2263,7 @@ static func _church(c: Dictionary, sr: RandomNumberGenerator, F: Transform3D, w:
 	_lbox(c, F, Vector3(0, 0.54 + 1.3, 1.36), Vector3(1.7, 2.6, 0.1), wood, false)
 	_cyl(root, F * Vector3(0, 3.14, 1.36), 0.85, 0.85, 0.1, wood, F.basis * Basis(Vector3.RIGHT, PI * 0.5))
 	# the rose window
-	_cyl(root, F * Vector3(0, 8.2, 1.32), 1.15, 1.15, 0.08, Art.glow(Color("#D8453F"), 0.8), F.basis * Basis(Vector3.RIGHT, PI * 0.5), 24)
+	_cyl(root, F * Vector3(0, 8.2, 1.32), 1.15, 1.15, 0.08, Art.lamp(Color("#D8453F"), 0.8, Color("#B23A35")), F.basis * Basis(Vector3.RIGHT, PI * 0.5), 24)
 	_cyl(root, F * Vector3(0, 8.2, 1.3), 0.45, 0.45, 0.1, glass[2], F.basis * Basis(Vector3.RIGHT, PI * 0.5), 16)
 	for k in 4:
 		var spoke := _lbox(c, F, Vector3(0, 8.2, 1.27), Vector3(2.3, 0.07, 0.05), lead, false)
@@ -2164,10 +2339,22 @@ static func _cinema(c: Dictionary, sr: RandomNumberGenerator, F: Transform3D, w:
 	for s in [-1.0, 1.0]:
 		var px: float = s * (mw * 0.5 - 0.8)
 		_lbox(c, F, Vector3(px, 1.6, -0.03), Vector3(1.15, 1.6, 0.04), gold, false)
-		_lbox(c, F, Vector3(px, 1.6, -0.06), Vector3(1.0, 1.45, 0.03), Art.holed(Art.glow(poster_cols[sr.randi() % poster_cols.size()], 0.5)), false)
-	for k in 3:
-		_lbox(c, F, Vector3((k - 1) * 1.0, 1.15, -0.03), Vector3(0.9, 2.3, 0.05), Art.holed(Art.glow(Color("#FFE9B0"), 0.35)), false)
-		_lbox(c, F, Vector3((k - 1) * 1.0, 1.15, -0.05), Vector3(0.06, 2.3, 0.04), Art.holed(Art.flat(Color("#2B2F36"), 0.5)), false)
+		_lbox(c, F, Vector3(px, 1.6, -0.06), Vector3(1.0, 1.45, 0.03), Art.holed(Art.glow(poster_cols[sr.randi() % poster_cols.size()], 0.2)), false)
+		# (a moon, a sofa in front of it, and a title: they're all like that)
+		_cyl(root, F * Vector3(px + 0.12, 1.78, -0.08), 0.24, 0.24, 0.012, Art.flat(Color("#FFE9A8"), 0.6), F.basis * Basis(Vector3.RIGHT, PI * 0.5), 24)
+		var ink := Art.flat(Color("#1B1F3B"), 0.6)
+		for e in [[0.0, 1.5, 0.62, 0.14], [0.0, 1.64, 0.5, 0.2], [-0.31, 1.56, 0.1, 0.26], [0.31, 1.56, 0.1, 0.26]]:
+			_lbox(c, F, Vector3(px + e[0], e[1], -0.092 - 0.002 * absf(e[0])), Vector3(e[2], e[3], 0.012), ink, false)
+		var pt: String = FILMS[(film.length() * 3 + (1 if s < 0.0 else 4)) % FILMS.size()]
+		var tl := _llabel(c, F, Vector3(px, 1.14, -0.085), pt, 26, Color("#FFF6E5"), Vector3(0, 0, -1), 0.0042, 40.0)
+		tl.outline_size = 0
+		tl.width = 215.0
+		tl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_lpane(c, F, Vector3(0, 1.15, -0.03), Vector3(3.0, 2.3, 0.05), 1, 1.15, 3.6, 5.0)
+	for k in 4:
+		_lbox(c, F, Vector3(k - 1.5, 1.16, -0.05), Vector3(0.1, 2.32, 0.05), Art.holed(Art.flat(Color("#2B2F36"), 0.5)), false)
+	for k in [-0.92, -0.42, 0.58, 0.92]:
+		_lbox(c, F, Vector3(k, 1.1, -0.08), Vector3(0.035, 0.5, 0.04), gold, false)
 
 
 static func _fire_station(c: Dictionary, sr: RandomNumberGenerator, F: Transform3D, w: float, d: float) -> void:
@@ -2247,8 +2434,11 @@ static func _hotel(c: Dictionary, sr: RandomNumberGenerator, F: Transform3D, rec
 		var fg := _lbox(c, F, Vector3.ZERO, Vector3(0.02, 1.2, 0.8), Art.flat(flag_cols[(k + sr.randi() % 4) % flag_cols.size()], 0.8), false)
 		fg.transform = Transform3D(pole, base + pole * Vector3(0, 2.0, -0.42))
 	# glass doors, and a blade sign up the corner
-	_lbox(c, F, Vector3(0, 1.3, -0.04), Vector3(2.6, 2.6, 0.05), Art.holed(Art.glow(Color("#FFE7BF"), 0.4)), false)
-	_lbox(c, F, Vector3(0, 1.3, -0.07), Vector3(0.07, 2.6, 0.04), Art.holed(brass), false)
+	_lpane(c, F, Vector3(0, 1.3, -0.04), Vector3(2.6, 2.6, 0.05), 1, 1.3, 3.6, 6.0)
+	for dx in [-1.28, 0.0, 1.28]:
+		_lbox(c, F, Vector3(dx, 1.31, -0.07), Vector3(0.07, 2.62, 0.05), Art.holed(brass), false)
+	for dx in [-0.14, 0.14]:
+		_lbox(c, F, Vector3(dx, 1.15, -0.1), Vector3(0.04, 0.6, 0.04), Art.holed(brass), false)
 	var bx := w * 0.5 - 0.7
 	_lbox(c, F, Vector3(bx, 9.5, -0.6), Vector3(0.36, 6.2, 1.1), Art.flat(Color("#1B1F3B"), 0.5, 0.2), false)
 	for s in [-1.0, 1.0]:
@@ -2299,7 +2489,7 @@ static func _civic(c: Dictionary, sr: RandomNumberGenerator, F: Transform3D, w: 
 	bl.width = 230.0
 	var bronze := Art.holed(Art.flat(Color("#6B4E2E"), 0.45, 0.6))
 	_lbox(c, F, Vector3(0, 0.72 + 1.7, rec - 0.04), Vector3(2.4, 3.4, 0.08), bronze, false)
-	_lbox(c, F, Vector3(0, 0.72 + 3.7, rec - 0.04), Vector3(2.4, 0.5, 0.06), Art.holed(Art.glow(Color("#FFE7BF"), 0.4)), false)
+	_lbox(c, F, Vector3(0, 0.72 + 3.7, rec - 0.04), Vector3(2.4, 0.5, 0.06), Art.holed(Art.lamp(Color("#FFE7BF"), 0.4, Color("#7F97A6"))), false)
 	for s in [-1.0, 1.0]:
 		_lwin(c, sr, F, s * (pw * 0.5 - 1.6), 2.6, rec, "l", Vector2(1.0, 1.4))
 		_lwin(c, sr, F, s * (pw * 0.5 - 1.6), 7.2, rec, "l", Vector2(1.0, 1.4))
@@ -2317,14 +2507,17 @@ static func _diner(c: Dictionary, sr: RandomNumberGenerator, F: Transform3D, w: 
 	_lbox(c, F, Vector3(0, 3.55, d * 0.5), Vector3(w + 0.08, 0.4, d + 0.08), stripe, false)
 	_lbox(c, F, Vector3(0, hh + 0.25, d * 0.5), Vector3(w + 0.4, 0.5, d + 0.4), Art.flat(stripe_cols[0], 0.4, 0.2), false)
 	_flat(c, _lrect(F, -w * 0.5 + 0.2, 0.2, w * 0.5 - 0.2, d - 0.2), hh + 0.52, c["roof"])
-	# a band of windows, the booths' lamps glowing behind
-	var win := Art.holed(Art.glow(Color("#FFE9C4"), 0.45))
+	# a band of windows: the booths, their lamps, the menu on the wall
 	var mull := Art.holed(Art.flat(Color("#B8BEC6"), 0.25, 0.8))
-	_lbox(c, F, Vector3(-0.7, 2.25, -0.03), Vector3(w - 3.0, 1.5, 0.05), win, false)
+	_lpane(c, F, Vector3(-0.7, 2.25, -0.03), Vector3(w - 3.0, 1.5, 0.05), 2, 1.45, 3.0, 4.8)
 	var nm := int((w - 3.0) / 1.2)
 	for k in nm + 1:
 		_lbox(c, F, Vector3(-0.7 - (w - 3.0) * 0.5 + k * (w - 3.0) / nm, 2.25, -0.06), Vector3(0.07, 1.5, 0.04), mull, false)
-	_lbox(c, F, Vector3(w * 0.5 - 1.0, 1.2, -0.03), Vector3(1.0, 2.4, 0.05), win, false)
+	_lpane(c, F, Vector3(w * 0.5 - 1.0, 1.2, -0.03), Vector3(1.0, 2.4, 0.05), 2, 1.2, 3.2, 4.8)
+	for dx in [-1.52, -0.48]:
+		_lbox(c, F, Vector3(w * 0.5 + dx, 1.22, -0.05), Vector3(0.08, 2.44, 0.05), mull, false)
+	_lbox(c, F, Vector3(w * 0.5 - 1.0, 2.42, -0.05), Vector3(1.12, 0.08, 0.05), mull, false)
+	_lbox(c, F, Vector3(w * 0.5 - 0.62, 1.1, -0.09), Vector3(0.04, 0.5, 0.04), mull, false)
 	# the neon on the roof
 	var nm_t: String = ["MOM'S DINER", "THE GREASY SPOON", "PIVOT DINER", "STAIRWELL CAFE", "BIG LIFT DINER"][sr.randi() % 5]
 	var sw := nm_t.length() * 0.42 + 1.2
@@ -2346,7 +2539,7 @@ static func _garage(c: Dictionary, sr: RandomNumberGenerator, F: Transform3D, re
 	var body := Art.solid(root, _v(rect.get_center(), hh * 0.5), Vector3(rect.size.x, hh, rect.size.y), null, Basis(), false)
 	var lreg := _register(c, body, rect, hh, "city", conc)
 	lreg["interior"] = "parking"
-	_lbox(c, F, Vector3(0, hh * 0.5, d - 0.3), Vector3(w, hh, 0.6), Art.flat(Color("#6A6E74"), 0.9), false)
+	_lbox(c, F, Vector3(0, hh * 0.5 - 0.01, d - 0.28), Vector3(w - 0.04, hh, 0.6), Art.flat(Color("#6A6E74"), 0.9), false)
 	for s in [-1.0, 1.0]:
 		_lbox(c, F, Vector3(s * (w * 0.5 - 0.2), hh * 0.5, d * 0.5), Vector3(0.4, hh, d), conc, false)
 	var ncol := maxi(3, int(w / 5.0) + 1)
@@ -2395,7 +2588,7 @@ static func _clock_tower(c: Dictionary, sr: RandomNumberGenerator, F: Transform3
 	for y in [th * 0.5, th - 4.0]:
 		_lbox(c, F, Vector3(tx, y, tz), Vector3(tw + 0.2, 0.3, tw + 0.2), stone, false)
 	# four clock faces, all a bit wrong
-	var face := Art.glow(Color("#FFF6E0"), 0.6)
+	var face := Art.lamp(Color("#FFF6E0"), 0.6, Color("#FFF6E0"))
 	var hand := Art.flat(Color("#1B1F3B"), 0.5)
 	var cy := th - 2.2
 	for k in 4:
@@ -2543,7 +2736,8 @@ static func _facade_base(rect: Rect2, n: Vector3) -> Vector3:
 ## frame colour ("l" dark steel, "m" graphite), "plain" leaves out balconies, fire escapes,
 ## air conditioners and flower boxes (they're still rolled for), "no_bal" / "no_fe" just the
 ## balconies / fire escapes, "no_sill" the sills, "lintel" adds stone lintels, "out" moves
-## them off the wall.
+## them off the wall, "sign" is how wide the shop's sign under the first row is (nothing hangs
+## in front of it).
 static func _windows(c: Dictionary, base: Vector3, t: Vector3, n: Vector3, width: float, h: float, y0: float, extras: bool = true, sty: Dictionary = {}) -> void:
 	var rng: RandomNumberGenerator = c["rng"]
 	var cols := int((width - 1.4) / 2.6)
@@ -2564,6 +2758,8 @@ static func _windows(c: Dictionary, base: Vector3, t: Vector3, n: Vector3, width
 	var balconies := extras and h > 9.0 and rng.randf() < 0.35
 	var fire_escape := extras and h > 9.0 and not balconies and rng.randf() < 0.3
 	var fe_col := rng.randi() % cols
+	var clear := float(sty.get("sign", -9.0)) * 0.5
+	var fe_from := 1 if absf(-span * 0.5 + fe_col * 2.6) < clear + 1.3 else 0
 	var y := y0
 	var floor_i := 0
 	while y + 1.2 < h - 0.4:
@@ -2600,21 +2796,28 @@ static func _windows(c: Dictionary, base: Vector3, t: Vector3, n: Vector3, width
 						c["flower"].append(fl)
 			elif extras and rng.randf() < 0.07:
 				var ac := Transform3D(b, p + Vector3(rng.randf_range(-0.2, 0.2), -0.6, 0) + n * 0.25)
-				if not plain:
+				if not plain and not (floor_i == 0 and absf(-span * 0.5 + k * 2.6) < clear + 0.6):
 					c["ac"].append(ac)
 			elif extras and rng.randf() < 0.08:
-				if not plain:
+				if not plain and not (floor_i == 0 and absf(-span * 0.5 + k * 2.6) < clear + 0.7):
 					c["flower"].append(Transform3D(b, p + Vector3(0, -0.78, 0) + n * 0.18))
-		if fire_escape and not no_fe:
+		if fire_escape and not no_fe and floor_i >= fe_from:
 			var fp := base + t * (-span * 0.5 + fe_col * 2.6) + Vector3(0, y - 1.0, 0)
 			c["fe_plat"].append(Transform3D(b, fp + n * 0.6))
 			c["fe_rail"].append(Transform3D(b, fp + Vector3(0, 0.5, 0) + n * 1.15))
-			if floor_i > 0:
+			if floor_i == fe_from:
+				# (the ladder stops well short of the pavement: it's for getting out, not in)
+				c["fe_ladder"].append(Transform3D(b, fp + t * 0.9 + Vector3(0, -0.98 if fe_from == 0 else -0.2, 0) + n * 1.17))
+			else:
 				# the diagonal stair down to the platform below
 				var sb := b * Basis(Vector3.BACK, 0.78)
 				c["fe_stair"].append(Transform3D(sb, fp + Vector3(0, -1.5, 0) + n * 0.45))
 		y += 3.0
 		floor_i += 1
+
+
+static func _sign_w(shop: String, width: float) -> float:
+	return minf(width - 1.0, maxf(4.0, shop.length() * 0.34 + 1.0))
 
 
 ## A shop front; returns the sign: [name, what it sells].
@@ -2630,11 +2833,10 @@ static func _shop(c: Dictionary, base: Vector3, t: Vector3, n: Vector3, width: f
 	Art.mesh_box(root, base + Vector3(0, 1.45, 0) + n * 0.03 - t * 0.6, Vector3(ww - 1.0, 2.2, 0.06), c["dark"], b)
 	# the glass looks into a little shop (interior mapping): shelves, stock, lights
 	var glass := Art.mesh_box(root, base + Vector3(0, 1.45, 0) + n * 0.07 - t * 0.6, Vector3(ww - 1.3, 1.95, 0.04), _shop_glass_mat(), b)
-	glass.set_instance_shader_parameter("half_w", (ww - 1.3) * 0.5)
-	glass.set_meta("keep", true)
+	_room_behind(glass, ww - 1.3, WINDOW_LOOKS.get(Interiors.SHOP_THEMES.get(spec[1], "store"), 0), 1.45, 3.05, 4.6)
 	c["shop_windows"].append({"node": glass, "pos": glass.position, "n": n, "t": t, "w": ww - 1.3, "name": spec[0]})
 	# a mullion and a sale sticker
-	Art.mesh_box(root, base + Vector3(0, 1.45, 0) + n * 0.1 - t * 0.6, Vector3(0.08, 1.95, 0.04), c["dark"], b)
+	Art.mesh_box(root, base + Vector3(0, 1.45, 0) + n * 0.1 - t * 0.6, Vector3(0.08, 1.98, 0.04), c["dark"], b)
 	Art.mesh_box(root, base + Vector3(0, 1.15, 0) + n * 0.05 + t * (ww * 0.5 - 0.2), Vector3(1.1, 2.3, 0.08), Art.holed(Art.flat(Color("#3B2A1E"), 0.6)), b)
 	# striped awning
 	var aw := _prop(c, "shop_awning", base + Vector3(0, 3.0, 0) + n * 0.02, _yaw_model(n), Vector3.ZERO, 90.0)
@@ -2653,12 +2855,11 @@ static func _shop(c: Dictionary, base: Vector3, t: Vector3, n: Vector3, width: f
 					_awning_mats[akey] = copy
 				mi.set_surface_override_material(s, _awning_mats[akey])
 	# the sign
-	var sw := minf(width - 1.0, maxf(4.0, spec[0].length() * 0.34 + 1.0))
-	Art.mesh_box(root, base + Vector3(0, 3.95, 0) + n * 0.08, Vector3(sw, 0.9, 0.14), Art.flat(col, 0.5), b)
-	var l := Art.label(root, base + Vector3(0, 4.05, 0) + n * 0.16, spec[0], 72, Color("#FFF6E5"), false)
+	Art.mesh_box(root, base + Vector3(0, 3.95, 0) + n * 0.17, Vector3(_sign_w(spec[0], width), 0.9, 0.34), Art.flat(col, 0.5), b)
+	var l := Art.label(root, base + Vector3(0, 4.05, 0) + n * 0.35, spec[0], 72, Color("#FFF6E5"), false)
 	l.rotation.y = _yaw_face(n)
 	l.outline_size = 10
-	var l2 := Art.label(root, base + Vector3(0, 3.7, 0) + n * 0.16, spec[1], 30, Color("#FFF6E5"), false)
+	var l2 := Art.label(root, base + Vector3(0, 3.7, 0) + n * 0.35, spec[1], 30, Color("#FFF6E5"), false)
 	l2.rotation.y = _yaw_face(n)
 	l2.outline_size = 6
 	_fade(l, 120.0)
@@ -2692,6 +2893,26 @@ static func bend_pole(world: Node, poles: Array, pos: Vector3, dir: Vector3) -> 
 			world.on_city_damage("poles")
 		return true
 	return false
+
+
+## What you see through a shop's window (`kind` in shaders/shop.gdshader), from the theme of the
+## room behind it (interiors.gd). Everything else has shelves.
+const WINDOW_LOOKS := {"cafe": 2, "bakery": 2, "restaurant": 2, "office": 3, "laundry": 4, "salon": 5, "gym": 6, "dance": 6,
+	"furniture": 7, "storage": 8, "warehouse": 8, "garage": 8, "boutique": 9, "books": 10}
+
+## A big pane with a room behind it, in the front of something facing the frame's -z. `up`: the
+## pane's middle above the room's floor; `ceiling`, `deep`: the size of the room.
+static func _lpane(c: Dictionary, f: Transform3D, ctr: Vector3, size: Vector3, look: int, up: float, ceiling: float, deep: float) -> MeshInstance3D:
+	var g := Art.mesh_box(c["root"], f * ctr, size, _shop_glass_mat(), f.basis * Basis(Vector3.UP, PI))
+	_room_behind(g, size.x, look, up, ceiling, deep)
+	return g
+
+
+static func _room_behind(g: MeshInstance3D, w: float, look: int, up: float, ceiling: float, deep: float) -> void:
+	g.set_instance_shader_parameter("half_w", w * 0.5)
+	g.set_instance_shader_parameter("kind", look)
+	g.set_instance_shader_parameter("dims", Vector3(up, ceiling, deep))
+	g.set_meta("keep", true)
 
 
 static var _shop_mat: ShaderMaterial = null
@@ -2811,23 +3032,30 @@ static func _suburb(c: Dictionary, r: Rect2, has_pickup: bool) -> void:
 			_register(c, hbody, Rect2(x - 4.0, minf(front.z, front.z + into * 7.0), 8.0, 7.0), 5.2, "house",
 				hwall if hwall != null else Art.flat(Color("#E9E3F5"), 0.8))
 			if pickup:
+				_model_house_windows(c, hsr, house)
 				continue
 			var wob := rng.randf_range(-0.02, 0.02)
 			if house != null:
 				house.rotation.y += wob
-			# walkway, fence with a gap, mailbox, a tree
+				_model_house_windows(c, hsr, house)
+			# walkway, mailbox, a tree
 			_flat(c, Rect2(x - 0.7, minf(edge, edge + into * 7.2), 1.4, 7.2), 0.02, c["paving"])
-			for fx in [-3.6, 3.6]:
-				_prop(c, "picket_fence", Vector3(x + fx, 0, edge + into * 0.45), 0.0, Vector3(4.0, 0.95, 0.12), 90.0)
 			_prop(c, "mailbox_blue", Vector3(x + 2.2, 0, edge + into * 1.2), _yaw_model(n), Vector3(0.5, 1.2, 0.5), 60.0)
 			var tp := Vector3(x + (3.8 if rng.randf() < 0.5 else -3.8), 0, edge + into * 4.5)
 			_prop(c, "tree", tp, rng.randf() * TAU, Vector3(1.1, 0.3, 1.1), 120.0)
+			var drive := 0.0
 			if rng.randf() < 0.45:
-				# in the driveway: no taxis at home
+				# a car in the driveway, on the side without the tree: no taxis at home
+				drive = -1.0 if tp.x > x else 1.0
 				var dk := Cars.pick(rng)
 				if dk == "car_taxi":
 					dk = "car_sedan"
-				Cars.parked(c["root"], dk, Color(Cars.COLORS[rng.randi() % Cars.COLORS.size()]), Vector3(x - 4.4, 0, edge + into * 6.5), _yaw_model(-n) + rng.randf_range(-0.05, 0.05))
+				_flat(c, Rect2(x + drive * 4.15 - 1.2, minf(edge, edge + into * 6.6), 2.4, 6.6), 0.022, c["paving"])
+				Cars.parked(c["root"], dk, Color(Cars.COLORS[rng.randi() % Cars.COLORS.size()]), Vector3(x + drive * 4.15, 0, edge + into * 3.7), _yaw_model(-n) + rng.randf_range(-0.03, 0.03))
+			# the fence, open at the path and at the driveway
+			for fx in [-3.6, 3.6]:
+				if drive == 0.0 or signf(fx) != drive:
+					_prop(c, "picket_fence", Vector3(x + fx, 0, edge + into * 0.45), 0.0, Vector3(4.0, 0.95, 0.12), 90.0)
 	# hedges between the front gardens
 	for side in 2:
 		var edge := inner.position.y if side == 0 else inner.end.y
@@ -3047,6 +3275,15 @@ static func _house_window(c: Dictionary, sr: RandomNumberGenerator, hn: Node3D, 
 		c["flower"].append(Transform3D(w.basis * fb * Basis(Vector3.UP, PI), wp + Vector3(0, -1.08, 0) + n * 0.2))
 
 
+## The modelled houses' windows: the same ones you can look into as everywhere else.
+static func _model_house_windows(c: Dictionary, sr: RandomNumberGenerator, house: Node3D) -> void:
+	for x in [-2.6, 2.6]:
+		_house_window(c, sr, house, Vector3(x, 1.75, 0.0), Basis(), null, false, Vector2(1.0, 0.8))
+		_house_window(c, sr, house, Vector3(x * 0.8, 1.65, 7.0), Basis(Vector3.UP, PI), null, false, Vector2(1.0, 0.9))
+	for sx in [-1.0, 1.0]:
+		_house_window(c, sr, house, Vector3(sx * 4.0, 1.65, 3.5), Basis(Vector3.UP, -PI * 0.5 * sx), null, false, Vector2(1.0, 0.9))
+
+
 static func _proc_house(c: Dictionary, sr: RandomNumberGenerator, front: Vector3, into: float, number: int) -> Material:
 	var root: Node3D = c["root"]
 	var hn := Node3D.new()
@@ -3146,8 +3383,8 @@ static func _proc_house(c: Dictionary, sr: RandomNumberGenerator, front: Vector3
 	Art.mesh_box(hn, Vector3(0, 0.44 + 1.08, -0.04), Vector3(1.0, 2.16, 0.08), door)
 	Art.mesh_box(hn, Vector3(0, 0.44 + 1.08, -0.02), Vector3(1.24, 2.34, 0.05), Art.holed(trim))
 	Art.mesh_box(hn, Vector3(0.34, 1.5, -0.1), Vector3(0.06, 0.06, 0.06), Art.flat(Color("#D9B44A"), 0.3, 0.8))
-	Art.mesh_box(hn, Vector3(0, 2.35, -0.035), Vector3(0.7, 0.18, 0.04), Art.holed(Art.glow(Color("#FFE7BF"), 0.45)))
-	var lamp := Art.mesh_box(hn, Vector3(-0.85, 2.05, -0.12), Vector3(0.18, 0.3, 0.18), Art.glow(Color("#FFE2A8"), 1.6))
+	Art.mesh_box(hn, Vector3(0, 2.35, -0.035), Vector3(0.7, 0.18, 0.04), Art.holed(Art.lamp(Color("#FFE7BF"), 0.45, Color("#7F97A6"))))
+	var lamp := Art.mesh_box(hn, Vector3(-0.85, 2.05, -0.12), Vector3(0.18, 0.3, 0.18), Art.lamp(Color("#FFE2A8"), 1.6))
 	lamp.set_meta("keep", true)
 	var num := Art.label(hn, Vector3(0.9, 2.05, -0.05), str(number), 40, Color("#1B1F3B"), false)
 	num.rotation.y = PI
@@ -3255,8 +3492,7 @@ static func _park(c: Dictionary, r: Rect2, big: bool) -> void:
 		root.add_child(fb)
 		# the basin goes with the rest of it (or a smashed fountain would leave an invisible wall)
 		Smash.add_collider(fountain, fb)
-		var sign := Art.label(root, _v(ctr + Vector2(0, -6.0), 2.2), "PIVOT PARK\nno couches on the grass", 40, Color("#FFF6E5"))
-		_fade(sign, 60.0)
+		_junk(c, Transform3D(), "sign_park", ctr.x + 3.4, ctr.y - 7.4, Vector3(0, 0, -1), 160.0)
 		_statue(c, _v(ctr + Vector2(13.0, -13.0)))
 		for k in 3:
 			_flock(c, _v(ctr + Vector2(rng.randf_range(-6, 6), rng.randf_range(4.0, 7.0))))
@@ -3527,8 +3763,9 @@ static func _route_details(c: Dictionary) -> void:
 	hole.material_override = Art.flat(Color("#5A4A3A"), 1.0)
 	hole.position = Vector3(-26.0, 0.008, zc)
 	root.add_child(hole)
-	var ws := Art.label(root, Vector3(-21.5, 1.6, zc + 2.6), "ROAD WORK\n(on break since March)", 34, Color("#FFC93C"))
-	_fade(ws, 70.0)
+	# the near end is shut off too: a barrier and the board, facing the traffic
+	_prop(c, "barrier", Vector3(-21.4, 0, zc - 1.6), PI / 2, Vector3(2.0, 1.1, 0.4), 80.0)
+	_junk(c, Transform3D(), "sign_works", -21.2, zc + 0.9, Vector3(1, 0, 0), 160.0)
 	# a few loose potholes so the cargo bounces
 	for p in [Vector3(-120.0, 0.007, 75.5), Vector3(-37.0, 0.007, 30.0), Vector3(-44.0, 0.007, 7.2)]:
 		var ph := MeshInstance3D.new()
@@ -3566,16 +3803,18 @@ static func _pickup(c: Dictionary) -> void:
 		bx.position = p + Vector3(-1.2 + k * 0.5, 0.3 + (0.42 if k == 1 else 0.0), -0.9)
 		bx.rotation.y = k * 0.4
 		root.add_child(bx)
-	var banner := Art.label(root, p + Vector3(0, 3.3, -1.75), "GOODBYE, HOUSE!\nHELLO, STAIRS!", 46, Color("#FF7A1A"), false)
+	Art.mesh_box(root, p + Vector3(0, 3.24, -1.93), Vector3(3.0, 0.72, 0.012), Art.flat(Color("#FFF6E5"), 0.95))
+	for s in [-1.0, 1.0]:
+		Art.mesh_box(root, p + Vector3(s * 1.5, 3.2, -1.92), Vector3(0.05, 0.9, 0.05), Art.flat(Color("#8C5A3C"), 0.8))
+	var banner := Art.label(root, p + Vector3(0, 3.24, -1.945), "GOODBYE, HOUSE!\nHELLO, STAIRS!", 46, Color("#D7263D"), false)
 	banner.rotation.y = PI
+	banner.outline_size = 0
 	# a yard-sale table nobody bought anything from
 	Art.solid(root, p + Vector3(-4.8, 0.4, -4.6), Vector3(1.6, 0.06, 0.8), Art.flat(Color("#B98A57"), 0.7))
 	for lx in [-0.7, 0.7]:
 		for lz in [-0.3, 0.3]:
 			Art.mesh_box(root, p + Vector3(-4.8 + lx, 0.19, -4.6 + lz), Vector3(0.05, 0.38, 0.05), c["dark"])
-	var ys := Art.label(root, p + Vector3(-4.8, 0.95, -4.6), "YARD SALE\neverything 50c\n(except the couch)", 22, Color("#1B1F3B"))
-	ys.modulate = Color("#1B1F3B")
-	ys.outline_modulate = Color("#FFF6E5")
+	_junk(c, Transform3D(), "sign_yard", p.x - 4.8, p.z - 5.5, Vector3(0, 0, -1), 80.0)
 	# neighbours watching
 	_flock(c, p + Vector3(6.0, 0, -10.6))
 
@@ -3820,7 +4059,7 @@ static func _works(c: Dictionary, r: Rect2) -> void:
 		_lbox(c, f, Vector3(gx, 1.6, SW + 0.35), Vector3(0.3, 3.2, 0.3), Art.flat(Color("#2E5AAC"), 0.6))
 	_lbox(c, f, Vector3(1.0, 5.5, SW + 0.35), Vector3(12.8, 1.0, 0.12), Art.flat(Color("#FFB81C"), 0.5), false)
 	for gx in [-5.2, 7.2]:
-		_lbox(c, f, Vector3(gx, 4.4, SW + 0.35), Vector3(0.12, 1.5, 0.12), Art.flat(Color("#2E5AAC"), 0.6), false)
+		_lbox(c, f, Vector3(gx, 4.4, SW + 0.35), Vector3(0.1, 1.5, 0.1), Art.flat(Color("#2E5AAC"), 0.6), false)
 	_llabel(c, f, Vector3(1.0, 5.5, SW + 0.27), "OOPS CONSTRUCTION  ·  SITE ENTRANCE", 64, Color("#1B1F3B"))
 	# the half-built block: columns, slabs, rebar on top, scaffolding and green netting
 	var concrete := Art.holed(Art.surface("concrete", 3.0, Color(0.86, 0.85, 0.82)))
@@ -3948,15 +4187,20 @@ static func _market(c: Dictionary, r: Rect2) -> void:
 	for px in range(-20, 21, 8):
 		_lbox(c, f, Vector3(px, 2.2, sz0 - 3.0), Vector3(0.3, 4.4, 0.3), Art.flat(Color("#D62828"), 0.5))
 	# the glass front: an entrance box with sliding doors and long windows with sale posters
-	var glass := Art.holed(Art.glow(Color("#FFE7BF"), 0.5))
 	_lbox(c, f, Vector3(0, 1.8, sz0 - 1.2), Vector3(8.0, 3.6, 2.4), Art.holed(Art.flat(Color("#2B2F36"), 0.5)))
-	_lbox(c, f, Vector3(0, 1.6, sz0 - 2.42), Vector3(7.2, 3.0, 0.05), glass, false)
-	_llabel(c, f, Vector3(0, 3.3, sz0 - 2.47), "AUTOMATIC DOORS (mostly)", 28, Color("#1B1F3B"), Vector3(0, 0, -1), 0.005, 40.0)
+	_lpane(c, f, Vector3(0, 1.6, sz0 - 2.42), Vector3(7.2, 3.0, 0.05), 0, 1.6, 4.4, 14.0)
+	var steel := Art.holed(Art.flat(Color("#C9CED6"), 0.35, 0.6))
+	for dx in [-3.6, -1.8, -0.05, 0.05, 1.8, 3.6]:
+		_lbox(c, f, Vector3(dx, 1.6, sz0 - 2.46), Vector3(0.09, 3.0, 0.05), steel, false)
+	for dy in [0.12, 2.5]:
+		_lbox(c, f, Vector3(0, dy, sz0 - 2.455), Vector3(7.2, 0.1, 0.05), steel, false)
+	_llabel(c, f, Vector3(0, 3.3, sz0 - 2.47), "AUTOMATIC DOORS (mostly)", 28, Color("#FFF6E5"), Vector3(0, 0, -1), 0.005, 40.0)
 	for side in [-1.0, 1.0]:
 		var wx: float = side * 13.0
 		_lbox(c, f, Vector3(wx, 1.8, sz0 - 0.03), Vector3(16.0, 2.6, 0.06), Art.holed(Art.flat(Color("#2B2F36"), 0.5)), false)
-		var g := _lbox(c, f, Vector3(wx, 1.8, sz0 - 0.07), Vector3(15.6, 2.3, 0.04), glass, false)
-		g.set_meta("keep", true)
+		var g := _lpane(c, f, Vector3(wx, 1.8, sz0 - 0.07), Vector3(15.6, 2.3, 0.04), 0, 1.8, 4.4, 9.0)
+		for k in 5:
+			_lbox(c, f, Vector3(wx - 5.2 + k * 2.6, 1.8, sz0 - 0.1), Vector3(0.08, 2.3, 0.05), steel, false)
 		c["shop_windows"].append({"node": g, "pos": g.position, "n": f.basis * Vector3(0, 0, -1), "t": f.basis * Vector3(1, 0, 0), "w": 15.6, "name": "MEGA MART"})
 	var sales := ["SALE!", "BOGO", "EVERYTHING\nMUST GO", "50% OFF\n(of what?)", "NEW! BIGGER\nBOXES"]
 	var scol := [Color("#FFD23F"), Color("#E63946"), Color("#2DA44E")]
@@ -4035,7 +4279,7 @@ static func _gas(c: Dictionary, r: Rect2) -> void:
 	for px in [-7.0, 7.0]:
 		for pz in [-3.0, 3.0]:
 			_lbox(c, f, Vector3(cx + px, 2.6, cz + pz), Vector3(0.45, 5.2, 0.45), white)
-	var lamp := Art.glow(Color("#FFF4D6"), 2.0)
+	var lamp := Art.lamp(Color("#FFF4D6"), 2.0, Color("#F6F4EC"))
 	for lx in [-6.0, -2.0, 2.0, 6.0]:
 		_lbox(c, f, Vector3(cx + lx, 5.13, cz), Vector3(1.4, 0.04, 0.6), lamp, false)
 	# pump islands
@@ -4048,14 +4292,16 @@ static func _gas(c: Dictionary, r: Rect2) -> void:
 	Cars.parked(c["root"], "car_sedan", Color(Cars.COLORS[3]), _lp(f, cx - 6.5, cz + 1.5), _yaw_model(f.basis * Vector3(0, 0, 1)))
 	# the shop
 	var wall := Art.holed(Art.surface("plaster", 3.0, Color(0.98, 0.93, 0.85)))
-	var reg := _lbuilding(c, f, -e, 26.0, -3.0, 38.0, 4.6, wall)
+	var reg := _lbuilding(c, f, -e, 26.0, -3.0, 36.7, 4.6, wall)
 	reg["interior"] = "convenience"
 	reg["shop"] = true
 	reg["shop_n"] = f.basis * Vector3(0, 0, -1)
-	_roof(c, _lrect(f, -e, 26.0, -3.0, 38.0), 4.6)
-	var glass := Art.holed(Art.glow(Color("#FFE7BF"), 0.5))
-	var g := _lbox(c, f, Vector3(-12.0, 1.6, 25.93), Vector3(12.0, 2.2, 0.05), glass, false)
-	g.set_meta("keep", true)
+	_roof(c, _lrect(f, -e, 26.0, -3.0, 36.7), 4.6)
+	var g := _lpane(c, f, Vector3(-12.0, 1.6, 25.93), Vector3(12.0, 2.2, 0.05), 0, 1.6, 3.6, 6.0)
+	for k in 6:
+		_lbox(c, f, Vector3(-18.0 + k * 2.4, 1.6, 25.91), Vector3(0.09, 2.22, 0.07), Art.holed(Art.flat(Color("#2B2F36"), 0.5)), false)
+	for dy in [0.46, 2.74]:
+		_lbox(c, f, Vector3(-12.0, dy, 25.905), Vector3(12.18, 0.09, 0.08), Art.holed(Art.flat(Color("#2B2F36"), 0.5)), false)
 	c["shop_windows"].append({"node": g, "pos": g.position, "n": f.basis * Vector3(0, 0, -1), "t": f.basis * Vector3(1, 0, 0), "w": 12.0, "name": "GAS-N-GO"})
 	_lbox(c, f, Vector3(-4.8, 1.15, 25.95), Vector3(1.2, 2.3, 0.08), Art.holed(Art.flat(Color("#3B2A1E"), 0.6)), false)
 	_lbox(c, f, Vector3(-12.0, 3.85, 25.92), Vector3(14.0, 1.0, 0.14), red, false)
@@ -4122,8 +4368,11 @@ static func _storage(c: Dictionary, r: Rect2) -> void:
 	_lbox(c, f, Vector3((-e - 11.0) * 0.5, 3.6, SW + 0.93), Vector3(11.0, 0.9, 0.14), Art.flat(Color("#F28C28"), 0.5), false)
 	_llabel(c, f, Vector3((-e - 11.0) * 0.5, 3.68, SW + 0.84), "U-STORE-IT-ALL", 72, Color("#FFF6E5"), Vector3(0, 0, -1), 0.007, 160.0)
 	_llabel(c, f, Vector3((-e - 11.0) * 0.5, 3.33, SW + 0.84), "self storage · we don't ask questions", 30, Color("#FFF6E5"), Vector3(0, 0, -1), 0.005, 50.0)
-	var glass := Art.holed(Art.glow(Color("#FFE7BF"), 0.45))
-	_lbox(c, f, Vector3(-17.0, 1.5, SW + 0.96), Vector3(6.0, 1.8, 0.05), glass, false)
+	_lpane(c, f, Vector3(-17.0, 1.5, SW + 0.96), Vector3(6.0, 1.8, 0.05), 3, 1.5, 3.2, 5.0)
+	for k in 4:
+		_lbox(c, f, Vector3(-20.0 + k * 2.0, 1.5, SW + 0.94), Vector3(0.08, 1.8, 0.06), Art.holed(Art.flat(Color("#F4F1EA"), 0.6)), false)
+	for dy in [0.6, 2.4]:
+		_lbox(c, f, Vector3(-17.0, dy, SW + 0.935), Vector3(6.1, 0.09, 0.07), Art.holed(Art.flat(Color("#F4F1EA"), 0.6)), false)
 	_lbox(c, f, Vector3(-12.6, 1.15, SW + 0.97), Vector3(1.1, 2.3, 0.08), Art.holed(Art.flat(Color("#3B2A1E"), 0.6)), false)
 	_lbox(c, f, Vector3(-17.0, 2.95, SW + 0.9), Vector3(6.4, 0.1, 0.6), Art.flat(Color("#F28C28"), 0.5), false)
 	_llabel(c, f, Vector3(-24.0, 2.1, SW + 0.9), "BOXES\nTAPE\nHOPE", 32, Color("#1B1F3B"), Vector3(0, 0, -1), 0.005, 40.0)
@@ -4552,8 +4801,7 @@ static func _lake(c: Dictionary, r: Rect2) -> void:
 			if absf(p.x - lc.x) < 3.5 or absf(p.y - lc.y) < 3.5:
 				continue
 			_prop(c, "tree", _v(p), rng.randf() * TAU, Vector3(1.1, 0.3, 1.1), 140.0)
-	var sign := Art.label(root, _v(Vector2(lc.x - 4.2, lc.y + rad.y + 5.6), 1.6), "DROPPIT LAKE\nno swimming · no couches", 36, Color("#FFF6E5"))
-	_fade(sign, 60.0)
+	_junk(c, Transform3D(), "sign_lake", lc.x - 4.2, lc.y + rad.y + 5.6, Vector3(0, 0, 1), 160.0)
 	_prop(c, "trash_can", _v(Vector2(lc.x + 2.6, inner.end.y - 3.0)), 0.0, Vector3(0.6, 0.96, 0.6), 60.0)
 
 
@@ -4654,7 +4902,7 @@ static func _fair(c: Dictionary, r: Rect2) -> void:
 		hub.add_child(cab)
 		var col := Art.flat(Color(cab_cols[k % cab_cols.size()]), 0.5)
 		for part in [[Vector3(0, -0.45, 0), Vector3(0.08, 0.9, 0.08), steel], [Vector3(0, -0.95, 0), Vector3(1.6, 0.14, 1.1), col],
-				[Vector3(0, -1.75, 0), Vector3(1.3, 0.9, 0.95), col], [Vector3(0, -1.5, 0), Vector3(1.32, 0.4, 0.8), Art.flat(Color("#BFE3F2"), 0.15)],
+				[Vector3(0, -1.75, 0), Vector3(1.3, 0.9, 0.95), col], [Vector3(0, -1.52, 0), Vector3(1.32, 0.4, 0.8), Art.flat(Color("#BFE3F2"), 0.15)],
 				[Vector3(0, -2.24, 0), Vector3(1.4, 0.1, 1.0), steel]]:
 			# seen from across town, so the far-fade pass leaves these alone
 			Art.mesh_box(cab, part[0], part[1], part[2]).set_meta("landmark", true)
@@ -4662,8 +4910,7 @@ static func _fair(c: Dictionary, r: Rect2) -> void:
 		cab.position = Vector3(cos(TAU * k / 12.0) * 10.4, sin(TAU * k / 12.0) * 10.4, 0.0)
 	# the boarding deck under it
 	Art.solid(root, Vector3(hub_pos.x, 0.15, hub_pos.z), Vector3(3.0, 0.3, 2.6), Art.flat(Color("#3D5A80"), 0.6))
-	var wsign := Art.label(root, Vector3(hub_pos.x + 3.2, 2.6, hub_pos.z + 2.6), "THE BIG WHEEL\nsmaller than it looks", 34, Color("#FFF6E5"))
-	_fade(wsign, 60.0)
+	_junk(c, Transform3D(), "sign_wheel", hub_pos.x + 3.6, hub_pos.z + 2.6, Vector3(0, 0, 1), 160.0)
 	# --- the carousel, in the south-west quarter
 	var cpos := Vector3(ctr.x - 11.0, 0.0, ctr.y + 11.0)
 	c["no_grass_round"].append(Rect2(cpos.x - 6.0, cpos.z - 6.0, 12.0, 12.0))
@@ -4875,5 +5122,4 @@ static func _skate(c: Dictionary, r: Rect2) -> void:
 	g4.outline_size = 8
 	g4.outline_modulate = Color("#1B1F3B")
 	_fade(g4, 60.0)
-	var sign := Art.label(root, Vector3(ctr.x, 2.4, inner.end.y - 1.0), "SKATE PARK\ntrucks at own risk", 40, Color("#FFF6E5"))
-	_fade(sign, 60.0)
+	_junk(c, Transform3D(), "sign_skate", ctr.x, inner.end.y - 1.0, Vector3(0, 0, 1), 160.0)

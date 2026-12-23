@@ -6,6 +6,7 @@
 ##   --join IP --net-test  network check, client side
 extends Node
 
+const Art = preload("res://scripts/art.gd")
 const City = preload("res://scripts/city.gd")
 
 var world: Node
@@ -1711,6 +1712,7 @@ func _trailer_setup() -> void:
 func _look() -> void:
 	_trailer_setup()
 	_fp(false)
+	_try_env()
 	await _secs(0.5)
 	# several at once (PIVOT_LOOK=perf,blink,cab): the world takes minutes to build in software
 	for what in OS.get_environment("PIVOT_LOOK").split(","):
@@ -2016,6 +2018,210 @@ func _look_census() -> void:
 	print("CENSUS2 %-60s %7s %7s %7s %7s" % ["owner", "inst", "shadow", "norange", "surfs"])
 	for k in keys.slice(0, 70):
 		print("CENSUS2 %-60s %7d %7d %7d %7d" % [str(k).left(60), by[k][0], by[k][1], by[k][2], by[k][3]])
+
+
+## PIVOT_LOOK=zfight (with PIVOT_ZF=1, which keeps the boxes unbatched; no renderer needed): flat
+## faces that lie exactly in one another and look different flicker as you move. Prints the
+## worst by the area that shows; PIVOT_ZF_BOX=x0,y0,z0,x1,y1,z1 looks only there.
+func _look_zfight() -> void:
+	var lim := AABB(Vector3(-1e5, -1e5, -1e5), Vector3(2e5, 2e5, 2e5))
+	if OS.has_environment("PIVOT_ZF_BOX"):
+		var f := OS.get_environment("PIVOT_ZF_BOX").split_floats(",")
+		lim = AABB(Vector3(f[0], f[1], f[2]), Vector3(f[3] - f[0], f[4] - f[1], f[5] - f[2]))
+	var boxes: Array = []   # [transform, its inverse, half size, corner radius, material, name]
+	var stack: Array = [world.level_root]
+	while not stack.is_empty():
+		var nd: Node = stack.pop_back()
+		for ch in nd.get_children():
+			stack.append(ch)
+		var xs: Array = []
+		var mesh: Mesh = null
+		var mat: Material = null
+		if nd is MeshInstance3D:
+			var mi := nd as MeshInstance3D
+			if mi.mesh == null or not mi.is_visible_in_tree() or mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
+				continue
+			mesh = mi.mesh
+			mat = mi.material_override
+			xs = [Transform3D()]
+		elif nd is MultiMeshInstance3D and nd.has_meta("xs"):
+			mesh = (nd as MultiMeshInstance3D).multimesh.mesh
+			mat = (nd as MultiMeshInstance3D).material_override
+			xs = nd.get_meta("xs")
+		else:
+			continue
+		var h := Vector3.ZERO
+		var r := 0.0
+		if mesh is BoxMesh:
+			h = (mesh as BoxMesh).size * 0.5
+		elif mesh is PlaneMesh:
+			var sz := (mesh as PlaneMesh).size * 0.5
+			h = Vector3(sz.x, 0, sz.y) if (mesh as PlaneMesh).orientation == PlaneMesh.FACE_Y else Vector3(sz.x, sz.y, 0)
+		elif mesh.has_meta("box"):
+			h = (mesh.get_meta("box")[0] as Vector3) * 0.5
+			r = mesh.get_meta("box")[1]
+		else:
+			continue
+		if mat == null and mesh.get_surface_count() > 0:
+			mat = mesh.surface_get_material(0)
+		for x in xs:
+			var t: Transform3D = (nd as Node3D).global_transform * (x as Transform3D)
+			if not lim.has_point(t.origin) and not lim.intersects(t * AABB(-h, h * 2.0)):
+				continue
+			boxes.append([t, t.affine_inverse() if h.x * h.y * h.z > 0.0 else null, h, r, mat, "%s/%s" % [nd.get_parent().name, nd.name]])
+	print("ZF boxes: %d" % boxes.size())
+	var cells := {}   # which boxes reach into each 6 m cell
+	var bins := {}    # faces by direction and plane
+	for i in boxes.size():
+		var b: Array = boxes[i]
+		var t: Transform3D = b[0]
+		var h: Vector3 = b[2]
+		if b[1] != null:
+			var bb: AABB = t * AABB(-h, h * 2.0)
+			var lo := Vector3i((bb.position / 6.0).floor())
+			var hi := Vector3i((bb.end / 6.0).floor())
+			for cx in range(lo.x, hi.x + 1):
+				for cy in range(lo.y, hi.y + 1):
+					for cz in range(lo.z, hi.z + 1):
+						var ck := Vector3i(cx, cy, cz)
+						if not cells.has(ck):
+							cells[ck] = PackedInt32Array()
+						cells[ck].append(i)
+		var axes: Array = [t.basis.x, t.basis.y, t.basis.z]
+		for k in 3:
+			var u := (k + 1) % 3
+			var v := (k + 2) % 3
+			var a: Vector3 = axes[u] * maxf(h[u] - float(b[3]), 0.0)
+			var e: Vector3 = axes[v] * maxf(h[v] - float(b[3]), 0.0)
+			var area := 4.0 * a.length() * e.length()
+			if area < 0.0004:
+				continue
+			for sg in ([1.0] if h[k] == 0.0 else [-1.0, 1.0]):
+				var n: Vector3 = (axes[k] as Vector3).normalized() * sg
+				var c: Vector3 = t.origin + (axes[k] as Vector3) * h[k] * sg
+				var d := n.dot(c)
+				var key := Vector4i(roundi(n.x * 400.0), roundi(n.y * 400.0), roundi(n.z * 400.0), roundi(d * 1000.0))
+				if not bins.has(key):
+					bins[key] = []
+				var U := Vector3.BACK if absf(n.x) > 0.7 else Vector3.RIGHT
+				var reach := absf(a.dot(U)) + absf(e.dot(U))
+				bins[key].append([c.dot(U) - reach, c.dot(U) + reach, c, a, e, d, i, area, n])
+	var found: Array = []
+	for key in bins:
+		var list: Array = bins[key].duplicate()
+		var next := Vector4i(key.x, key.y, key.z, key.w + 1)
+		var own: int = list.size()
+		if bins.has(next):
+			for f in bins[next]:
+				var g: Array = f.duplicate()
+				g.append(true)   # (from the next bin: only against ours)
+				list.append(g)
+		if list.size() < 2 or own == 0:
+			continue
+		list.sort_custom(func(p, q): return p[0] < q[0])
+		var open: Array = []
+		for f in list:
+			open = open.filter(func(o): return o[1] > f[0])
+			for o in open:
+				if f.size() > 9 and o.size() > 9:
+					continue
+				if absf(f[5] - o[5]) > 0.0007 or f[6] == o[6]:
+					continue
+				var ma: Material = Art.solid_of(boxes[f[6]][4])
+				var mb: Material = Art.solid_of(boxes[o[6]][4])
+				if ma == mb or str(Art._same_look(ma)) == str(Art._same_look(mb)):
+					continue
+				var s: Array = f if f[7] < o[7] else o
+				var l: Array = o if f[7] < o[7] else f
+				var shown := 0
+				var at := Vector3.ZERO
+				for gi in 36:
+					var q: Vector3 = (s[2] as Vector3) + (s[3] as Vector3) * ((gi % 6) - 2.5) / 2.7 + (s[4] as Vector3) * ((gi / 6) - 2.5) / 2.7
+					var w: Vector3 = q - (l[2] as Vector3)
+					if absf(w.dot(l[3])) > (l[3] as Vector3).length_squared() or absf(w.dot(l[4])) > (l[4] as Vector3).length_squared():
+						continue
+					q += (s[8] as Vector3) * 0.004
+					var hid := false
+					for bi in cells.get(Vector3i((q / 6.0).floor()), PackedInt32Array()):
+						var bx: Array = boxes[bi]
+						var lq: Vector3 = (bx[1] as Transform3D) * q
+						var bh: Vector3 = bx[2]
+						if absf(lq.x) < bh.x - 0.0005 and absf(lq.y) < bh.y - 0.0005 and absf(lq.z) < bh.z - 0.0005:
+							hid = true
+							break
+					if not hid:
+						shown += 1
+						at = q
+				if shown > 0:
+					found.append([s[7] * shown / 36.0, at, s[8], s[6], l[6]])
+			open.append(f)
+	found.sort_custom(func(p, q): return p[0] > q[0])
+	print("ZF pairs: %d" % found.size())
+	var most := int(OS.get_environment("PIVOT_ZF_MAX")) if OS.has_environment("PIVOT_ZF_MAX") else 60
+	var seen := {}
+	for f in found:
+		var A: Array = boxes[f[3]]
+		var B: Array = boxes[f[4]]
+		var what := "%s %s | %s %s" % [_zf_mat(A[4]), str(((A[2] as Vector3) * 2.0).snapped(Vector3.ONE * 0.01)), _zf_mat(B[4]), str(((B[2] as Vector3) * 2.0).snapped(Vector3.ONE * 0.01))]
+		var short := "%s|%s" % [_zf_mat(A[4]), _zf_mat(B[4])]
+		seen[short] = int(seen.get(short, 0)) + 1
+		if int(seen[short]) > 4:
+			continue
+		most -= 1
+		if most < 0:
+			break
+		print("ZF %.3f m2 at %s n %s: %s" % [f[0], str((f[1] as Vector3).snapped(Vector3.ONE * 0.01)), str((f[2] as Vector3).snapped(Vector3.ONE * 0.01)), what])
+	for k in seen:
+		if int(seen[k]) > 4:
+			print("ZF ... %d of %s" % [seen[k], k])
+
+
+func _zf_mat(m: Material) -> String:
+	var b := Art.solid_of(m) as BaseMaterial3D
+	if b == null:
+		return m.resource_name if m != null and m.resource_name != "" else str(m).left(20)
+	return "%s%s%s" % [b.resource_name + " " if b.resource_name != "" else "", str(b.get_meta("tex", "")) + " " if b.has_meta("tex") else "", b.albedo_color.to_html(false)]
+
+
+## PIVOT_LOOK=roadjunk (no renderer needed): everything that stands or hangs low over the
+## middle of a road, by kind.
+func _look_roadjunk() -> void:
+	var by := {}
+	var stack: Array = [world.level_root]
+	while not stack.is_empty():
+		var nd: Node = stack.pop_back()
+		var named := false
+		if nd is Node3D and nd != world.level_root and (nd as Node3D).is_visible_in_tree():
+			var p: Vector3 = (nd as Node3D).global_position
+			var on := false
+			if p.y > -0.5 and p.y < 5.0:
+				for x in City.ROAD_X:
+					on = on or (absf(p.x - x) < City.HW - 1.2 and p.z > City.ROAD_Z[0] - City.HW and p.z < City.ROAD_Z[-1] + City.HW)
+				for z in City.ROAD_Z:
+					on = on or (absf(p.z - z) < City.HW - 1.2 and p.x > City.ROAD_X[0] - City.HW and p.x < City.ROAD_X[-1] + City.HW)
+			var kind := ""
+			if nd is Label3D:
+				kind = "label \"%s\"" % (nd as Label3D).text.replace("\n", " / ").left(40)
+			elif nd.has_meta("kind"):
+				kind = "kind " + str(nd.get_meta("kind"))
+			elif nd is MeshInstance3D:
+				var bb: AABB = (nd as Node3D).global_transform * (nd as MeshInstance3D).get_aabb()
+				if bb.size.y > 0.12:
+					kind = "mesh in %s, %s tall %.1f" % [str(nd.get_parent().name).rstrip("0123456789@"), str(bb.size.snapped(Vector3.ONE * 0.1)), bb.size.y]
+			elif nd is RigidBody3D or nd is AnimatableBody3D:
+				kind = "body " + str(nd.name).rstrip("0123456789@")
+			if on and kind != "":
+				if not by.has(kind):
+					by[kind] = []
+				by[kind].append(p.snapped(Vector3.ONE * 0.1))
+				named = nd is RigidBody3D
+		if not named:
+			for ch in nd.get_children():
+				stack.append(ch)
+	var keys := by.keys()
+	keys.sort_custom(func(a, b): return by[a].size() > by[b].size())
+	for k in keys:
+		print("ROAD %4d  %s  %s" % [by[k].size(), k, str(by[k].slice(0, 5))])
 
 
 ## PIVOT_LOOK=blink: anything that flickers in the lobby. From a few spots on the way in (the
@@ -3174,6 +3380,118 @@ func _look_people() -> void:
 
 
 ## PIVOT_LOOK=interior: the lobby, the stairwell, the corridor and Apt 9 (look_in_*.png)
+## PIVOT_ENV=glow_bloom:0.03,glow_hdr_threshold:1.6 tries other settings of the environment.
+func _try_env() -> void:
+	for e in OS.get_environment("PIVOT_ENV").split(",", false):
+		var kv := e.split(":")
+		world._env.set(kv[0], float(kv[1]))
+
+
+## PIVOT_LOOK=fronts: a pane of every kind you can look into (shops, the diner, the hotel, MEGA
+## MART...), two of each, from the pavement; then streets with houses. PIVOT_KINDS=1,2 picks.
+func _look_fronts() -> void:
+	var City = load("res://scripts/city.gd")
+	var by_kind := {}
+	for mi in world.level_root.find_children("*", "MeshInstance3D", true, false):
+		if mi.material_override != City._shop_mat or City._shop_mat == null:
+			continue
+		var k: int = mi.get_instance_shader_parameter("kind")
+		var w: float = mi.get_instance_shader_parameter("half_w")
+		var key := "%d_%s" % [k, "big" if w > 3.4 or absf(w - 1.3) < 0.02 or absf(w - 1.5) < 0.02 else "shop"]
+		if not by_kind.has(key):
+			by_kind[key] = []
+		by_kind[key].append(mi)
+	var only := OS.get_environment("PIVOT_KINDS")
+	var keys := by_kind.keys()
+	keys.sort()
+	for key in keys:
+		print("  panes %s: %d" % [key, by_kind[key].size()])
+		if only != "" and not String(key).split("_")[0] in only.split(","):
+			continue
+		var list: Array = by_kind[key]
+		for j in mini(2, list.size()):
+			var g: MeshInstance3D = list[(j * (list.size() / 2)) % list.size()]
+			var n: Vector3 = g.global_basis.z.normalized()
+			var t: Vector3 = g.global_basis.x.normalized()
+			var w: float = g.get_instance_shader_parameter("half_w")
+			var from := g.global_position + n * (4.0 + w * 0.7) + t * 1.2
+			from.y = 1.7
+			_shoot_cam(from, g.global_position + Vector3(0, 0.35, 0), 66.0)
+			await _frames(5)
+			await _shot("look_front_%s_%d.png" % [key, j])
+	_check("panes with a room behind them", by_kind.size() >= 9, str(keys))
+
+
+## PIVOT_LOOK=walkup: the walk-up inside and out, and the places that got real signs. Which:
+## PIVOT_VIEWS=front,yard,... (all by default).
+func _look_walkup() -> void:
+	var City = load("res://scripts/city.gd")
+	var pk: Vector3 = City.PICKUP
+	var views := [
+		["front", Vector3(-2.5, 3.2, 20.0), Vector3(-3.5, 4.6, 0.0), 62.0],
+		["front_left", Vector3(-15.0, 1.7, 12.5), Vector3(-23.0, 4.5, 0.0), 68.0],
+		["front_right", Vector3(4.0, 1.7, 12.0), Vector3(12.0, 4.5, 0.0), 68.0],
+		["door", Vector3(1.6, 1.65, 4.6), Vector3(0.2, 1.7, -0.5), 62.0],
+		["wall_left", Vector3(-7.6, 1.65, 4.6), Vector3(-9.2, 1.9, 0.0), 62.0],
+		["flat_window_out", Vector3(-8.4, 1.7, 7.5), Vector3(-8.5, 5.0, 0.0), 50.0],
+		["lobby", Vector3(0.0, 1.6, -0.6), Vector3(-0.6, 1.4, -8.4), 72.0],
+		["lobby_ne", Vector3(-3.4, 1.6, -1.6), Vector3(4.2, 1.5, -8.4), 70.0],
+		["lobby_nw", Vector3(3.6, 1.6, -1.4), Vector3(-4.6, 1.5, -8.2), 70.0],
+		["stairs_up", Vector3(3.8, 1.6, -7.8), Vector3(3.6, 2.6, -14.0), 72.0],
+		["landing_window", Vector3(2.6, 3.2, -12.9), Vector3(2.5, 3.2, -16.0), 66.0],
+		["stairs_top", Vector3(1.2, 3.2, -13.8), Vector3(1.2, 4.9, -8.0), 72.0],
+		["corridor", Vector3(2.2, 4.8, -6.5), Vector3(-5.0, 4.4, -6.5), 74.0],
+		["corridor_back", Vector3(-4.4, 4.8, -6.9), Vector3(2.6, 4.6, -5.4), 74.0],
+		["flat_window", Vector3(-7.6, 4.85, -4.2), Vector3(-9.4, 4.7, 0.0), 74.0],
+		["flat_look_out", Vector3(-9.9, 4.85, -1.1), Vector3(-10.3, 4.0, 6.0), 70.0],
+		["flat", Vector3(-5.7, 4.9, -9.2), Vector3(-10.5, 4.2, -1.0), 76.0],
+		["roof", Vector3(12.0, 26.0, 20.0), Vector3(-3.0, 6.0, -8.0), 60.0],
+		["yard", Vector3(-6.0, 24.0, -40.0), Vector3(-3.0, 3.0, -12.0), 60.0],
+		["works", Vector3(-15.5, 1.7, 8.6), Vector3(-24.0, 1.0, 5.6), 60.0],
+		["lawn", pk + Vector3(-3.0, 1.7, -14.0), pk + Vector3(0.5, 1.6, 0.0), 66.0],
+		["road_from_truck", Vector3(-45.0, 2.4, 9.6), Vector3(0.0, 2.2, 5.0), 60.0],
+	]
+	var only := OS.get_environment("PIVOT_VIEWS")
+	for v in views:
+		if only != "" and not v[0] in only.split(","):
+			continue
+		_shoot_cam(v[1], v[2], v[3])
+		await _frames(6)
+		await _shot("look_walk_%s.png" % v[0])
+	if only != "" and not "holes" in only.split(","):
+		return
+	# the truck comes through Drill Guy's wall, then through the front of the lobby; a vase
+	# leaves Mrs. Higgins' flat by the window
+	world.break_pane(0, Vector3(0, 1.0, 6.0))
+	var Breakage = load("res://scripts/breakage.gd")
+	var bs: Array = world.anchors["buildings"]
+	for e in [["drill", Vector3(-8.6, 1.35, 0.05), 10.0], ["lobby", Vector3(2.2, 1.35, 0.05), 12.0]]:
+		var bi := -1
+		for i in bs.size():
+			if bs[i].get("interior", "") == e[0] or bs[i].get("open", "") == e[0]:
+				bi = i
+		var plan: Array = Breakage.plan(bs, bi, e[1], Vector3(0, 0, -1), e[2])
+		_check("a hole into the %s" % e[0], not plan.is_empty())
+		if plan.is_empty():
+			continue
+		world._event_all("hole", [plan, Vector3(0, 0, -1), e[2], 11])
+		await _secs(1.6)
+		var c: Vector3 = plan[2]
+		_shoot_cam(c + Vector3(1.6, 0.6, 6.5), c + Vector3(0, 0.1, -1.0), 60.0)
+		await _frames(6)
+		await _shot("look_walk_hole_%s.png" % e[0])
+		_shoot_cam(c + Vector3(0.5, 0.4, 0.2 if e[0] == "drill" else 1.2), c + Vector3(-0.3, 0.1, -4.0), 78.0)
+		await _frames(6)
+		await _shot("look_walk_hole_%s_in.png" % e[0])
+	_shoot_cam(Vector3(-0.5, 1.6, -6.8), Vector3(1.8, 1.2, 0.0), 74.0)
+	await _frames(6)
+	await _shot("look_walk_hole_lobby_from.png")
+	_shoot_cam(Vector3(-8.0, 1.7, 7.5), Vector3(-9.0, 4.8, 0.0), 45.0)
+	await _frames(6)
+	await _shot("look_walk_pane.png")
+	_check("no script errors", true)
+
+
 func _look_interior() -> void:
 	var views := [
 		["lobby_door", Vector3(0.0, 1.6, -0.9), Vector3(-1.0, 1.3, -8.4)],

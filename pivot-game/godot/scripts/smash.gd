@@ -43,6 +43,12 @@ const LOOSE := {
 	"bench": [7.0, Vector3i(3, 1, 1)],
 	"cone": [5.0, Vector3i(1, 2, 1)],
 	"barrier": [6.0, Vector3i(3, 1, 1)],
+	"sign_works": [6.0, "dent"],
+	"sign_yard": [4.0, Vector3i(2, 2, 1)],
+	"sign_park": [5.0, Vector3i(3, 2, 1)],
+	"sign_lake": [5.0, Vector3i(3, 2, 1)],
+	"sign_wheel": [5.0, Vector3i(3, 2, 1)],
+	"sign_skate": [5.0, Vector3i(3, 2, 1)],
 	"trash_bags": [5.0, Vector3i(2, 1, 2)],
 	"coffee_table": [6.0, Vector3i(2, 1, 2)],
 	"coat_rack": [6.0, Vector3i(1, 3, 1)],
@@ -669,7 +675,7 @@ static func knocked(world: Node, b: RigidBody3D, kind: String, other: Node, v: f
 			_sfx(world, "crunch", at, 0.0, 1.3)
 		_:
 			Fx.shards(parent, at, cols, 8, 0.06, 3.0)
-			if kind in ["bench", "barrier", "coffee_table", "pallet_boxes", "cat_tree", "coat_rack", "shop_counter", "pew", "school_desk",
+			if kind.begins_with("sign_") or kind in ["bench", "barrier", "coffee_table", "pallet_boxes", "cat_tree", "coat_rack", "shop_counter", "pew", "school_desk",
 					"office_desk", "cinema_seats", "cafe_table", "pallet_rack", "salon_station", "whiteboard", "suitcase", "tyre_stack"]:
 				Fx.splinters(parent, at, cols[0], 8, 0.28, 3.0)
 			_sfx(world, "crunch", at, 2.0, randf_range(0.9, 1.2))

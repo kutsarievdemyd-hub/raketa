@@ -24,6 +24,8 @@ var _last_line: String = ""
 var _line_pop: float = 0.0
 var _shown_rage: float = 0.0
 var _shown_money: float = 0.0
+var _seen_bill := 0          # the city's bill so far, and the bits of it still floating up: [dollars, since]
+var _bill_pops: Array = []
 
 
 func _ready() -> void:
@@ -207,6 +209,9 @@ func _process(delta: float) -> void:
 				continue
 			est += it.value * it.condition / 100.0
 		_shown_money = lerpf(_shown_money, est, minf(1.0, delta * 5.0))
+		if world.city_bill > _seen_bill:
+			_bill_pops.append([world.city_bill - _seen_bill, Net.now()])
+		_seen_bill = world.city_bill
 		if world.client_line != _last_line:
 			_last_line = world.client_line
 			_line_pop = 1.0
@@ -625,8 +630,9 @@ func _draw() -> void:
 	var body := UI.body()
 
 	# --- top-left: the job ticket ---
+	var free: bool = world.free_roam
 	_tilt(Vector2(22, 18), -1.5)
-	_card(Rect2(0, 0, 340, 150), CREAM)
+	_card(Rect2(0, 0, 340, 112 if free else 150), CREAM)
 	draw_style_box(UI.card(UI.SLATE, 18, 4, 0), Rect2(0, 0, 340, 50))
 	draw_rect(Rect2(4, 40, 332, 10), UI.SLATE)
 	draw_line(Vector2(4, 50), Vector2(336, 50), INK, 4.0)
@@ -640,20 +646,29 @@ func _draw() -> void:
 		draw_circle(Vector2(14 + i * 24, 58), 2.0, Color(INK, 0.25))
 	var t: float = world.time
 	_clock(Vector2(30, 88), 14, t)
-	var late: bool = t > world.par_time
+	var late: bool = t > world.par_time and not free
 	_t(title, Vector2(52, 98), "%d:%02d" % [int(t) / 60, int(t) % 60], 28, UI.RED if late else INK)
-	# cash pill
+	# cash pill (on a day off: what the town will want for the damage)
 	var cash := "$%d" % int(_shown_money)
-	var cw := title.get_string_size(cash, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x + 26
-	_card(Rect2(326 - cw, 70, cw, 36), UI.GREEN, 18, 3, 3)
-	_t(title, Vector2(339 - cw, 98), cash, 26, CREAM, HORIZONTAL_ALIGNMENT_LEFT, -1, 6)
+	if free:
+		cash = "DAY OFF" if world.city_bill == 0 else "CITY BILL $%d" % world.city_bill
+	var csz := 20 if free else 26
+	var cw := title.get_string_size(cash, HORIZONTAL_ALIGNMENT_LEFT, -1, csz).x + 26
+	_card(Rect2(326 - cw, 70, cw, 36), UI.GREEN if not free else (UI.TEAL if world.city_bill == 0 else UI.RED), 18, 3, 3)
+	_t(title, Vector2(339 - cw, 98 if not free else 95), cash, csz, CREAM, HORIZONTAL_ALIGNMENT_LEFT, -1, 6)
 	# couch condition + every item as a little chip
 	var couch = world.items[0]
-	var main_name: String = String(couch.item_name).to_upper().split(" (")[0].split(":")[0]
-	_t(bold, Vector2(14, 128), main_name.left(7), 14, INK)
-	_bar(Rect2(70, 113, 140, 22), couch.condition / 100.0, _cond_col(couch.condition), 5)
+	if not free:
+		var main_name: String = String(couch.item_name).to_upper().split(" (")[0].split(":")[0]
+		var ns := 14
+		while ns > 9 and bold.get_string_size(main_name, HORIZONTAL_ALIGNMENT_LEFT, -1, ns).x > 53.0:
+			ns -= 1
+		while main_name.length() > 3 and bold.get_string_size(main_name, HORIZONTAL_ALIGNMENT_LEFT, -1, ns).x > 53.0:
+			main_name = main_name.left(-1)
+		_t(bold, Vector2(14, 129 - (14 - ns) * 0.4), main_name, ns, INK)
+		_bar(Rect2(70, 113, 140, 22), couch.condition / 100.0, _cond_col(couch.condition), 5)
 	var x := 220.0
-	for i in range(1, world.items.size()):
+	for i in range(1, world.items.size() if not free else 0):
 		var it = world.items[i]
 		if it.junk:
 			continue
@@ -664,11 +679,53 @@ func _draw() -> void:
 			draw_line(Vector2(rc.end.x - 4, rc.position.y + 5), Vector2(rc.position.x + 4, rc.end.y - 5), INK, 2.5)
 		x += 23.0
 	_untilt()
+	# something of the town's got broken: what it costs floats up beside the ticket
+	for k in range(_bill_pops.size() - 1, -1, -1):
+		var age: float = now - _bill_pops[k][1]
+		if age > 1.8:
+			_bill_pops.remove_at(k)
+			continue
+		var fade := clampf((1.8 - age) / 0.6, 0.0, 1.0)
+		var pop := 1.0 + 0.5 * maxf(0.0, 1.0 - age * 6.0)
+		_t(title, Vector2(376, 108 - age * 34.0 - 24.0 * (_bill_pops.size() - 1 - k)), "-$%d" % _bill_pops[k][0], int(24 * pop), Color(UI.RED, fade),
+			HORIZONTAL_ALIGNMENT_LEFT, -1, 7 if fade >= 1.0 else 0)
 
 	_draw_objective(me)
 	_draw_truck(sz, c, me, now)
+	if not free:
+		_draw_client(sz, now)
 
-	# --- top-right: the client ---
+	# --- crosshair + grab prompt ---
+	if me != null and world.results.is_empty():
+		var hover = me.hover_item()
+		var holding: bool = me.grab_item >= 0
+		if holding:
+			draw_arc(c, 11, 0, TAU, 24, INK, 5.0)
+			draw_arc(c, 11, 0, TAU, 24, UI.YELLOW, 2.5)
+		elif hover != null:
+			var p := 9.0 + sin(now * 8.0) * 1.5
+			draw_arc(c, p, 0, TAU, 24, INK, 5.0)
+			draw_arc(c, p, 0, TAU, 24, UI.YELLOW, 2.5)
+		draw_circle(c, 4.0, INK)
+		draw_circle(c, 2.6, UI.YELLOW if (hover != null or holding) else CREAM)
+		var it = hover if not holding else world.item_by_id(me.grab_item)
+		if it != null:
+			_item_tag(c, it, holding)
+		if world.hint == "Delivering...":
+			# a little ring fills while it settles into place
+			var f := fmod(now * 0.9, 1.0)
+			draw_arc(c, 20.0, -PI / 2, -PI / 2 + TAU * f, 32, Color(UI.GREEN, 0.9), 4.0)
+
+	_draw_speech(sz)
+
+	if not world.results.is_empty():
+		_draw_results(sz)
+
+
+## Top right: the client's face, name, and how close they are to calling a lawyer.
+func _draw_client(sz: Vector2, now: float) -> void:
+	var title := UI.title()
+	var bold := UI.bold()
 	var px := sz.x - 368.0
 	_tilt(Vector2(px, 20), 1.2)
 	_card(Rect2(0, 0, 350, 132), UI.SLATE)
@@ -696,32 +753,6 @@ func _draw() -> void:
 		for k in 3:
 			var ph := fmod(now * 2.2 + k * 0.33, 1.0)
 			draw_arc(pc, 8.0 + ph * 16.0, PI - 0.9, PI + 0.9, 10, Color(UI.YELLOW, 1.0 - ph), 3.0)
-
-	# --- crosshair + grab prompt ---
-	if me != null and world.results.is_empty():
-		var hover = me.hover_item()
-		var holding: bool = me.grab_item >= 0
-		if holding:
-			draw_arc(c, 11, 0, TAU, 24, INK, 5.0)
-			draw_arc(c, 11, 0, TAU, 24, UI.YELLOW, 2.5)
-		elif hover != null:
-			var p := 9.0 + sin(now * 8.0) * 1.5
-			draw_arc(c, p, 0, TAU, 24, INK, 5.0)
-			draw_arc(c, p, 0, TAU, 24, UI.YELLOW, 2.5)
-		draw_circle(c, 4.0, INK)
-		draw_circle(c, 2.6, UI.YELLOW if (hover != null or holding) else CREAM)
-		var it = hover if not holding else world.item_by_id(me.grab_item)
-		if it != null:
-			_item_tag(c, it, holding)
-		if world.hint == "Delivering...":
-			# a little ring fills while it settles into place
-			var f := fmod(now * 0.9, 1.0)
-			draw_arc(c, 20.0, -PI / 2, -PI / 2 + TAU * f, 32, Color(UI.GREEN, 0.9), 4.0)
-
-	_draw_speech(sz)
-
-	if not world.results.is_empty():
-		_draw_results(sz)
 
 
 ## The thing under the crosshair: its name, how broken it is, and (early on) which keys do what.
@@ -1098,7 +1129,7 @@ func _draw_objective(me) -> void:
 	var txt: String = o[0]
 	var dtxt := "%d m" % int(dist)
 	var w := bold.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x + title.get_string_size(dtxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + 92
-	_tilt(Vector2(26, 186), -1.0)
+	_tilt(Vector2(26, 148 if world.free_roam else 186), -1.0)
 	_card(Rect2(0, 0, w, 44), o[2], 22, 4, 5)
 	# arrow in a little circle
 	var ac := Vector2(24, 22)

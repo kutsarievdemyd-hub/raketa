@@ -51,6 +51,7 @@ var _steal_t := -1.0
 var _chase_yaw := 0.0         # chase camera: smoothed heading behind the car
 var _chase_pos := Vector3.INF
 var _was_in = null
+var _settle := 0.0     # just sat down: the head turns from the door to the windscreen
 static var _other_view: Dictionary = {}   # V: the kinds of vehicle (chase_cam or not) you watch the other way round
 var _shade: MeshInstance3D    # your own shadow
 var _look_t := -99.0   # when the mouse last moved the view
@@ -188,6 +189,7 @@ func _physics_process(delta: float) -> void:
 			yaw = _yaw_of(vehicle.global_basis)
 			pitch = -0.08
 			_chase_pos = Vector3.INF
+		_settle = 0.5 if vehicle != null and not chasing() else 0.0
 	_sync_held_exception()
 	if is_local:
 		_local_physics(delta)
@@ -258,6 +260,10 @@ func _local_physics(delta: float) -> void:
 	# sitting in the truck: steer it instead of walking
 	if seat >= 0 and truck != null:
 		yaw += _yaw_of(truck.frame_delta.basis)
+		if _settle > 0.0:
+			_settle -= delta
+			yaw = lerp_angle(yaw, _yaw_of(truck.global_basis), minf(1.0, delta * 9.0))
+			pitch = lerpf(pitch, -0.06, minf(1.0, delta * 9.0))
 		var st: Transform3D = truck.seat_transform(seat)
 		global_position = st.origin - Vector3(0, EYE, 0)
 		velocity = Vector3.ZERO

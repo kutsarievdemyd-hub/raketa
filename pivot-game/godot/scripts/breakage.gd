@@ -53,7 +53,8 @@ static func plan(buildings: Array, bi: int, point: Vector3, dir: Vector3, speed:
 			var depth_max0: float = (r.size.x if n0.x != 0.0 else r.size.y) - 1.2
 			# wider, but not past what its room can cover (see _room_width)
 			var r_max := maxf(float(h["r"]), (_to_corner(b, h["c"], n0) - 0.45) / 1.3)
-			return [i, bi, h["c"], n0, minf(minf(2.2, r_max), float(h["r"]) + 0.2), minf(depth_max0, float(h["d"]) + 2.4)]
+			var deeper := float(b["depth"]) if b.has("depth") else minf(depth_max0, float(h["d"]) + 2.4)
+			return [i, bi, h["c"], n0, minf(minf(2.2, r_max), float(h["r"]) + 0.2), deeper]
 	# the face it came through: the one nearest to the hit
 	var faces := [
 		[absf(point.x - r.position.x), Vector3(-1, 0, 0)],
@@ -84,7 +85,8 @@ static func plan(buildings: Array, bi: int, point: Vector3, dir: Vector3, speed:
 		c.x = clampf(point.x, r.position.x + margin, r.end.x - margin)
 	c.y = Y
 	var depth_max: float = (r.size.x if n.x != 0.0 else r.size.y) - 1.2
-	var depth := minf(3.4 + (speed - 7.0) * 0.18, depth_max)
+	# (behind the walk-up's front there's a real lobby: only the wall itself goes, see level.gd)
+	var depth := float(b["depth"]) if b.has("depth") else minf(3.4 + (speed - 7.0) * 0.18, depth_max)
 	var slot := holes.size()
 	if slot >= Art.MAX_HOLES:
 		slot = _next % Art.MAX_HOLES
@@ -139,7 +141,7 @@ static func _carve(buildings: Array, bi: int) -> void:
 		return
 	var lo: Vector3 = b["lo"]
 	var hi: Vector3 = b["hi"]
-	var boxes: Array = [AABB(lo, hi - lo)]
+	var boxes: Array = (b["boxes"] as Array).duplicate() if b.has("boxes") else [AABB(lo, hi - lo)]
 	for h in holes:
 		if h["b"] != bi:
 			continue
@@ -181,6 +183,8 @@ static func _notches(b: Dictionary, h: Dictionary) -> Array:
 	var half_w := r * 0.92
 	var top := minf(ROOM_H - 0.05, Y + r / 1.2 * 0.95)
 	var wall := _box_between(c + n * 0.7 - t * half_w, c - n * 0.45 + t * half_w, -1.0, top)
+	if b.has("open"):
+		return [wall]
 	var rw := _room_width(b, h) * 0.5 - 0.1
 	var room := _box_between(c - n * 0.4 - t * rw, c - n * d + t * rw, -1.0, ROOM_H - 0.05)
 	return [wall, room]
@@ -235,22 +239,29 @@ static func _room(parent: Node3D, b: Dictionary, h: Dictionary, seed: int) -> No
 	root.name = "HoleRoom"
 	parent.add_child(root)
 	root.global_transform = Transform3D(Basis(-t, Vector3.UP, n), Vector3(c.x, 0.0, c.z))
-	var theme := Interiors.theme_for(b, rng)
+	var open: bool = b.has("open")   # (there's a real room behind this wall already)
+	var theme: String = b["open"] if open else Interiors.theme_for(b, rng)
 	root.set_meta("theme", theme)
-	var L := Interiors.look(theme, rng)
-	var paper: Material = L["wall"]
 	# a house's walls stop at 3 m and its roof comes down to meet them: the room's ceiling
 	# goes under the eaves, and is thick enough to hide them
 	var house: bool = b["kind"] == "house"
-	var H := 2.74 if house else ROOM_H
-	var ceil_t := (3.04 - H) if house else 0.08
+	var H: float = b.get("room_h", 2.74 if house else ROOM_H)
+	if open:
+		_rim(root, b, r, c, H, b["inside"], rng)
+		Fx_fade(root, 70.0)
+		return root
+	var L := Interiors.look(theme, rng)
+	var paper: Material = L["wall"]
+	var ceil_t: float = b.get("ceil_to", 3.04 if house else ROOM_H + 0.08) - H
 	Art.mesh_box(root, Vector3(0, 0.017, -d * 0.5), Vector3(w, 0.03, d + 0.02), L["floor"])  # over any lawn
-	Art.mesh_box(root, Vector3(0, H + ceil_t * 0.5, -d * 0.5), Vector3(w + 0.2, ceil_t, d + 0.2), L["ceil"])
+	# (walls and ceiling stop just short of the facade, or their ends would show on it)
+	var mid := -d * 0.5 - 0.07
+	Art.mesh_box(root, Vector3(0, H + ceil_t * 0.5, mid), Vector3(w + 0.2, ceil_t, d + 0.06), L["ceil"], Basis.IDENTITY, 0.0)
 	Art.mesh_box(root, Vector3(0, H * 0.5, -d - 0.11), Vector3(w + 0.2, H + 0.1, 0.12), paper)
 	for sx in [-1.0, 1.0]:
-		Art.mesh_box(root, Vector3(sx * (w * 0.5 + 0.06), H * 0.5, -d * 0.5), Vector3(0.12, H + 0.1, d + 0.2), paper)
+		Art.mesh_box(root, Vector3(sx * (w * 0.5 + 0.06), H * 0.5, mid), Vector3(0.12, H + 0.1, d + 0.06), paper, Basis.IDENTITY, 0.0)
 	# the inside of the front wall: same hole, same jagged edge
-	Art.mesh_box(root, Vector3(0, H * 0.5, -0.27), Vector3(w + 0.1, H + 0.05, 0.06), Art.holed(paper))
+	Art.mesh_box(root, Vector3(0, H * 0.5, 0.03 - float(b.get("wall_t", 0.3))), Vector3(w + 0.1, H + 0.05, 0.06), Art.holed(paper))
 	# skirting boards
 	if L["skirt"] != null:
 		var skirt := Art.flat(L["skirt"], 0.5)
@@ -259,7 +270,17 @@ static func _room(parent: Node3D, b: Dictionary, h: Dictionary, seed: int) -> No
 			Art.mesh_box(root, Vector3(sx * (w * 0.5 - 0.01), 0.06, -d * 0.5), Vector3(0.03, 0.12, d), skirt)
 	# the light, so you can see the mess
 	Interiors.fixtures(root, L, w, d, H)
-	# the rim: broken masonry all around the hole (in the wall's own colour)
+	_rim(root, b, r, c, H, paper, rng)
+	# what's in it
+	Interiors.furnish(root, theme, w, d, H, rng, b.get("shop_kind", ""))
+	Fx_fade(root, 70.0)
+	return root
+
+
+## The edge of the hole: broken masonry all around it (in the wall's own colour, some with the
+## paint or paper of the inside on it), and bricks and plaster on the floor.
+static func _rim(root: Node3D, b: Dictionary, r: float, c: Vector3, H: float, inside: Material, rng: RandomNumberGenerator) -> void:
+	var paper: Material = Art.solid_of(inside)
 	var wall_m: Material = Art.solid_of(b["wall"])
 	var seed_s := c.x * 1.3 + c.z
 	var rim_n := 26
@@ -281,10 +302,6 @@ static func _room(parent: Node3D, b: Dictionary, h: Dictionary, seed: int) -> No
 		var p := Vector3(rng.randf_range(-r, r), 0.06, rng.randf_range(-1.6, 1.1))
 		var sz := Vector3(rng.randf_range(0.15, 0.4), rng.randf_range(0.06, 0.16), rng.randf_range(0.12, 0.3))
 		Art.mesh_box(root, p, sz, wall_m, Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.RIGHT, rng.randf_range(-0.3, 0.3)))
-	# what's in it
-	Interiors.furnish(root, theme, w, d, H, rng, b.get("shop_kind", ""))
-	Fx_fade(root, 70.0)
-	return root
 
 
 static func _jag(a: float, s: float) -> float:
@@ -371,6 +388,14 @@ static func _burst(world: Node, parent: Node3D, b: Dictionary, h: Dictionary, di
 						bit.queue_free()
 	if glassy or b["kind"] == "house" or b.get("style", "") == "glass":
 		Fx.shards(parent, c + n * 0.3, [Color("#DDF2FF"), Color("#BFE3F5"), Color("#FFFFFF")], 22, 0.08, 4.0, true)
+	# whatever hung on that bit of wall comes down with it (posters, an awning, the door frame)
+	for e in b.get("decor", []):
+		if not is_instance_valid(e) or not (e as Node3D).is_inside_tree():
+			continue
+		var rel: Vector3 = (e as Node3D).global_position - c
+		if absf(rel.dot(t)) < r * 1.25 + 0.2 and absf(rel.dot(n)) < 1.0:
+			Fx.splinters(parent, (e as Node3D).global_position + Vector3(0, 0.4, 0), Color("#EDE6D6"), 6, 0.3, 3.0)
+			(e as Node).queue_free()
 	# hide house numbers and other little labels that would now float in the air
 	for l in parent.find_children("*", "Label3D", true, false):
 		var lp: Vector3 = (l as Label3D).global_position

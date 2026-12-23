@@ -194,6 +194,10 @@ static func look(theme: String, rng: RandomNumberGenerator) -> Dictionary:
 			L["light"] = Color("#F2F6FF")
 			L["energy"] = 1.3
 			L["skirt"] = Color("#8E98A3")
+		"drill":
+			L["wall"] = Art.surface("plaster", 3.0, Color("#F1E3C6"))
+			L["floor"] = Art.surface("wood", 1.4, Color(0.82, 0.7, 0.6))
+			L["energy"] = 1.2
 		"hotel":
 			L["wall"] = Art.surface("wallpaper", 1.6, Color("#F2DCC2"))
 			L["floor"] = Art.surface("carpet", 1.0, Color("#8C2F39"))
@@ -604,6 +608,8 @@ static func furnish(root: Node3D, theme: String, w: float, d: float, H: float, r
 			_terminal(root, w, d, H, rng)
 		"hotel":
 			_hotel(root, w, d, H, rng)
+		"drill":
+			_drill(root, w, d, H, rng)
 		_:
 			_home(root, theme, w, d, H, rng)
 
@@ -1034,6 +1040,50 @@ static func _hotel(root: Node3D, w: float, d: float, H: float, rng: RandomNumber
 
 
 ## A home: what's in it depends on the room.
+## Flat 1B, under Mrs. Higgins. So that's what he does in there all day.
+static func _drill(root: Node3D, w: float, d: float, H: float, rng: RandomNumberGenerator) -> void:
+	at_back(root, "tool_chest", -w * 0.5 + 0.75, d, 60.0)
+	at_back(root, "couch", w * 0.5 - 1.35, d, 45.0)
+	at_side(root, "bookshelf", 1.0, -d * 0.38, w, 30.0)
+	var bench := block(root, Vector3(1.3, 0.85, 0.6), -w * 0.5 + 0.55, -d * 0.45, PI / 2, Art.surface("wood", 1.4, Color(0.75, 0.6, 0.45)), 40.0)
+	on_top(bench, "lamp", Vector3(0.45, 0.85, 0.0), 0.4)
+	put(root, "box", 0.2, -d * 0.45, 0.5, 6.0, true)
+	corner(root, "plant", 7.0, rng, false)
+	# holes. Rows and rows of holes, all over the back wall and up the sides
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.014
+	cm.bottom_radius = 0.014
+	cm.height = 0.004
+	cm.radial_segments = 10
+	cm.rings = 1
+	mm.mesh = cm
+	mm.instance_count = 260
+	for i in mm.instance_count:
+		var u := rng.randf_range(-0.5, 0.5)
+		var y := 0.35 + (H - 0.6) * pow(rng.randf(), 0.8)
+		var side := i % 5
+		if side < 3:
+			mm.set_instance_transform(i, Transform3D(Basis(Vector3.RIGHT, PI / 2), Vector3(u * (w - 0.2), y, -d + 0.012)))
+		else:
+			var sx := -1.0 if side == 3 else 1.0
+			mm.set_instance_transform(i, Transform3D(Basis(Vector3.BACK, PI / 2), Vector3(sx * (w * 0.5 - 0.002), y, -d * 0.55 + u * (d - 1.2))))
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.material_override = Art.flat(Color("#2A211B"), 1.0)
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(mmi)
+	# one picture. It hangs crooked.
+	deco(root, "painting", Vector3(-w * 0.08, 1.85, -d + 0.05), PI).rotation.z = 0.22
+	for e in [["SHELF GOES HERE", Vector3(w * 0.24, 1.62, 0), 0.03], ["or here", Vector3(w * 0.34, 1.3, 0), -0.08], ["HOLES: 411", Vector3(-w * 0.36, 2.2, 0), 0.0]]:
+		var at: Vector3 = e[1]
+		var l := Art.label(root, Vector3(at.x, at.y, -d + 0.016), e[0], 60, Color("#8C2F39"), false)
+		l.pixel_size = 0.0016
+		l.outline_size = 0
+		l.rotation.z = e[2]
+
+
 static func _home(root: Node3D, theme: String, w: float, d: float, H: float, rng: RandomNumberGenerator) -> void:
 	var list: Array = ROOMS.get(theme, ROOMS["living"])
 	var back_x := -w * 0.5 + SIDE + 0.15

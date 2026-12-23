@@ -331,7 +331,7 @@ static func _sign(c: Dictionary, p: Vector3, face: Vector3, text: String, sub: S
 	var b := Basis(Vector3.UP, yaw)
 	var post := Art.flat(Color("#55585E"), 0.5, 0.5)
 	for sx in [-0.42, 0.42]:
-		Art.solid(root, p + b * Vector3(sx * w, 1.4, -0.05), Vector3(0.14, 2.8, 0.14), post, b)
+		Art.solid(root, p + b * Vector3(sx * w, 1.4, -0.05), Vector3(0.14, 2.8, 0.11), post, b)
 	Art.mesh_box(root, p + b * Vector3(0, 2.9, -0.05), Vector3(w, 1.6, 0.14), Art.flat(col, 0.5), b)
 	var l := Art.label(root, p + b * Vector3(0, 3.15, 0.04), text, 80, Color("#FFFFFF"), false)
 	l.rotation.y = yaw

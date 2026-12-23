@@ -168,6 +168,7 @@ func _physics_process(_delta: float) -> void:
 	# damage comes from losing speed in an impact, not from being shoved from rest
 	var dv := minf((v - _prev_vel).length(), _prev_vel.length() * 1.6)
 	var pre_speed := maxf(_prev_vel.length(), v.length())
+	var was := _prev_vel
 	_prev_vel = v
 	if world == null or not world.is_playing() or world.time < 1.5:
 		return
@@ -183,6 +184,14 @@ func _physics_process(_delta: float) -> void:
 		angular_velocity *= 0.95
 		return
 	_wet = false
+	# out of a window (or in through one): the glass goes, it carries on
+	if was.length() > 3.4 and mass >= 1.0:
+		for b in get_colliding_bodies():
+			if b.has_meta("pane"):
+				world.break_pane(b.get_meta("pane"), was)
+				linear_velocity = was * 0.75
+				_prev_vel = linear_velocity
+				return
 	# a heavy thing flying into a mover knocks them flat
 	if mass >= 1.5 and pre_speed > 5.5 and world.time - _last_bonk > 1.0:
 		var holders: Array = world.holders_of(self)

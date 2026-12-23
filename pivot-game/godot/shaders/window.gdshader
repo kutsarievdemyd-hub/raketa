@@ -15,7 +15,7 @@ uniform vec3 frame_col : source_color = vec3(0.95, 0.94, 0.9);
 
 varying vec3 v_obj;
 varying vec3 v_cam;
-varying vec3 v_seed;
+varying flat vec3 v_seed;  // (flat: a hash of it must be the same for the whole pane)
 varying vec3 v_world;
 
 float h1(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }

@@ -448,6 +448,42 @@ static func glow(c: Color, energy: float = 2.0) -> StandardMaterial3D:
 	return m
 
 
+## A lamp's glass, or a pane over a door with the light on behind it: it glows at night only
+## (by day it's just glass). set_night() switches them all.
+static var _lamps: Array = []
+static var _night := false
+
+static func lamp(c: Color, energy: float = 1.6, by_day: Color = Color("#D9DEDF")) -> StandardMaterial3D:
+	var key := "lamp_%s_%s_%s" % [c.to_html(), energy, by_day.to_html()]
+	if _mats.has(key):
+		return _mats[key]
+	var m := StandardMaterial3D.new()
+	m.roughness = 0.15
+	m.emission_enabled = true
+	m.emission = c
+	m.set_meta("lamp", [c, energy, by_day])
+	_mats[key] = m
+	_lamps.append(m)
+	_switch(m)
+	return m
+
+
+static func set_night(on: bool) -> void:
+	_night = on
+	for m in _lamps:
+		_switch(m)
+
+
+static func _switch(m: StandardMaterial3D) -> void:
+	var l: Array = m.get_meta("lamp")
+	m.albedo_color = l[0] if _night else l[2]
+	m.emission_energy_multiplier = float(l[1]) * (1.0 if _night else 0.05)
+	var h: ShaderMaterial = _holed.get(m.get_instance_id())
+	if h != null:
+		h.set_shader_parameter("tint", m.albedo_color)
+		h.set_shader_parameter("emission_energy", m.emission_energy_multiplier)
+
+
 static var _round_cache: Dictionary = {}
 
 
@@ -511,6 +547,7 @@ static func rounded_box(size: Vector3, r: float, seg: int = 3) -> Mesh:
 			base += lu.size() * lv.size()
 	st.generate_tangents()
 	var mesh := st.commit()
+	mesh.set_meta("box", [size, r])
 	_round_cache[key] = mesh
 	return mesh
 
@@ -538,11 +575,12 @@ static func ring_box(parent: Node, pos: Vector3, size: Vector3, wall: float, m: 
 	return mi
 
 
-static func mesh_box(parent: Node, pos: Vector3, size: Vector3, m: Material, b: Basis = Basis()) -> MeshInstance3D:
+## `r`: the radius of its edges (by itself it follows the size; 0 is sharp, for pieces of one wall).
+static func mesh_box(parent: Node, pos: Vector3, size: Vector3, m: Material, b: Basis = Basis(), r: float = -1.0) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var smallest := minf(size.x, minf(size.y, size.z))
-	if smallest >= 0.04:
-		mi.mesh = rounded_box(size, clampf(smallest * 0.3, 0.015, 0.09))
+	if smallest >= 0.04 and r != 0.0:
+		mi.mesh = rounded_box(size, r if r > 0.0 else clampf(smallest * 0.3, 0.015, 0.09))
 	else:
 		var bm := BoxMesh.new()
 		bm.size = size
@@ -564,21 +602,21 @@ static func shape_box(body: Node, pos: Vector3, size: Vector3, b: Basis = Basis(
 
 
 ## A static, visible box (walls, floors, steps).
-static func solid(parent: Node, pos: Vector3, size: Vector3, m: Material, b: Basis = Basis(), visible: bool = true) -> StaticBody3D:
+static func solid(parent: Node, pos: Vector3, size: Vector3, m: Material, b: Basis = Basis(), visible: bool = true, r: float = -1.0) -> StaticBody3D:
 	var sb := StaticBody3D.new()
 	sb.transform = Transform3D(b, pos)
 	shape_box(sb, Vector3.ZERO, size)
 	if visible and m != null:
-		mesh_box(sb, Vector3.ZERO, size, m)
+		mesh_box(sb, Vector3.ZERO, size, m, Basis(), r)
 	parent.add_child(sb)
 	return sb
 
 
 ## Static box spanning from corner a to corner b (min/max), handy for room shells.
-static func block(parent: Node, a: Vector3, b: Vector3, m: Material) -> StaticBody3D:
+static func block(parent: Node, a: Vector3, b: Vector3, m: Material, r: float = -1.0) -> StaticBody3D:
 	var lo := Vector3(minf(a.x, b.x), minf(a.y, b.y), minf(a.z, b.z))
 	var hi := Vector3(maxf(a.x, b.x), maxf(a.y, b.y), maxf(a.z, b.z))
-	return solid(parent, (lo + hi) * 0.5, hi - lo, m)
+	return solid(parent, (lo + hi) * 0.5, hi - lo, m, Basis(), true, r)
 
 
 static func label(parent: Node, pos: Vector3, text: String, font_size: int = 48, c: Color = Color.WHITE, billboard: bool = true) -> Label3D:
@@ -593,6 +631,8 @@ static func label(parent: Node, pos: Vector3, text: String, font_size: int = 48,
 	l.position = pos
 	if billboard:
 		l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	else:
+		l.double_sided = false   # (lettering on a wall or a board: no mirror writing from behind)
 	parent.add_child(l)
 	return l
 

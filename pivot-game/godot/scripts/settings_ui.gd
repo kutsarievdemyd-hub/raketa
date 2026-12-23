@@ -33,6 +33,38 @@ static func flat(fill: Color, radius: int = 12, border: int = 0, border_col: Col
 	return sb
 
 
+## A switch: a round knob in a pill, teal when it's on. (Drawn at twice the size, for big screens.)
+static func _switch(on: bool) -> ImageTexture:
+	var track := ACCENT if on else Color("#B9B3A6")
+	return _drawn(Vector2(46, 26), func(p: Vector2) -> Color:
+		var x := clampf(p.x, 13.0, 33.0)
+		var col := Color(track, _edge(12.0 - p.distance_to(Vector2(x, 13.0))))
+		var knob := _edge(9.0 - p.distance_to(Vector2(33.0 if on else 13.0, 13.0)))
+		return col.lerp(Color(1, 1, 1, maxf(col.a, knob)), knob))
+
+
+## The slider's handle: white, with a teal ring.
+static func _knob(size: float) -> ImageTexture:
+	return _drawn(Vector2(size, size), func(p: Vector2) -> Color:
+		var d := p.distance_to(Vector2(size, size) * 0.5)
+		var r := size * 0.5 - 1.0
+		return Color(ACCENT.lerp(Color.WHITE, _edge(r - 3.5 - d)), _edge(r - d)))
+
+
+static func _edge(inside: float) -> float:
+	return clampf(inside * 2.0 + 0.5, 0.0, 1.0)
+
+
+static func _drawn(size: Vector2, at: Callable) -> ImageTexture:
+	var img := Image.create(int(size.x * 2.0), int(size.y * 2.0), false, Image.FORMAT_RGBA8)
+	for y in img.get_height():
+		for x in img.get_width():
+			img.set_pixel(x, y, at.call(Vector2(x + 0.5, y + 0.5) * 0.5))
+	var tex := ImageTexture.create_from_image(img)
+	tex.set_size_override(Vector2i(size))
+	return tex
+
+
 static func make_theme() -> Theme:
 	var t := Theme.new()
 	t.default_font = UI.bold()
@@ -132,6 +164,12 @@ static func make_theme() -> Theme:
 	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
 		t.set_color(c, "CheckButton", TEXT)
 	t.set_font_size("font_size", "CheckButton", 19)
+	for st in ["checked", "checked_disabled"]:
+		t.set_icon(st, "CheckButton", _switch(true))
+	for st in ["unchecked", "unchecked_disabled"]:
+		t.set_icon(st, "CheckButton", _switch(false))
+	for st in ["grabber", "grabber_highlight", "grabber_disabled"]:
+		t.set_icon(st, "HSlider", _knob(24.0 if st == "grabber_highlight" else 22.0))
 	# scroll bars: thin and quiet
 	var grab := flat(Color(TEXT, 0.25), 6)
 	grab.set_content_margin_all(4)

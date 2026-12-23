@@ -350,6 +350,19 @@ const LINES := {
 		"MY HOUSE!",
 		"Is this a prank show?"
 	],
+	# the walk-up: flat 1B (that's where the drilling comes from), and its lobby
+	"ped_drill": [
+		"FINALLY. A hole that's big enough.",
+		"What size bit is THAT?!",
+		"I JUST finished that wall!",
+		"Do you do ceilings?"
+	],
+	"ped_lobby": [
+		"There's a DOOR. It's right THERE.",
+		"You missed the door by a metre.",
+		"Back in five minutes!",
+		"The elevator's still broken, by the way."
+	],
 	# behind the other walls (interiors.gd): whoever works there
 	"ped_shop": [
 		"WE'RE CLOSED!",

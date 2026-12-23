@@ -33,6 +33,7 @@ const HOLE_PEOPLE := {
 	"warehouse": ["ped_work", "Foreman"], "storage": ["ped_work", "Caretaker"], "hangar": ["ped_work", "Mechanic"],
 	"parking": ["ped_work", "Attendant"], "cinema": ["ped_cinema", "Usher"], "church": ["ped_church", "Vicar"],
 	"school": ["ped_school", "Teacher"], "terminal": ["ped_terminal", "Traveller"], "hotel": ["ped_hotel", "Receptionist"],
+	"drill": ["ped_drill", "Drill Guy"], "lobby": ["ped_lobby", "Concierge"],
 }
 const SHOP_ROOMS := ["bakery", "cafe", "restaurant", "salon", "laundry", "boutique", "furniture", "books", "store",
 	"supermarket", "convenience", "gym", "dance", "garage"]
@@ -105,6 +106,7 @@ var _crash_cd := 0.0
 
 ## Host: property the movers wrecked on the way (billed at the end).
 var city_damage := {"hydrants": 0, "windows": 0, "poles": 0, "cars": 0, "walls": 0, "trees": 0, "props": 0}
+var city_bill := 0   # ...in dollars so far (everyone's HUD shows it)
 const CITY_PRICES := {"hydrants": 75, "windows": 150, "poles": 60, "cars": 250, "walls": 400, "trees": 90, "props": 40}
 const CITY_NAMES := {"hydrants": "hydrant", "windows": "shop window", "poles": "lamp post", "cars": "car", "walls": "wall",
 	"trees": "tree", "props": "street fixture"}
@@ -121,6 +123,7 @@ func city_total() -> int:
 func on_city_damage(kind: String) -> void:
 	if multiplayer.is_server() and is_playing() and city_damage.has(kind):
 		city_damage[kind] += 1
+		city_bill += int(CITY_PRICES[kind])
 
 
 func _ready() -> void:
@@ -181,7 +184,8 @@ func _environment() -> void:
 	env.ssr_fade_out = 2.0
 	env.glow_enabled = true
 	env.glow_intensity = 0.6
-	env.glow_bloom = 0.08
+	env.glow_bloom = 0.02
+	env.glow_hdr_threshold = 1.6
 	env.fog_enabled = true
 	env.fog_light_color = Color("#D3E1F2")
 	env.fog_density = 0.0006
@@ -277,13 +281,16 @@ func _time_of_day(night: bool) -> void:
 	_env.ambient_light_color = Color("#8EA2E8") if night else Color("#FFE2C4")
 	_env.tonemap_exposure = 1.5 if night else 1.15
 	_env.glow_intensity = 1.1 if night else 0.6
-	_env.glow_bloom = 0.22 if night else 0.08
+	# (by day only real highlights glow: white awnings and signs in the sun used to burn out)
+	_env.glow_bloom = 0.22 if night else 0.02
+	_env.glow_hdr_threshold = 1.0 if night else 1.6
 	_env.fog_light_color = Color("#1E2648") if night else Color("#D3E1F2")
 	_env.fog_density = 0.0019 if night else 0.0005
 	_sun.light_color = Color("#A8BCFF") if night else Color("#FFD9A8")
 	_sun.light_energy = 0.55 if night else 2.5
 	_sun.rotation_degrees = Vector3(-48.0, 70.0, 0.0) if night else Vector3(-32.0, 145.0, 0.0)
 	City.set_daylight(0.0 if night else 1.0)
+	Art.set_night(night)
 	Cars.night(night)
 
 
@@ -470,6 +477,7 @@ func _build_level() -> void:
 	_grip_block.clear()
 	stats = {"hits": 0, "drills": 0, "sneezes": 0, "fell": 0, "swims": 0, "sunk": 0, "crashes": 0, "flips": 0, "top_speed": 0.0, "per": {}}
 	city_damage = {"hydrants": 0, "windows": 0, "poles": 0, "cars": 0, "walls": 0, "trees": 0, "props": 0}
+	city_bill = 0
 	_truck_said = 0
 	_was_flipped = false
 
@@ -1308,6 +1316,19 @@ func _truck_wall(pre: Vector3, obj: Object, at: Vector3, v = null) -> bool:
 	return true
 
 
+## Host: a flying thing hit one of the walk-up's windows (level.gd). It goes through.
+func break_pane(idx: int, vel: Vector3) -> void:
+	var panes: Array = anchors.get("panes", [])
+	if idx < 0 or idx >= panes.size() or panes[idx]["broken"]:
+		return
+	_event_all("pane", [idx, vel])
+	on_city_damage("windows")
+	if job.get("client", "") == "Mrs. Higgins" and _client_cd <= 0.0:
+		_client_cd = 3.0
+		rage = minf(99.0, rage + 5.0)
+		client_says("higgins_hit")
+
+
 func _probe_wall(pre: Vector3, v = null) -> Array:
 	if v == null:
 		v = truck
@@ -1613,6 +1634,8 @@ func _s_event(ev: String, args: Array) -> void:
 			if test_mode:
 				print("hole built in %.1f ms" % ((Time.get_ticks_usec() - t0) / 1000.0))
 			_hole_voices(args[0], args[3])
+		"pane":
+			Level.break_pane(self, anchors.get("panes", []), args[0], args[1])
 		"tdent":
 			var dvh = _vehicle_at(int(args[5]) if args.size() > 5 else 0)
 			if dvh != null:
@@ -1657,7 +1680,7 @@ func _send_snapshot() -> void:
 		var np: Vector3 = n.global_position
 		var nq: Quaternion = n.global_basis.get_rotation_quaternion()
 		ns.append_array([np.x, np.y, np.z, nq.x, nq.y, nq.z, nq.w])
-	var g := [state, time, rage, truck.snapshot(), HINTS.find(hint), _fleet_snapshot()]
+	var g := [state, time, rage, truck.snapshot(), HINTS.find(hint), _fleet_snapshot(), city_bill]
 	for peer in _ready_peers:
 		_s_snapshot.rpc_id(peer, ps, its, ns, g)
 
@@ -1699,6 +1722,8 @@ func _s_snapshot(ps: Array, its: PackedFloat32Array, ns: PackedFloat32Array, g: 
 			var fv = _vehicle_at(int(fl[k]))
 			if fv != null:
 				fv.apply_snapshot(fl[k + 1])
+	if g.size() > 6:
+		city_bill = int(g[6])
 
 
 var _fleet_all_until := 0.0
