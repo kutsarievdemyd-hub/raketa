@@ -97,6 +97,8 @@ local function autoScale(parent) local s = new("UIScale", {}, parent) table.inse
 local function refit()
 	local v = workspace.CurrentCamera.ViewportSize
 	for _, s in ipairs(scales) do s.Scale = math.clamp(math.min(v.X / 780, v.Y / 640), 0.45, 1.35) end
+	local bar = hud:FindFirstChild("StormBar") -- на телефоні сторчма ховаємось під гроші
+	if bar then bar.Position = UDim2.new(0.5, 0, 0, v.X < v.Y and 104 or 48) end
 end
 local function stroke(o, t, c, border) return new("UIStroke", { Thickness = t or 3, Color = c or INK, ApplyStrokeMode = border and Enum.ApplyStrokeMode.Border or Enum.ApplyStrokeMode.Contextual }, o) end
 local function round(o, r) new("UICorner", { CornerRadius = UDim.new(0, r or 14) }, o) return o end
@@ -124,7 +126,7 @@ local function button(parent, label, pos, size, color, fn)
 end
 
 -- повідомлення
-local toasts = new("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 118), Size = UDim2.fromOffset(560, 200), BackgroundTransparency = 1 }, gui)
+local toasts = new("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 160), Size = UDim2.fromOffset(560, 200), BackgroundTransparency = 1 }, gui)
 autoScale(toasts)
 new("UIListLayout", { Padding = UDim.new(0, 6), HorizontalAlignment = Enum.HorizontalAlignment.Center }, toasts)
 local TOAST = { good = "7dffb0", bad = "ff8a7a", epic = "ffd84a" }
@@ -412,7 +414,7 @@ local top = new("Frame", { Position = UDim2.fromOffset(16, 52), Size = UDim2.fro
 autoScale(top)
 local cashText = text(top, "$0", { 0, 0 }, { 0, 0 }, { 1, 0 }, { 0, 52 }, hex("8affa0"), Enum.TextXAlignment.Left)
 local rateText = text(top, "", { 0, 0 }, { 0, 52 }, { 1, 0 }, { 0, 26 }, WHITE, Enum.TextXAlignment.Left)
-local stormBar = new("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 48), Size = UDim2.fromOffset(420, 62), BackgroundTransparency = 1 }, hud)
+local stormBar = new("Frame", { Name = "StormBar", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 48), Size = UDim2.fromOffset(420, 62), BackgroundTransparency = 1 }, hud)
 autoScale(stormBar)
 local stormText = text(stormBar, "", { 0, 0 }, { 0, 0 }, { 1, 0 }, { 0, 34 })
 local stormSub = text(stormBar, "", { 0, 0 }, { 0, 34 }, { 1, 0 }, { 0, 22 })
@@ -476,7 +478,7 @@ local function cinema(on)
 	local cam = workspace.CurrentCamera
 	pcall(function() StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.All, not on) end)
 	pcall(function()
-		controls = controls or require(player:WaitForChild("PlayerScripts"):WaitForChild("PlayerModule")):GetControls()
+		controls = controls or require(player:WaitForChild("PlayerScripts", 2):WaitForChild("PlayerModule", 2)):GetControls()
 		if on then controls:Disable() else controls:Enable() end
 	end)
 	for _, pr in ipairs(Tags:GetTagged("LocPrompt")) do pr.Enabled = not on end
@@ -545,7 +547,7 @@ UIS.InputBegan:Connect(function(i, eaten)
 	held[i.KeyCode] = true
 	if not T or (eaten and i.UserInputType ~= Enum.UserInputType.Touch) then return end
 	if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch or i.KeyCode == Enum.KeyCode.Space or i.KeyCode == Enum.KeyCode.ButtonA or i.KeyCode == Enum.KeyCode.ButtonR2 then
-		if i.Position.X > workspace.CurrentCamera.ViewportSize.X - 90 and i.Position.Y < 130 and T.st == "aim" and i.UserInputType ~= Enum.UserInputType.Keyboard then return end
+		if i.Position.X > workspace.CurrentCamera.ViewportSize.X - 110 and i.Position.Y < 140 and T.st == "aim" and i.UserInputType ~= Enum.UserInputType.Keyboard then return end
 		onPress()
 	end
 end)

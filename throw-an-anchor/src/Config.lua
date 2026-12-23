@@ -35,35 +35,16 @@ Config.Codes = {
 	RELEASE = { cash = 2500, minutes = 20 },
 }
 
----------------------------------------------------------------- ЗВУКИ (вбудовані в Roblox)
-local S = "rbxasset://sounds/"
-Config.Sounds = {
-	click   = S .. "clickfast.wav",
-	coin    = S .. "electronicpingshort.wav",
-	throw   = S .. "Rocket whoosh 01.wav",
-	swing   = S .. "swoosh.wav",
-	impact  = S .. "impact_explosion_03.mp3",
-	crack   = S .. "collide.wav",
-	splash  = S .. "impact_water.mp3",
-	chain   = S .. "unsheath.wav",
-	tap     = S .. "snap.mp3",
-	win     = S .. "victory.wav",
-	fail    = S .. "Kerplunk.wav",
-	ping    = S .. "electronicpingshort.wav",
-	page    = S .. "pageturn.wav",
-	thunder = S .. "impact_explosion_03.mp3",
-}
-
 ---------------------------------------------------------------- РІДКІСТЬ
 Config.Rarities = {
 	{ en = "Common",    uk = "Звичайний",   color = H"b9c6d3", weight = 50,    income = 1 },
-	{ en = "Uncommon",  uk = "Незвичайний", color = H"5fe36a", weight = 26,    income = 2.2 },
-	{ en = "Rare",      uk = "Рідкісний",   color = H"3fa9ff", weight = 13,    income = 5 },
-	{ en = "Epic",      uk = "Епічний",     color = H"b45cff", weight = 7,     income = 12 },
-	{ en = "Legendary", uk = "Легендарний", color = H"ffb52e", weight = 2.6,   income = 30 },
-	{ en = "Mythic",    uk = "Міфічний",    color = H"ff4d6d", weight = 0.7,   income = 85 },
-	{ en = "Divine",    uk = "Божественний",color = H"ffe96b", weight = 0.12,  income = 260 },
-	{ en = "Secret",    uk = "Секретний",   color = H"ff5cf4", weight = 0.012, income = 1200 },
+	{ en = "Uncommon",  uk = "Незвичайний", color = H"5fe36a", weight = 26,    income = 2 },
+	{ en = "Rare",      uk = "Рідкісний",   color = H"3fa9ff", weight = 13,    income = 4 },
+	{ en = "Epic",      uk = "Епічний",     color = H"b45cff", weight = 7,     income = 8 },
+	{ en = "Legendary", uk = "Легендарний", color = H"ffb52e", weight = 2.6,   income = 18 },
+	{ en = "Mythic",    uk = "Міфічний",    color = H"ff4d6d", weight = 0.7,   income = 45 },
+	{ en = "Divine",    uk = "Божественний",color = H"ffe96b", weight = 0.12,  income = 120 },
+	{ en = "Secret",    uk = "Секретний",   color = H"ff5cf4", weight = 0.012, income = 400 },
 }
 
 ---------------------------------------------------------------- МУТАЦІЇ
@@ -109,30 +90,30 @@ function Config.IslandName(id, uk)
 end
 
 ---------------------------------------------------------------- ЯКОРІ
--- style = форма, luck = множник удачі, range = множник дальності, pull = сила ланцюга
+-- luck = множник удачі, range = множник дальності, pull = сила ланцюга
 Config.Anchors = {
 	{ en = "Rusty Anchor", uk = "Іржавий якір",      cost = 0,      luck = 1,    range = 1,    pull = 1,   a = H"9b5b3c", b = H"6d4230", glow = H"ffb27a" },
-	{ en = "Wooden Anchor", uk = "Дерев'яний якір",  cost = 400,    luck = 1.25, range = 1.03, pull = 1.1, a = H"c98b4f", b = H"7d5230", glow = H"b7ff8a" },
-	{ en = "Iron Anchor", uk = "Залізний якір",      cost = 4e3,    luck = 1.6,  range = 1.06, pull = 1.25, a = H"c9d3de", b = H"6e7a89", glow = H"ffffff" },
-	{ en = "Bone Anchor", uk = "Кістяний якір",      cost = 3e4,    luck = 2,    range = 1.09, pull = 1.4, a = H"fff4da", b = H"c9b48a", glow = H"ffe6a8" },
-	{ en = "Coral Trident", uk = "Кораловий тризуб", cost = 2.2e5,  luck = 2.6,  range = 1.12, pull = 1.6, a = H"ff6f91", b = H"2ee6e6", glow = H"6ff7ff" },
-	{ en = "Frost Anchor", uk = "Крижаний якір",     cost = 1.6e6,  luck = 3.4,  range = 1.15, pull = 1.8, a = H"9beeff", b = H"3b7dff", glow = H"c9f6ff" },
-	{ en = "Blossom Anchor", uk = "Якір сакури",     cost = 1.1e7,  luck = 4.5,  range = 1.18, pull = 2.1, a = H"ff9fcf", b = H"b5386f", glow = H"ffd0e8" },
-	{ en = "Magma Anchor", uk = "Лавовий якір",      cost = 8e7,    luck = 6,    range = 1.21, pull = 2.5, a = H"ff5a1f", b = H"2b1a1c", glow = H"ff9a2e" },
-	{ en = "Candy Anchor", uk = "Цукерковий якір",   cost = 6e8,    luck = 8,    range = 1.24, pull = 2.9, a = H"ff5fb0", b = H"ffffff", glow = H"8ff3ff" },
-	{ en = "Phantom Anchor", uk = "Якір-привид",     cost = 4.5e9,  luck = 11,   range = 1.27, pull = 3.4, a = H"7dff8a", b = H"3a2360", glow = H"a45cff" },
-	{ en = "Neon Anchor", uk = "Неоновий якір",      cost = 3.5e10, luck = 15,   range = 1.3,  pull = 4,   a = H"20e5ff", b = H"1a1c33", glow = H"ff2fd0" },
-	{ en = "Clockwork Anchor", uk = "Механічний якір", cost = 2.6e11, luck = 21, range = 1.33, pull = 4.8, a = H"ffcf5c", b = H"8a5a2c", glow = H"43c7b0" },
-	{ en = "Angel Anchor", uk = "Янгольський якір",  cost = 2e12,   luck = 30,   range = 1.37, pull = 5.8, a = H"ffffff", b = H"ffd24a", glow = H"fff3b0" },
-	{ en = "Galaxy Anchor", uk = "Галактичний якір", cost = 1.6e13, luck = 45,   range = 1.42, pull = 7,   a = H"8a5cff", b = H"1b1147", glow = H"5cf2ff" },
-	{ en = "Anchor of Eternity", uk = "Якір вічності", cost = 1.5e14, luck = 75, range = 1.5,  pull = 9,   a = H"ffe96b", b = H"ff5cf4", glow = H"ffffff" },
+	{ en = "Wooden Anchor", uk = "Дерев'яний якір",  cost = 1.5e3,    luck = 1.25, range = 1.03, pull = 1.1, a = H"c98b4f", b = H"7d5230", glow = H"b7ff8a" },
+	{ en = "Iron Anchor", uk = "Залізний якір",      cost = 1.4e4,    luck = 1.6,  range = 1.06, pull = 1.25, a = H"c9d3de", b = H"6e7a89", glow = H"ffffff" },
+	{ en = "Bone Anchor", uk = "Кістяний якір",      cost = 1.4e5,    luck = 2,    range = 1.09, pull = 1.4, a = H"fff4da", b = H"c9b48a", glow = H"ffe6a8" },
+	{ en = "Coral Trident", uk = "Кораловий тризуб", cost = 1.3e6,  luck = 2.6,  range = 1.12, pull = 1.6, a = H"ff6f91", b = H"2ee6e6", glow = H"6ff7ff" },
+	{ en = "Frost Anchor", uk = "Крижаний якір",     cost = 1.2e7,  luck = 3.4,  range = 1.15, pull = 1.8, a = H"9beeff", b = H"3b7dff", glow = H"c9f6ff" },
+	{ en = "Blossom Anchor", uk = "Якір сакури",     cost = 1.2e8,  luck = 4.5,  range = 1.18, pull = 2.1, a = H"ff9fcf", b = H"b5386f", glow = H"ffd0e8" },
+	{ en = "Magma Anchor", uk = "Лавовий якір",      cost = 1.1e9,    luck = 6,    range = 1.21, pull = 2.5, a = H"ff5a1f", b = H"2b1a1c", glow = H"ff9a2e" },
+	{ en = "Candy Anchor", uk = "Цукерковий якір",   cost = 1e10,    luck = 8,    range = 1.24, pull = 2.9, a = H"ff5fb0", b = H"ffffff", glow = H"8ff3ff" },
+	{ en = "Phantom Anchor", uk = "Якір-привид",     cost = 10e10,  luck = 11,   range = 1.27, pull = 3.4, a = H"7dff8a", b = H"3a2360", glow = H"a45cff" },
+	{ en = "Neon Anchor", uk = "Неоновий якір",      cost = 9.5e11, luck = 15,   range = 1.3,  pull = 4,   a = H"20e5ff", b = H"1a1c33", glow = H"ff2fd0" },
+	{ en = "Clockwork Anchor", uk = "Механічний якір", cost = 9e12, luck = 21, range = 1.33, pull = 4.8, a = H"ffcf5c", b = H"8a5a2c", glow = H"43c7b0" },
+	{ en = "Angel Anchor", uk = "Янгольський якір",  cost = 8.5e13,   luck = 30,   range = 1.37, pull = 5.8, a = H"ffffff", b = H"ffd24a", glow = H"fff3b0" },
+	{ en = "Galaxy Anchor", uk = "Галактичний якір", cost = 8.1e14, luck = 45,   range = 1.42, pull = 7,   a = H"8a5cff", b = H"1b1147", glow = H"5cf2ff" },
+	{ en = "Anchor of Eternity", uk = "Якір вічності", cost = 7.7e15, luck = 75, range = 1.5,  pull = 9,   a = H"ffe96b", b = H"ff5cf4", glow = H"ffffff" },
 }
 
 ---------------------------------------------------------------- ПРОКАЧКА
 Config.Upgrades = {
-	strength = { max = 135, base = 20,  grow = 1.235, en = "Strength", uk = "Сила кидка",     den = "Throw farther",        duk = "Якір летить далі",          color = H"ff7a3c", icon = "💪" },
-	luck     = { max = 60,  base = 90,  grow = 1.42,  en = "Luck",     uk = "Удача",          den = "Rarer islands",        duk = "Рідкісніші острови",        color = H"57e36a", icon = "🍀" },
-	chain    = { max = 40,  base = 60,  grow = 1.55,  en = "Chain",    uk = "Міцність ланцюга", den = "Easier tug-of-war",  duk = "Легше перетягувати",        color = H"5fb4ff", icon = "🔗" },
+	strength = { max = 135, base = 60,  grow = 1.36,  en = "Strength", uk = "Сила кидка",     den = "Throw farther",        duk = "Якір летить далі",          color = H"ff7a3c", icon = "💪" },
+	luck     = { max = 60,  base = 200, grow = 1.75,  en = "Luck",     uk = "Удача",          den = "Rarer islands",        duk = "Рідкісніші острови",        color = H"57e36a", icon = "🍀" },
+	chain    = { max = 40,  base = 150, grow = 1.9,   en = "Chain",    uk = "Міцність ланцюга", den = "Easier tug-of-war",  duk = "Легше перетягувати",        color = H"5fb4ff", icon = "🔗" },
 	winch    = { max = 20,  base = 250, grow = 2.6,   en = "Winch",    uk = "Швидка лебідка", den = "Everything is faster", duk = "Кидки проходять швидше",    color = H"ffd24a", icon = "⚙️" },
 }
 Config.UpgradeOrder = { "strength", "luck", "chain", "winch" }
@@ -141,8 +122,8 @@ function Config.UpgradeCost(kind, level)
 	local u = Config.Upgrades[kind]
 	return math.floor(u.base * u.grow ^ level)
 end
-function Config.SlotCost(slots) return math.floor(250 * 9 ^ (slots - Config.StartSlots)) end
-function Config.RebirthCost(n) return 5e5 * 40 ^ n end
+function Config.SlotCost(slots) return math.floor(1200 * 10 ^ (slots - Config.StartSlots)) end
+function Config.RebirthCost(n) return 2e6 * 60 ^ n end
 function Config.RebirthCash(n) return 1 + 0.5 * n end
 function Config.RebirthLuck(n) return 1 + 0.25 * n end
 
@@ -186,7 +167,7 @@ end
 Config.ComboBonus = 0.2 -- +20% за кожного сусіда з того ж світу
 function Config.PlotOrigin(index)
 	local n = math.ceil((index - 1) / 2)
-	return Vector3.new((index % 2 == 0 and 1 or -1) * n * Config.PlotSpacing, 0, 0)
+	return Vector3.new((index % 2 == 0 and 1 or -1) * n * Config.PlotSpacing, 1500, 0) -- високо в небі, щоб Roblox не видаляв хмари й небо під гаванню
 end
 
 ---------------------------------------------------------------- ЗАВДАННЯ

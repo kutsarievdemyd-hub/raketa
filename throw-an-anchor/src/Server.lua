@@ -32,7 +32,6 @@ for _, name in ipairs({ "Baseplate", "SpawnLocation", "Spawn" }) do
 	local o = workspace:FindFirstChild(name)
 	if o then o:Destroy() end
 end
-workspace.FallenPartsDestroyHeight = -900
 Lighting.Brightness = 2.6
 Lighting.ClockTime = 14.2
 Lighting.GeographicLatitude = 28
@@ -49,7 +48,7 @@ World.Parent = workspace
 -- тимчасове місце, поки вантажиться гавань
 local lobby = Instance.new("SpawnLocation")
 lobby.Name, lobby.Anchored, lobby.Neutral = "Lobby", true, true
-lobby.Size, lobby.CFrame, lobby.Transparency = Vector3.new(24, 1, 24), CFrame.new(0, 300, 700), 0.6
+lobby.Size, lobby.CFrame, lobby.Transparency = Vector3.new(24, 1, 24), CFrame.new(0, 1800, 700), 0.6
 lobby.Parent = World
 
 local function makeBoard(parent, cf, title)
@@ -512,8 +511,10 @@ function A.hook(S, hits, perfect, rings)
 	if perfect > 0 then quest(S, "perfect", perfect) end
 	if rings > 0 then quest(S, "ring", rings) end
 	dirty(S, "core")
+	local tug = Config.TugRatio(d, roll.id, th.zone, hits)
+	if d.stats.throws <= 1 then tug = math.min(tug, 0.7) end
 	return true, {
-		id = roll.id, m = roll.m, x = roll.x, luck = shown, tug = Config.TugRatio(d, roll.id, th.zone, hits),
+		id = roll.id, m = roll.m, x = roll.x, luck = shown, tug = tug,
 		income = Config.Income(roll) * moneyMult(S), isNew = d.index[tostring(roll.id)] == nil,
 	}
 end
@@ -893,7 +894,7 @@ task.spawn(function() -- збір ногами + порятунок із хма�
 				local root = char and char:FindFirstChild("HumanoidRootPart")
 				if root then
 					local pos = root.Position
-					if pos.Y < -62 then char:PivotTo(S.spawn) root.AssemblyLinearVelocity = Vector3.zero end
+					if pos.Y < S.origin.Y - 62 then char:PivotTo(S.spawn) root.AssemblyLinearVelocity = Vector3.zero end
 					for i = 1, S.data.slots do
 						local pad = S.moorings[i].pad
 						local d = pos - pad.Position

@@ -147,7 +147,7 @@ function Throw:bite(b)
 end
 function Throw:tap()
 	if self.st ~= "tug" then return end
-	self.p = min(1, self.p + 0.058 / max(0.35, self.b.ratio) ^ 0.45)
+	self.p = min(1, self.p + 0.075 / max(0.35, self.b.ratio) ^ 0.45)
 	self.tapT = self.t
 	self.fx:kick(0.45)
 	self.fx:snd("tap", 0.5, 0.8 + self.p * 0.7)
@@ -381,7 +381,7 @@ function Throw:step(rdt)
 		else deep = self.hits * 2.5 end
 		local tug = 0
 		if st == "tug" then
-			self.p = clamp01(self.p - dt * (0.085 + 0.1 * min(self.b.ratio, 2.4)) * (s < 0.7 and 0 or 1))
+			self.p = clamp01(self.p - dt * (0.06 + 0.09 * min(self.b.ratio, 2.4)) * (1 + max(0, s - 9) * 0.08) * (s < 0.7 and 0 or 1))
 			tug = 1
 			if self:_every("roar", 0.85 - self.p * 0.4) then
 				local a = fx:rnd() * 6.28
