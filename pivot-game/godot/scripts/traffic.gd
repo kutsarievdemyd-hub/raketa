@@ -188,6 +188,13 @@ func _physics_process(delta: float) -> void:
 		var near2 := INF
 		for e in eyes:
 			near2 = minf(near2, e.distance_squared_to(at))
+		# (up close it's drawn between the steps as well; from further off nobody can tell)
+		if (near2 < 3600.0) != car.get("smooth", false) and (near2 < 3000.0 or near2 > 4200.0):
+			car["smooth"] = near2 < 3600.0
+			if car["smooth"]:
+				Art.smooth(body)
+			else:
+				body.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 		if near2 > far2:
 			# out of sight: it just keeps time (the clock says where it is), moved now and then
 			car["held"] = false
@@ -348,6 +355,7 @@ func wreck(id: int, xf: Transform3D, push: Vector3, by: Node3D = null) -> void:
 	rb._counted = true  # billed below, once
 	add_child(rb)
 	rb.global_transform = xf
+	Art.smooth(rb)
 	old.queue_free()
 	world.street.add_wreck(id, rb)
 	rb.add_to_group("cars_moved")

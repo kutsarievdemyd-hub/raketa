@@ -85,6 +85,8 @@ func setup(w: Node, k: String, pos: Vector3) -> void:
 func setup_network_role(is_host: bool) -> void:
 	if not is_host:
 		Art.follow(self)
+	else:
+		Art.smooth(self)
 	net_pos = global_position
 	net_rot = global_basis.get_rotation_quaternion()
 
@@ -101,6 +103,7 @@ func _physics_process(delta: float) -> void:
 			_cat(delta)
 	if global_position.y < -8.0:
 		global_position = home
+		reset_physics_interpolation()
 		linear_velocity = Vector3.ZERO
 
 

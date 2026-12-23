@@ -222,6 +222,7 @@ static func splash(parent: Node, pos: Vector3, strength: float = 1.0) -> void:
 
 
 static func _track(b: Node3D, life: float) -> void:
+	Art.smooth(b)
 	_debris.append(b)
 	while _debris.size() > MAX_DEBRIS:
 		var old = _debris.pop_front()

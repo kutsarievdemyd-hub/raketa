@@ -3,6 +3,7 @@
 ## Everything is drawn as chunky, slightly tilted "sticker" cards.
 extends Control
 
+const Art = preload("res://scripts/art.gd")
 const UI = preload("res://scripts/ui.gd")
 const SettingsUI = preload("res://scripts/settings_ui.gd")
 const Career = preload("res://scripts/career.gd")
@@ -877,18 +878,19 @@ func _draw_bubbles(sz: Vector2, v) -> void:
 	var now := Net.now()
 	var font := UI.bold()
 	# unproject_position's units -> the HUD's (the screen centre is half the screen)
-	var c0 := cam.unproject_position(cam.global_position - cam.global_basis.z * 10.0)
+	var eye: Transform3D = Art.shown(cam)
+	var c0: Vector2 = Art.on_screen(cam, eye * Vector3(0, 0, -10.0))
 	var k := Vector2(sz.x * 0.5 / maxf(c0.x, 1.0), sz.y * 0.5 / maxf(c0.y, 1.0))
 	var list: Array = []
 	for e in v.bubbles:
 		var node = e["node"]
 		if not is_instance_valid(node):
 			continue
-		var head: Vector3 = node.global_position + Vector3(0, float(e["h"]), 0)
-		var d := cam.global_position.distance_to(head)
+		var head: Vector3 = Art.shown(node).origin + Vector3(0, float(e["h"]), 0)
+		var d := eye.origin.distance_to(head)
 		if d > v.RANGE or cam.is_position_behind(head):
 			continue
-		var tip := cam.unproject_position(head) * k
+		var tip: Vector2 = Art.on_screen(cam, head) * k
 		# chatter from someone well off to the side isn't worth a bubble at the edge
 		if not e["big"] and (tip.x < -sz.x * 0.1 or tip.x > sz.x * 1.1 or tip.y > sz.y * 1.1):
 			continue

@@ -369,6 +369,7 @@ static func _burst(world: Node, parent: Node3D, b: Dictionary, h: Dictionary, di
 		var v := (flat * speed * rng.randf_range(0.25, 0.7)) if not back else (n * rng.randf_range(1.5, 4.0))
 		body.linear_velocity = v + Vector3(rng.randf_range(-1.8, 1.8), rng.randf_range(0.5, 3.2), rng.randf_range(-1.8, 1.8))
 		body.angular_velocity = Vector3(rng.randf_range(-8, 8), rng.randf_range(-8, 8), rng.randf_range(-8, 8))
+		Art.smooth(body)
 		_rubble.append(body)
 	while _rubble.size() > MAX_RUBBLE:
 		var old = _rubble.pop_front()

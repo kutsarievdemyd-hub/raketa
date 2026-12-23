@@ -1619,6 +1619,7 @@ func _s_event(ev: String, args: Array) -> void:
 		"teleport":
 			if me != null:
 				me.global_position = args[0]
+				me.reset_physics_interpolation()
 				me.yaw = args[1]
 				me.velocity = Vector3.ZERO
 				me.release(false)
@@ -1751,6 +1752,13 @@ func _s_snapshot(ps: Array, its: PackedFloat32Array, ns: PackedFloat32Array, g: 
 				fv.apply_snapshot(fl[k + 1])
 	if g.size() > 6:
 		city_bill = int(g[6])
+	for it in items:
+		var ride = null
+		for v in vehicles:
+			if v != null and v.in_cargo(v.net_xform, it.net_pos):
+				ride = v
+				break
+		it.ride_in(ride)
 
 
 var _fleet_all_until := 0.0

@@ -81,6 +81,9 @@ var _hand_pos: Array = [Vector3.ZERO, Vector3.ZERO]
 var _nameplate: Label3D
 var _wobble := 0.0
 var _tilt := 0.0
+var _shake_t := 0.0
+var _carried := 0.0      # how far the vehicle we're standing in turned us in the last step
+var _jumped := false     # got in or out: the next place isn't on the way from the last one
 
 
 func setup(w: Node, id: int, nm: String, col: Color, pos: Vector3, face_yaw: float) -> void:
@@ -165,6 +168,7 @@ func setup(w: Node, id: int, nm: String, col: Color, pos: Vector3, face_yaw: flo
 		_nameplate = Art.label(self, Vector3(0, 2.0, 0), pname, 40, color.lightened(0.4))
 		_nameplate.no_depth_test = true
 		_nameplate.fixed_size = false
+	Art.smooth(self)
 
 
 # ------------------------------------------------------------------ input
@@ -190,6 +194,7 @@ func _physics_process(delta: float) -> void:
 	_shape.disabled = seat >= 0
 	if vehicle != _was_in:
 		_was_in = vehicle
+		_jumped = true
 		if vehicle != null and (vehicle.chase_cam or chasing()):
 			# into a car off the street: start looking the way it points
 			yaw = _yaw_of(vehicle.global_basis)
@@ -272,6 +277,9 @@ func _local_physics(delta: float) -> void:
 			pitch = lerpf(pitch, -0.06, minf(1.0, delta * 9.0))
 		var st: Transform3D = truck.seat_transform(seat)
 		global_position = st.origin - Vector3(0, EYE, 0)
+		if _jumped:
+			_jumped = false
+			reset_physics_interpolation()
 		velocity = Vector3.ZERO
 		if grab_item >= 0:
 			release(false)
@@ -299,10 +307,12 @@ func _local_physics(delta: float) -> void:
 		return
 
 	# standing in the back of a moving truck (on a boat's deck, in a plane's hold): ride along
+	_carried = 0.0
 	for v in world.vehicles:
 		if v != null and v.local_cargo_point(global_position + Vector3(0, 0.3, 0)):
 			global_position = v.frame_delta * global_position
-			yaw += _yaw_of(v.frame_delta.basis)
+			_carried = _yaw_of(v.frame_delta.basis)
+			yaw += _carried
 			break
 
 	var input := Vector2.ZERO
@@ -420,6 +430,7 @@ func _mind_the_sea(truck) -> void:
 	elif to == Vector3.INF:
 		to = world.anchors["spawns"][0]
 	global_position = to + Vector3(0, 0.2, 0)
+	reset_physics_interpolation()
 	velocity = Vector3.ZERO
 	shake = maxf(shake, 0.35)
 
@@ -552,6 +563,7 @@ func _remote_physics(_delta: float) -> void:
 	var prev := global_position
 	if global_position.distance_to(net_pos) > 3.0:
 		global_position = net_pos  # teleported (respawn, left the truck): jump, do not sweep through things
+		reset_physics_interpolation()
 		prev = net_pos
 	else:
 		global_position = global_position.lerp(net_pos, 0.35)
@@ -582,10 +594,13 @@ func _update_camera(delta: float) -> void:
 		target_roll = deg_to_rad(70)
 	_roll = lerpf(_roll, target_roll, minf(1.0, delta * (6.0 if stunned else 3.0)))
 	var sh: float = shake + world.shake_amount()
-	var jitter: Vector3 = Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * sh * 0.05
+	_shake_t += delta
+	var jitter: Vector3 = _wobbly(_shake_t * 19.0) * sh * 0.05
 	head.position = Vector3(0, EYE - (0.9 if stunned else 0.0) * absf(_roll) / deg_to_rad(70), 0) + bob
 	head.rotation = Vector3.ZERO
-	head.global_basis = Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch) * Basis(Vector3.FORWARD, _roll)
+	# (standing in the back of a truck that's turning: what the last step turned us by comes in bit by bit)
+	var turned := yaw - _carried * (1.0 - Engine.get_physics_interpolation_fraction())
+	head.global_basis = Basis(Vector3.UP, turned) * Basis(Vector3.RIGHT, pitch) * Basis(Vector3.FORWARD, _roll)
 	var want_fov := 78.0 + (8.0 if hspeed > WALK + 0.5 else 0.0)
 	var v = vehicle
 	if chasing():
@@ -593,29 +608,37 @@ func _update_camera(delta: float) -> void:
 		return
 	_chase_pos = Vector3.INF
 	if seat >= 0 and v != null:
-		# in the cab the view tilts with the truck
-		var tb: Basis = v.global_basis.orthonormalized()
-		var tyaw := _yaw_of(tb)
-		head.global_basis = tb * Basis(Vector3.UP, yaw - tyaw) * Basis(Vector3.RIGHT, pitch)
+		# in the cab the view tilts with the truck (as it is on the screen; yaw is from the last step)
+		head.global_basis = Art.shown(v).basis.orthonormalized() * Basis(Vector3.UP, yaw - _yaw_of(v.global_basis)) * Basis(Vector3.RIGHT, pitch)
 		want_fov = 78.0 + clampf(absf(v.speed) - 8.0, 0.0, 12.0) * 0.8
-		jitter += Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * clampf(absf(v.speed) / 18.0, 0.0, 1.0) * 0.004
+		jitter += _wobbly(_shake_t * 11.0) * clampf(absf(v.speed) / 18.0, 0.0, 1.0) * 0.003
 	camera.transform = Transform3D(Basis(), jitter)
 	camera.fov = lerpf(camera.fov, want_fov, minf(1.0, delta * 6.0))
+
+
+## A shake that has a direction for a moment (noise that's new every frame just buzzes, the more
+## so the faster the screen is).
+static func _wobbly(t: float) -> Vector3:
+	return Vector3(sin(t * 1.7) + sin(t * 2.9 + 1.3) * 0.7 + sin(t * 4.3 + 4.0) * 0.4,
+		sin(t * 2.1 + 2.0) + sin(t * 3.7 + 0.6) * 0.7 + sin(t * 5.1 + 3.0) * 0.4, 0.0) * 0.55
 
 
 ## From behind and a bit above, swinging round after the car; the mouse looks around it. It
 ## doesn't go through walls.
 func _chase_camera(v, delta: float, jitter: Vector3) -> void:
-	var vb: Basis = v.global_basis.orthonormalized()
+	var vx: Transform3D = Art.shown(v)
+	var vb: Basis = vx.basis.orthonormalized()
+	# (yaw turns with the steps of the physics, the car on the screen in between them)
 	var vyaw := _yaw_of(vb)
+	var tyaw := _yaw_of(v.global_basis)
 	# the mouse turns the view around the car (yaw is kept relative to it, as in the cab);
 	# left alone while it's going somewhere, the view drifts back behind it
-	var look := wrapf(yaw - vyaw, -PI, PI)
+	var look := wrapf(yaw - tyaw, -PI, PI)
 	if absf(v.speed) > 3.0 and Time.get_ticks_msec() * 0.001 - _look_t > 1.2:
 		var k := minf(1.0, delta * 1.6)
 		look = lerpf(look, 0.0, k)
 		pitch = lerpf(pitch, -0.08, k)
-		yaw = vyaw + look
+		yaw = tyaw + look
 	var heading := vyaw
 	if v.speed < -1.5:
 		heading += PI  # reversing: look the way it's going
@@ -623,7 +646,7 @@ func _chase_camera(v, delta: float, jitter: Vector3) -> void:
 	var big: float = maxf(v.hull_e.z, 1.0)
 	var dist := 2.6 + big * 1.15 + clampf(absf(v.speed) / 30.0, 0.0, 1.0) * 1.2
 	var high: float = 0.6 + v.hull_e.y * 0.6
-	var target: Vector3 = v.global_position + Vector3(0, v.hull_c.y + v.hull_e.y * 0.6 + 0.3, 0)
+	var target: Vector3 = vx.origin + Vector3(0, v.hull_c.y + v.hull_e.y * 0.6 + 0.3, 0)
 	var dir := Basis(Vector3.UP, _chase_yaw + look) * Basis(Vector3.RIGHT, clampf(pitch * 0.7 - 0.15, -0.95, 0.4)) * Vector3(0, 0, 1)
 	var want := target + dir * dist + Vector3(0, high - 1.0, 0)
 	# walls and lamp posts: pull in in front of them
@@ -637,7 +660,8 @@ func _chase_camera(v, delta: float, jitter: Vector3) -> void:
 	var fwd := (target - _chase_pos)
 	if fwd.length() < 0.1:
 		fwd = -vb.z
-	camera.global_transform = Transform3D(Basis.looking_at(fwd.normalized(), up), _chase_pos) * Transform3D(Basis(), jitter)
+	var cx := Transform3D(Basis.looking_at(fwd.normalized(), up), _chase_pos) * Transform3D(Basis(), jitter)
+	camera.transform = (Art.shown(self) * head.transform).affine_inverse() * cx
 	camera.fov = lerpf(camera.fov, 72.0 + clampf(absf(v.speed) - 10.0, 0.0, 20.0) * 0.5, minf(1.0, delta * 4.0))
 
 
@@ -649,7 +673,7 @@ func _update_model(delta: float) -> void:
 	if seat >= 0 and vehicle != null:
 		# in a seat the body goes with the vehicle (it leans with a bicycle), wherever the eyes look
 		var k: float = vehicle.rider_scale
-		model.global_transform = vehicle.rider_frame() * Transform3D(Basis.from_scale(Vector3.ONE * k),
+		model.transform = Art.shown(self).affine_inverse() * vehicle.rider_frame() * Transform3D(Basis.from_scale(Vector3.ONE * k),
 			(vehicle.seat_spots[seat] as Vector3) - Vector3(0, EYE * k, 0))
 	else:
 		model.position = Vector3.ZERO
@@ -671,8 +695,8 @@ func _shoulder(i: int) -> Vector3:
 		var st: Transform3D = vehicle.rider_frame() * Transform3D(Basis(), vehicle.seat_spots[seat])
 		return st * (Vector3(side * 0.26, -0.46, 0.0) if _from_inside() else Vector3(side * 0.42, -0.53, 0.05) * k)
 	if is_local:
-		return camera.global_position + camera.global_basis * Vector3(side * 0.32, -0.38, -0.15)
-	return global_position + Basis(Vector3.UP, yaw) * Vector3(side * 0.42, 0.85, 0.05)
+		return Art.shown(camera) * Vector3(side * 0.32, -0.38, -0.15)
+	return Art.shown(self).origin + Basis(Vector3.UP, yaw) * Vector3(side * 0.42, 0.85, 0.05)
 
 
 ## Your own eyes (not the chase camera, not somebody else)?
@@ -688,8 +712,8 @@ func _idle_hand(i: int) -> Vector3:
 		return vehicle.rider_frame() * ((vehicle.seat_spots[seat] as Vector3) + Vector3(side * 0.24, -0.74, -0.42) * k)
 	if is_local:
 		var sway := Vector3(sin(_bob * 0.5) * 0.02, absf(sin(_bob)) * 0.02, 0)
-		return camera.global_position + camera.global_basis * (Vector3(side * 0.36, -0.4, -0.62) + sway)
-	return global_position + Basis(Vector3.UP, yaw) * Vector3(side * 0.58, 0.7 + sin(_wobble + i) * 0.04, -0.1)
+		return Art.shown(camera) * (Vector3(side * 0.36, -0.4, -0.62) + sway)
+	return Art.shown(self).origin + Basis(Vector3.UP, yaw) * Vector3(side * 0.58, 0.7 + sin(_wobble + i) * 0.04, -0.1)
 
 
 func _update_hands(delta: float) -> void:
@@ -703,7 +727,7 @@ func _update_hands(delta: float) -> void:
 		if not grips.is_empty():
 			want = grips[i]
 		if item != null:
-			var gp: Vector3 = item.to_global(grab_local)
+			var gp: Vector3 = Art.shown(item) * grab_local
 			var side := -1.0 if i == 0 else 1.0
 			var cross: Vector3 = Basis(Vector3.UP, yaw) * Vector3(side * 0.12, 0, 0)
 			want = gp + cross

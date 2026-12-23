@@ -28,6 +28,9 @@ var _colors: Array = []
 # client-side interpolation targets
 var net_pos: Vector3
 var net_rot: Quaternion
+var _ride = null            # guest: the vehicle this is in the back of
+var _ride_rel := Transform3D()   # where in it the host has it
+var _rel := Transform3D()        # and where we show it
 
 var _prev_vel := Vector3.ZERO
 var _last_hit := -10.0
@@ -85,8 +88,21 @@ func setup_network_role(is_host: bool) -> void:
 	if not is_host:
 		Art.follow(self)
 		contact_monitor = false
+	else:
+		Art.smooth(self)
 	net_pos = global_position
 	net_rot = global_basis.get_rotation_quaternion()
+
+
+## Guest: the host has this in the back of `v` (null: it hasn't).
+func ride_in(v) -> void:
+	if v == null:
+		_ride = null
+		return
+	_ride_rel = v.net_xform.affine_inverse() * Transform3D(Basis(net_rot), net_pos)
+	if _ride != v:
+		_ride = v
+		_rel = Art.shown(v).affine_inverse() * global_transform
 
 
 ## Orange ratchet straps over the top (every peer, on the host's say-so).
@@ -220,6 +236,7 @@ func _physics_process(_delta: float) -> void:
 
 func _fell() -> void:
 	global_transform = spawn
+	reset_physics_interpolation()
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
 	_prev_vel = Vector3.ZERO
@@ -267,6 +284,11 @@ func _process(delta: float) -> void:
 	if multiplayer.is_server():
 		return
 	var k := minf(1.0, delta * 18.0)
+	if _ride != null and is_instance_valid(_ride):
+		# cargo rides solidly with what it's in, however late the news from the host is
+		_rel = _rel.interpolate_with(_ride_rel, k)
+		global_transform = Art.shown(_ride) * _rel
+		return
 	global_position = global_position.lerp(net_pos, k)
 	var q := global_basis.get_rotation_quaternion().slerp(net_rot, k)
 	global_basis = Basis(q)

@@ -35,6 +35,7 @@ func add_loop(block: Rect2, count: int, rng: RandomNumberGenerator) -> void:
 		var m := Art.folded(kind)
 		holder.add_child(m)
 		holder.set_meta("bubble_h", 1.55 if kind == "ped_kid" else 2.05)
+		Art.smooth(holder)
 		add_child(holder)
 		var spd := rng.randf_range(1.1, 1.6)
 		if SPEED.has(kind):

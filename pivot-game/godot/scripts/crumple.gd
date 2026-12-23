@@ -139,6 +139,7 @@ static func detach(part: Node3D, parent: Node, vel: Vector3, mass: float = 6.0, 
 	part.transform = Transform3D(Basis.from_scale(scale), Vector3.ZERO)
 	b.linear_velocity = vel
 	b.angular_velocity = Vector3(randf_range(-9, 9), randf_range(-9, 9), randf_range(-9, 9))
+	Art.smooth(b)
 	Fx._track(b, life)
 	return b
 

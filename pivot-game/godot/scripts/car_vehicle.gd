@@ -193,13 +193,13 @@ func can_exit() -> bool:
 
 ## On a bicycle you lean with it, and hold the handlebars.
 func rider_frame() -> Transform3D:
-	return model.global_transform if bike else global_transform
+	return Art.shown(model) if bike else Art.shown(self)
 
 
 func grips() -> Array:
 	if not bike:
 		return super()
-	var bar: Transform3D = model.global_transform * Transform3D(Basis(Vector3.UP, -steer * 1.4), Vector3(0, 0.89, -0.4))
+	var bar: Transform3D = Art.shown(model) * Transform3D(Basis(Vector3.UP, -steer * 1.4), Vector3(0, 0.89, -0.4))
 	return [bar * Vector3(-0.22, 0.0, 0.03), bar * Vector3(0.22, 0.0, 0.03)]
 
 

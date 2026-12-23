@@ -2370,6 +2370,221 @@ func _look_cpu() -> void:
 				(e[0] as Node).set_physics_process(e[2])
 
 
+## PIVOT_LOOK=smooth (headless, with --max-fps 144): does what's drawn glide? Speeds from one
+## picture to the next, of the car on its own and as the camera sees it, against the physics' steps.
+func _look_smooth() -> void:
+	var p = world.local_player()
+	var rides: Array = []
+	if world.truck != null and not world.free_roam:
+		rides.append(world.truck)
+	for want in (["traffic"] if world.free_roam else []):
+		var tr = world.anchors.get("traffic")
+		var body: Node3D = tr.cars[0]["body"]
+		_put(p, body.global_position - body.global_basis.x * 1.75 + Vector3(0, 0.3, 0), body.global_position)
+		await _frames(2)
+		p.test_look_at = null
+		p.test_interact = true
+		await _frames(5)
+		rides.append(world.vehicle_of(p.peer_id))
+	for v in rides:
+		if v == null:
+			print("SMOOTH no ride")
+			continue
+		if world.vehicle_of(p.peer_id) != v:
+			_put(p, v.door_position(0) + Vector3(0, 0.1, 0), null)
+			await _secs(0.3)
+			p.test_look_at = null
+			p.test_interact = true
+			await _secs(0.8)
+		var road := _clear_road(v)
+		v.place(road[0], road[1])
+		await _secs(0.6)
+		for phase in [["pulling away", Vector3(1, 0, 0), 2.0], ["at speed", Vector3(1, 0, 0), 3.0], ["turning", Vector3(0.5, 0.5, 0), 1.5], ["braking", Vector3(-1, 0, 0), 1.5]]:
+			p.test_drive = phase[1]
+			var eye := _Eye.new()
+			eye.p = p
+			eye.v = v
+			eye.process_priority = 100000
+			add_child(eye)
+			await _rsecs(float(phase[2]))
+			var rows: Array = eye.rows
+			eye.queue_free()
+			var worst := [0.0, 0.0, 0.0, 0.0]
+			var n := 0
+			var same := 0
+			for i in range(2, rows.size()):
+				var a: Array = rows[i - 2]
+				var b: Array = rows[i - 1]
+				var c: Array = rows[i]
+				var d1 := float(b[0]) - float(a[0])
+				var d2 := float(c[0]) - float(b[0])
+				if d1 < 0.05 or d2 < 0.05:
+					continue
+				n += 1
+				# (how much the speed on the screen changes from one picture to the next, in m/s)
+				worst[0] = maxf(worst[0], ((c[1] - b[1]) / d2 - (b[1] - a[1]) / d1).length() * 60.0)
+				worst[1] = maxf(worst[1], ((c[2] - b[2]) / d2 - (b[2] - a[2]) / d1).length() * 60.0)
+				worst[2] = maxf(worst[2], ((c[3] - b[3]) / d2 - (b[3] - a[3]) / d1).length() * 60.0)
+				worst[3] = maxf(worst[3], ((c[4] - b[4]) / d2 - (b[4] - a[4]) / d1).length() * 60.0)
+				if (c[3] as Vector3).is_equal_approx(b[3]):
+					same += 1
+			print("SMOOTH %s %-12s %3d pictures, %.1f m/s: jumps in speed: drawn %.2f, seen by the camera %.2f, the raw steps %.2f m/s (%d pictures nothing moved); view %.2f rad/s" % [
+				v.kind, phase[0], n, rows[rows.size() - 1][5], worst[0], worst[1], worst[2], same, worst[3]])
+		p.test_drive = Vector3.ZERO
+
+
+## PIVOT_LOOK=hitch: which moments of the game make a picture late? Crashes, wrecks, breaking
+## things, menus: the longest frames of each, and (with a renderer) the shaders compiled on the spot.
+var _hw: _Watch
+
+func _look_hitch() -> void:
+	_hw = _Watch.new()
+	_hw.process_priority = -100000
+	add_child(_hw)
+	var p = world.local_player()
+	await _rsecs(2.0)
+	await _hitch("standing still", 2.0)
+	# a car from the traffic
+	var tr = world.anchors.get("traffic")
+	var body: Node3D = tr.cars[0]["body"]
+	_put(p, body.global_position - body.global_basis.x * 1.75 + Vector3(0, 0.3, 0), body.global_position)
+	await _frames(2)
+	p.test_look_at = null
+	p.test_interact = true
+	await _hitch("taking a car", 1.0)
+	var v = world.vehicle_of(p.peer_id)
+	if v == null:
+		print("HITCH no car")
+		return
+	v.place(Vector3(-150.0, 0.35, 332.2), -PI * 0.5)
+	p.test_drive = Vector3(1, 0, 0)
+	await _hitch("driving through the town", 8.0)
+	p.test_drive = Vector3.ZERO
+	# into walls: one of each kind of building
+	var bs: Array = world.anchors.get("buildings", [])
+	var kinds := {}
+	for bi in bs.size():
+		var b: Dictionary = bs[bi]
+		var kd: String = str(b["kind"]) + "/" + str(b.get("shop_kind", "")).left(8)
+		if kinds.has(b["kind"]) and (kinds.size() >= 6 or b["kind"] == "house"):
+			continue
+		if kinds.has(kd) or not is_instance_valid(b["body"]):
+			continue
+		var run := _run_up(b, 30.0)
+		if run.is_empty():
+			continue
+		kinds[kd] = true
+		kinds[b["kind"]] = true
+		var c: Vector3 = run[0]
+		var n: Vector3 = run[1]
+		v.place(c + n * 14.0 + Vector3(0, 0.3, 0), atan2(n.x, n.z))
+		await _rsecs(0.8)
+		v.launch(-n * 17.0)
+		p.test_drive = Vector3(1, 0, 0)
+		await _hitch("into a wall (%s)" % kd, 1.6)
+		p.test_drive = Vector3.ZERO
+		await _rsecs(0.4)
+		if kinds.size() >= 8:
+			break
+	# a parked car, a car in the traffic
+	var best = null
+	for cb in get_tree().get_nodes_in_group("parked_cars"):
+		var z: Vector3 = (cb as Node3D).global_basis.z
+		if _clear((cb as Node3D).global_position + z * 3.0, z, 16.0, [cb]):
+			best = cb
+			break
+	if best != null:
+		var z: Vector3 = best.global_basis.z
+		v.place(best.global_position + z * 12.0 + Vector3(0, 0.3, 0), atan2(z.x, z.z))
+		await _rsecs(0.6)
+		v.launch(-z * 16.0)
+		await _hitch("into a parked car", 1.5)
+	var tc: Node3D = tr.cars[3]["body"]
+	var tz: Vector3 = tc.global_basis.z
+	v.place(tc.global_position + tz * 9.0 + Vector3(0, 0.3, 0), atan2(tz.x, tz.z))
+	v.launch(-tz * 20.0)
+	await _hitch("into a car of the traffic", 1.5)
+	# trees and lamp posts
+	var Sm = load("res://scripts/smash.gd")
+	var seen := {}
+	for e in Sm.items:
+		if seen.has(e["kind"]) or e["broken"]:
+			continue
+		seen[e["kind"]] = true
+		var at: Vector3 = e["pos"]
+		v.place(at + Vector3(0, 0.4, 7.0), 0.0)
+		v.launch(Vector3(0, 0, -17.0))
+		await _hitch("through a " + str(e["kind"]), 0.9)
+		if seen.size() > 9:
+			break
+	# the pause menu, and out of the car
+	world.hud._pause_root.visible = true
+	await _hitch("pause menu", 1.0)
+	world.hud._pause_root.visible = false
+	p.test_interact = true
+	await _hitch("getting out", 1.0)
+
+
+func _hitch(what: String, secs: float) -> void:
+	_hw.begin()
+	await _rsecs(secs)
+	_hw.report(what)
+
+
+## The time from one frame to the next, and what of it the scripts, the physics took.
+class _Watch extends Node:
+	var last := 0
+	var ms: Array = []
+	var pipes := []
+
+	func _process(_d: float) -> void:
+		var now := Time.get_ticks_usec()
+		if last > 0:
+			ms.append((now - last) / 1000.0)
+		last = now
+
+	func _pipes() -> Array:
+		var out: Array = []
+		for k in [RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_CANVAS, RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_MESH, RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_SURFACE,
+				RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_DRAW, RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_SPECIALIZATION]:
+			out.append(RenderingServer.get_rendering_info(k))
+		return out
+
+	func begin() -> void:
+		ms.clear()
+		last = 0
+		pipes = _pipes()
+
+	func report(what: String) -> void:
+		var b := ms.duplicate()
+		b.sort()
+		b.reverse()
+		var now := _pipes()
+		var d: Array = []
+		for i in now.size():
+			d.append(now[i] - pipes[i])
+		print("HITCH %-34s %4d frames, median %5.1f ms, longest %s   shaders canvas/mesh/surface/draw/special %s" % [what, ms.size(), b[b.size() / 2] if b.size() > 0 else 0.0,
+			str(b.slice(0, 5).map(func(x): return snappedf(x, 0.1))), str(d)])
+
+
+## Notes what's on the screen, once everybody else has moved.
+class _Eye extends Node:
+	var p
+	var v
+	var rows: Array = []
+
+	func _process(_d: float) -> void:
+		var cx: Transform3D = Art.shown(p.camera)
+		var vx: Transform3D = Art.shown(v)
+		rows.append([Engine.get_physics_frames() + Engine.get_physics_interpolation_fraction(), vx.origin, cx.affine_inverse() * vx.origin,
+			v.global_position, cx.basis.get_euler(), v.speed])
+
+
+## The outer half of the town's last street: no traffic there. [position, yaw]
+func _clear_road(_v) -> Array:
+	return [Vector3(-150.0, 0.35, 332.2), -PI * 0.5]
+
+
 ## Two of these, before and after every other script: what lies between is the scripts' time.
 class _Clock extends Node:
 	var first: Node

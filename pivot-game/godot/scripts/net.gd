@@ -52,6 +52,9 @@ func now() -> float:
 
 
 func _ready() -> void:
+	# the physics runs 60 times a second and a laptop's screen draws 144 pictures or more: what moves
+	# with the physics is drawn in between (Art.smooth turns it on for each of those things)
+	get_tree().root.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_args = OS.get_cmdline_user_args()
 	_setup_input()
 	_load_settings()

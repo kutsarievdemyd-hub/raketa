@@ -378,6 +378,7 @@ static func furniture(root: Node3D, model: String, pos: Vector3, yaw: float, mas
 	b.contact_monitor = true
 	b.max_contacts_reported = 2
 	b.body_entered.connect(_on_bump.bind(b))
+	Art.smooth(b)
 	root.add_child(b)
 	b.position = pos + Vector3(0, 0.02, 0)
 	b.rotation.y = yaw
@@ -405,6 +406,7 @@ static func block(root: Node3D, size: Vector3, x: float, z: float, yaw: float, m
 	Art.mesh_box(holder, Vector3(0, size.y * 0.5, 0), size, m)
 	b.add_child(holder)
 	b.set_meta("model", holder)
+	Art.smooth(b)
 	root.add_child(b)
 	b.position = Vector3(x, y + 0.02, z)
 	b.rotation.y = yaw

@@ -809,6 +809,7 @@ static func _knock_node(c: Dictionary, m: Node3D, body_name: String, mass: float
 	b.set_meta("snd", snd)
 	b.body_entered.connect(_on_knock.bind(b))
 	b.set_meta("base", pos)
+	Art.smooth(b)
 	c["root"].add_child(b)
 	b.sleeping = true
 	_fade(m, minf(fade, 55.0))

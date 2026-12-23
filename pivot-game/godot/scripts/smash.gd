@@ -475,6 +475,7 @@ static func _topple(world: Node, parent: Node, e: Dictionary, copy: Node3D, xf: 
 	var w := clampf(speed * 0.08, 0.45, 1.9)
 	b.angular_velocity = axis * w + Vector3(0, randf_range(-0.4, 0.4), 0)
 	b.linear_velocity = push * (w * h * 0.35 + speed * 0.25) + Vector3.UP * 0.8
+	Art.smooth(b)
 	_keep(b)
 	var base := xf.origin
 	if tree:
@@ -574,6 +575,7 @@ static func _shove(world: Node, parent: Node, e: Dictionary, copy: Node3D, xf: T
 	b.linear_velocity = vel * k + Vector3(0, 1.0 + vel.length() * 0.06, 0)
 	b.angular_velocity = Vector3(randf_range(-1, 1), randf_range(-2, 2), randf_range(-1, 1)) * (0.5 + vel.length() * 0.05)
 	_dent_from(copy, b, box, vel.normalized(), clampf(vel.length() * 0.025, 0.12, 0.4))
+	Art.smooth(b)
 	_keep(b)
 	var at := xf.origin + Vector3(0, box.size.y * 0.5, 0)
 	Fx.shards(parent, at, _colors(copy), 8, 0.06, 3.0)

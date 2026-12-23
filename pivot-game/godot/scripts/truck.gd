@@ -188,6 +188,11 @@ func setup(w: Node, host: bool) -> void:
 	if not is_host:
 		Art.follow(self)
 		contact_monitor = false
+	Art.smooth(self)
+	for t in _toys:
+		(t[0] as Node3D).physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON
+	if _ramp_pivot != null:
+		_ramp_pivot.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON
 
 
 ## The truck itself: its model and shapes, the cargo box, the lights and the ramp.
@@ -304,6 +309,8 @@ func place(pos: Vector3, yaw: float) -> void:
 	angular_velocity = Vector3.ZERO
 	_forget_speed()
 	_place_ramp_body()
+	if is_inside_tree():
+		reset_physics_interpolation()
 
 
 ## A teleport (or a flip back onto the wheels) is not a crash: the sudden stop doesn't count.
@@ -352,7 +359,7 @@ func seat_transform(i: int) -> Transform3D:
 
 ## The frame a rider moves with: the vehicle's own (a bicycle's leans into the corners).
 func rider_frame() -> Transform3D:
-	return global_transform
+	return Art.shown(self)
 
 
 ## Where the driver's hands go (left, right; world space): on the rim of the steering wheel,
@@ -361,7 +368,7 @@ func grips() -> Array:
 	if _steering_wheel == null or grip_r <= 0.0:
 		return []
 	var parent := _steering_wheel.get_parent() as Node3D
-	var t: Transform3D = parent.global_transform * _steering_base
+	var t: Transform3D = Art.shown(parent) * _steering_base
 	var turn := clampf(-steer * wheel_turn, -grip_turn, grip_turn)
 	var out: Array = []
 	for a in [PI - 0.35 + turn, 0.35 + turn]:
@@ -378,7 +385,12 @@ func is_upright() -> bool:
 
 
 func local_cargo_point(p: Vector3) -> bool:
-	var l: Vector3 = global_transform.affine_inverse() * p
+	return in_cargo(global_transform, p)
+
+
+## The same with the vehicle somewhere else (where the host has it).
+func in_cargo(at: Transform3D, p: Vector3) -> bool:
+	var l: Vector3 = at.affine_inverse() * p
 	return l.x > cargo_lo.x and l.x < cargo_hi.x and l.z > cargo_lo.z and l.z < cargo_hi.z and l.y > cargo_lo.y and l.y < cargo_hi.y
 
 
@@ -388,7 +400,10 @@ func _physics_process(delta: float) -> void:
 	_skids(delta)
 	_swing_toys(delta)
 	if not is_host:
-		global_transform = global_transform.interpolate_with(net_xform, 0.4)
+		var far := global_position.distance_to(net_xform.origin) > 12.0   # (fished out of the sea, put back)
+		global_transform = net_xform if far else global_transform.interpolate_with(net_xform, 0.4)
+		if far:
+			reset_physics_interpolation()
 	frame_delta = global_transform * _prev_xform.affine_inverse()
 	_prev_xform = global_transform
 	_smash_sweep()
@@ -959,6 +974,7 @@ func unflip() -> void:
 	global_transform = Transform3D(Basis(Vector3.UP, yaw), global_position + Vector3(0, 1.2, 0))
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
+	reset_physics_interpolation()
 	_forget_speed()
 	_crash_cd = 1.2  # and neither is the drop back onto the road
 

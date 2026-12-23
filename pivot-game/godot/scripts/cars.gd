@@ -212,6 +212,7 @@ static func parked(root: Node3D, kind: String, col: Color, pos: Vector3, yaw: fl
 	b.position = pos + Vector3(0, 0.02, 0)
 	b.rotation.y = yaw
 	b.setup(proxy(kind, col), kind)
+	Art.smooth(b)
 	root.add_child(b)
 	b.sleeping = true
 	return b

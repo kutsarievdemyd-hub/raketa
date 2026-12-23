@@ -812,3 +812,26 @@ static func follow(b: RigidBody3D) -> void:
 	for axis in [PhysicsServer3D.BODY_AXIS_LINEAR_X, PhysicsServer3D.BODY_AXIS_LINEAR_Y, PhysicsServer3D.BODY_AXIS_LINEAR_Z,
 			PhysicsServer3D.BODY_AXIS_ANGULAR_X, PhysicsServer3D.BODY_AXIS_ANGULAR_Y, PhysicsServer3D.BODY_AXIS_ANGULAR_Z]:
 		b.set_axis_lock(axis, false)
+
+
+## Something the physics moves, 60 times a second: it's drawn in between as well, so it glides on
+## a screen that shows 144 pictures a second. Call it once the thing is where it belongs. What's
+## inside goes along with it; a part that's animated every frame (a wheel) is its own business.
+static func smooth(b: Node3D) -> void:
+	b.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON
+	for ch in b.get_children():
+		if ch is Node3D and ch.physics_interpolation_mode == Node.PHYSICS_INTERPOLATION_MODE_INHERIT:
+			ch.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	if b.is_inside_tree():
+		b.reset_physics_interpolation()
+
+
+## Where something is on the screen right now (its global_transform is where the last step of the
+## physics left it: up to half a metre further on, in a fast car).
+static func shown(n: Node3D) -> Transform3D:
+	return n.get_global_transform_interpolated()
+
+
+## Camera3D.unproject_position() with the camera where it really is this frame.
+static func on_screen(cam: Camera3D, p: Vector3) -> Vector2:
+	return cam.unproject_position(cam.global_transform * shown(cam).affine_inverse() * p)
