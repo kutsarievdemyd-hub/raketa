@@ -84,10 +84,28 @@ func _physics_process(delta: float) -> void:
 				sfx.play_at("honk", global_position + Vector3(0, 1, 0), -9.0, 1.9 if _hi else 1.5)
 
 
+## The city draws a car as one mesh (Cars.proxy) till something knocks it: then the real
+## model goes in, whose panels dent and whose bits come off one by one.
+func full_model() -> void:
+	if model == null or not model.has_meta("proxy"):
+		return
+	var full := Cars.model(kind, model.get_meta("color", Color.WHITE))
+	full.transform = model.transform
+	var was := model.get_child(0) as GeometryInstance3D
+	for g in full.find_children("*", "GeometryInstance3D", true, false):
+		g.visibility_range_end = was.visibility_range_end
+		g.visibility_range_end_margin = was.visibility_range_end_margin
+	remove_child(model)
+	model.free()
+	add_child(full)
+	model = full
+
+
 ## Something hit this car at `at` (world) and changed its velocity by `dv_vec`.
 func hit(at: Vector3, dv_vec: Vector3, dv: float) -> void:
 	if model == null or not is_inside_tree():
 		return
+	full_model()
 	hits += 1
 	damage += dv
 	if dv > 2.5:
@@ -119,8 +137,10 @@ func hit(at: Vector3, dv_vec: Vector3, dv: float) -> void:
 				l.material_override = Art.flat(Color("#3A3D44"), 0.3)
 				Fx.shards(parent, l.global_position, [Color("#FFF7D6") if light.begins_with("Head") else Color("#E63946"), Color("#FFFFFF")], 6, 0.04, 2.5)
 	# glass: a big hit, or a hit up high
-	if dv > 4.5 or (dv > 2.5 and local.y > float(spec["body"]) - 0.1):
-		var glass: MeshInstance3D = model.find_child("Cabin", true, false) as MeshInstance3D
+	var glass: MeshInstance3D = model.find_child("Cabin", true, false) as MeshInstance3D
+	if glass != null and dv > 2.0:
+		Cars.crack_glass(glass, self, local, dv, randi())
+	if dv > 7.0 or (dv > 3.5 and local.y > float(spec["body"]) - 0.1):
 		if glass != null and not glass.has_meta("smashed"):
 			Crumple.smash_glass(glass, parent, global_position + Vector3(0, 1.2, 0))
 			var s = _sfx()

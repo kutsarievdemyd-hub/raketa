@@ -284,6 +284,7 @@ func _time_of_day(night: bool) -> void:
 	_sun.light_energy = 0.55 if night else 2.5
 	_sun.rotation_degrees = Vector3(-48.0, 70.0, 0.0) if night else Vector3(-32.0, 145.0, 0.0)
 	City.set_daylight(0.0 if night else 1.0)
+	Cars.night(night)
 
 
 func _build_level() -> void:

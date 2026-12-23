@@ -160,49 +160,68 @@ static func _local_aabb(n: Node3D) -> AABB:
 	return box
 
 
-## Glass that's been hit: a darker, cracked look (shared material) plus a spray of shards.
+const GLASS := preload("res://shaders/glass.gdshader")
+
+## A pane's own material once it's been hit: it looks like it did, plus the damage.
+static func _hit_glass(mi: MeshInstance3D) -> ShaderMaterial:
+	var had := mi.material_override as ShaderMaterial
+	if had != null and had.shader == GLASS:
+		return had
+	var m := ShaderMaterial.new()
+	m.shader = GLASS
+	var was := mi.get_active_material(0) as BaseMaterial3D
+	if was != null:
+		m.set_shader_parameter("tint", was.albedo_color)
+		m.set_shader_parameter("rough", was.roughness)
+		m.set_shader_parameter("metal", was.metallic)
+	m.set_shader_parameter("hits", 0)
+	m.set_meta("hit", PackedVector4Array())
+	m.set_meta("seeds", PackedFloat32Array())
+	mi.material_override = m
+	return m
+
+
+## A knock on a pane that stays in its frame: a star of cracks round `at` (in the mesh's own
+## space) running up to `size` metres. They're drawn on the glass, so they bend with it.
+static func crack(mi: MeshInstance3D, at: Vector3, size: float, seed: int) -> void:
+	if mi == null or mi.mesh == null or mi.has_meta("smashed"):
+		return
+	var m := _hit_glass(mi)
+	var hits: PackedVector4Array = m.get_meta("hit")
+	var seeds: PackedFloat32Array = m.get_meta("seeds")
+	if hits.size() >= 8:
+		hits.remove_at(0)
+		seeds.remove_at(0)
+	hits.append(Vector4(at.x, at.y, at.z, size))
+	seeds.append(float(posmod(seed, 997)) * 0.37 + 1.0)
+	m.set_meta("hit", hits)
+	m.set_meta("seeds", seeds)
+	var h8 := hits.duplicate()
+	h8.resize(8)
+	var s8 := seeds.duplicate()
+	s8.resize(8)
+	m.set_shader_parameter("hits", hits.size())
+	m.set_shader_parameter("hit", h8)
+	m.set_shader_parameter("seeds", s8)
+
+
+## The point of the pane nearest to `p` (in the mesh's own space), and how far away that is.
+static func on_glass(mi: MeshInstance3D, p: Vector3) -> Array:
+	var best := Vector3.ZERO
+	var bd := INF
+	for s in mi.mesh.get_surface_count():
+		for v in (mi.mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX] as PackedVector3Array):
+			var d := v.distance_squared_to(p)
+			if d < bd:
+				bd = d
+				best = v
+	return [best, sqrt(bd)]
+
+
+## Glass that's had enough: crazed all over (it still hangs in the frame) and a spray of crumbs.
 static func smash_glass(mi: MeshInstance3D, parent: Node, at: Vector3) -> void:
 	if mi == null or mi.has_meta("smashed"):
 		return
+	_hit_glass(mi).set_shader_parameter("crazed", 1.0)
 	mi.set_meta("smashed", true)
-	mi.material_override = _cracked()
 	Fx.shards(parent, at, [Color("#DDF2FF"), Color("#BFE3F5"), Color("#FFFFFF")], 14, 0.06, 3.0, true)
-
-
-static var _crack_mat: ShaderMaterial
-
-static func _cracked() -> ShaderMaterial:
-	if _crack_mat == null:
-		var sh := Shader.new()
-		sh.code = """
-shader_type spatial;
-render_mode cull_disabled;
-varying vec3 lp;
-void vertex() { lp = VERTEX; }
-float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-void fragment() {
-	// a web of cracks from a few impact points (Voronoi edges)
-	vec2 p = (lp.xy + lp.zy) * 7.0;
-	vec2 i = floor(p);
-	vec2 f = fract(p);
-	float d1 = 8.0;
-	float d2 = 8.0;
-	for (int y = -1; y <= 1; y++) {
-		for (int x = -1; x <= 1; x++) {
-			vec2 g = vec2(float(x), float(y));
-			vec2 o = vec2(h(i + g), h(i + g + 7.3));
-			float d = length(g + o - f);
-			if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
-		}
-	}
-	float crack = 1.0 - smoothstep(0.0, 0.06, d2 - d1);
-	vec3 glass = vec3(0.32, 0.42, 0.5);
-	ALBEDO = mix(glass, vec3(0.92, 0.96, 1.0), crack);
-	ROUGHNESS = mix(0.1, 0.6, crack);
-	METALLIC = 0.2;
-	SPECULAR = 0.7;
-}
-"""
-		_crack_mat = ShaderMaterial.new()
-		_crack_mat.shader = sh
-	return _crack_mat

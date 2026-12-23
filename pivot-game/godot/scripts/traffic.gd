@@ -33,7 +33,7 @@ func add_loop(block: Rect2, count: int, rng: RandomNumberGenerator) -> void:
 		var kind := Cars.pick(rng)
 		Cars.shapes(body, kind)
 		var col := Color(Cars.COLORS[rng.randi() % Cars.COLORS.size()])
-		var m := Cars.model(kind, col)
+		var m := Cars.proxy(kind, col, true)
 		body.add_child(m)
 		add_child(body)
 		cars.append({

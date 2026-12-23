@@ -123,7 +123,10 @@ var ramp_size := Vector2(W - 0.04, 2.4)
 var ramp_open_angle := RAMP_OPEN
 var ramp_closed_angle := RAMP_CLOSED
 var engine_kind := "truck"   # which engine it sounds like (EngineSound.LOOPS); "" = none (a bicycle)
-var chase_cam := false        # no cab to sit in (a car off the street, a bicycle): the camera follows from behind
+var chase_cam := false        # the view you start with: from behind (a car off the street, a bicycle) or from the seat (V changes it)
+var rider_scale := 1.0        # how big the crew look in the seats (a small car is a squeeze)
+var grip_r := 0.0             # the steering wheel's radius, if there are hands to put on it
+var wheel_turn := 4.0         # how far it turns for the front wheels' angle
 var smashes := true           # ploughs through lamp posts and fences (a bicycle doesn't)
 var skid_spots: Array = [Vector3(-1.05, 0.0, 1.55), Vector3(1.05, 0.0, 1.55)]   # the driven wheels (skid marks)
 var gear_top: Array = GEAR_TOP
@@ -205,6 +208,7 @@ func _build() -> void:
 	_steering_wheel = model.find_child("SteeringWheel", true, false)
 	if _steering_wheel != null:
 		_steering_base = _steering_wheel.transform
+		grip_r = 0.2
 
 	for body in [self, _proxy]:
 		Art.shape_box(body, Vector3(0, 0.75, 0), Vector3(W, 0.12, L))
@@ -328,6 +332,25 @@ func seat_of(peer: int) -> int:
 
 func seat_transform(i: int) -> Transform3D:
 	return global_transform * Transform3D(Basis(), seat_spots[i])
+
+
+## The frame a rider moves with: the vehicle's own (a bicycle's leans into the corners).
+func rider_frame() -> Transform3D:
+	return global_transform
+
+
+## Where the driver's hands go (left, right; world space): on the rim of the steering wheel,
+## going round with it a little way before they slide.
+func grips() -> Array:
+	if _steering_wheel == null or grip_r <= 0.0:
+		return []
+	var parent := _steering_wheel.get_parent() as Node3D
+	var t: Transform3D = parent.global_transform * _steering_base
+	var turn := clampf(-steer * wheel_turn, -0.7, 0.7)
+	var out: Array = []
+	for a in [PI - 0.35 + turn, 0.35 + turn]:
+		out.append(t * Vector3(cos(a) * grip_r, 0.012, -sin(a) * grip_r))
+	return out
 
 
 func door_position(i: int) -> Vector3:
@@ -826,7 +849,7 @@ func _animate(delta: float) -> void:
 		var lift := clampf(float(_comp[k]) - 0.15, -0.15, 0.06) if is_host else 0.0
 		n.transform = Transform3D(roll * base.basis, base.origin + Vector3(0, lift, 0))
 	if _steering_wheel != null:
-		_steering_wheel.transform = _steering_base * Transform3D(Basis(Vector3.UP, -steer * 4.0), Vector3.ZERO)
+		_steering_wheel.transform = _steering_base * Transform3D(Basis(Vector3.UP, -steer * wheel_turn), Vector3.ZERO)
 	var driving := driver() != 0
 	if _exhaust != null:
 		_exhaust.emitting = driving and is_upright()
@@ -951,10 +974,17 @@ func dent(p: Vector3, push: Vector3, radius: float, dv: float, seed: int) -> voi
 		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
-	if kind == "truck" and p.z < -3.3 and p.y > 0.9 and dv > 6.0:
-		_crack_windshield(crashes + rng.randi() % 9)
+	var crack := kind == "truck" and p.z < -3.3 and p.y > 0.9 and dv > 6.0
+	var crack_seed := crashes + rng.randi() % 9 if crack else 0
 	Crumple.dent(model, self, p, push, radius, ["Wheel", "SteeringWheel", "Column", "Cup", "FuzzyDie", "Seat"])
 	dents += push.length()
+	if crack:
+		_crack_windshield(crack_seed)
+	if kind == "truck" and dv > 5.0 and p.z < -2.4 and p.y > 1.1 and absf(p.x) > 0.7:
+		for nm in ["SideWindow", "SideWindow_001"]:
+			var side := model.find_child(nm, true, false) as MeshInstance3D
+			if side != null and signf(_part_center(side).x) == signf(p.x):
+				Crumple.crack(side, _on_pane(side, Vector3(p.x, clampf(p.y, 1.55, 2.15), clampf(p.z, -3.85, -2.6))), 0.55, seed)
 	var parent := get_parent()
 	var at := global_transform * p
 	Fx.shards(parent, at, [Color("#2E5AAC"), Color("#C9CED6"), Color("#FFF6D8")], 6 + mini(int(dv), 10), 0.07, 3.0)
@@ -1021,61 +1051,30 @@ func _group(parts: Array, centre: Vector3) -> Node3D:
 	return g
 
 
-## A spider-web crack in the windshield, seen from the driver's seat.
+## A big one cracks the windscreen: a star of cracks somewhere in the middle of the glass (every
+## peer gets the same one). The door glass near the hit cracks too.
 func _crack_windshield(level: int) -> void:
+	var pane := model.find_child("Windshield", true, false) as MeshInstance3D
+	if pane == null:
+		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = level * 7919
-	var m := Art.flat(Color(1, 1, 1, 0.85), 0.2)
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	var hit := Vector3(rng.randf_range(-0.55, 0.55), rng.randf_range(1.7, 2.0), -4.06)
-	var root := Node3D.new()
-	root.position = hit
-	model.add_child(root)
-	# the glass between the pillars, the hood and the roof: no crack runs off it into the air
-	var lo := Vector2(-0.97 - hit.x, 1.48 - hit.y)
-	var hi := Vector2(0.97 - hit.x, 2.27 - hit.y)
-	var n := 7 + level
-	for i in n:
-		var a := TAU * i / n + rng.randf_range(-0.25, 0.25)
-		var dir := Vector2(cos(a), sin(a))
-		var length := minf(rng.randf_range(0.12, 0.38), _to_edge(Vector2.ZERO, dir, lo, hi))
-		if length < 0.03:
-			continue
-		var seg := Art.mesh_box(root, Vector3(dir.x, dir.y, 0) * length * 0.5, Vector3(length, 0.006, 0.004), m, Basis(Vector3.BACK, a))
-		seg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		# a kink halfway
-		var b := a + rng.randf_range(-0.6, 0.6)
-		var dir2 := Vector2(cos(b), sin(b))
-		var tip := dir * length
-		var l2 := minf(length * rng.randf_range(0.4, 0.8), _to_edge(tip, dir2, lo, hi))
-		if l2 < 0.03:
-			continue
-		var seg2 := Art.mesh_box(root, Vector3(tip.x, tip.y, 0) + Vector3(dir2.x, dir2.y, 0) * l2 * 0.5, Vector3(l2, 0.005, 0.004), m, Basis(Vector3.BACK, b))
-		seg2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# rings of the web
-	for r in [0.06, 0.15]:
-		for i in 10:
-			var a := TAU * (i + 0.5) / 10.0
-			var seg := Art.mesh_box(root, Vector3(cos(a), sin(a), 0) * r, Vector3(r * 0.6, 0.004, 0.004), m, Basis(Vector3.BACK, a + PI / 2))
-			seg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var hit := Vector3(rng.randf_range(-0.8, 0.8), rng.randf_range(1.62, 2.12), -4.08)
+	Crumple.crack(pane, _on_pane(pane, hit), rng.randf_range(0.4, 0.75), level * 31 + 7)
 	var sfx = get_tree().get_first_node_in_group("sfx")
 	if sfx != null:
 		sfx.play_at("shatter", global_transform * hit, -6.0, 1.4)
 
 
-## How far from `o` along `d` before leaving the box lo..hi (2D, in the glass), less a hair.
-static func _to_edge(o: Vector2, d: Vector2, lo: Vector2, hi: Vector2) -> float:
-	var t := INF
-	if d.x > 0.0001:
-		t = minf(t, (hi.x - o.x) / d.x)
-	elif d.x < -0.0001:
-		t = minf(t, (lo.x - o.x) / d.x)
-	if d.y > 0.0001:
-		t = minf(t, (hi.y - o.y) / d.y)
-	elif d.y < -0.0001:
-		t = minf(t, (lo.y - o.y) / d.y)
-	return maxf(0.0, t - 0.01)
+## A point of the truck, on the pane (it may have been pushed in) and in the pane's own space.
+func _on_pane(pane: MeshInstance3D, p: Vector3) -> Vector3:
+	var q: Vector3 = pane.global_transform.affine_inverse() * (global_transform * p)
+	var at: Vector3 = Crumple.on_glass(pane, q)[0]
+	var ab := pane.get_aabb()
+	# (between two corners of the grid: only the depth of the nearest one matters)
+	if ab.size.z < ab.size.x:
+		return Vector3(q.x, q.y, at.z)
+	return Vector3(at.x, q.y, q.z)
 
 
 func _bend(node_prefix: String, rot: Vector3) -> void:

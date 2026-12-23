@@ -28,12 +28,14 @@ PAINT = mat("CarPaint", "#7FC8A9", 0.28, 0.25)
 TAXI = mat("TaxiPaint", "#FFC72C", 0.3, 0.2)
 GLASS = mat("CarGlass", "#8FB8D6", 0.06, 0.3)
 GLASS.blend_method = "BLEND"
-GLASS.node_tree.nodes["Principled BSDF"].inputs["Alpha"].default_value = 0.55
+GLASS.node_tree.nodes["Principled BSDF"].inputs["Alpha"].default_value = 0.34
 CHROME = mat("Chrome", "#E7EBEF", 0.15, 1.0)
 TRIM = mat("CarTrim", "#2A2D33", 0.55)
 HUB = mat("Hubcap", "#C9CED6", 0.3, 0.8)
 HEAD = mat("Headlight", "#FFF7D6", 0.1, emit="#FFF2C0")
 TAIL = mat("TailLight", "#E63946", 0.2, emit="#B01020")
+for lamp, power in ((HEAD, 0.55), (TAIL, 0.5)):
+    lamp.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = power
 AMBER = mat("CarAmber", "#FFB020", 0.3)
 PLATE = mat("Plate", "#FFFDF4", 0.5)
 SEAT = mat("CarSeat", "#7D6B5D", 0.9)
@@ -43,11 +45,11 @@ BED = mat("BedLiner", "#33363C", 0.85)
 # kind: length, width, body height, body bottom, cabin (length, offset, height, top inset front/back),
 # wheel radius, wheelbase, hood drop, plate text
 KINDS = {
-    "car": dict(L=3.7, W=1.72, bh=0.6, bz=0.3, cl=2.05, co=-0.3, ch=0.62, tif=0.62, tib=0.28, wr=0.31, wb=2.35, drop=0.12, plate="OOPS 1"),
-    "car_sedan": dict(L=4.35, W=1.78, bh=0.56, bz=0.3, cl=2.2, co=-0.15, ch=0.56, tif=0.62, tib=0.55, wr=0.32, wb=2.7, drop=0.1, plate="NOT ME"),
-    "car_van": dict(L=4.5, W=1.86, bh=0.75, bz=0.3, cl=3.3, co=-0.45, ch=0.82, tif=0.7, tib=0.06, wr=0.34, wb=2.9, drop=0.16, plate="MOM BUS"),
-    "car_taxi": dict(L=4.35, W=1.78, bh=0.56, bz=0.3, cl=2.2, co=-0.15, ch=0.56, tif=0.62, tib=0.55, wr=0.32, wb=2.7, drop=0.1, plate="TAXI 7"),
-    "car_pickup": dict(L=4.8, W=1.86, bh=0.68, bz=0.34, cl=1.55, co=0.55, ch=0.66, tif=0.5, tib=0.08, wr=0.36, wb=3.0, drop=0.12, plate="HAUL IT"),
+    "car": dict(flap=-0.56, L=3.7, W=1.72, bh=0.6, bz=0.3, cl=2.05, co=-0.3, ch=0.62, tif=0.62, tib=0.28, wr=0.31, wb=2.35, drop=0.12, plate="OOPS 1"),
+    "car_sedan": dict(flap=-1.87, L=4.35, W=1.78, bh=0.56, bz=0.3, cl=2.2, co=-0.15, ch=0.56, tif=0.62, tib=0.55, wr=0.32, wb=2.7, drop=0.1, plate="NOT ME"),
+    "car_van": dict(flap=-1.98, L=4.5, W=1.86, bh=0.75, bz=0.3, cl=3.3, co=-0.45, ch=0.82, tif=0.7, tib=0.06, wr=0.34, wb=2.9, drop=0.16, plate="MOM BUS"),
+    "car_taxi": dict(flap=-1.87, L=4.35, W=1.78, bh=0.56, bz=0.3, cl=2.2, co=-0.15, ch=0.56, tif=0.62, tib=0.55, wr=0.32, wb=2.7, drop=0.1, plate="TAXI 7"),
+    "car_pickup": dict(flap=-0.74, L=4.8, W=1.86, bh=0.68, bz=0.34, cl=1.55, co=0.55, ch=0.66, tif=0.5, tib=0.08, wr=0.36, wb=3.0, drop=0.12, plate="HAUL IT"),
 }
 
 
@@ -80,29 +82,55 @@ def join_named(objs, name, origin=None):
     return o
 
 
+TUCK = 0.04   # how much narrower the body is at the top of the doors than at the sills
+
+
+def side_x(k, z):
+    """Where the body's side is at height z (half the width there)."""
+    return k["W"] / 2 * (1.0 - TUCK * min(1.0, max(0.0, (z - k["bz"]) / k["bh"])))
+
+
+def cut(o, axis, step):
+    """Cuts the mesh across one axis into slices of about `step` metres."""
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    lo = min(v.co[axis] for v in bm.verts)
+    hi = max(v.co[axis] for v in bm.verts)
+    n = int((hi - lo) / step)
+    for i in range(1, n + 1):
+        co, no = [0.0] * 3, [0.0] * 3
+        co[axis] = lo + (hi - lo) * i / (n + 1)
+        no[axis] = 1.0
+        bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=co, plane_no=no)
+    bm.to_mesh(o.data)
+    bm.free()
+    o.data.update()
+
+
 def shaped_body(k, paint):
     """The lower body: a rounded slab with a sloping bonnet and a softer tail."""
     L, W, bh, bz = k["L"], k["W"], k["bh"], k["bz"]
     bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, bz + bh / 2))
     o = bpy.context.object
     o.scale = (W, L, bh)
-    bpy.ops.object.transform_apply(scale=True)
-    grid_cut(o, 0.16)
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    cut(o, 0, 0.16)
+    cut(o, 1, 0.16)
+    cut(o, 2, 0.24)
     hood = 0.9
     for v in o.data.vertices:
         x, y, z = v.co
-        top = z > bh / 2 - 0.02
-        # bonnet slopes down to the nose
-        if top and y > L / 2 - hood:
-            f = (y - (L / 2 - hood)) / hood
-            v.co.z -= k["drop"] * f * f
-        # a softer tail
-        if top and y < -L / 2 + 0.35:
-            f = (-L / 2 + 0.35 - y) / 0.35
-            v.co.z -= 0.06 * f * f
-        # the sides tuck in a little at the top (tumblehome)
-        if z > 0:
-            v.co.x *= 1.0 - 0.03 * (z / (bh / 2))
+        # the whole panel follows the slope, not just its top edge: the bonnet runs down to the
+        # nose, the tail is a bit lower than the doors
+        drop = 0.0
+        if y > L / 2 - hood:
+            drop = k["drop"] * ((y - (L / 2 - hood)) / hood) ** 2
+        elif y < -L / 2 + 0.35:
+            drop = 0.06 * ((-L / 2 + 0.35 - y) / 0.35) ** 2
+        f = (z - bz) / bh  # 0 at the sills, 1 at the top
+        v.co.z = bz + f * (bh - drop)
+        # the sides lean in a little towards the windows (tumblehome)
+        v.co.x = x * (1.0 - TUCK * f)
     o.data.update()
     return finish(o, paint, bevel=0.14, segments=4, name="Body")
 
@@ -114,33 +142,52 @@ def cabin(k, paint, glass_mat):
     z0 = bz + bh - 0.04
     cw = W - 0.14
     tw = W - 0.34
-    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, co, z0 + ch / 2))
+    # the panes run from pillar to pillar, from inside the body (`low` under its shoulder)
+    # up into the roof: no gap anywhere round the glass
+    low = 0.06
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, co, z0 + (ch - low) / 2))
     g = bpy.context.object
-    g.scale = (cw, cl, ch)
-    bpy.ops.object.transform_apply(scale=True)
+    g.scale = (cw, cl, ch + low)
+    # (only the scale: the shaping below works round the middle of the cabin. It used to apply
+    # the position too, which left the glass short of the pillars all round)
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
     grid_cut(g, 0.2)
     yf, yb = cl / 2, -cl / 2
     for v in g.data.vertices:
-        h = (v.co.z + ch / 2) / ch  # 0 at the bottom, 1 at the top
+        h = (v.co.z + (ch + low) / 2 - low) / ch  # 0 at the bottom of the windows, 1 at the roof
         if v.co.y > 0:
             v.co.y -= k["tif"] * h * (v.co.y / yf)
         else:
             v.co.y += k["tib"] * h * (v.co.y / yb)
         v.co.x *= 1.0 - (1.0 - tw / cw) * h
+    # four panes, no lid and no floor
+    bm = bmesh.new()
+    bm.from_mesh(g.data)
+    ztop, zbot = max(v.co.z for v in bm.verts), min(v.co.z for v in bm.verts)
+    flat = [f for f in bm.faces if all(v.co.z > ztop - 1e-4 for v in f.verts) or all(v.co.z < zbot + 1e-4 for v in f.verts)]
+    bmesh.ops.delete(bm, geom=flat, context="FACES")
+    bm.to_mesh(g.data)
+    bm.free()
     g.data.update()
-    finish(g, glass_mat, bevel=0.06, segments=3, name="Cabin")
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    finish(g, glass_mat, bevel=0.05, segments=3, name="Cabin")
     # roof slab
     top_len = cl - k["tif"] - k["tib"]
     top_mid = co + (k["tib"] - k["tif"]) / 2
-    roof = box((tw + 0.06, top_len + 0.1, 0.07), (0, top_mid, z0 + ch + 0.02), paint, bevel=0.03, grid=0.2)
+    roof = box((tw + 0.1, top_len + 0.14, 0.07), (0, top_mid, z0 + ch + 0.02), paint, bevel=0.03, grid=0.2)
     parts = [roof]
-    # pillars: A (windshield), B (middle), C (back)
+    # pillars: A (windshield), B (middle), C (back), each with its foot down inside the body
     zt = z0 + ch
+
+    def pillar(x0, y0, x1, y1, t):
+        p0, p1 = Vector((x0, y0, z0)), Vector((x1, y1, zt))
+        parts.append(beam(p0 + (p0 - p1) * (0.07 / ch), p1, t, paint))
+
     for sx in (-1, 1):
-        parts.append(beam((sx * cw / 2, co + yf, z0 + 0.02), (sx * tw / 2, co + yf - k["tif"], zt), 0.07, paint))
-        parts.append(beam((sx * cw / 2, co + yb, z0 + 0.02), (sx * tw / 2, co + yb + k["tib"], zt), 0.09, paint))
+        pillar(sx * cw / 2, co + yf, sx * tw / 2, co + yf - k["tif"], 0.07)
+        pillar(sx * cw / 2, co + yb, sx * tw / 2, co + yb + k["tib"], 0.09)
         bmid = co + (yf - k["tif"] * 0.5 + yb + k["tib"] * 0.5) / 2
-        parts.append(beam((sx * (cw / 2 + 0.005), bmid, z0 + 0.02), (sx * (tw / 2 + 0.005), bmid, zt), 0.08, paint))
+        pillar(sx * (cw / 2 + 0.005), bmid, sx * (tw / 2 + 0.005), bmid, 0.08)
     join_named(parts, "Roof")
     return z0, zt, cw, tw
 
@@ -159,19 +206,31 @@ def wheel(k, x, y, name):
     join_named(parts, name, origin=(x, y, r))
 
 
-def arch(k, x, y):
-    """A dark plastic arch over a wheel."""
+def arch(k, sx, y):
+    """A dark plastic arch over a wheel, and the dark of the wheel well inside it."""
     r = k["wr"] + 0.07
-    bpy.ops.mesh.primitive_torus_add(major_radius=r, minor_radius=0.035, location=(x, y, k["wr"]),
+    bpy.ops.mesh.primitive_torus_add(major_radius=r, minor_radius=0.035, location=(sx * (k["W"] / 2 - 0.02), y, k["wr"]),
                                      rotation=(0, R90, 0), major_segments=28, minor_segments=8)
-    o = bpy.context.object
+    ring = bpy.context.object
     bm = bmesh.new()
-    bm.from_mesh(o.data)
+    bm.from_mesh(ring.data)
     doomed = [v for v in bm.verts if v.co.x > 0.02]  # local +x is world -z here: the lower half
     bmesh.ops.delete(bm, geom=doomed, context="VERTS")
-    bm.to_mesh(o.data)
+    bm.to_mesh(ring.data)
     bm.free()
-    return finish(o, TRIM)
+    finish(ring, TRIM)
+    # the well: a half disc lying on the side of the body, just proud of the paint
+    n = 16
+    pts = [(y, k["bz"])] + [(y + math.cos(math.pi * i / n) * r, max(k["bz"], k["wr"] + math.sin(math.pi * i / n) * r)) for i in range(n + 1)]
+    me = bpy.data.meshes.new("Well")
+    verts = [(sx * (side_x(k, z) + 0.004), yy, z) for yy, z in pts]
+    faces = [(0, i, i + 1) if sx > 0 else (0, i + 1, i) for i in range(1, n + 1)]
+    me.from_pydata(verts, [], faces)
+    me.update()
+    well = bpy.data.objects.new("Well", me)
+    bpy.context.collection.objects.link(well)
+    finish(well, TRIM, smooth=False)
+    return [ring, well]
 
 
 def interior(k, kind, z0, cw):
@@ -179,7 +238,8 @@ def interior(k, kind, z0, cw):
     wheel, a mirror; and the wipers lying at the bottom of the windscreen."""
     co, cl, ch, tif, tib = k["co"], k["cl"], k["ch"], k["tif"], k["tib"]
     yf, yb = co + cl / 2, co - cl / 2
-    parts = []
+    # a dark floor: the body is a solid slab, and its paint would show through the windows
+    parts = [box((cw - 0.05, cl - 0.05, 0.03), (0, co, z0 + 0.045), TRIM, bevel=0.0)]
 
     def seat(x, y, w):
         # (only the backrest shows: the cushion would be inside the body)
@@ -211,9 +271,12 @@ def interior(k, kind, z0, cw):
     wy, wz = dy - 0.3, z0 + 0.16
     bpy.ops.mesh.primitive_torus_add(major_radius=0.16, minor_radius=0.022, location=(-sx, wy, wz),
                                      rotation=(math.radians(58), 0, 0), major_segments=24, minor_segments=6)
-    parts.append(finish(bpy.context.object, TRIM))
-    parts.append(beam((-sx, wy, wz), (-sx, dy - 0.05, z0 - 0.04), 0.045, TRIM))
-    parts.append(box((0.26, 0.03, 0.025), (-sx, wy, wz), TRIM, bevel=0.008, rot=(math.radians(58), 0, 0)))
+    # (a part of its own, its origin at the hub, so it turns when you drive)
+    tilt = math.radians(58)
+    rim = finish(bpy.context.object, TRIM)
+    join_named([rim, box((0.3, 0.03, 0.02), (-sx, wy, wz), TRIM, bevel=0.006, rot=(tilt, 0, 0)),
+                cyl(0.045, 0.03, (-sx, wy, wz), SEAT, rot=(tilt, 0, 0), verts=20, bevel=0.008)], "SteeringWheel")
+    parts.append(beam((-sx, wy + 0.012, wz - 0.012), (-sx, dy - 0.05, z0 - 0.04), 0.045, TRIM))
     # the rear-view mirror, hanging from the top of the windscreen
     my = yf - tif * 0.88 - 0.04
     parts.append(box((0.22, 0.03, 0.07), (0, my, z0 + ch * 0.86), TRIM, bevel=0.015))
@@ -235,11 +298,21 @@ def car(kind):
     interior(k, kind, z0, cw)
     # wheels and arches
     yf, yr = k["wb"] / 2, -k["wb"] / 2
+    arches = []
     for (y, tag) in ((yf, "F"), (yr, "R")):
         for sx in (-1, 1):
             x = sx * (W / 2 - 0.1)
             wheel(k, x, y, "Wheel%s%s" % (tag, "L" if sx < 0 else "R"))
-            arch(k, sx * (W / 2 - 0.02), y)
+            arches += arch(k, sx, y)
+    # between the arches: a dark sill along the bottom and a rub strip along the doors
+    ya, yb = yf - wr - 0.09, yr + wr + 0.09
+    for sx in (-1, 1):
+        arches.append(box((0.05, ya - yb, 0.09), (sx * (side_x(k, bz + 0.03) - 0.012), (ya + yb) / 2, bz + 0.035), TRIM, bevel=0.015))
+        if kind == "car_taxi":
+            continue  # (it has its checkers there)
+        zs = bz + bh * 0.46
+        arches.append(box((0.025, ya - yb - 0.06, 0.035), (sx * (side_x(k, zs) + 0.002), (ya + yb) / 2, zs), TRIM, bevel=0.008))
+    join_named(arches, "Arches")
     # bumpers (dark plastic, chrome strip), grille, lights, plate
     zb = bz + 0.12
     bf = box((W - 0.02, 0.18, 0.22), (0, L / 2 + 0.02, zb), TRIM, bevel=0.07, grid=0.14)
@@ -267,27 +340,30 @@ def car(kind):
         join_named([tl], "TailLight" + side)
         # side mirror: a little arm and a painted head with glass
         my = k["co"] + k["cl"] / 2 - 0.15
-        arm = box((0.14, 0.05, 0.04), (sx * (W / 2 + 0.02), my, z0 + 0.12), TRIM, bevel=0.01)
+        arm = box((0.2, 0.05, 0.04), (sx * (W / 2 - 0.01), my, z0 + 0.12), TRIM, bevel=0.01)
         head = box((0.08, 0.13, 0.11), (sx * (W / 2 + 0.11), my, z0 + 0.17), paint, bevel=0.03)
         mg = box((0.005, 0.1, 0.08), (sx * (W / 2 + 0.11), my - 0.066, z0 + 0.17), mat("MirrorGlass", "#CFE6F2", 0.05, 0.9),
                  bevel=0.0, rot=(0, 0, R90))
         join_named([arm, head, mg], "Mirror" + side)
-    # door seams and handles (they stay on the body when it dents: same grid of the body)
+    # door seams and handles, lying on the side of the body (which leans in towards the windows)
     seams = []
     doors = [k["co"] + k["cl"] / 2 - 0.05, k["co"] + 0.05] if kind != "car_van" else [k["co"] + k["cl"] / 2 - 0.05, k["co"] + 0.6]
     if kind in ("car", "car_pickup"):
         doors = doors[:1]
+    zlo, zhi, zhan = bz + 0.07, bz + bh - 0.1, bz + bh - 0.15
     for sx in (-1, 1):
-        x = sx * (W / 2 - 0.005)
         ys = doors + [doors[-1] - (1.0 if kind != "car_van" else 1.3)]
         for y in ys:
-            seams.append(box((0.012, 0.012, bh - 0.12), (x, y, bz + bh / 2 + 0.02), TRIM, bevel=0.0))
+            seams.append(beam((sx * (side_x(k, zlo) - 0.003), y, zlo), (sx * (side_x(k, zhi) - 0.003), y, zhi), 0.012, TRIM))
         for y in ys[:-1]:
-            seams.append(box((0.04, 0.16, 0.035), (x + sx * 0.01, y - 0.28, bz + bh - 0.13), CHROME, bevel=0.012))
+            seams.append(box((0.04, 0.16, 0.035), (sx * (side_x(k, zhan) + 0.008), y - 0.28, zhan), CHROME, bevel=0.012))
     # a bright strip along the bottom of the side windows, and the fuel filler flap
     for sx in (-1, 1):
         seams.append(box((0.016, k["cl"] - 0.3, 0.025), (sx * (cw / 2 + 0.004), k["co"] - 0.05, z0 + 0.05), CHROME, bevel=0.0))
-    seams.append(cyl(0.075, 0.012, (W / 2 - 0.003, -L / 2 + 0.75, bz + bh - 0.2), TRIM, rot=(0, R90, 0), verts=16))
+    # (the flap is in the car's colour with a dark line round it, on the wing behind the doors)
+    fy, fz = k["flap"], bz + bh - 0.18
+    seams.append(box((0.008, 0.15, 0.13), (side_x(k, fz) + 0.001, fy, fz), TRIM, bevel=0.0))
+    seams.append(box((0.012, 0.136, 0.116), (side_x(k, fz) + 0.001, fy, fz), paint, bevel=0.0))
     join_named(seams, "DoorLines")
     # exhaust
     cyl(0.04, 0.22, (W / 2 - 0.35, -L / 2 - 0.05, bz + 0.02), CHROME, rot=(R90, 0, 0), name="Exhaust", verts=12)
@@ -300,7 +376,9 @@ def car(kind):
             rails.append(box((0.04, k["cl"] - 0.9, 0.04), (sx * (tw / 2 - 0.08), k["co"] - 0.25, zt + 0.08), CHROME, bevel=0.01))
         join_named(rails, "RoofRails")
         # sliding door track
-        box((0.02, 1.2, 0.02), (W / 2 - 0.004, k["co"] - 0.2, z0 + 0.25), TRIM, bevel=0.0, name="DoorTrack")
+        for sx in (-1, 1):
+            ztrack = bz + bh - 0.17
+            box((0.014, 0.85, 0.025), (sx * (side_x(k, ztrack) + 0.002), k["co"] - 0.95, ztrack), TRIM, bevel=0.0, name="DoorTrack")
     if kind == "car_taxi":
         sign = box((0.62, 0.22, 0.2), (0, k["co"] - 0.1, zt + 0.13), mat("TaxiSign", "#FFF6D8", 0.4, emit="#FFE9A8"), bevel=0.05)
         t1 = text("TAXI", (0, k["co"] - 0.1 + 0.112, zt + 0.13), 0.13, INK, rot=(R90, 0, math.pi))
@@ -310,7 +388,7 @@ def car(kind):
         for sx in (-1, 1):
             for i in range(14):
                 y = -L / 2 + 0.5 + i * 0.24
-                checks.append(box((0.01, 0.12, 0.06), (sx * (W / 2 - 0.004), y, bz + 0.26 + (0.06 if i % 2 else 0.0)), CHECK, bevel=0.0))
+                checks.append(box((0.012, 0.12, 0.06), (sx * (W / 2 - 0.001), y, bz + 0.2 + (0.06 if i % 2 else 0.0)), CHECK, bevel=0.0))
         join_named(checks, "Checkers")
     if kind == "car_pickup":
         # the open bed behind the cab

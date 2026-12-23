@@ -407,7 +407,7 @@ func _page_free() -> Control:
 	keys.add_theme_constant_override("h_separation", 16)
 	keys.add_theme_constant_override("v_separation", 6)
 	for k in [["E", "get in, take a car, hop on a bike, get out"], ["W A S D", "drive (pedal)"], ["Space", "handbrake"],
-			["H", "honk (ring the bell)"], ["Mouse", "look around the car"]]:
+			["H", "honk (ring the bell)"], ["V", "camera: from behind or from the seat"], ["Mouse", "look around"]]:
 		var chip := _chip(k[0], Color("#2E86AB"), 15)
 		chip.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		keys.add_child(chip)

@@ -27,7 +27,9 @@ var _shown_money: float = 0.0
 
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	# anchors AND offsets: anchors alone keep the zero size the control was born with, which
+	# left the pause window and the FPS counter pinned to the top-left corner
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	theme = UI.theme()
 	_session_start = Net.now()
@@ -1146,6 +1148,7 @@ func _draw_truck(sz: Vector2, c: Vector2, me, _now: float) -> void:
 		if me.seat == 0:
 			keys = (info["keys"] as Array).duplicate()
 			keys.append(["H", info["horn"]])
+		keys.append(["V", "camera"])
 		_key_row(Vector2(c.x, sz.y - 30), keys)
 
 

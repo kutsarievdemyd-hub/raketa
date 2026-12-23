@@ -63,6 +63,11 @@ func _build_car() -> void:
 	physics_material_override = pm
 	model = Cars.model(car_kind, paint)
 	add_child(model)
+	_steering_wheel = model.find_child("SteeringWheel", true, false)
+	if _steering_wheel != null:
+		_steering_base = _steering_wheel.transform
+		grip_r = 0.16
+	rider_scale = 0.8
 	# the physics wheels sit where the model's wheels are
 	c_wheel_r = spec["wr"]
 	c_wheelbase = spec["wb"]
@@ -92,7 +97,7 @@ func _build_car() -> void:
 		Art.shape_box(body, Vector3(0, (0.3 + top) * 0.5, 0), Vector3(w, top - 0.3, l))
 		Art.shape_box(body, Vector3(0, (top + cab.y) * 0.5, cab.w), Vector3(cab.x, cab.y - top, cab.z))
 	# the driver behind the windscreen, on the left like the truck's
-	var eye_z: float = cab.w - cab.z * 0.5 + 0.6
+	var eye_z: float = cab.w - cab.z * 0.5 + 0.72
 	var eye_y: float = lerpf(top, cab.y, 0.62)
 	seat_spots = [Vector3(-0.36, eye_y, eye_z), Vector3(0.36, eye_y, eye_z)]
 	door_spots = [Vector3(-(w * 0.5 + 0.55), 0.0, eye_z), Vector3(w * 0.5 + 0.55, 0.0, eye_z)]
@@ -181,6 +186,18 @@ func _in_model(n: Node3D) -> Vector3:
 
 func can_exit() -> bool:
 	return true
+
+
+## On a bicycle you lean with it, and hold the handlebars.
+func rider_frame() -> Transform3D:
+	return model.global_transform if bike else global_transform
+
+
+func grips() -> Array:
+	if not bike:
+		return super()
+	var bar: Transform3D = model.global_transform * Transform3D(Basis(Vector3.UP, -steer * 1.4), Vector3(0, 0.89, -0.4))
+	return [bar * Vector3(-0.22, 0.0, 0.03), bar * Vector3(0.22, 0.0, 0.03)]
 
 
 func hud_info() -> Dictionary:
@@ -283,6 +300,8 @@ func _animate(delta: float) -> void:
 		if e[2]:
 			roll = Basis(Vector3.UP, -steer * (1.4 if bike else 1.0)) * roll
 		n.transform = Transform3D(roll * base.basis, base.origin)
+	if _steering_wheel != null and is_instance_valid(_steering_wheel):
+		_steering_wheel.transform = _steering_base * Transform3D(Basis(Vector3.UP, -steer * wheel_turn), Vector3.ZERO)
 	var driving := driver() != 0
 	if bike:
 		# lean into the turn, more the faster it goes; pedal while there's throttle
@@ -331,8 +350,10 @@ func dent(p: Vector3, push: Vector3, radius: float, dv: float, seed: int) -> voi
 				if light.begins_with("Head"):
 					_lights_out[0 if light.ends_with("L") else 1] = true
 					_apply_lights()
-	if dv > 6.0 or (dv > 3.0 and p.y > hull_e.y):
-		var glass: MeshInstance3D = model.find_child("Cabin", true, false) as MeshInstance3D
+	var glass: MeshInstance3D = model.find_child("Cabin", true, false) as MeshInstance3D
+	if glass != null and dv > 3.0:
+		Cars.crack_glass(glass, self, p, dv, seed)
+	if dv > 9.0 or (dv > 5.0 and p.y > hull_e.y):
 		if glass != null and not glass.has_meta("smashed"):
 			Crumple.smash_glass(glass, parent, global_position + Vector3(0, 1.2, 0))
 			var sfx = get_tree().get_first_node_in_group("sfx")

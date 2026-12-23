@@ -51,6 +51,8 @@ var _steal_t := -1.0
 var _chase_yaw := 0.0         # chase camera: smoothed heading behind the car
 var _chase_pos := Vector3.INF
 var _was_in = null
+static var _other_view: Dictionary = {}   # V: the kinds of vehicle (chase_cam or not) you watch the other way round
+var _shade: MeshInstance3D    # your own shadow
 var _look_t := -99.0   # when the mouse last moved the view
 var test_interact := false
 var test_drive := Vector3.ZERO  # throttle, steer, handbrake (tests)
@@ -144,10 +146,12 @@ func setup(w: Node, id: int, nm: String, col: Color, pos: Vector3, face_yaw: flo
 		camera.near = 0.05
 		head.add_child(camera)
 		camera.current = true
-		# don't see the inside of your own head
+		# you don't see yourself (not from in here), only your shadow on the ground
 		Art.set_shadows(model, true)
-		for gi in model.find_children("*", "GeometryInstance3D", true, false):
-			gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		_shade = MeshInstance3D.new()
+		_shade.mesh = Art.shadow_mesh(Art.merge_mesh(model))
+		_shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		add_child(_shade)
 		for arm in _arms:
 			arm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	else:
@@ -165,6 +169,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		_look_t = Time.get_ticks_msec() * 0.001
 		yaw -= event.relative.x * Net.mouse_sensitivity
 		pitch = clampf(pitch - event.relative.y * Net.mouse_sensitivity, deg_to_rad(-85), deg_to_rad(85))
+	elif event.is_action_pressed("view") and seat >= 0:
+		flip_view()
 	elif event.is_action_pressed("pull"):
 		hold_dist = clampf(hold_dist + 0.2, 1.1, REACH)
 	elif event.is_action_pressed("push"):
@@ -177,8 +183,8 @@ func _physics_process(delta: float) -> void:
 	_shape.disabled = seat >= 0
 	if vehicle != _was_in:
 		_was_in = vehicle
-		if vehicle != null and vehicle.chase_cam:
-			# into a car off the street: start looking the way it points, from behind
+		if vehicle != null and (vehicle.chase_cam or chasing()):
+			# into a car off the street: start looking the way it points
 			yaw = _yaw_of(vehicle.global_basis)
 			pitch = -0.08
 			_chase_pos = Vector3.INF
@@ -187,6 +193,23 @@ func _physics_process(delta: float) -> void:
 		_local_physics(delta)
 	else:
 		_remote_physics(delta)
+
+
+## Watching the vehicle you're in from behind, rather than from the seat?
+func chasing() -> bool:
+	return is_local and seat >= 0 and vehicle != null \
+		and bool(vehicle.chase_cam) != bool(_other_view.get(vehicle.chase_cam, false))
+
+
+## V: from the seat, or from behind. It stays that way for the next one like it.
+func flip_view() -> void:
+	if vehicle == null:
+		return
+	_other_view[vehicle.chase_cam] = not bool(_other_view.get(vehicle.chase_cam, false))
+	yaw = _yaw_of(vehicle.global_basis)
+	pitch = -0.08
+	_chase_pos = Vector3.INF
+	world.sfx.play("step", -14.0, 1.6)
 
 
 ## The item you hold does not collide with your own body (so you don't get stuck
@@ -553,7 +576,7 @@ func _update_camera(delta: float) -> void:
 	head.global_basis = Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch) * Basis(Vector3.FORWARD, _roll)
 	var want_fov := 78.0 + (8.0 if hspeed > WALK + 0.5 else 0.0)
 	var v = vehicle
-	if seat >= 0 and v != null and v.chase_cam:
+	if chasing():
 		_chase_camera(v, delta, jitter)
 		return
 	_chase_pos = Vector3.INF
@@ -568,8 +591,8 @@ func _update_camera(delta: float) -> void:
 	camera.fov = lerpf(camera.fov, want_fov, minf(1.0, delta * 6.0))
 
 
-## A car off the street (a bicycle) has no cab to sit in: the camera follows from behind and a
-## bit above, swinging round after the car; the mouse looks around it. It doesn't go through walls.
+## From behind and a bit above, swinging round after the car; the mouse looks around it. It
+## doesn't go through walls.
 func _chase_camera(v, delta: float, jitter: Vector3) -> void:
 	var vb: Basis = v.global_basis.orthonormalized()
 	var vyaw := _yaw_of(vb)
@@ -611,9 +634,19 @@ func _update_model(delta: float) -> void:
 	_wobble += delta * (4.0 + hspeed * 3.0)
 	var squash := 1.0 + sin(_wobble * 2.0) * 0.04 * clampf(hspeed, 0.0, 1.0)
 	_tilt = lerpf(_tilt, deg_to_rad(80) if stunned else 0.0, minf(1.0, delta * 8.0))
-	model.basis = Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, -_tilt) * Basis(Vector3.FORWARD, sin(_wobble) * 0.06 * clampf(hspeed / 3.0, 0.0, 1.0))
-	model.scale = Vector3(1.0 / sqrt(squash), squash, 1.0 / sqrt(squash))
-	model.visible = not is_local or (seat >= 0 and vehicle != null and vehicle.chase_cam)
+	if seat >= 0 and vehicle != null:
+		# in a seat the body goes with the vehicle (it leans with a bicycle), wherever the eyes look
+		var k: float = vehicle.rider_scale
+		model.global_transform = vehicle.rider_frame() * Transform3D(Basis.from_scale(Vector3.ONE * k),
+			(vehicle.seat_spots[seat] as Vector3) - Vector3(0, EYE * k, 0))
+	else:
+		model.position = Vector3.ZERO
+		model.basis = Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, -_tilt) * Basis(Vector3.FORWARD, sin(_wobble) * 0.06 * clampf(hspeed / 3.0, 0.0, 1.0))
+		model.scale = Vector3(1.0 / sqrt(squash), squash, 1.0 / sqrt(squash))
+	model.visible = not is_local or chasing()
+	if _shade != null:
+		_shade.visible = seat < 0
+		_shade.transform = model.transform
 	for p in _pupils:
 		var n: Node3D = p["node"]
 		var target: Vector3 = p["rest"] + Vector3(sin(_wobble * 3.1) * 0.02, cos(_wobble * 2.3) * 0.02, 0) * (0.3 + clampf(hspeed, 0.0, 1.0))
@@ -622,13 +655,26 @@ func _update_model(delta: float) -> void:
 
 func _shoulder(i: int) -> Vector3:
 	var side := -1.0 if i == 0 else 1.0
+	if seat >= 0 and vehicle != null:
+		var k: float = vehicle.rider_scale
+		var st: Transform3D = vehicle.rider_frame() * Transform3D(Basis(), vehicle.seat_spots[seat])
+		return st * (Vector3(side * 0.26, -0.46, 0.0) if _from_inside() else Vector3(side * 0.42, -0.53, 0.05) * k)
 	if is_local:
 		return camera.global_position + camera.global_basis * Vector3(side * 0.32, -0.38, -0.15)
 	return global_position + Basis(Vector3.UP, yaw) * Vector3(side * 0.42, 0.85, 0.05)
 
 
+## Your own eyes (not the chase camera, not somebody else)?
+func _from_inside() -> bool:
+	return is_local and not chasing()
+
+
 func _idle_hand(i: int) -> Vector3:
 	var side := -1.0 if i == 0 else 1.0
+	if seat >= 0 and vehicle != null and not _from_inside():
+		# (in the lap)
+		var k: float = vehicle.rider_scale
+		return vehicle.rider_frame() * ((vehicle.seat_spots[seat] as Vector3) + Vector3(side * 0.24, -0.74, -0.42) * k)
 	if is_local:
 		var sway := Vector3(sin(_bob * 0.5) * 0.02, absf(sin(_bob)) * 0.02, 0)
 		return camera.global_position + camera.global_basis * (Vector3(side * 0.36, -0.4, -0.62) + sway)
@@ -637,22 +683,21 @@ func _idle_hand(i: int) -> Vector3:
 
 func _update_hands(delta: float) -> void:
 	var item = world.item_by_id(grab_item) if grab_item >= 0 else null
-	# behind the car in the chase camera: your own mittens would float in front of the lens
-	var hide: bool = is_local and seat >= 0 and vehicle != null and vehicle.chase_cam
-	for i in 2:
-		(_hands[i] as Node3D).visible = not hide
-		if hide:
-			(_arms[i] as Node3D).visible = false
-	if hide:
-		return
+	var inside := _from_inside()
+	var seated: bool = seat >= 0 and vehicle != null
+	# the driver holds the wheel
+	var grips: Array = vehicle.grips() if seat == 0 and vehicle != null and item == null else []
 	for i in 2:
 		var want := _idle_hand(i)
+		if not grips.is_empty():
+			want = grips[i]
 		if item != null:
 			var gp: Vector3 = item.to_global(grab_local)
 			var side := -1.0 if i == 0 else 1.0
 			var cross: Vector3 = Basis(Vector3.UP, yaw) * Vector3(side * 0.12, 0, 0)
 			want = gp + cross
-		var k := minf(1.0, delta * (20.0 if item != null else 14.0))
+		# (in a moving vehicle the hands go with it: easing towards it would leave them behind)
+		var k := 1.0 if seated else minf(1.0, delta * (20.0 if item != null else 14.0))
 		_hand_pos[i] = _hand_pos[i].lerp(want, k) if _hand_pos[i] != Vector3.ZERO else want
 		var h: Node3D = _hands[i]
 		var sh := _shoulder(i)
@@ -661,15 +706,15 @@ func _update_hands(delta: float) -> void:
 		var up := Vector3.UP if absf(forward.y) < 0.95 else Vector3.FORWARD
 		h.global_transform = Transform3D(Basis.looking_at(forward, up), _hand_pos[i])
 		# your own mittens are smaller so they don't block the view
-		var hs := 0.62 if is_local else 1.0
+		var hs: float = 0.62 if inside else (vehicle.rider_scale if seated else 1.0)
 		h.scale = Vector3(-hs if i == 0 else hs, hs, hs)
 		var arm: MeshInstance3D = _arms[i]
 		var length := d.length()
-		arm.visible = length > 0.05 and (item != null or not is_local)
+		arm.visible = length > 0.05 and (item != null or not inside or not grips.is_empty())
 		if arm.visible:
 			# cylinder mesh points along +Y; align it from shoulder to hand
 			var y_axis := d / length
 			var x_axis := y_axis.cross(Vector3.FORWARD if absf(y_axis.z) < 0.95 else Vector3.RIGHT).normalized()
 			var z_axis := x_axis.cross(y_axis)
-			var thick := 0.4 if is_local else 1.0
+			var thick: float = (0.62 if seated else 0.4) if inside else (vehicle.rider_scale if seated else 1.0)
 			arm.global_transform = Transform3D(Basis(x_axis * thick, y_axis * length, z_axis * thick), sh + d * 0.5)

@@ -213,6 +213,26 @@ static func merged(idx: int, mmi: MultiMeshInstance3D, i: int) -> void:
 		items[idx]["mm"].append([mmi, i])
 
 
+## `node`'s meshes went into the multimeshes (City._instance_pass): give it its own again, so
+## it can move by itself (a lamp post the truck leans on).
+static func unmerge(node: Node3D) -> void:
+	for i in items.size():
+		var e: Dictionary = items[i]
+		if e["node"] != node:
+			continue
+		if (e["mm"] as Array).is_empty() or e["broken"]:
+			return
+		var copy := _copy(e)
+		_hide(e)
+		e["mm"] = []
+		for m in copy.get_children():
+			copy.remove_child(m)
+			m.set_meta("smash", i)
+			node.add_child(m)
+		copy.free()
+		return
+
+
 ## Is item `idx` still standing?
 static func standing(idx: int) -> bool:
 	return idx >= 0 and idx < items.size() and not items[idx]["broken"]
@@ -300,8 +320,8 @@ static func _copy(e: Dictionary) -> Node3D:
 	var root := Node3D.new()
 	for mi in node.find_children("*", "MeshInstance3D", true, false):
 		var m0 := mi as MeshInstance3D
-		if not m0.visible or m0.mesh == null:
-			continue
+		if not m0.visible or m0.mesh == null or m0.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
+			continue   # (the copy casts its own)
 		var m := MeshInstance3D.new()
 		m.mesh = m0.mesh
 		m.transform = inv * m0.global_transform
@@ -311,7 +331,7 @@ static func _copy(e: Dictionary) -> Node3D:
 		root.add_child(m)
 	for part in e["mm"]:
 		var mmi: MultiMeshInstance3D = part[0]
-		if not is_instance_valid(mmi):
+		if not is_instance_valid(mmi) or mmi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
 			continue
 		var m := MeshInstance3D.new()
 		m.mesh = mmi.multimesh.mesh

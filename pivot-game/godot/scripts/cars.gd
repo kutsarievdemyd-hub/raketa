@@ -4,6 +4,7 @@ extends RefCounted
 
 const Art = preload("res://scripts/art.gd")
 const CarBody = preload("res://scripts/car_body.gd")
+const Crumple = preload("res://scripts/crumple.gd")
 
 ## size = the lower body box (width, top of the body, length); cab = the cabin box
 ## (width, top, length, centre z); mass in kg.
@@ -22,11 +23,109 @@ static func pick(rng: RandomNumberGenerator) -> String:
 	return WEIGHTED[rng.randi() % WEIGHTED.size()]
 
 
+## Every car's lamps: bright lenses by day, properly on at night. (One material per kind, shared
+## by all the cars of that kind, whole or merged.)
+static func night(on: bool) -> void:
+	for kind in KINDS:
+		var src := Art.model(kind)
+		for mi in src.find_children("*", "MeshInstance3D", true, false):
+			var mesh: Mesh = mi.mesh
+			for s in mesh.get_surface_count():
+				var m := mesh.surface_get_material(s) as BaseMaterial3D
+				if m == null or not m.resource_name in ["Headlight", "TailLight", "TaxiSign"]:
+					continue
+				if not m.has_meta("day"):
+					m.set_meta("day", m.emission_energy_multiplier)
+				m.emission_energy_multiplier = float(m.get_meta("day")) * (5.0 if on else 1.0) if m.resource_name != "TaxiSign" else (2.4 if on else 0.8)
+		src.free()
+
+
 static func model(kind: String, col: Color) -> Node3D:
 	var m := Art.model(kind if KINDS.has(kind) else "car")
 	if kind != "car_taxi":
 		Art.recolor(m, "CarPaint", col)
 	return m
+
+
+const WHEELS := ["WheelFL", "WheelFR", "WheelRL", "WheelRR"]
+## Which of a car's materials share a surface when it's drawn as one mesh (their colours go
+## into the vertices): [surface, roughness, metallic].
+const FOLD := {
+	"CarSeat": ["CarMatte", 0.6, 0.0], "CarTrim": ["CarMatte", 0.6, 0.0], "Rubber": ["CarMatte", 0.6, 0.0],
+	"Plate": ["CarMatte", 0.6, 0.0], "Ink": ["CarMatte", 0.6, 0.0], "CarAmber": ["CarMatte", 0.6, 0.0],
+	"Hubcap": ["CarMetal", 0.2, 0.9], "Chrome": ["CarMetal", 0.2, 0.9], "MirrorGlass": ["CarMetal", 0.2, 0.9],
+}
+static var _proxies: Dictionary = {}   # "kind|wheels" -> [mesh, paint surfaces, [[wheel name, mesh, transform]...], shadow]
+static var _paints: Dictionary = {}    # "kind|surface|colour" -> paint
+
+
+static func _proxy_data(kind: String, wheels: bool) -> Array:
+	var key := "%s|%d" % [kind, int(wheels)]
+	if _proxies.has(key):
+		return _proxies[key]
+	var src := Art.model(kind)
+	var mesh := Art.merge_mesh(src, WHEELS if wheels else [], FOLD)
+	var paint: Array = []   # (every surface that takes the car's colour)
+	for s in mesh.get_surface_count():
+		var sm := mesh.surface_get_material(s)
+		if sm != null and sm.resource_name == "CarPaint":
+			paint.append(s)
+	var wl: Array = []
+	var done := {}   # a kind's four wheels are mostly one mesh
+	if wheels:
+		for n in WHEELS:
+			var w := src.find_child(n, true, false) as MeshInstance3D
+			if w == null:
+				continue
+			var xf := w.transform
+			var up := w.get_parent()
+			while up != null and up != src:
+				xf = (up as Node3D).transform * xf
+				up = up.get_parent()
+			if not done.has(w.mesh):
+				var holder := Node3D.new()
+				var wm := MeshInstance3D.new()
+				wm.mesh = w.mesh
+				holder.add_child(wm)
+				done[w.mesh] = Art.merge_mesh(holder, [], FOLD)
+				holder.free()
+			wl.append([n, done[w.mesh], xf])
+	src.free()
+	# (the shadow has the wheels in it either way: round, so nobody sees they don't turn)
+	var solid: Mesh = _proxy_data(kind, false)[0] if wheels else mesh
+	_proxies[key] = [mesh, paint, wl, Art.shadow_mesh(solid)]
+	return _proxies[key]
+
+
+## The look of a car as the city shows it: one mesh of a few surfaces (a car from Blender is
+## two dozen meshes, and the city has hundreds of cars), plus, for the ones that drive, the
+## four wheels on their own so they can turn. CarBody swaps the real model in (the bumpers,
+## mirrors, lights and glass that come off one by one) the first time something knocks it.
+static func proxy(kind: String, col: Color, wheels: bool = false) -> Node3D:
+	if not KINDS.has(kind):
+		kind = "car"
+	var e: Array = _proxy_data(kind, wheels)
+	var root := Node3D.new()
+	root.name = kind
+	root.set_meta("proxy", true)
+	root.set_meta("color", col)
+	var mi := Art.add_merged(root, e[0], e[3])
+	if kind != "car_taxi":
+		for s in e[1]:
+			var pkey := "%s|%d|%s" % [kind, s, col.to_html()]
+			if not _paints.has(pkey):
+				var pm: StandardMaterial3D = (mi.mesh.surface_get_material(s) as StandardMaterial3D).duplicate()
+				pm.albedo_color = col
+				_paints[pkey] = pm
+			mi.set_surface_override_material(s, _paints[pkey])
+	for w in e[2]:
+		var wm := MeshInstance3D.new()
+		wm.name = w[0]
+		wm.mesh = w[1]
+		wm.transform = w[2]
+		wm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(wm)
+	return root
 
 
 ## Collision boxes for a car of `kind` (on `body`, in the car's own frame).
@@ -47,7 +146,7 @@ static func parked(root: Node3D, kind: String, col: Color, pos: Vector3, yaw: fl
 	b.set_meta("color", col)
 	b.position = pos + Vector3(0, 0.02, 0)
 	b.rotation.y = yaw
-	var m := model(kind, col)
+	var m := proxy(kind, col)
 	b.setup(m, kind)
 	root.add_child(b)
 	b.sleeping = true
@@ -72,3 +171,15 @@ static func spin_wheels(m: Node3D, angle: float) -> void:
 			continue
 		var base: Transform3D = e[1]
 		w.transform = Transform3D(Basis(Vector3.RIGHT, -angle) * base.basis, base.origin)
+
+
+## A knock at `p` (in `ref`'s space) cracks the car's glass at the nearest point of it, if the
+## knock is hard enough for how far away that is.
+static func crack_glass(glass: MeshInstance3D, ref: Node3D, p: Vector3, dv: float, seed: int) -> void:
+	if glass.has_meta("smashed") or not glass.is_inside_tree():
+		return
+	var q: Vector3 = glass.global_transform.affine_inverse() * (ref.global_transform * p)
+	var near: Array = Crumple.on_glass(glass, q)
+	if near[1] > 0.25 + dv * 0.13:
+		return
+	Crumple.crack(glass, near[0], clampf(0.18 + dv * 0.055, 0.3, 0.7), seed)

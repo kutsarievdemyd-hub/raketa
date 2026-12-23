@@ -45,15 +45,23 @@ static func build(root: Node3D) -> Dictionary:
 	var city := City.build(root)
 	if Net.has_arg("--autotest"):
 		print("CITY_BUILD_MS %d" % (Time.get_ticks_msec() - t0))
-	_street(root, m)
-	_facade(root, m)
-	_lobby(root, m)
-	_stairs(root, m)
-	_corridor(root, m)
-	_apartment(root, m)
-	_details(root, m)
-	_interior(root, m)
-	_lights(root)
+	# the building itself (its own node: the city is batched already, and this isn't)
+	var lv := Node3D.new()
+	lv.name = "Walkup"
+	root.add_child(lv)
+	_street(lv, m)
+	_facade(lv, m)
+	_lobby(lv, m)
+	_stairs(lv, m)
+	_corridor(lv, m)
+	_apartment(lv, m)
+	_details(lv, m)
+	_interior(lv, m)
+	_lights(lv)
+	# hundreds of boxes, books, frames, mugs...: drawn together where they can be. Up close
+	# indoors only the really tiny things go without a shadow.
+	City._lod_pass(lv, 0.2)
+	City._instance_pass(lv)
 	var pk := City.PICKUP
 	return {
 		# the crew starts on Maple Ln, between the furniture on the lawn and the truck
@@ -319,6 +327,8 @@ static func _apartment(root: Node3D, m: Dictionary) -> void:
 	var fan := _prop(root, "ceiling_fan", Vector3(-8.5, 6.2, -5.0), 0.0)
 	var blades := fan.find_child("Blades", true, false) as Node3D
 	if blades != null:
+		for bm in ([blades] if blades is MeshInstance3D else []) + blades.find_children("*", "MeshInstance3D", true, false):
+			bm.set_meta("keep", true)   # (they turn)
 		blades.create_tween().set_loops().tween_property(blades, "rotation:y", TAU, 2.8).as_relative()
 
 

@@ -12,6 +12,272 @@ static func model(name: String) -> Node3D:
 	return ps.instantiate()
 
 
+## Street things whose parts never move on their own. The city puts thousands of them down,
+## and a bench from Blender is a dozen meshes: drawn as they come, that's a dozen draw calls
+## (and as many shadow ones) per bench. `prop()` gives the same look as one mesh with one
+## surface per material, plus levels of detail for the far ones.
+## NOT here: anything whose parts something looks up by name (cars, bicycles, the truck...).
+const MERGED := {
+	"tree": 1, "bench": 1, "shop_awning": 1, "mailbox_blue": 1, "trash_can": 1, "news_box": 1,
+	"pallet_boxes": 1, "picket_fence": 1, "trash_bags": 1, "hydrant": 1, "shopping_cart": 1,
+	"bus_stop": 1, "gnome": 1, "water_tank": 1, "barrier": 1, "dumpster": 1, "porta_potty": 1,
+	"ac_unit": 1, "cone": 1, "gas_pump": 1, "cement_mixer": 1, "soccer_goal": 1, "pigeon": 1,
+	"fountain": 1, "street_lamp": 1, "traffic_light": 1, "stroller": 1, "plant": 1, "flamingo": 1,
+	"oil_drum": 1, "tyre_stack": 1, "parcels": 1, "pizza_boxes": 1, "suitcase": 1, "umbrella_stand": 1,
+	"container_blue": 1, "container_green": 1, "container_orange": 1, "container_red": 1,
+	"cactus": 1, "vending_machine": 1, "school_bus": 1, "forklift": 1, "excavator": 1,
+	"crane": 1, "piano": 1, "couch": 1, "lamp": 1, "drum": 1, "coffee_table": 1, "coat_rack": 1,
+	"cat_tree": 1, "box": 1,
+}
+static var _merged: Dictionary = {}
+
+
+## `name`'s model as one mesh (see MERGED); anything else comes back as the plain model.
+static func prop(name: String) -> Node3D:
+	if not MERGED.has(name):
+		return model(name)
+	var e: Array = _merged.get(name, [])
+	if e.is_empty():
+		var src := model(name)
+		e = [merge_mesh(src), src.transform]
+		src.free()
+		_merged[name] = e
+	var root := Node3D.new()
+	root.name = name
+	root.transform = e[1]
+	add_merged(root, e[0])
+	return root
+
+
+## `mesh` under `root`, with its shadow cast by a twin of a single surface (see shadow_mesh).
+static func add_merged(root: Node3D, mesh: Mesh, shadow: Mesh = null) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.name = "Merged"
+	mi.mesh = mesh
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(mi)
+	var sh := MeshInstance3D.new()
+	sh.name = "Shadow"
+	sh.mesh = shadow if shadow != null else shadow_mesh(mesh)
+	sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	sh.set_meta("no_dent", true)
+	root.add_child(sh)
+	return mi
+
+
+## `gi` casts no shadow from now on (a shadow twin has nothing else to do, so it goes).
+static func no_shadow(gi: GeometryInstance3D) -> void:
+	if gi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
+		gi.free()
+	else:
+		gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+static var _shadow_meshes: Dictionary = {}   # mesh id -> its shadow twin
+static var _shadow_mat: StandardMaterial3D
+
+## All of `mesh` that blocks light (so not the glass), as one surface: into the shadow maps it
+## goes in one draw, where the mesh itself would take one per material, in every cascade.
+static func shadow_mesh(mesh: Mesh) -> ArrayMesh:
+	var id := mesh.get_instance_id()
+	if _shadow_meshes.has(id):
+		return _shadow_meshes[id]
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var idx := PackedInt32Array()
+	for s in mesh.get_surface_count():
+		var mat := mesh.surface_get_material(s) as BaseMaterial3D
+		if mat != null and mat.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+			continue
+		var a := mesh.surface_get_arrays(s)
+		var base := verts.size()
+		verts.append_array(a[Mesh.ARRAY_VERTEX])
+		norms.append_array(a[Mesh.ARRAY_NORMAL])
+		var pi: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+		var at := idx.size()
+		idx.resize(at + pi.size())
+		for i in pi.size():
+			idx[at + i] = base + pi[i]
+	if _shadow_mat == null:
+		_shadow_mat = StandardMaterial3D.new()
+		_shadow_mat.cull_mode = BaseMaterial3D.CULL_DISABLED  # (as the models': thin things cast from both sides)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_INDEX] = idx
+	var im := ImporterMesh.new()
+	im.add_surface(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, _shadow_mat)
+	im.generate_lods(60.0, 25.0, [])
+	var out := im.get_mesh()
+	_shadow_meshes[id] = out
+	return out
+
+
+static var _fold_mats: Dictionary = {}
+
+## A material shared by several of a model's (see merge_mesh's `fold`): their colours go into
+## the vertices, only how shiny it is is shared.
+static func _fold_mat(group: String, rough: float, metal: float) -> StandardMaterial3D:
+	if not _fold_mats.has(group):
+		var m := StandardMaterial3D.new()
+		m.resource_name = group
+		m.vertex_color_use_as_albedo = true
+		m.vertex_color_is_srgb = true
+		m.roughness = rough
+		m.metallic = metal
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_fold_mats[group] = m
+	return _fold_mats[group]
+
+
+## Models often carry the same material several times over (one per part they were built
+## from): equal for equal looks.
+static func _same_look(m: Material) -> Variant:
+	if m == null:
+		return 0
+	var b := m as BaseMaterial3D
+	if b == null:
+		return m.get_instance_id()
+	var tex := ""
+	for k in [BaseMaterial3D.TEXTURE_ALBEDO, BaseMaterial3D.TEXTURE_NORMAL, BaseMaterial3D.TEXTURE_ROUGHNESS, BaseMaterial3D.TEXTURE_METALLIC, BaseMaterial3D.TEXTURE_EMISSION]:
+		var t := b.get_texture(k)
+		tex += "%d," % (t.get_instance_id() if t != null else 0)
+	return "%s|%s|%.3f|%.3f|%s|%.2f|%d|%d|%s" % [b.resource_name, b.albedo_color.to_html(), b.metallic, b.roughness,
+		b.emission.to_html() if b.emission_enabled else "-", b.emission_energy_multiplier, b.transparency, b.cull_mode, tex]
+
+
+## Every visible mesh under `src` (which needn't be in the tree) as one mesh in `src`'s frame:
+## one surface per material, with levels of detail. `fold`: material name -> [group, roughness,
+## metallic], for the ones whose colours can go into the vertices of one shared surface.
+static func merge_mesh(src: Node3D, skip: Array = [], fold: Dictionary = {}) -> ArrayMesh:
+	var groups := {}     # material id (or fold group) -> [material, [[arrays, transform, colour], ...]]
+	var order: Array = []
+	for node in src.find_children("*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		if mi.mesh == null or not mi.visible or mi.name in skip:
+			continue
+		var xf := mi.transform
+		var shown := true
+		var n := mi.get_parent()
+		while n != null and n != src:
+			if n is Node3D:
+				shown = shown and (n as Node3D).visible
+				xf = (n as Node3D).transform * xf
+			n = n.get_parent()
+		if not shown:
+			continue
+		for s in mi.mesh.get_surface_count():
+			if mi.mesh.surface_get_primitive_type(s) != Mesh.PRIMITIVE_TRIANGLES:
+				continue
+			var mat: Material = mi.get_surface_override_material(s)
+			if mat == null:
+				mat = mi.material_override
+			if mat == null:
+				mat = mi.mesh.surface_get_material(s)
+			var id: Variant = _same_look(mat)
+			var tint: Variant = null
+			if mat != null and fold.has(mat.resource_name) and mat is BaseMaterial3D:
+				var f: Array = fold[mat.resource_name]
+				id = f[0]
+				tint = (mat as BaseMaterial3D).albedo_color
+				mat = _fold_mat(f[0], f[1], f[2])
+			if not groups.has(id):
+				groups[id] = [mat, []]
+				order.append(id)
+			groups[id][1].append([mi.mesh.surface_get_arrays(s), xf, tint])
+	var im := ImporterMesh.new()
+	for id in order:
+		var mat: Material = groups[id][0]
+		var parts: Array = groups[id][1]
+		var want_uv := false
+		var want_col := false
+		var want_tan := true
+		for p in parts:
+			var a: Array = p[0]
+			want_uv = want_uv or a[Mesh.ARRAY_TEX_UV] != null
+			want_col = want_col or a[Mesh.ARRAY_COLOR] != null or p[2] != null
+			want_tan = want_tan and a[Mesh.ARRAY_TANGENT] != null
+		var verts := PackedVector3Array()
+		var norms := PackedVector3Array()
+		var tans := PackedFloat32Array()
+		var uvs := PackedVector2Array()
+		var cols := PackedColorArray()
+		var idx := PackedInt32Array()
+		for p in parts:
+			var a: Array = p[0]
+			var xf: Transform3D = p[1]
+			var base := verts.size()
+			var pv: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+			var count := pv.size()
+			verts.append_array(xf * pv)
+			var nb := xf.basis.inverse().transposed()
+			var uniform := xf.basis.get_scale().is_equal_approx(Vector3.ONE)
+			if a[Mesh.ARRAY_NORMAL] != null:
+				var pn: PackedVector3Array = Transform3D(nb, Vector3.ZERO) * (a[Mesh.ARRAY_NORMAL] as PackedVector3Array)
+				if not uniform:
+					for i in pn.size():
+						pn[i] = pn[i].normalized()
+				norms.append_array(pn)
+			else:
+				var up := PackedVector3Array()
+				up.resize(count)
+				up.fill(Vector3.UP)
+				norms.append_array(up)
+			if want_tan:
+				var pt: PackedFloat32Array = a[Mesh.ARRAY_TANGENT]
+				for i in count:
+					var t := (xf.basis * Vector3(pt[i * 4], pt[i * 4 + 1], pt[i * 4 + 2])).normalized()
+					tans.append(t.x)
+					tans.append(t.y)
+					tans.append(t.z)
+					tans.append(pt[i * 4 + 3])
+			if want_uv:
+				if a[Mesh.ARRAY_TEX_UV] != null:
+					uvs.append_array(a[Mesh.ARRAY_TEX_UV])
+				else:
+					var z := PackedVector2Array()
+					z.resize(count)
+					uvs.append_array(z)
+			if want_col:
+				if p[2] != null:
+					var c := PackedColorArray()
+					c.resize(count)
+					c.fill(p[2])
+					cols.append_array(c)
+				elif a[Mesh.ARRAY_COLOR] != null:
+					cols.append_array(a[Mesh.ARRAY_COLOR])
+				else:
+					var w := PackedColorArray()
+					w.resize(count)
+					w.fill(Color.WHITE)
+					cols.append_array(w)
+			var pi: PackedInt32Array
+			if a[Mesh.ARRAY_INDEX] != null:
+				pi = a[Mesh.ARRAY_INDEX]
+			else:
+				pi = PackedInt32Array(range(count))
+			var flip := xf.basis.determinant() < 0.0   # a mirrored part: keep its faces facing out
+			for t in range(0, pi.size() - 2, 3):
+				idx.append(base + pi[t])
+				idx.append(base + (pi[t + 2] if flip else pi[t + 1]))
+				idx.append(base + (pi[t + 1] if flip else pi[t + 2]))
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = verts
+		arrays[Mesh.ARRAY_NORMAL] = norms
+		if want_tan:
+			arrays[Mesh.ARRAY_TANGENT] = tans
+		if want_uv:
+			arrays[Mesh.ARRAY_TEX_UV] = uvs
+		if want_col:
+			arrays[Mesh.ARRAY_COLOR] = cols
+		arrays[Mesh.ARRAY_INDEX] = idx
+		im.add_surface(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, mat, mat.resource_name if mat != null else "")
+	im.generate_lods(60.0, 25.0, [])
+	return im.get_mesh()
+
+
 ## Textured material with world-space triplanar mapping, so boxes of any size tile nicely.
 ## `tile` = how many meters one texture repeat covers.
 static func surface(tex: String, tile: float = 2.0, tint: Color = Color.WHITE) -> StandardMaterial3D:
@@ -347,4 +613,7 @@ static func recolor(root: Node, mat_name: String, c: Color) -> void:
 
 static func set_shadows(root: Node, on: bool) -> void:
 	for gi in root.find_children("*", "GeometryInstance3D", true, false):
+		if gi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
+			gi.visible = on   # (a shadow twin)
+			continue
 		gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

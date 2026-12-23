@@ -1784,7 +1784,7 @@ func _look_perf() -> void:
 	var r11: Rect2 = City._block_rect(1, 1)
 	var sw := Vector3(r11.position.x - 4.0, 1.7, r11.position.y + 3.0)
 	var spots := [
-		["cab", tb * Vector3(-0.5, 2.35, -2.9), tb * Vector3(-0.5, 2.0, -40.0), 75.0],
+		["cab", tb * Vector3(-0.5, 1.75, -2.95), tb * Vector3(-0.5, 1.6, -40.0), 75.0],
 		["lobby", Vector3(0.0, 1.6, -0.9), Vector3(-1.0, 1.3, -8.4), 75.0],
 		["flat", Vector3(-11.6, 5.1, -9.6), Vector3(-6.0, 3.8, -2.5), 75.0],
 		["old_town", sw, sw + Vector3(0.0, 0.0, 60.0), 75.0],
@@ -1864,6 +1864,160 @@ func _census(root: Node) -> void:
 	print("CENSUS shadow-casting geometry %d, geometry with no visibility range %d, shadowed omni/spot lights %d, multimesh instances %d" % [casters, no_range, shadowed_lights, mm_inst])
 
 
+## PIVOT_LOOK=vis: what a few typical views draw, by what it is (no renderer needed: in the
+## camera's frustum and within its draw distance). PIVOT_VIS_SPOT=cab,old_town,flat,roof
+func _look_vis() -> void:
+	var tb: Transform3D = world.truck.global_transform
+	var r11: Rect2 = City._block_rect(1, 1)
+	var sw := Vector3(r11.position.x - 4.0, 1.7, r11.position.y + 3.0)
+	var x0: float = City.ROAD_X[0]
+	var x1: float = City.ROAD_X[City.ROAD_X.size() - 1]
+	var z0: float = City.ROAD_Z[0]
+	var z1: float = City.ROAD_Z[City.ROAD_Z.size() - 1]
+	var mid := Vector3((x0 + x1) * 0.5, 0.0, (z0 + z1) * 0.5)
+	var spots := {
+		"cab": [tb * Vector3(-0.5, 2.35, -2.9), tb * Vector3(-0.5, 2.0, -40.0), 75.0],
+		"old_town": [sw, sw + Vector3(0.0, 0.0, 60.0), 75.0],
+		"flat": [Vector3(-11.6, 5.1, -9.6), Vector3(-6.0, 3.8, -2.5), 75.0],
+		"roof": [mid + Vector3(-40.0, 28.0, 60.0), mid + Vector3(40.0, 0.0, -80.0), 70.0],
+	}
+	var want := OS.get_environment("PIVOT_VIS_SPOT")
+	if want == "":
+		want = "cab,old_town"
+	for name in want.split(","):
+		if not spots.has(name):
+			continue
+		var s: Array = spots[name]
+		_shoot_cam(s[0], s[1], s[2])
+		await _frames(2)
+		var cam := get_viewport().get_camera_3d()
+		var planes: Array = cam.get_frustum()
+		var eye := cam.global_position
+		var by := {}
+		var tot := [0, 0, 0]
+		var stack: Array = [world]
+		while not stack.is_empty():
+			var nd: Node = stack.pop_back()
+			for ch in nd.get_children():
+				stack.append(ch)
+			if not nd is GeometryInstance3D:
+				continue
+			var gi := nd as GeometryInstance3D
+			if not gi.is_visible_in_tree():
+				continue
+			var ab: AABB = gi.global_transform * gi.get_aabb()
+			var d := eye.distance_to(ab.get_center())
+			if gi.visibility_range_end > 0.0 and d > gi.visibility_range_end + gi.visibility_range_end_margin:
+				continue
+			var out := false
+			for pl in planes:
+				var pn: Vector3 = (pl as Plane).normal
+				var v := Vector3(ab.position.x if pn.x > 0.0 else ab.end.x, ab.position.y if pn.y > 0.0 else ab.end.y, ab.position.z if pn.z > 0.0 else ab.end.z)
+				if (pl as Plane).distance_to(v) > 0.0:
+					out = true
+					break
+			if out:
+				continue
+			var surfs := 1
+			var mesh: Mesh = null
+			if gi is MeshInstance3D:
+				mesh = (gi as MeshInstance3D).mesh
+			elif gi is MultiMeshInstance3D and (gi as MultiMeshInstance3D).multimesh != null:
+				mesh = (gi as MultiMeshInstance3D).multimesh.mesh
+			if mesh != null:
+				surfs = mesh.get_surface_count()
+			var key := ""
+			var a: Node = gi.get_parent()
+			var depth := 0
+			while a != null and depth < 5 and key == "":
+				if a.has_meta("proxy"):
+					key = "car proxy"
+				elif a.has_meta("kind"):
+					key = "kind:" + str(a.get_meta("kind"))
+				elif a.scene_file_path != "" and a != world and not a.scene_file_path.ends_with("main.tscn"):
+					key = "scene:" + a.scene_file_path.get_file()
+				a = a.get_parent()
+				depth += 1
+			if key == "":
+				var what := ""
+				if mesh != null and mesh.get_surface_count() > 0:
+					var sm := mesh.surface_get_material(0)
+					if gi.material_override != null:
+						sm = gi.material_override
+					what = mesh.resource_name if mesh.resource_name != "" else (sm.resource_name if sm != null and sm.resource_name != "" else (sm.get_class() if sm != null else mesh.get_class()))
+				key = "%s %s" % [gi.get_class().replace("Instance3D", ""), what]
+				if OS.get_environment("PIVOT_VIS_DETAIL") != "":
+					var pn := String(gi.get_parent().name).rstrip("0123456789_@")
+					key += " <%s>%s%s%s %s" % [pn.left(14), " keep" if gi.has_meta("keep") else "", " smash" if gi.has_meta("smash") else "",
+						" kids" if gi.get_child_count() > 0 else "", mesh.get_class() if mesh != null else ""]
+					var sz := (gi.get_aabb().size * gi.global_transform.basis.get_scale()).length()
+					key += " " + ("big" if sz > 20.0 else ("mid" if sz > 6.0 else "small"))
+					if gi.visibility_range_end > 0.0:
+						key += " r%d" % int(gi.visibility_range_end)
+			var e: Array = by.get(key, [0, 0, 0])
+			e[0] += 1
+			e[1] += surfs
+			if gi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+				e[2] += surfs
+			by[key] = e
+			tot[0] += 1
+			tot[1] += surfs
+			if gi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+				tot[2] += surfs
+		var keys := by.keys()
+		keys.sort_custom(func(x, y): return by[x][1] > by[y][1])
+		print("VIS %s: %d instances, %d surfaces, %d casting shadows" % [name, tot[0], tot[1], tot[2]])
+		for k in keys.slice(0, 32):
+			print("VIS   %-48s %6d inst %6d surf %6d shadow" % [str(k).left(48), by[k][0], by[k][1], by[k][2]])
+
+
+## PIVOT_LOOK=census: what the 60 000 meshes are. Groups every mesh instance by the model (or
+## builder) it belongs to, with how many cast shadows and how many sit in smashable props.
+func _look_census() -> void:
+	var by := {}
+	var stack: Array = [world]
+	while not stack.is_empty():
+		var nd: Node = stack.pop_back()
+		for ch in nd.get_children():
+			stack.append(ch)
+		if not nd is GeometryInstance3D:
+			continue
+		var gi := nd as GeometryInstance3D
+		# the model it's part of: the nearest ancestor that says what it is
+		var owner_name := ""
+		var a: Node = nd.get_parent()
+		var depth := 0
+		while a != null and depth < 6:
+			if a.has_meta("kind"):
+				owner_name = "kind:" + str(a.get_meta("kind"))
+				break
+			if a.scene_file_path != "":
+				owner_name = "scene:" + a.scene_file_path.get_file()
+				break
+			a = a.get_parent()
+			depth += 1
+		if owner_name == "":
+			var mname := ""
+			if gi is MeshInstance3D and (gi as MeshInstance3D).mesh != null:
+				var m: Mesh = (gi as MeshInstance3D).mesh
+				mname = m.resource_name if m.resource_name != "" else m.get_class()
+			owner_name = "%s/%s(%s)" % [str(nd.get_parent().name).left(24), gi.get_class(), mname]
+		var e: Array = by.get(owner_name, [0, 0, 0, 0])
+		e[0] += 1
+		if gi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+			e[1] += 1
+		if gi.visibility_range_end <= 0.0:
+			e[2] += 1
+		if gi is MeshInstance3D and (gi as MeshInstance3D).mesh != null:
+			e[3] += (gi as MeshInstance3D).mesh.get_surface_count()
+		by[owner_name] = e
+	var keys := by.keys()
+	keys.sort_custom(func(x, y): return by[x][0] > by[y][0])
+	print("CENSUS2 %-60s %7s %7s %7s %7s" % ["owner", "inst", "shadow", "norange", "surfs"])
+	for k in keys.slice(0, 70):
+		print("CENSUS2 %-60s %7d %7d %7d %7d" % [str(k).left(60), by[k][0], by[k][1], by[k][2], by[k][3]])
+
+
 ## PIVOT_LOOK=blink: anything that flickers in the lobby. From a few spots on the way in (the
 ## camera standing still), 12 frames each a few frames apart: in a still view nothing should
 ## change but the smoke detector's LED. look_blink_<spot>_<k>.png, for tools to compare.
@@ -1938,12 +2092,17 @@ func _look_pause() -> void:
 		scs[0].scroll_vertical = 100000
 	await _frames(4)
 	await _shot("look_pause_settings_end.png")
+	hud._resume()
+	await _frames(2)
 
 
 func _pause_fits(hud, what: String) -> void:
 	var r: Rect2 = hud._menu.get_global_rect()
 	var vp: Rect2 = hud.get_viewport_rect()
 	print("PAUSE %s panel %s in %s -> %s" % [what, str(r), str(vp.size), "FITS" if vp.encloses(r) else "OFF SCREEN"])
+	var c: Control = hud._menu.get_parent()
+	print("PAUSE   hud %s  root %s  centre %s  anchors %s %s  offsets %s %s" % [str(hud.get_global_rect()), str(hud._pause_root.get_global_rect()),
+		str(c.get_global_rect()), hud._pause_root.anchor_right, hud._pause_root.anchor_bottom, hud._pause_root.offset_right, hud._pause_root.offset_bottom])
 
 
 ## The newer districts round the old town, from the street and from above.
@@ -2398,6 +2557,190 @@ func _look_close() -> void:
 	_shoot_cam(t + world.truck.global_basis * Vector3(2.6, 1.7, 3.5), t + Vector3(0, 1.2, 0), 60.0)
 	await _frames(4)
 	await _shot("look_close_truck.png")
+
+
+## PIVOT_LOOK=merged: the city's one-mesh cars and street things (front row) next to the real
+## models they stand in for (back row), on a slab up in the sky (writes look_merged_*.png)
+func _look_merged() -> void:
+	const CarsScript = preload("res://scripts/cars.gd")
+	const ArtScript = preload("res://scripts/art.gd")
+	world.hud.visible = false
+	world.local_player().visible = false
+	var root := Node3D.new()
+	world.add_child(root)
+	var base := Vector3(-300.0, 60.0, -300.0)
+	ArtScript.solid(root, base + Vector3(0, -0.25, 0), Vector3(70, 0.5, 24), ArtScript.surface("asphalt", 6.0))
+	var kinds := ["car", "car_sedan", "car_van", "car_pickup", "car_taxi"]
+	for i in kinds.size():
+		var col := Color(CarsScript.COLORS[(i * 2 + 1) % CarsScript.COLORS.size()])
+		var a: Node3D = CarsScript.model(kinds[i], col)
+		a.position = base + Vector3(-24.0 + i * 4.6, 0, -3.0)
+		a.rotation.y = PI * 0.82
+		root.add_child(a)
+		var b: Node3D = CarsScript.proxy(kinds[i], col, i % 2 == 0)
+		b.position = base + Vector3(-24.0 + i * 4.6, 0, 3.0)
+		b.rotation.y = PI * 0.82
+		root.add_child(b)
+	var props := ["tree", "bench", "mailbox_blue", "news_box", "trash_can", "bus_stop", "shopping_cart", "gnome", "hydrant", "street_lamp"]
+	for i in props.size():
+		var a: Node3D = ArtScript.model(props[i])
+		a.position = base + Vector3(-1.0 + i * 3.2, 0, -3.0)
+		root.add_child(a)
+		var b: Node3D = ArtScript.prop(props[i])
+		b.position = base + Vector3(-1.0 + i * 3.2, 0, 3.0)
+		root.add_child(b)
+	for k in root.get_children():
+		var line := ""
+		for mi in k.find_children("*", "MeshInstance3D", true, false):
+			var ms: Mesh = mi.mesh
+			var names: Array = []
+			for s in ms.get_surface_count():
+				var sm: Material = mi.get_active_material(s)
+				names.append("%s%s" % [sm.resource_name if sm != null else "?", "*" if mi.get_surface_override_material(s) != null else ""])
+			line += "%s%s " % [mi.name, names]
+		if k.has_node("Merged"):
+			print("MERGED %s: %s" % [k.name, line.left(400)])
+	await _frames(12)
+	_shoot_cam(base + Vector3(-15.0, 5.0, 15.0), base + Vector3(-14.5, 0.6, 0.0), 50.0)
+	await _frames(4)
+	await _shot("look_merged_cars.png")
+	for i in kinds.size():
+		var c := base + Vector3(-24.0 + i * 4.6, 0.7, 0.0)
+		_shoot_cam(c + Vector3(3.2, 1.2, 8.5), c, 42.0)
+		await _frames(3)
+		await _shot("look_merged_%s.png" % kinds[i])
+	_shoot_cam(base + Vector3(14.0, 5.5, 17.0), base + Vector3(13.5, 1.2, 0.0), 55.0)
+	await _frames(4)
+	await _shot("look_merged_props.png")
+	root.queue_free()
+
+
+## PIVOT_LOOK=ride (with --freeroam): a car off the street, a bicycle and the truck, driven,
+## from behind and from the seat, and the dents and cracks after a knock (writes look_ride_*.png).
+## PIVOT_RIDE=car,bike,truck: only those.
+func _look_ride() -> void:
+	var p = world.local_player()
+	var only := OS.get_environment("PIVOT_RIDE")
+	_fp(true)
+	if only == "" or "car" in only:
+		var best = null
+		var bd := INF
+		for b in get_tree().get_nodes_in_group("parked_cars"):
+			var d: float = (b as Node3D).global_position.distance_to(p.global_position)
+			if d < bd:
+				bd = d
+				best = b
+		_put(p, best.global_position - best.global_basis.x * 1.8 + Vector3(0, 0.3, 0), best.global_position)
+		await _frames(2)
+		p.test_interact = true
+		await _frames(4)
+		p.test_look_at = null
+		await _ride_shots(p, "car")
+	if only == "" or "bike" in only:
+		var best = null
+		var bd := INF
+		for b in get_tree().get_nodes_in_group("bicycles"):
+			var d: float = (b as Node3D).global_position.distance_to(p.global_position)
+			if d < bd:
+				bd = d
+				best = b
+		_put(p, best.global_position - best.global_basis.x * 0.9 + Vector3(0, 0.3, 0), best.global_position)
+		await _frames(2)
+		p.test_interact = true
+		await _frames(4)
+		p.test_look_at = null
+		await _ride_shots(p, "bike")
+	if only == "" or "truck" in only:
+		var truck = world.truck
+		_put(p, truck.door_position(0) + Vector3(0, 0.1, 0), null)
+		await _frames(2)
+		p.test_interact = true
+		await _frames(4)
+		await _ride_shots(p, "truck")
+
+
+func _ride_shots(p, tag: String) -> void:
+	var v = world.vehicle_of(p.peer_id)
+	if v == null:
+		print("RIDE %s: not in" % tag)
+		return
+	if v.seats.size() > 1:
+		v.seats[1] = 97   # Dana rides along
+	await _frames(20)
+	print("RIDE %s: %s at %s" % [tag, v.name, str(v.global_position)])
+	var from_seat: bool = not v.chase_cam
+	await _shot("look_ride_%s_%s.png" % [tag, "seat" if from_seat else "behind"])
+	p.test_drive = Vector3(0.8, 0.0, 0)
+	await _secs(1.6)
+	p.test_drive = Vector3(0.5, 0.8 if tag != "truck" else 0.5, 0)
+	await _secs(0.7)
+	await _shot("look_ride_%s_%s_turn.png" % [tag, "seat" if from_seat else "behind"])
+	p.flip_view()
+	await _frames(6)
+	await _shot("look_ride_%s_%s_turn.png" % [tag, "behind" if from_seat else "seat"])
+	p.test_drive = Vector3(-0.6, 0, 0)
+	await _secs(1.6)
+	p.test_drive = Vector3.ZERO
+	await _secs(0.8)
+	if tag != "bike":
+		var h: Vector3 = v.hull_e
+		for k in 3:
+			v.dent(Vector3(-h.x * 0.8 + h.x * 0.8 * k, v.hull_c.y + h.y * 0.35, v.hull_c.z - h.z + (0.9 if tag == "car" else 0.05)), Vector3(0, -0.03, 0.12), 1.2, 6.5, 11 + k)
+		await _frames(6)
+		await _shot("look_ride_%s_%s_hit.png" % [tag, "behind" if from_seat else "seat"])
+		p.flip_view()
+		await _frames(6)
+		await _shot("look_ride_%s_%s_hit.png" % [tag, "seat" if from_seat else "behind"])
+		p.flip_view()
+	# somebody watching from the pavement
+	p.flip_view()
+	_fp(false)
+	p.visible = true
+	var c: Vector3 = v.global_transform * Vector3(-3.4 if tag != "truck" else -6.0, 1.7, -3.2 if tag != "truck" else -6.5)
+	_shoot_cam(c, v.global_transform * Vector3(0, 0.9 if tag != "truck" else 1.5, -0.2 if tag != "truck" else -1.8), 48.0)
+	await _frames(4)
+	await _shot("look_ride_%s_outside.png" % tag)
+	_fp(true)
+	p.test_interact = true
+	await _frames(6)
+	await _shot("look_ride_%s_out.png" % tag)
+
+
+## PIVOT_LOOK=glass: every kind of car close up, from the front, the back, the side and the
+## driver's seat: no gap round any window (writes look_glass_*.png). PIVOT_CARS=car,car_van: only those.
+func _look_glass() -> void:
+	const CarsScript = preload("res://scripts/cars.gd")
+	const ArtScript = preload("res://scripts/art.gd")
+	world.hud.visible = false
+	world.local_player().visible = false
+	var root := Node3D.new()
+	world.add_child(root)
+	var base := Vector3(-300.0, 60.0, -300.0)
+	ArtScript.solid(root, base + Vector3(0, -0.25, 0), Vector3(70, 0.5, 24), ArtScript.surface("asphalt", 6.0))
+	var only := OS.get_environment("PIVOT_CARS")
+	var i := -1
+	for kind in ["car", "car_sedan", "car_van", "car_pickup", "car_taxi"]:
+		i += 1
+		if only != "" and not kind in only.split(","):
+			continue
+		var car: Node3D = CarsScript.model(kind, Color(CarsScript.COLORS[(i * 2 + 1) % CarsScript.COLORS.size()]))
+		car.position = base + Vector3(-24.0 + i * 11.0, 0, 0)
+		root.add_child(car)
+		var spec: Dictionary = CarsScript.KINDS[kind]
+		var cab: Vector4 = spec["cab"]
+		var c := car.position + Vector3(0, float(spec["body"]) * 0.95, 0)
+		await _frames(8)
+		# (the model's front is -Z)
+		for v in [["front", Vector3(-3.0, 0.9, -4.2)], ["back", Vector3(3.0, 1.1, 4.2)], ["side", Vector3(-4.6, 0.5, 0.3)]]:
+			_shoot_cam(c + v[1], c + Vector3(0, 0.1, 0), 42.0)
+			await _frames(3)
+			await _shot("look_glass_%s_%s.png" % [kind, v[0]])
+		var eye := car.position + Vector3(-0.36, lerpf(spec["body"], cab.y, 0.62), cab.w - cab.z * 0.5 + 1.0)
+		for v in [["eye_ahead", Vector3(0.0, -0.12, -1.0)], ["eye_right", Vector3(1.0, -0.08, -0.35)], ["eye_rear", Vector3(0.35, -0.05, 1.0)]]:
+			_shoot_cam(eye, eye + v[1], 80.0)
+			await _frames(3)
+			await _shot("look_glass_%s_%s.png" % [kind, v[0]])
+	root.queue_free()
 
 
 ## A night job: the night sky (stars, moon), street lights and lit windows, the fair at night.

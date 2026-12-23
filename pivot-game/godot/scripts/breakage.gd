@@ -101,6 +101,12 @@ static func apply(world: Node, buildings: Array, a: Array, dir: Vector3, speed: 
 	var parent: Node3D = world.level_root
 	var b: Dictionary = buildings[bi]
 	var h := {"b": bi, "c": a[2], "n": a[3], "r": float(a[4]), "d": float(a[5]), "node": null}
+	# it hid what was behind it (City._occluders): now there's a room to see in there
+	var occ = b.get("occ")
+	if occ != null:
+		if is_instance_valid(occ):
+			(occ as Node).queue_free()
+		b.erase("occ")
 	var grown := false
 	var old_b := -1
 	if slot < holes.size():

@@ -12,7 +12,7 @@ import os
 
 import bpy
 import bmesh
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "godot", "assets", "models")
 os.makedirs(OUT, exist_ok=True)
@@ -559,6 +559,162 @@ def painting():
     export("painting.glb")
 
 
+def cord(points, radius, material, sides=6):
+    """A round cord through a list of points."""
+    pts = [Vector(p) for p in points]
+    me = bpy.data.meshes.new("Cord")
+    bm = bmesh.new()
+    rings = []
+    for i, p in enumerate(pts):
+        d = (pts[min(i + 1, len(pts) - 1)] - pts[max(i - 1, 0)]).normalized()
+        a = d.cross(Vector((0, 0, 1)) if abs(d.z) < 0.9 else Vector((1, 0, 0))).normalized()
+        b = d.cross(a)
+        rings.append([bm.verts.new(p + (a * math.cos(2 * math.pi * k / sides) + b * math.sin(2 * math.pi * k / sides)) * radius)
+                      for k in range(sides)])
+    for r0, r1 in zip(rings, rings[1:]):
+        for k in range(sides):
+            bm.faces.new((r0[k], r0[(k + 1) % sides], r1[(k + 1) % sides], r1[k]))
+    bm.normal_update()
+    bm.to_mesh(me)
+    bm.free()
+    o = bpy.data.objects.new("Cord", me)
+    bpy.context.collection.objects.link(o)
+    return finish(o, material)
+
+
+def cab_inside(W, cy0, cy1):
+    """Everything the driver looks at all day: trim over the bare blue steel, dials, a radio,
+    a CB with a curly cord, the gear stick, and a steering wheel that faces the driver."""
+    cyc = (cy0 + cy1) / 2
+    rad = math.radians
+    dash = mat("Dashboard", "#2B2F36", 0.6)
+    lower = mat("DashLower", "#3B4048", 0.75)
+    liner = mat("Headliner", "#BDB7AA", 0.95)
+    card = mat("DoorCard", "#4B5059", 0.85)
+    cloth = mat("DoorCloth", "#8A5A4C", 0.95)
+    chrome = mat("Grille", "#C9CED6", 0.3, 0.8)
+    face = mat("DialFace", "#F7F1E0", 0.6, emit="#F7E9C0")
+    lcd = mat("RadioLcd", "#7FE0B0", 0.4, emit="#58D69A")
+    warn = mat("WarnLamp", "#FFB020", 0.4, emit="#FFA020")
+    for m, k in ((face, 0.22), (lcd, 0.9), (warn, 1.2)):
+        m.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = k
+    needle = mat("Needle", "#D7263D", 0.5)
+    paper = mat("NotePaper", "#F6F2E4", 0.9)
+    sticker = mat("StickerYellow", "#FFD23F", 0.6)
+    b = []
+
+    # trim: headliner, back wall, door cards, floor mat, and a knee panel under the dash
+    b.append(box((W - 0.2, cy1 - cy0 - 0.2, 0.02), (0, cyc - 0.02, 2.288), liner, bevel=0.0, grid=0.2))
+    b.append(box((W - 0.2, 0.02, 1.72), (0, cy0 + 0.095, 1.42), liner, bevel=0.0, grid=0.22))
+    b.append(box((W - 0.12, cy1 - cy0 - 0.6, 0.02), (0, cyc - 0.2, 0.562), RUBBER, bevel=0.0, grid=0.3))
+    b.append(box((W - 0.16, 0.03, 0.75), (0, cy1 - 0.565, 0.935), lower, bevel=0.0, grid=0.2))
+    b.append(box((W - 0.2, 0.2, 0.05), (0, cy1 - 0.66, 1.29), lower, bevel=0.02, grid=0.2))
+    for sx in (-1, 1):
+        x = sx * (W / 2 - 0.083)
+        b.append(box((0.026, 1.6, 0.78), (x, cyc, 0.965), card, bevel=0.008, grid=0.18))
+        b.append(box((0.012, 1.1, 0.26), (x - sx * 0.016, cyc - 0.05, 1.2), cloth, bevel=0.004, grid=0.2))
+        b.append(box((0.075, 0.52, 0.055), (x - sx * 0.045, cyc - 0.1, 1.03), dash, bevel=0.018))
+        b.append(box((0.02, 0.13, 0.03), (x - sx * 0.026, cyc + 0.36, 1.26), chrome, bevel=0.008))
+        # the window winder, and a speaker down by the feet
+        b.append(cyl(0.028, 0.03, (x - sx * 0.03, cyc + 0.28, 1.03), chrome, rot=(0, rad(90), 0), verts=16))
+        b.append(box((0.012, 0.022, 0.13), (x - sx * 0.05, cyc + 0.31, 1.085), chrome, bevel=0.004, rot=(rad(-28), 0, 0)))
+        b.append(sphere(0.02, (x - sx * 0.065, cyc + 0.337, 1.14), INK, segs=12, rings=8))
+        b.append(cyl(0.095, 0.012, (x - sx * 0.016, cyc + 0.38, 0.75), INK, rot=(0, rad(90), 0), verts=24))
+        for k in range(3):
+            b.append(torus(0.03 + 0.024 * k, 0.003, (x - sx * 0.023, cyc + 0.38, 0.75), chrome, rot=(0, rad(90), 0)))
+
+    # the dials, under a hood, on the driver's side of the dash
+    yf = cy1 - 0.625   # the dash's face
+    dx, dz = -0.5, 1.44
+    b.append(box((0.54, 0.22, 0.045), (dx, yf + 0.06, 1.562), dash, bevel=0.018, rot=(rad(6), 0, 0), grid=0.18))
+    for sx in (-1, 1):
+        b.append(box((0.035, 0.2, 0.13), (dx + sx * 0.253, yf + 0.055, 1.505), dash, bevel=0.014))
+    b.append(box((0.47, 0.012, 0.165), (dx, yf - 0.008, dz + 0.015), INK, bevel=0.004))
+    for k, (ox, label, turn) in enumerate(((-0.115, "MPH", 38.0), (0.115, "FUEL", 118.0))):
+        cx, cz = dx + ox, dz + 0.018
+        b.append(cyl(0.068, 0.008, (cx, yf - 0.018, cz), face, rot=(rad(90), 0, 0), verts=36))
+        b.append(torus(0.069, 0.005, (cx, yf - 0.022, cz), chrome, rot=(rad(90), 0, 0)))
+        for i in range(9):
+            a = rad(210 - i * 30)
+            b.append(box((0.012, 0.003, 0.0035), (cx + math.cos(a) * 0.056, yf - 0.0235, cz + math.sin(a) * 0.056), INK, bevel=0.0, rot=(0, -a, 0)))
+        a = rad(turn)
+        b.append(box((0.052, 0.003, 0.005), (cx + math.cos(a) * 0.024, yf - 0.026, cz + math.sin(a) * 0.024), needle, bevel=0.0, rot=(0, -a, 0)))
+        b.append(cyl(0.007, 0.008, (cx, yf - 0.026, cz), INK, rot=(rad(90), 0, 0), verts=12))
+        b.append(text(label, (cx, yf - 0.0235, cz - 0.034), 0.018, INK, rot=(rad(90), 0, 0), extrude=0.0005))
+    b.append(cyl(0.006, 0.006, (dx, yf - 0.017, dz + 0.055), warn, rot=(rad(90), 0, 0), verts=12))   # check engine. always.
+    b.append(cyl(0.006, 0.006, (dx, yf - 0.017, dz + 0.03), needle, rot=(rad(90), 0, 0), verts=12))
+
+    # air vents, the radio, the glove box
+    for vx in (-0.93, -0.12, 0.40, 0.96):
+        b.append(box((0.15, 0.012, 0.075), (vx, yf - 0.004, 1.435), INK, bevel=0.004))
+        for i in range(4):
+            b.append(box((0.135, 0.014, 0.006), (vx, yf - 0.01, 1.409 + i * 0.0175), lower, bevel=0.0, rot=(rad(25), 0, 0)))
+    b.append(box((0.27, 0.014, 0.085), (0.13, yf - 0.005, 1.432), INK, bevel=0.005))
+    b.append(box((0.12, 0.006, 0.036), (0.13, yf - 0.013, 1.446), lcd, bevel=0.0))
+    b.append(text("FM 99.PIVOT", (0.13, yf - 0.0165, 1.446), 0.017, INK, rot=(rad(90), 0, 0), extrude=0.0005))
+    for sx in (-1, 1):
+        b.append(cyl(0.016, 0.022, (0.13 + sx * 0.1, yf - 0.02, 1.435), chrome, rot=(rad(90), 0, 0), verts=18))
+    for i in range(5):
+        b.append(box((0.018, 0.008, 0.01), (0.082 + i * 0.024, yf - 0.014, 1.412), chrome, bevel=0.002))
+    b.append(box((0.36, 0.01, 0.12), (0.68, yf - 0.003, 1.425), lower, bevel=0.004))
+    b.append(box((0.05, 0.012, 0.016), (0.68, yf - 0.012, 1.468), chrome, bevel=0.004))
+    b.append(box((0.17, 0.002, 0.045), (0.68, yf - 0.0095, 1.41), sticker, bevel=0.0, rot=(0, rad(3), 0)))
+    b.append(text("NAPKINS ONLY", (0.68, yf - 0.011, 1.41), 0.019, INK, rot=(rad(90), rad(3), 0), extrude=0.0005))
+
+    # the job sheet lying on the dash
+    b.append(box((0.17, 0.24, 0.008), (0.16, cy1 - 0.42, 1.506), cloth, bevel=0.002, rot=(0, 0, rad(-14))))
+    b.append(box((0.15, 0.2, 0.004), (0.163, cy1 - 0.43, 1.512), paper, bevel=0.0, rot=(0, 0, rad(-14))))
+    b.append(box((0.06, 0.02, 0.012), (0.137, cy1 - 0.325, 1.515), chrome, bevel=0.003, rot=(0, 0, rad(-14))))
+
+    # sun visors folded up, and the CB radio the boss calls on, with its curly cord
+    for sx in (-1, 1):
+        b.append(box((0.62, 0.17, 0.022), (sx * 0.62, cy1 - 0.24, 2.262), card, bevel=0.009, rot=(rad(-9), 0, 0)))
+    b.append(box((0.24, 0.15, 0.06), (0, cy1 - 0.27, 2.246), INK, bevel=0.01))
+    b.append(box((0.07, 0.004, 0.028), (-0.05, cy1 - 0.347, 2.247), lcd, bevel=0.0))
+    b.append(text("19", (-0.05, cy1 - 0.3495, 2.247), 0.026, INK, rot=(rad(90), 0, 0), extrude=0.0005))
+    for ox in (0.03, 0.075):
+        b.append(cyl(0.011, 0.014, (ox, cy1 - 0.351, 2.245), chrome, rot=(rad(90), 0, 0), verts=14))
+    b.append(box((0.05, 0.034, 0.075), (0.155, cy1 - 0.3, 2.17), INK, bevel=0.012))
+    b.append(cyl(0.015, 0.004, (0.155, cy1 - 0.319, 2.18), chrome, rot=(rad(90), 0, 0), verts=16))
+    curl = []
+    for i in range(121):
+        t = i / 120.0
+        a = t * 2 * math.pi * 11
+        # from the handset down and back up to the radio
+        cx = 0.155 - 0.11 * t
+        cz = 2.13 - 0.1 * math.sin(math.pi * t) + 0.085 * t
+        curl.append((cx + math.cos(a) * 0.009, cy1 - 0.3 + math.sin(a) * 0.009, cz))
+    b.append(cord(curl, 0.0026, INK, 5))
+
+    # the gear stick between the seats, with a rubber boot
+    b.append(cyl(0.075, 0.09, (0.02, cy0 + 1.02, 0.6), INK, r2=0.025, verts=20))
+    b.append(cyl(0.011, 0.5, (0.02, cy0 + 1.045, 0.86), chrome, rot=(rad(-6), 0, 0), verts=12))
+    b.append(sphere(0.031, (0.02, cy0 + 1.072, 1.125), INK, segs=18, rings=12))
+    join(b, "CabInside")
+
+    # the steering wheel faces the driver; its column runs down into the panel. Its origin is
+    # the hub and it keeps its tilt, so the game can turn it round its own axis.
+    tilt = rad(38)
+    hub = Vector((-0.5, cy1 - 0.85, 1.41))
+    axis = Vector((0, -math.sin(tilt), math.cos(tilt)))    # towards the driver
+    up = Vector((0, math.cos(tilt), math.sin(tilt)))       # across the wheel, away from the driver
+    wheel = [torus(0.2, 0.0175, hub, INK, rot=(tilt, 0, 0))]
+    wheel.append(cyl(0.055, 0.045, hub - axis * 0.012, dash, rot=(tilt, 0, 0), bevel=0.012, verts=28))
+    wheel.append(cyl(0.03, 0.006, hub + axis * 0.0125, sticker, rot=(tilt, 0, 0), verts=24))
+    for a in (rad(8), rad(172), rad(270)):
+        d = Vector((math.cos(a), 0, 0)) + up * math.sin(a)
+        o = box((0.155, 0.028, 0.012), (0, 0, 0), chrome, bevel=0.004)
+        o.matrix_world = Matrix.Translation(hub + d * 0.122 - axis * 0.008) @ Matrix.Rotation(tilt, 4, "X") @ Matrix.Rotation(a, 4, "Z")
+        wheel.append(o)
+    join(wheel, "SteeringWheel")
+    col = [cyl(0.024, 0.44, hub - axis * 0.24, INK, rot=(tilt, 0, 0), verts=16),
+           box((0.095, 0.1, 0.17), hub - axis * 0.13, lower, bevel=0.02, rot=(tilt, 0, 0))]
+    for sx in (-1, 1):
+        col.append(cyl(0.006, 0.17, hub - axis * 0.075 + Vector((sx * 0.1, 0, 0)), INK, rot=(0, rad(90), 0), verts=10))
+        col.append(cyl(0.01, 0.035, hub - axis * 0.075 + Vector((sx * 0.185, 0, 0)), dash, rot=(0, rad(90), 0), verts=12))
+    join(col, "Column")
+
+
 def truck():
     reset()
     blue = mat("TruckBlue", "#2E6FD8", 0.4, 0.3)
@@ -611,8 +767,7 @@ def truck():
     box((W - 0.25, 0.55, 0.22), (0, cy0 + 0.45, 0.75), seat, bevel=0.06, name="Seat")
     box((W - 0.25, 0.15, 0.7), (0, cy0 + 0.17, 1.15), seat, bevel=0.06, name="SeatBack")
     box((W - 0.15, 0.45, 0.2), (0, cy1 - 0.4, 1.4), dash, bevel=0.05, name="Dash", grid=0.2)
-    torus(0.19, 0.025, (-0.5, cy1 - 0.75, 1.5), INK, rot=(math.radians(-55), 0, 0), name="SteeringWheel")
-    cyl(0.025, 0.35, (-0.5, cy1 - 0.6, 1.4), INK, rot=(math.radians(-55), 0, 0), name="Column")
+    cab_inside(W, cy0, cy1)
     sphere(0.05, (0.2, cy1 - 0.3, 2.05), PINK if "PINK" in globals() else mat("Fuzzy", "#FF8FC7", 0.95), name="FuzzyDie")
     cyl(0.04, 0.1, (0.5, cy1 - 0.45, 1.55), mat("Cup", "#F4F1EA", 0.3), name="Cup")
     chrome = mat("Grille", "#C9CED6", 0.3, 0.8)
@@ -710,8 +865,11 @@ def truck():
         cyl(0.016, 0.55, (sx * (W / 2 + 0.035), cy0 + 0.09, 1.3), chrome, name="GrabBar")
         text("USDOT 0000001  FRAGILE MOVERS INC.", (sx * (W / 2 + 0.003), cyc + 0.15, 0.62), 0.05, INK,
              rot=(math.radians(90), 0, math.radians(90 if sx > 0 else -90)), name="DoorText")
-    box((W - 0.12, 0.28, 0.035), (0, cy1 + 0.1, 2.36), mat("Visor", "#1F2A38", 0.4, 0.2), bevel=0.01,
-        rot=(math.radians(-10), 0, 0), name="Visor")
+    # (the sun visor wraps round the corners: end plates close the slits of sky beside it)
+    visor = mat("Visor", "#1F2A38", 0.4, 0.2)
+    box((W + 0.1, 0.28, 0.035), (0, cy1 + 0.1, 2.36), visor, bevel=0.01, rot=(math.radians(-10), 0, 0), name="Visor", grid=0.2)
+    for sx in (-1, 1):
+        box((0.03, 0.28, 0.13), (sx * (W / 2 + 0.035), cy1 + 0.1, 2.31), visor, bevel=0.01, rot=(math.radians(-10), 0, 0), name="VisorEnd")
     # air horns and a CB antenna on the cab roof
     for hx in (-0.55, -0.35):
         cyl(0.035, 0.34, (hx, cy1 - 0.55, 2.47), chrome, rot=(math.radians(90), 0, 0), r2=0.06, name="AirHorn")

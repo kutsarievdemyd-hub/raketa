@@ -177,6 +177,7 @@ static func build(root: Node3D) -> Dictionary:
 	_flush(c)
 	_lod_pass(root)
 	_instance_pass(root)
+	_occluders(c)
 	# traffic around most blocks (not the pickup's or the Higgins block: the truck parks there)
 	var tr := Traffic.new()
 	tr.name = "Traffic"
@@ -260,6 +261,29 @@ static func build(root: Node3D) -> Dictionary:
 		ppl.add_loop(r, 1 + (prng3.randi() % 2), prng3)
 	return {"markers": c["markers"], "houses": c["houses"], "traffic": tr, "people": ppl, "shops": c["shop_windows"], "bendables": c["bendables"],
 		"buildings": c["buildings"], "landmarks": c["landmark_spots"], "transport": c["transport"], "isle_houses": c["isle_houses"], "main_houses": c["main_houses"]}
+
+
+## Buildings hide what's behind them: a box occluder inside each one lets the renderer skip
+## all of that (the street behind the street, most of the town from down at street level).
+## Kept well inside the walls, so a camera grazing a wall is never in it. None in the parking
+## garage, whose floors are open; a building loses its occluder when something knocks a hole
+## into it (Breakage), so the room behind the hole shows.
+static func _occluders(c: Dictionary) -> void:
+	var root: Node3D = c["root"]
+	for b in c["buildings"]:
+		if b["kind"] != "city" or b.get("interior", "") == "parking":
+			continue
+		var r: Rect2 = b["rect"]
+		var h: float = b["h"]
+		if r.size.x < 4.0 or r.size.y < 4.0 or h < 3.5:
+			continue
+		var box := BoxOccluder3D.new()
+		box.size = Vector3(r.size.x - 1.6, h - 1.4, r.size.y - 1.6)
+		var occ := OccluderInstance3D.new()
+		occ.occluder = box
+		occ.position = Vector3(r.get_center().x, 0.6 + box.size.y * 0.5, r.get_center().y)
+		root.add_child(occ)
+		b["occ"] = occ
 
 
 ## A building the truck can drive into: its collider box, footprint and wall material.
@@ -372,7 +396,7 @@ static func _instance_pass(root: Node) -> void:
 	var leftovers: Array = []
 	for key in groups:
 		var list: Array = groups[key]
-		if list.size() < 3:
+		if list.size() < 3 and (list.size() < 2 or (list[0][0] as MeshInstance3D).mesh.get_surface_count() < 2):
 			leftovers.append_array(list)
 			continue
 		var first: MeshInstance3D = list[0][0]
@@ -465,7 +489,7 @@ static func rescale_ranges(root: Node, ratio: float) -> void:
 			gi.visibility_range_end *= ratio
 
 
-static func _lod_pass(root: Node) -> void:
+static func _lod_pass(root: Node, shadow_min: float = 0.6) -> void:
 	var k := draw_k()
 	for g in root.find_children("*", "MeshInstance3D", true, false):
 		var mi := g as MeshInstance3D
@@ -479,15 +503,17 @@ static func _lod_pass(root: Node) -> void:
 			n = n.get_parent()
 		var size := mi.get_aabb().size * sc
 		var longest := maxf(size.x, maxf(size.y, size.z))
+		if longest < shadow_min:
+			var twin := mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+			Art.no_shadow(mi)
+			if twin:
+				continue   # (it was only there for the shadow)
 		var cur := mi.visibility_range_end if mi.visibility_range_end > 0.0 else INF
 		var want := INF
 		if longest < 0.35:
 			want = 35.0
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		elif longest < 1.2:
 			want = 60.0
-			if longest < 0.6:
-				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		elif longest < 3.0:
 			want = 100.0
 		elif longest < 8.0:
@@ -526,19 +552,18 @@ static func _prop(c: Dictionary, model_name: String, pos: Vector3, yaw: float, c
 		return Islands.palm(c, pos, c["rng"])  # Palm Isle grows palms
 	if collider != Vector3.ZERO and KNOCKABLE.get(model_name, 0.0) > 0.0:
 		return _knockable(c, model_name, pos, yaw, collider, fade)
-	var p := Art.model(model_name)
+	var p := Art.prop(model_name)
 	p.position = pos
 	p.rotation.y = yaw
 	root.add_child(p)
 	_fade(p, fade)
 	if model_name in ["street_lamp", "traffic_light"]:
-		for g in p.find_children("*", "MeshInstance3D", true, false):
-			g.set_meta("keep", true)
-		c["bendables"].append(p)
+		c["bendables"].append(p)   # (a bent one leaves its multimesh: Smash.unmerge)
 	if model_name == "tree":
 		var rng: RandomNumberGenerator = c["rng"]
 		p.scale = Vector3.ONE * rng.randf_range(0.85, 1.35)
-		_tint_tree(p, rng.randi() % TREE_TINTS.size())
+		rng.randi()   # (it used to pick the colour: the town's random stream stays as it was)
+		_tint_tree(p, _tree_tint(pos))
 	var col: Node3D = null
 	if collider != Vector3.ZERO:
 		var b := Basis(Vector3.UP, yaw)
@@ -554,6 +579,23 @@ const TREE_TINTS := [
 static var _tree_mats: Dictionary = {}
 
 
+## Each block's trees are of a kind, like a planted street: a row of them matches, and draws
+## together. Out of town (the islands) it goes by the spot.
+static func _tree_tint(pos: Vector3) -> int:
+	var i := -1
+	var j := -1
+	for k in ROAD_X.size() - 1:
+		if pos.x >= ROAD_X[k] and pos.x < ROAD_X[k + 1]:
+			i = k
+	for k in ROAD_Z.size() - 1:
+		if pos.z >= ROAD_Z[k] and pos.z < ROAD_Z[k + 1]:
+			j = k
+	if i < 0 or j < 0:
+		i = 1000 + int(floor(pos.x / 60.0))
+		j = 1000 + int(floor(pos.z / 60.0))
+	return absi(hash(Vector2i(i, j))) % TREE_TINTS.size()
+
+
 ## Leaves in a few seasons' worth of colours (shared materials, so it stays cheap).
 static func _tint_tree(tree: Node, idx: int) -> void:
 	var cols: Array = TREE_TINTS[idx]
@@ -563,7 +605,7 @@ static func _tint_tree(tree: Node, idx: int) -> void:
 			var sm: Material = mesh.surface_get_material(sidx)
 			if sm == null or not (sm.resource_name in ["Leaf", "Leaf2"]):
 				continue
-			var key := "%d_%s" % [idx, sm.resource_name]
+			var key := "%s_%s" % [str(cols), sm.resource_name]   # (several entries are the plain green)
 			if not _tree_mats.has(key):
 				var base: Color = (sm as StandardMaterial3D).albedo_color
 				if not cols.is_empty():
@@ -616,7 +658,7 @@ void fragment() {
 
 
 static func _knockable(c: Dictionary, model_name: String, pos: Vector3, yaw: float, collider: Vector3, fade: float) -> Node3D:
-	var m := _knock_node(c, Art.model(model_name), "Knock_" + model_name, KNOCKABLE[model_name], pos, yaw, collider, fade,
+	var m := _knock_node(c, Art.prop(model_name), "Knock_" + model_name, KNOCKABLE[model_name], pos, yaw, collider, fade,
 		"clang" if model_name in CLANGY else "bonk")
 	(m.get_parent() as Node).set_meta("kind", model_name)
 	if model_name == "bicycle":
@@ -629,7 +671,7 @@ static func _knockable(c: Dictionary, model_name: String, pos: Vector3, yaw: flo
 ## Its collider is its model's bounds, and it stands on the ground wherever the model's origin is.
 static func _junk(c: Dictionary, f: Transform3D, model_name: String, x: float, z: float, d: Vector3, fade: float) -> RigidBody3D:
 	var box: AABB = Breakage.model_aabb(model_name)
-	var m := Art.model(model_name)
+	var m := Art.prop(model_name)
 	var shift := Vector3(-box.get_center().x, -box.position.y, -box.get_center().z)
 	m.position = shift
 	var holder := Node3D.new()
@@ -672,7 +714,7 @@ static func _knock_node(c: Dictionary, m: Node3D, body_name: String, mass: float
 	_fade(m, minf(fade, 55.0))
 	if collider.y < 0.9:
 		for g in m.find_children("*", "GeometryInstance3D", true, false):
-			g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			Art.no_shadow(g)
 	return m
 
 
@@ -2323,8 +2365,9 @@ static func _garage(c: Dictionary, sr: RandomNumberGenerator, F: Transform3D, re
 				while x < w * 0.5 - 2.0:
 					if sr.randf() < 0.7:
 						var kind := Cars.pick(sr)
-						var car := Cars.model(kind, Color(Cars.COLORS[sr.randi() % Cars.COLORS.size()]))
+						var car := Cars.proxy(kind, Color(Cars.COLORS[sr.randi() % Cars.COLORS.size()]))
 						car.transform = Transform3D(F.basis * Basis(Vector3.UP, PI + sr.randf_range(-0.05, 0.05)), F * Vector3(x, y + 0.01, 3.4))
+						car.get_child(0).set_meta("keep", true)  # (its own paint: nothing to share a multimesh with)
 						root.add_child(car)
 						_fade(car, 120.0)
 					x += 2.7
@@ -2634,6 +2677,7 @@ static func bend_pole(world: Node, poles: Array, pos: Vector3, dir: Vector3) -> 
 		if d.length() > 2.6:
 			continue
 		n.set_meta("bent", true)
+		Smash.unmerge(n)
 		var push := Vector3(dir.x, 0, dir.z).normalized()
 		if push == Vector3.ZERO:
 			push = d.normalized()
@@ -3574,7 +3618,7 @@ static func _flock(c: Dictionary, p: Vector3) -> void:
 	f.position = p
 	c["root"].add_child(f)
 	for k in rng.randi_range(3, 6):
-		var b := Art.model("pigeon")
+		var b := Art.prop("pigeon")
 		b.position = Vector3(rng.randf_range(-1.2, 1.2), 0, rng.randf_range(-1.2, 1.2))
 		b.rotation.y = rng.randf() * TAU
 		f.add_child(b)
