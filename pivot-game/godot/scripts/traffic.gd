@@ -142,26 +142,35 @@ func _physics_process(delta: float) -> void:
 			if (_tick + i) % 8 == 0:
 				_place(car, t)
 			continue
-		var fwd := -body.global_basis.z
-		if _blocked(car, i, at, fwd):
-			car["lag"] += car["speed"] * delta
-			car["wait"] += delta
-			car["honk_cd"] -= delta
+		var dt := delta
+		if near2 > 8100.0:
+			# 90 m off: every other tick will do
+			if (_tick + i) % 2 != 0:
+				continue
+			dt = delta * 2.0
+		# (each looks ahead every fourth tick, taking turns: a hundred cars all watching each other
+		# was the dearest script in the game, and nobody's reactions are that quick)
+		if (_tick + i) % 4 == 0:
+			car["held"] = _blocked(car, i, at, -body.global_basis.z)
+		if car.get("held", false):
+			car["lag"] += car["speed"] * dt
+			car["wait"] += dt
+			car["honk_cd"] -= dt
 			if car["wait"] > 1.5 and car["honk_cd"] <= 0.0 and world.sfx != null:
 				car["honk_cd"] = randf_range(2.5, 4.5)
-				world.sfx.play_at("honk", body.global_position + Vector3(0, 1, 0), -6.0, randf_range(1.2, 1.5))
+				world.sfx.play_at("honk", body.global_position + Vector3(0, 1, 0), -6.0, randf_range(0.92, 1.18))
 			if car["wait"] > 8.0:
 				# patience gone: it just pushes through (kinematic, so things get shoved)
-				car["lag"] -= car["speed"] * delta * 0.4
+				car["lag"] -= car["speed"] * dt * 0.4
 		else:
 			car["wait"] = 0.0
 		if car.get("alarm", 0.0) > 0.0:
-			car["alarm"] -= delta
-			car["beep"] = car.get("beep", 0.0) - delta
+			car["alarm"] -= dt
+			car["beep"] = car.get("beep", 0.0) - dt
 			if car["beep"] <= 0.0 and world.sfx != null:
 				car["beep"] = 0.4
 				car["hi"] = not car.get("hi", false)
-				world.sfx.play_at("honk", body.global_position + Vector3(0, 1, 0), -8.0, 1.9 if car["hi"] else 1.5)
+				world.sfx.play_at("honk", body.global_position + Vector3(0, 1, 0), -8.0, 1.26 if car["hi"] else 1.0)
 			# the car rocks on its springs while it whines
 			car["model"].rotation.z = sin(car["alarm"] * 22.0) * 0.025 * minf(1.0, car["alarm"])
 		elif car["model"].rotation.z != 0.0:

@@ -14,6 +14,8 @@ func setup(centers: Array, rng: RandomNumberGenerator) -> void:
 	var wing_mesh := BoxMesh.new()
 	wing_mesh.size = Vector3(0.8, 0.03, 0.28)
 	var body_mesh := CapsuleMesh.new()
+	body_mesh.radial_segments = 8
+	body_mesh.rings = 2
 	body_mesh.radius = 0.09
 	body_mesh.height = 0.55
 	for c in centers:

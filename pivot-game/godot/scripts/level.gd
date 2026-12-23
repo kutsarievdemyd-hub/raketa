@@ -71,6 +71,8 @@ static func build(root: Node3D) -> Dictionary:
 	# indoors only the really tiny things go without a shadow.
 	City._lod_pass(lv, 0.2)
 	City._instance_pass(lv)
+	City._shadow_pass(lv, 12.0)
+	Art.indoors(lv)
 	var pk := City.PICKUP
 	return {
 		# the crew starts on Maple Ln, between the furniture on the lawn and the truck
@@ -552,6 +554,10 @@ static func _apartment(root: Node3D, m: Dictionary) -> void:
 	if blades != null:
 		for bm in ([blades] if blades is MeshInstance3D else []) + blades.find_children("*", "MeshInstance3D", true, false):
 			bm.set_meta("keep", true)   # (they turn)
+		# (no shadow: the lamp hangs right under it, and the whole room went round with the blades)
+		Art.set_shadows(blades, false)
+		if blades is GeometryInstance3D:
+			(blades as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		blades.create_tween().set_loops().tween_property(blades, "rotation:y", TAU, 2.8).as_relative()
 
 
@@ -610,6 +616,12 @@ static func _lights(root: Node3D) -> void:
 		l.light_color = s[2]
 		l.light_energy = 1.4
 		l.shadow_enabled = s[3]
+		l.shadow_caster_mask = Art.INDOORS
+		# gone from further off: nobody can tell, and the shadows it saves are the dear part
+		l.distance_fade_enabled = true
+		l.distance_fade_begin = 26.0
+		l.distance_fade_length = 8.0
+		l.distance_fade_shadow = 34.0
 		l.omni_attenuation = 1.2
 		root.add_child(l)
 
@@ -666,6 +678,8 @@ static func _details(root: Node3D, m: Dictionary) -> void:
 	for p in [Vector3(-3.0, 0.004, 12.0), Vector3(6.5, 0.004, 11.5)]:
 		var mh := MeshInstance3D.new()
 		var cm := CylinderMesh.new()
+		cm.radial_segments = 40
+		cm.rings = 1
 		cm.top_radius = 0.45
 		cm.bottom_radius = 0.45
 		cm.height = 0.01
@@ -676,6 +690,8 @@ static func _details(root: Node3D, m: Dictionary) -> void:
 	for p in [Vector3(-2.0, 0.003, 6.8), Vector3(5.2, 0.003, 15.0), Vector3(-9.0, 0.003, 11.0)]:
 		var pd := MeshInstance3D.new()
 		var cm2 := CylinderMesh.new()
+		cm2.radial_segments = 32
+		cm2.rings = 1
 		cm2.top_radius = 0.8
 		cm2.bottom_radius = 0.8
 		cm2.height = 0.004
@@ -705,6 +721,8 @@ static func _details(root: Node3D, m: Dictionary) -> void:
 		for k in 5:
 			var fl := MeshInstance3D.new()
 			var sm := SphereMesh.new()
+			sm.radial_segments = 12
+			sm.rings = 6
 			sm.radius = 0.09
 			sm.height = 0.18
 			fl.mesh = sm
@@ -813,6 +831,8 @@ static func _rod(root: Node3D, a: Vector3, b: Vector3, r: float, mat: Material) 
 ## A smoke detector on the ceiling; its little red light blinks every couple of seconds.
 static func _smoke_detector(root: Node3D, pos: Vector3) -> void:
 	var cm := CylinderMesh.new()
+	cm.radial_segments = 24
+	cm.rings = 1
 	cm.top_radius = 0.075
 	cm.bottom_radius = 0.065
 	cm.height = 0.035
@@ -822,6 +842,8 @@ static func _smoke_detector(root: Node3D, pos: Vector3) -> void:
 	mi.position = pos - Vector3(0, 0.018, 0)
 	root.add_child(mi)
 	var sm := SphereMesh.new()
+	sm.radial_segments = 12
+	sm.rings = 6
 	sm.radius = 0.008
 	sm.height = 0.016
 	var led := MeshInstance3D.new()
@@ -990,6 +1012,8 @@ static func _interior(root: Node3D, m: Dictionary) -> void:
 			_rod(root, Vector3(x + dx, y + 0.9, -0.42), Vector3(x + dx, y + 1.02, -0.42), 0.06, pot)
 			var lf := MeshInstance3D.new()
 			var lsm := SphereMesh.new()
+			lsm.radial_segments = 12
+			lsm.rings = 6
 			lsm.radius = 0.085
 			lsm.height = 0.13
 			lf.mesh = lsm

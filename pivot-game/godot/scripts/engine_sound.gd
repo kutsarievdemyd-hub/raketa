@@ -3,6 +3,8 @@
 ## lands right on it, a bit louder with the foot down. Starts and stops with a short fade.
 extends Node3D
 
+const Sfx = preload("res://scripts/sfx.gd")
+
 ## The rpm each loop of a kind was made at (their files: assets/audio/engine/<kind>_<rpm>.wav).
 const LOOPS := {
 	"truck": [650, 850, 1100, 1400, 1700, 2000],
@@ -17,6 +19,8 @@ var rpm := 650.0
 var effort := 0.0      ## 0 coasting .. 1 foot down
 var running := false
 var volume_db := 0.0
+var aboard := false    ## you're in it: as loud from behind it as from the seat
+var _unit := 6.0
 var _rpms: Array = []
 var _players: Array = []
 var _fade := 0.0
@@ -24,6 +28,7 @@ var _fade := 0.0
 
 func setup(kind: String, unit_size: float = 6.0, max_distance: float = 0.0) -> void:
 	_rpms = LOOPS.get(kind, LOOPS["truck"])
+	_unit = unit_size
 	rpm = float(_rpms[0])
 	for r in _rpms:
 		var p := AudioStreamPlayer3D.new()
@@ -32,6 +37,7 @@ func setup(kind: String, unit_size: float = 6.0, max_distance: float = 0.0) -> v
 		if max_distance > 0.0:
 			p.max_distance = max_distance
 		p.volume_db = -80.0
+		Sfx.clear_air(p)
 		p.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_DISABLED
 		add_child(p)
 		_players.append(p)
@@ -77,5 +83,6 @@ func _process(delta: float) -> void:
 			continue
 		if not p.playing:
 			p.play(randf() * p.stream.get_length())
+		p.unit_size = _unit * (2.4 if aboard else 1.0)
 		p.pitch_scale = clampf(r / float(_rpms[k]), 0.5, 2.0)
 		p.volume_db = volume_db + effort_db + linear_to_db(w)

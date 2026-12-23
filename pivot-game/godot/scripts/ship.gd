@@ -83,7 +83,7 @@ func _build() -> void:
 	ramp_fits_ground = true
 	engine_kind = "ship"
 	engine_pos = Vector3(0, 0.5, 7.5)
-	horn_pitch = 0.42
+	horn_pitch = 0.5
 	nose_point = Vector3(0, 0.8, SHIP_TIP)
 	steam_spots = [Vector3(0.0, SHIP_DECK + 4.2, 7.0), Vector3(1.6, SHIP_DECK + 0.6, -8.0), Vector3(-1.6, SHIP_DECK + 0.6, -7.0)]
 
@@ -244,6 +244,7 @@ func _wheelhouse() -> void:
 	glass = glass.duplicate()
 	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	glass.albedo_color = Color(0.62, 0.78, 0.9, 0.28)
+	Art.clear_near(glass)
 	var y0 := SHIP_DECK
 	var z0 := HOUSE_Z
 	var z1 := 8.0
@@ -344,6 +345,8 @@ func _wheelhouse() -> void:
 	duck_base.add_child(duck)
 	var dm := MeshInstance3D.new()
 	var ds := SphereMesh.new()
+	ds.radial_segments = 20
+	ds.rings = 10
 	ds.radius = 0.07
 	ds.height = 0.12
 	dm.mesh = ds
@@ -352,6 +355,8 @@ func _wheelhouse() -> void:
 	duck.add_child(dm)
 	var dh := MeshInstance3D.new()
 	var dhs := SphereMesh.new()
+	dhs.radial_segments = 16
+	dhs.rings = 8
 	dhs.radius = 0.045
 	dhs.height = 0.09
 	dh.mesh = dhs

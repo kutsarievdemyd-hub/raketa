@@ -1868,7 +1868,9 @@ func _census(root: Node) -> void:
 
 ## PIVOT_LOOK=vis: what a few typical views draw, by what it is (no renderer needed: in the
 ## camera's frustum and within its draw distance). PIVOT_VIS_SPOT=cab,old_town,flat,roof
+## PIVOT_VIS_SHADOW=1: the shadow casters all round instead, as far as the shadows go.
 func _look_vis() -> void:
+	var shadows := OS.get_environment("PIVOT_VIS_SHADOW") != ""
 	var tb: Transform3D = world.truck.global_transform
 	var r11: Rect2 = City._block_rect(1, 1)
 	var sw := Vector3(r11.position.x - 4.0, 1.7, r11.position.y + 3.0)
@@ -1883,6 +1885,7 @@ func _look_vis() -> void:
 		"flat": [Vector3(-11.6, 5.1, -9.6), Vector3(-6.0, 3.8, -2.5), 75.0],
 		"roof": [mid + Vector3(-40.0, 28.0, 60.0), mid + Vector3(40.0, 0.0, -80.0), 70.0],
 	}
+	var tris_of := {}
 	var want := OS.get_environment("PIVOT_VIS_SPOT")
 	if want == "":
 		want = "cab,old_town"
@@ -1896,7 +1899,7 @@ func _look_vis() -> void:
 		var planes: Array = cam.get_frustum()
 		var eye := cam.global_position
 		var by := {}
-		var tot := [0, 0, 0]
+		var tot := [0, 0, 0, 0]
 		var stack: Array = [world]
 		while not stack.is_empty():
 			var nd: Node = stack.pop_back()
@@ -1911,8 +1914,9 @@ func _look_vis() -> void:
 			var d := eye.distance_to(ab.get_center())
 			if gi.visibility_range_end > 0.0 and d > gi.visibility_range_end + gi.visibility_range_end_margin:
 				continue
-			var out := false
-			for pl in planes:
+			var out: bool = shadows and (gi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				or d - ab.size.length() * 0.5 > world._sun.directional_shadow_max_distance)
+			for pl in planes if not shadows else []:
 				var pn: Vector3 = (pl as Plane).normal
 				var v := Vector3(ab.position.x if pn.x > 0.0 else ab.end.x, ab.position.y if pn.y > 0.0 else ab.end.y, ab.position.z if pn.z > 0.0 else ab.end.z)
 				if (pl as Plane).distance_to(v) > 0.0:
@@ -1926,8 +1930,35 @@ func _look_vis() -> void:
 				mesh = (gi as MeshInstance3D).mesh
 			elif gi is MultiMeshInstance3D and (gi as MultiMeshInstance3D).multimesh != null:
 				mesh = (gi as MultiMeshInstance3D).multimesh.mesh
+			var tris := 0
 			if mesh != null:
 				surfs = mesh.get_surface_count()
+				if not tris_of.has(mesh):
+					var levels: Array = []   # per surface: [[error, triangles], ...]
+					for si in surfs:
+						var am := mesh as ArrayMesh
+						if am == null:
+							levels.append([[0.0, (mesh.surface_get_arrays(si)[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3]])
+							continue
+						var whole: int = am.surface_get_array_index_len(si) if am.surface_get_array_index_len(si) > 0 else am.surface_get_array_len(si)
+						var lv: Array = [[0.0, whole / 3]]
+						var wide := am.surface_get_array_len(si) > 65535
+						for ld in RenderingServer.mesh_get_surface(am.get_rid(), si).get("lods", []):
+							lv.append([ld["edge_length"], (ld["index_data"] as PackedByteArray).size() / (4 if wide else 2) / 3])
+						levels.append(lv)
+					tris_of[mesh] = levels
+				# the level the engine would pick from here (a pixel's error on a 1920 screen)
+				var near_d := maxf(0.0, d - ab.size.length() * 0.5) if ab.size.length() < 60.0 else 0.0
+				var allow := near_d * 2.0 * tan(deg_to_rad(float(s[2]) * 0.5)) * (16.0 / 9.0) / 1920.0 / gi.lod_bias
+				for lv in tris_of[mesh]:
+					var pick: int = lv[0][1]
+					for l in lv:
+						if float(l[0]) <= allow:
+							pick = mini(pick, l[1])
+					tris += pick
+				if gi is MultiMeshInstance3D:
+					var vis: int = (gi as MultiMeshInstance3D).multimesh.visible_instance_count
+					tris *= vis if vis >= 0 else (gi as MultiMeshInstance3D).multimesh.instance_count
 			var key := ""
 			var a: Node = gi.get_parent()
 			var depth := 0
@@ -1956,9 +1987,11 @@ func _look_vis() -> void:
 					key += " " + ("big" if sz > 20.0 else ("mid" if sz > 6.0 else "small"))
 					if gi.visibility_range_end > 0.0:
 						key += " r%d" % int(gi.visibility_range_end)
-			var e: Array = by.get(key, [0, 0, 0])
+			var e: Array = by.get(key, [0, 0, 0, 0])
 			e[0] += 1
 			e[1] += surfs
+			e[3] += tris
+			tot[3] += tris
 			if gi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
 				e[2] += surfs
 			by[key] = e
@@ -1967,10 +2000,161 @@ func _look_vis() -> void:
 			if gi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
 				tot[2] += surfs
 		var keys := by.keys()
-		keys.sort_custom(func(x, y): return by[x][1] > by[y][1])
-		print("VIS %s: %d instances, %d surfaces, %d casting shadows" % [name, tot[0], tot[1], tot[2]])
+		var col := 3 if OS.get_environment("PIVOT_VIS_TRIS") != "" else 1   # (sorted by triangles, or by surfaces)
+		keys.sort_custom(func(x, y): return by[x][col] > by[y][col])
+		print("VIS %s: %d instances, %d surfaces, %d casting shadows, %d k triangles" % [name, tot[0], tot[1], tot[2], tot[3] / 1000])
 		for k in keys.slice(0, 32):
-			print("VIS   %-48s %6d inst %6d surf %6d shadow" % [str(k).left(48), by[k][0], by[k][1], by[k][2]])
+			print("VIS   %-48s %6d inst %6d surf %6d shadow %6d ktri" % [str(k).left(48), by[k][0], by[k][1], by[k][2], by[k][3] / 1000])
+
+
+## PIVOT_LOOK=cpu: how long the scripts take a tick and a frame, and which ones take it (each
+## kind switched off in turn). Runs without a renderer.
+func _look_cpu() -> void:
+	var first := _Clock.new()
+	var last := _Clock.new()
+	first.process_priority = -100000
+	first.process_physics_priority = -100000
+	last.process_priority = 100000
+	last.process_physics_priority = 100000
+	last.first = first
+	add_child(first)
+	add_child(last)
+	await _frames(150)
+	var kinds := {}
+	var stack: Array = [world]
+	while not stack.is_empty():
+		var nd: Node = stack.pop_back()
+		for ch in nd.get_children():
+			stack.append(ch)
+		var sc: Script = nd.get_script()
+		if sc != null and nd != self and (nd.is_processing() or nd.is_physics_processing()):
+			var path := sc.resource_path.get_file()
+			if not kinds.has(path):
+				kinds[path] = []
+			kinds[path].append([nd, nd.is_processing(), nd.is_physics_processing()])
+	await last.measure(self, 120)
+	var base: Vector3 = await last.measure(self, 120)
+	print("CPU scripts %.2f ms a tick, physics %.2f ms a tick, scripts %.2f ms a frame; moving bodies %d" % [base.x, base.z, base.y,
+		Performance.get_monitor(Performance.PHYSICS_3D_ACTIVE_OBJECTS)])
+	for k in kinds:
+		for e in kinds[k]:
+			(e[0] as Node).set_process(false)
+			(e[0] as Node).set_physics_process(false)
+		var now: Vector3 = await last.measure(self, 60)
+		print("CPU   %-18s x%-4d %6.2f ms a tick %6.2f ms a frame" % [k, kinds[k].size(), base.x - now.x, base.y - now.y])
+		for e in kinds[k]:
+			if is_instance_valid(e[0]):
+				(e[0] as Node).set_process(e[1])
+				(e[0] as Node).set_physics_process(e[2])
+
+
+## Two of these, before and after every other script: what lies between is the scripts' time.
+class _Clock extends Node:
+	var first: Node
+	var tick_at := 0
+	var frame_at := 0
+	var ticks: Array = []
+	var frames: Array = []
+	var steps: Array = []
+	var _done := 0
+
+	func _physics_process(_d: float) -> void:
+		tick_at = Time.get_ticks_usec()
+		if first != null:
+			ticks.append(tick_at - first.tick_at)
+			_done = tick_at
+
+	func _process(_d: float) -> void:
+		frame_at = Time.get_ticks_usec()
+		if first != null:
+			frames.append(frame_at - first.frame_at)
+			if _done > 0:
+				steps.append(first.frame_at - _done)   # (the physics step comes right after the scripts' tick)
+				_done = 0
+
+	func measure(who: Node, n: int) -> Vector3:
+		ticks.clear()
+		frames.clear()
+		steps.clear()
+		for i in n:
+			await who.get_tree().physics_frame
+		return Vector3(_mid(ticks), _mid(frames), _mid(steps))
+
+	func _mid(a: Array) -> float:
+		if a.is_empty():
+			return 0.0
+		var b := a.duplicate()
+		b.sort()
+		return b[b.size() / 2] / 1000.0
+
+
+## PIVOT_LOOK=lamps: what each lamp that casts shadows has to draw (six times over) whenever
+## anything moves in its light.
+func _look_lamps() -> void:
+	await _frames(4)
+	var lamps: Array = []
+	var casters: Array = []
+	var stack: Array = [world]
+	while not stack.is_empty():
+		var nd: Node = stack.pop_back()
+		for ch in nd.get_children():
+			stack.append(ch)
+		if nd is OmniLight3D and (nd as OmniLight3D).shadow_enabled:
+			lamps.append(nd)
+		elif nd is GeometryInstance3D and (nd as GeometryInstance3D).is_visible_in_tree() \
+				and (nd as GeometryInstance3D).cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+			casters.append(nd)
+	for l in lamps:
+		var lamp := l as OmniLight3D
+		var r := lamp.omni_range
+		var box := AABB(lamp.global_position - Vector3.ONE * r, Vector3.ONE * r * 2.0)
+		var by := {}
+		var n := 0
+		var masked := 0
+		var all_tris := 0
+		for c in casters:
+			var gi := c as GeometryInstance3D
+			var ab: AABB = gi.global_transform * gi.get_aabb()
+			if not ab.intersects(box):
+				continue
+			if gi.layers & lamp.shadow_caster_mask == 0:
+				masked += 1
+				continue
+			var mesh: Mesh = null
+			if gi is MeshInstance3D:
+				mesh = (gi as MeshInstance3D).mesh
+			elif gi is MultiMeshInstance3D and (gi as MultiMeshInstance3D).multimesh != null:
+				mesh = (gi as MultiMeshInstance3D).multimesh.mesh
+			var surfs := mesh.get_surface_count() if mesh != null else 1
+			var mat: Material = gi.material_override if gi.material_override != null else (mesh.surface_get_material(0) if mesh != null and mesh.get_surface_count() > 0 else null)
+			var one := mesh.get_aabb().size.length() if mesh != null else 0.0
+			var up: Node = gi
+			while up.get_parent() != null and up.get_parent() != world and up.get_parent().name != "Level":
+				up = up.get_parent()
+			var key := "%s %s %s%s <%s> %s" % [gi.get_class().replace("Instance3D", ""), mat.get_class().left(8) if mat != null else "-",
+				"smash " if gi.has_meta("smash") else "", "keep " if gi.has_meta("keep") else "", String(up.name).rstrip("0123456789_@").left(16),
+				"<0.35" if one < 0.35 else ("<0.7" if one < 0.7 else ("<1.5" if one < 1.5 else "big"))]
+			var tris := 0
+			var am := mesh as ArrayMesh
+			for si in surfs if mesh != null else 0:
+				if am != null:
+					tris += (am.surface_get_array_index_len(si) if am.surface_get_array_index_len(si) > 0 else am.surface_get_array_len(si)) / 3
+				else:
+					tris += (mesh.surface_get_arrays(si)[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3
+			if gi is MultiMeshInstance3D and (gi as MultiMeshInstance3D).multimesh != null:
+				tris *= (gi as MultiMeshInstance3D).multimesh.instance_count
+			var e: Array = by.get(key, [0, 0, 0])
+			e[0] += 1
+			e[1] += surfs
+			e[2] += tris
+			by[key] = e
+			n += surfs
+			all_tris += tris
+		var keys := by.keys()
+		keys.sort_custom(func(x, y): return by[x][2] > by[y][2])
+		print("LAMP at %v range %.1f: %d surfaces, %d k triangles in its light, six times over (%d kept out)" % [lamp.global_position, r, n, all_tris / 1000, masked])
+		for k in keys.slice(0, 14):
+			print("LAMP   %-62s %5d inst %5d surf %5d ktri" % [k, by[k][0], by[k][1], by[k][2] / 1000])
 
 
 ## PIVOT_LOOK=census: what the 60 000 meshes are. Groups every mesh instance by the model (or
@@ -2877,6 +3061,64 @@ func _look_ride() -> void:
 		await _ride_shots(p, "truck")
 
 
+## PIVOT_LOOK=sound (headless, --freeroam): what the engines sound like in the game, off the
+## master bus into snd_<what>.wav: idling, pulling away, coasting, from the seat and from the
+## pavement, with a honk and a crash to compare. Prints when each part starts and ends.
+func _look_sound() -> void:
+	var p = world.local_player()
+	var rec := AudioEffectRecord.new()
+	rec.format = AudioStreamWAV.FORMAT_16_BITS
+	AudioServer.add_bus_effect(0, rec)
+	for what in OS.get_environment("PIVOT_RIDE").split(",", false):
+		_fp(true)
+		var seat = world.truck
+		if what == "car":
+			var bd := INF
+			for b in get_tree().get_nodes_in_group("parked_cars"):
+				var d: float = (b as Node3D).global_position.distance_to(p.global_position)
+				if d < bd:
+					bd = d
+					seat = b
+			_put(p, seat.global_position - seat.global_basis.x * 1.8 + Vector3(0, 0.3, 0), seat.global_position)
+		else:
+			_put(p, seat.door_position(0) + Vector3(0, 0.1, 0), null)
+		await _rsecs(0.3)
+		p.test_interact = true
+		await _rsecs(0.4)
+		p.test_look_at = null
+		var v = world.vehicle_of(p.peer_id)
+		if v == null:
+			print("SND %s: not in" % what)
+			continue
+		rec.set_recording_active(true)
+		var t0 := Time.get_ticks_msec()
+		var now := func() -> float: return (Time.get_ticks_msec() - t0) / 1000.0
+		for part in [["idle", 2.5, 0.0], ["pull", 5.0, 1.0], ["coast", 2.5, 0.0], ["brake", 2.5, -1.0]]:
+			var a: float = now.call()
+			p.test_drive = Vector3(part[2], 0.0, 0.0)
+			await _rsecs(part[1])
+			print("SND %s %s %.2f %.2f  rpm %.0f speed %.1f" % [what, part[0], a, now.call(), v._rpm, v.speed])
+		p.test_drive = Vector3.ZERO
+		await _rsecs(1.0)
+		world.hud.visible = false
+		_shoot_cam(v.global_position + v.global_basis.x * 6.0 + Vector3(0, 1.7, 0), v.global_position + Vector3(0, 1, 0), 60.0)
+		await _rsecs(0.3)
+		var b0: float = now.call()
+		await _rsecs(2.0)
+		print("SND %s outside_idle %.2f %.2f  rpm %.0f" % [what, b0, now.call(), v._rpm])
+		for s in [v.horn_sound, "crash", "shatter", "clang", "crunch", "thud", "bonk", "clink", "rattle"]:
+			var c0: float = now.call()
+			world.sfx.play_at(s, v.global_position + Vector3(0, 1, 0), 0.0, v.horn_pitch if s == v.horn_sound else 1.0)
+			await _rsecs(1.2)
+			var cam := get_viewport().get_camera_3d()
+			print("SND %s %s %.2f %.2f  %.1f m from %s, speed %.1f" % [what, s, c0, now.call(), cam.global_position.distance_to(v.global_position + Vector3(0, 1, 0)), cam.name, v.speed])
+		rec.set_recording_active(false)
+		rec.get_recording().save_to_wav(OS.get_environment("PIVOT_SHOTS_DIR") + "/snd_%s.wav" % what)
+		_fp(true)
+		p.test_interact = true
+		await _rsecs(0.6)
+
+
 func _ride_shots(p, tag: String) -> void:
 	var v = world.vehicle_of(p.peer_id)
 	if v == null:
@@ -2972,6 +3214,15 @@ func _look_night() -> void:
 	_put(p, pk + Vector3(-10.0, 0.2, -20.0), pk + Vector3(12.0, 3.0, 6.0))
 	await _secs(1.0)
 	await _shot("look_night_street.png")
+	# the walk-up from down the road, from across the street and from the flat (its lamps come on
+	# as you get near)
+	p.visible = false
+	for e in [["far", Vector3(26.0, 1.7, 22.0), Vector3(-4.0, 4.0, -2.0)], ["near", Vector3(-4.0, 1.7, 13.0), Vector3(-4.0, 3.6, -2.0)],
+			["lobby", Vector3(3.5, 1.7, -1.6), Vector3(-3.5, 1.2, -6.5)], ["flat", Vector3(-5.6, 5.1, -8.6), Vector3(-11.5, 4.3, -2.0)]]:
+		_shoot_cam(e[1], e[2], 70.0)
+		await _frames(8)
+		await _shot("look_night_walkup_%s.png" % e[0])
+	p.visible = true
 	_put(p, pk + Vector3(-4.0, 0.2, -18.0), pk + Vector3(40.0, 45.0, 70.0))
 	await _secs(0.6)
 	await _shot("look_night_sky.png")

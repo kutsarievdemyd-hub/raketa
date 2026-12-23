@@ -81,7 +81,7 @@ func _physics_process(delta: float) -> void:
 			_hi = not _hi
 			var sfx = _sfx()
 			if sfx != null:
-				sfx.play_at("honk", global_position + Vector3(0, 1, 0), -9.0, 1.9 if _hi else 1.5)
+				sfx.play_at("honk", global_position + Vector3(0, 1, 0), -9.0, 1.26 if _hi else 1.0)
 
 
 ## The city draws a car as one mesh (Cars.proxy) till something knocks it: then the real

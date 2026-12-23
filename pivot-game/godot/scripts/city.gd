@@ -405,8 +405,10 @@ static func _instance_pass(root: Node) -> void:
 		for i in list.size():
 			if (list[i][0] as Node).has_meta("smash"):
 				Smash.merged((list[i][0] as Node).get_meta("smash"), mmi, i)
+				mmi.set_meta("smash", -1)   # (something in here can go)
 		mmi.material_override = first.material_override
 		mmi.cast_shadow = first.cast_shadow
+		mmi.lod_bias = first.lod_bias
 		mmi.visibility_range_end = first.visibility_range_end
 		mmi.visibility_range_end_margin = first.visibility_range_end_margin
 		mmi.transform = off
@@ -461,6 +463,75 @@ static func _instance_pass(root: Node) -> void:
 		baked += list.size()
 	if OS.has_environment("PIVOT_DEBUG_LOD"):
 		print("instance pass: %d meshes -> multimeshes, %d baked into %d" % [merged, baked, bakes.size()])
+
+
+## One shadow for whatever stays put. The walk-up is a few hundred meshes (one per material: the
+## skirting, the books, the mugs...), and the lamps in it redraw their shadows, six ways, whenever
+## anything moves in their light: the cat always does. That was four thousand draw calls a frame,
+## out in the street too. So the static ones cast none, and a few shadow-only meshes (one lot per
+## `cell` metres) stand in for them. Call it after _instance_pass().
+static func _shadow_pass(root: Node3D, cell: float) -> void:
+	if loose:
+		return
+	var cells := {}
+	for g in root.find_children("*", "GeometryInstance3D", true, false):
+		var gi := g as GeometryInstance3D
+		if gi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_ON or not gi.visible or gi.get_child_count() > 0 \
+				or gi.has_meta("keep") or gi.has_meta("smash") or not gi.get_groups().is_empty() or gi.get_script() != null:
+			continue
+		var mesh: Mesh = null
+		var mm: MultiMesh = null
+		if gi is MeshInstance3D:
+			mesh = (gi as MeshInstance3D).mesh
+		elif gi is MultiMeshInstance3D:
+			mm = (gi as MultiMeshInstance3D).multimesh
+			mesh = mm.mesh if mm != null else null
+		if mesh == null:
+			continue
+		var ok := true
+		var xf := gi.transform
+		var n: Node = gi.get_parent()
+		while n != root:
+			if n == null or n.get_script() != null or not n.get_groups().is_empty() \
+					or not (n.get_class() == "Node3D" or n.get_class() == "StaticBody3D") or not (n as Node3D).visible:
+				ok = false
+				break
+			xf = (n as Node3D).transform * xf
+			n = n.get_parent()
+		var walls := 0
+		for s in mesh.get_surface_count():
+			var mat: Material = gi.material_override
+			if mat == null and gi is MeshInstance3D:
+				mat = (gi as MeshInstance3D).get_surface_override_material(s)
+			if mat == null:
+				mat = mesh.surface_get_material(s)
+			if mat is ShaderMaterial and (mat as ShaderMaterial).shader == Art._wall_shader:
+				walls += 1
+			elif mat is ShaderMaterial or (mat is BaseMaterial3D and (mat as BaseMaterial3D).transparency != BaseMaterial3D.TRANSPARENCY_DISABLED):
+				ok = false
+		if not ok or (walls > 0 and walls < mesh.get_surface_count()):
+			continue
+		var at: Array = [xf]
+		if mm != null:
+			at.clear()
+			for i in mm.instance_count:
+				at.append(xf * mm.get_instance_transform(i))
+		for t in at:
+			var ab: AABB = (t as Transform3D) * mesh.get_aabb()
+			var m := ab.get_center()
+			var tiny := walls == 0 and ab.get_longest_axis_size() < 1.2
+			var key := "%d|%d|%d|%d|%d" % [walls, int(tiny), floori(m.x / cell), floori(m.y / cell), floori(m.z / cell)]
+			if not cells.has(key):
+				cells[key] = []
+			cells[key].append([mesh, t])
+		gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for key in cells:
+		var small := String(key).begins_with("0|1|")
+		var walls := not String(key).begins_with("0|")
+		var sh := Art.shadow_of(cells[key], walls, 0.008 if walls else 0.012)
+		if small:
+			sh.visibility_range_end = 30.0 * draw_k()   # (small things: nobody sees their shadows from further off)
+		root.add_child(sh)
 
 
 ## A mesh that has an index array. SurfaceTool takes in one without, but as soon as another mesh
@@ -541,6 +612,8 @@ static func _lod_pass(root: Node, shadow_min: float = 0.6) -> void:
 			want = 100.0
 		elif longest < 8.0:
 			want = 150.0
+		if mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY and longest < 3.5:
+			want = maxf(longest * 28.0, 25.0)   # (a bench's shadow is a few pixels long before the bench is)
 		want *= k
 		if want < cur:
 			mi.visibility_range_end = want
@@ -3503,6 +3576,8 @@ static func _park(c: Dictionary, r: Rect2, big: bool) -> void:
 		# a duck pond (no ducks, they moved too)
 		var pond := MeshInstance3D.new()
 		var cm := CylinderMesh.new()
+		cm.radial_segments = 64
+		cm.rings = 1
 		cm.top_radius = 7.0
 		cm.bottom_radius = 7.0
 		cm.height = 0.02
@@ -3550,6 +3625,8 @@ static func _park(c: Dictionary, r: Rect2, big: bool) -> void:
 			continue
 		var bush := MeshInstance3D.new()
 		var bs := SphereMesh.new()
+		bs.radial_segments = 20
+		bs.rings = 10
 		bs.radius = rng.randf_range(0.6, 1.1)
 		bs.height = bs.radius * 1.5
 		bush.mesh = bs
@@ -3860,6 +3937,8 @@ static func _route_details(c: Dictionary) -> void:
 		_prop(c, "cone", Vector3(-26.0 + cos(ang) * 2.2, 0, zc + sin(ang) * 1.8), 0.0, Vector3(0.36, 0.72, 0.36), 60.0)
 	var hole := MeshInstance3D.new()
 	var cm := CylinderMesh.new()
+	cm.radial_segments = 40
+	cm.rings = 1
 	cm.top_radius = 1.4
 	cm.bottom_radius = 1.4
 	cm.height = 0.01
@@ -3874,6 +3953,8 @@ static func _route_details(c: Dictionary) -> void:
 	for p in [Vector3(-120.0, 0.007, 75.5), Vector3(-37.0, 0.007, 30.0), Vector3(-44.0, 0.007, 7.2)]:
 		var ph := MeshInstance3D.new()
 		var pc := CylinderMesh.new()
+		pc.radial_segments = 32
+		pc.rings = 1
 		pc.top_radius = 0.7
 		pc.bottom_radius = 0.7
 		pc.height = 0.006
@@ -3934,6 +4015,8 @@ static func _markers(_c: Dictionary) -> void:
 static func make_marker(root: Node3D, pos: Vector3, colr: Color, _text: String = "") -> Array:
 	var beam := MeshInstance3D.new()
 	var cm := CylinderMesh.new()
+	cm.radial_segments = 24
+	cm.rings = 1
 	cm.top_radius = 0.55
 	cm.bottom_radius = 0.55
 	cm.height = 70.0
@@ -4222,6 +4305,8 @@ static func _works(c: Dictionary, r: Rect2) -> void:
 	var dirt := Art.surface("concrete", 2.0, Color(0.6, 0.45, 0.3))
 	var mound := MeshInstance3D.new()
 	var sm := SphereMesh.new()
+	sm.radial_segments = 32
+	sm.rings = 14
 	sm.radius = 4.5
 	sm.height = 3.4
 	mound.mesh = sm
@@ -4252,6 +4337,8 @@ static func _works(c: Dictionary, r: Rect2) -> void:
 		for pk in 4 - row:
 			var pm := MeshInstance3D.new()
 			var cm := CylinderMesh.new()
+			cm.radial_segments = 20
+			cm.rings = 1
 			cm.top_radius = 0.3
 			cm.bottom_radius = 0.3
 			cm.height = 6.0
@@ -4931,6 +5018,8 @@ static func _fair(c: Dictionary, r: Rect2) -> void:
 		Art.mesh_box(root, Vector3(hub_pos.x, 4.5, hub_pos.z + s * 1.75), Vector3(7.2, 0.25, 0.25), steel)
 	var axle := MeshInstance3D.new()
 	var am := CylinderMesh.new()
+	am.radial_segments = 24
+	am.rings = 1
 	am.top_radius = 0.45
 	am.bottom_radius = 0.45
 	am.height = 3.0
@@ -5053,6 +5142,8 @@ static func _fair(c: Dictionary, r: Rect2) -> void:
 	car.add_child(deck)
 	var pole := MeshInstance3D.new()
 	var pcm := CylinderMesh.new()
+	pcm.radial_segments = 24
+	pcm.rings = 1
 	pcm.top_radius = 0.5
 	pcm.bottom_radius = 0.5
 	pcm.height = 4.4
@@ -5082,6 +5173,8 @@ static func _fair(c: Dictionary, r: Rect2) -> void:
 	car.add_child(val)
 	var fin := MeshInstance3D.new()
 	var fsm := SphereMesh.new()
+	fsm.radial_segments = 16
+	fsm.rings = 8
 	fsm.radius = 0.35
 	fsm.height = 0.7
 	fin.mesh = fsm
@@ -5094,6 +5187,8 @@ static func _fair(c: Dictionary, r: Rect2) -> void:
 		var hp := Vector3(cos(a) * 3.9, 0.0, sin(a) * 3.9)
 		var hpole := MeshInstance3D.new()
 		var hpm := CylinderMesh.new()
+		hpm.radial_segments = 10
+		hpm.rings = 1
 		hpm.top_radius = 0.05
 		hpm.bottom_radius = 0.05
 		hpm.height = 3.7

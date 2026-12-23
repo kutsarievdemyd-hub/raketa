@@ -89,6 +89,7 @@ func _build() -> void:
 	ramp_fits_ground = true
 	engine_kind = "plane"
 	engine_pos = Vector3(0, 3.8, -2.5)
+	horn_sound = "honk"
 	horn_pitch = 1.5
 	nose_point = Vector3(0, 2.0, NOSE_Z)
 	steam_spots = [Vector3(ENG_X, 4.5, -1.0), Vector3(-ENG_X, 4.5, -1.0), Vector3(0, 2.4, NOSE_Z + 0.3)]
@@ -182,6 +183,7 @@ func _cockpit() -> void:
 	var glass := Art.flat(Color("#9CC4E4"), 0.05, 0.3).duplicate()
 	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	glass.albedo_color = Color(0.5, 0.68, 0.84, 0.3)
+	Art.clear_near(glass)
 	var dark := Art.flat(Color("#2B2F36"), 0.6)
 	var z0 := FUSE_Z0
 	# the windscreen: one big pane sloping from the nose up to the roof, so the pilots see the
@@ -210,6 +212,8 @@ func _cockpit() -> void:
 	Art.mesh_box(model, Vector3(0, (FUSE_Y0 + ws_y0) * 0.5, -6.99), Vector3(FUSE_HW * 2.0 - 0.04, ws_y0 - FUSE_Y0, 0.62), white)
 	var cap := MeshInstance3D.new()
 	var sm := SphereMesh.new()
+	sm.radial_segments = 24
+	sm.rings = 8
 	sm.radius = 1.0
 	sm.height = 1.0
 	sm.is_hemisphere = true
@@ -252,6 +256,8 @@ func _cockpit() -> void:
 	Art.mesh_box(base, Vector3(0, 0.03, 0), Vector3(0.05, 0.06, 0.04), Art.flat(Color("#2E5AAC"), 0.6))
 	var head := MeshInstance3D.new()
 	var hs := SphereMesh.new()
+	hs.radial_segments = 20
+	hs.rings = 10
 	hs.radius = 0.04
 	hs.height = 0.08
 	head.mesh = hs
@@ -301,6 +307,8 @@ func _wings_and_tail() -> void:
 		model.add_child(hub)
 		var cone := MeshInstance3D.new()
 		var cm := CylinderMesh.new()
+		cm.radial_segments = 20
+		cm.rings = 1
 		cm.top_radius = 0.02
 		cm.bottom_radius = 0.24
 		cm.height = 0.45

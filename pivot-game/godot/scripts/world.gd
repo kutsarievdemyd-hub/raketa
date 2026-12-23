@@ -236,10 +236,11 @@ func apply_gfx() -> void:
 	_env.volumetric_fog_sky_affect = 0.0
 	_env.volumetric_fog_ambient_inject = 0.15
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if q >= 2 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	_sun.directional_shadow_max_distance = [60.0, 110.0, 170.0, 250.0][q]
-	_sun.directional_shadow_split_1 = [0.25, 0.2, 0.06, 0.05][q]
-	_sun.directional_shadow_split_2 = [0.22, 0.2, 0.18, 0.15][q]
-	_sun.directional_shadow_split_3 = [0.5, 0.5, 0.42, 0.4][q]
+	# (the last cascade draws everything in a box twice this wide: the dearest metres of all)
+	_sun.directional_shadow_max_distance = [60.0, 90.0, 130.0, 250.0][q]
+	_sun.directional_shadow_split_1 = [0.25, 0.22, 0.075, 0.05][q]
+	_sun.directional_shadow_split_2 = [0.22, 0.22, 0.22, 0.15][q]
+	_sun.directional_shadow_split_3 = [0.5, 0.5, 0.5, 0.4][q]
 	_sun.directional_shadow_blend_splits = q >= 3
 	RenderingServer.directional_shadow_atlas_set_size(4096 if q >= 1 else 2048, true)
 	var vp := get_viewport()
@@ -433,7 +434,8 @@ func _build_level() -> void:
 	cat.area_max = anchors["cat_max"]
 	banana = _npc("banana", anchors["banana_pos"])
 
-	client_model = Art.model(job.get("look", "client"))
+	client_model = Art.folded(job.get("look", "client"))
+	Art.indoors(client_model)
 	level_root.add_child(client_model)
 	if job["drop"] is String and job["drop"] == "higgins":
 		client_model.position = anchors["client_pos"]
@@ -1134,7 +1136,7 @@ func _nose_blocked(v, pos: Vector3, yaw: float, skip: Array[RID]) -> bool:
 ## The traffic car's driver: out of the door and off down the pavement, telling everyone.
 func _flee(xf: Transform3D, line: int) -> void:
 	var looks := ["ped_business", "ped_worker", "ped_tourist", "ped_granny", "ped_jogger"]
-	var m := Art.model(looks[absi(line) % looks.size()])
+	var m := Art.folded(looks[absi(line) % looks.size()])
 	var who := Node3D.new()
 	who.add_child(m)
 	level_root.add_child(who)
@@ -1220,7 +1222,7 @@ func _do_honk(id: int) -> void:
 		_event_all("sfx", ["ding", v.global_position + Vector3(0, 1.0, 0), -4.0, 1.5, 0.0])
 		return
 	var big: bool = v.kind != "truck" and v.kind != "car"  # a ship's horn (a train's, a plane's) carries further
-	_event_all("sfx", ["honk", v.global_position + Vector3(0, 1.0, 0), 4.0 if big else 0.0, v.horn_pitch, 0.0])
+	_event_all("sfx", [v.horn_sound, v.global_position + Vector3(0, 1.0, 0), 7.0 if big else 4.0, v.horn_pitch, 0.0])
 	if karen != null and not karen.gone and v.global_position.distance_to(karen.global_position) < 15.0:
 		npc_say(karen, "karen_horn")
 
@@ -1585,7 +1587,7 @@ func _s_event(ev: String, args: Array) -> void:
 				me.force_release(args[0])
 		"sfx":
 			sfx.play_at(args[0], args[1], args[2], args[3])
-			if args[0] == "honk" and anchors.has("people") and anchors["people"] != null:
+			if args[0] in ["honk", "airhorn"] and anchors.has("people") and anchors["people"] != null:
 				anchors["people"].on_honk(args[1])
 				get_tree().call_group("flocks", "scare_from", args[1])
 			elif args[0] == "whistle":
@@ -2056,9 +2058,7 @@ func on_item_hit(it, dmg: float, speed: float) -> void:
 		print("  hit %s dmg %.1f speed %.1f t %.1f rage %.0f" % [it.item_name, dmg, speed, time, rage])
 	stats["hits"] += 1
 	var fragile: bool = it.fragility >= 2.0
-	var snd := "clink" if fragile else "bonk"
-	if fragile and it.is_broken():
-		snd = "crash"
+	var snd := Jobs.knock_sound(it.kind, it.fragility)   # (breaking has its own: Item._shatter)
 	_event_all("sfx", [snd, it.global_position, clampf(-12.0 + speed * 1.5, -12.0, 2.0), randf_range(0.85, 1.15), minf(0.35, speed * 0.03)])
 	var near: bool = it.global_position.distance_to(anchors["client_pos"]) < 45.0
 	rage = minf(100.0, rage + dmg * 0.4 * (1.4 if fragile else 1.0) * (1.0 if near else 0.5))

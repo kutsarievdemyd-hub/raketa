@@ -1,8 +1,14 @@
-## Sound effects synthesized at startup (no audio files needed).
+## Sound effects: hits, glass, rubble, horns and steps from files (tools/make_sfx.py makes them),
+## little blips and hisses synthesized at startup.
 ## play() is 2D (UI / your own body), play_at() is positional 3D audio.
 extends Node
 
 const RATE := 22050
+
+## name -> how many takes there are (assets/audio/sfx/<name>_<take>.wav): one at random each time.
+const TAKES := {"crash": 3, "crunch": 4, "shatter": 3, "clang": 3, "clink": 3, "thud": 4, "bonk": 3, "step": 5, "land": 2,
+	"door": 2, "rattle": 2, "whoosh": 2, "honk": 1, "airhorn": 1, "drill": 1, "cash": 1, "win": 1, "lose": 1, "meow": 1,
+	"ambience": 1}
 
 var _sounds: Dictionary = {}
 var _players2d: Array = []
@@ -13,53 +19,61 @@ var _n3 := 0
 
 func _ready() -> void:
 	add_to_group("sfx")
+	if AudioServer.get_bus_effect_count(0) == 0:
+		# five things breaking at once used to crackle: the loudest peaks are held down instead
+		var lim := AudioEffectHardLimiter.new()
+		lim.ceiling_db = -0.5
+		AudioServer.add_bus_effect(0, lim)
 	for i in 8:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
 		_players2d.append(p)
-	for i in 16:
+	for i in 24:
 		var p := AudioStreamPlayer3D.new()
 		p.unit_size = 6.0
-		p.max_distance = 40.0
+		clear_air(p)
 		add_child(p)
 		_players3d.append(p)
 	_build()
 
 
+## Distance (and every dB below full volume) takes the edge off a sound: by default so much of it
+## that quiet knocks came out as if from under a blanket.
+static func clear_air(p: AudioStreamPlayer3D) -> void:
+	p.attenuation_filter_cutoff_hz = 7000.0
+	p.attenuation_filter_db = -9.0
+
+
 func _build() -> void:
-	_sounds["bonk"] = _make(0.3, func(t: float) -> float:
-		var f := lerpf(150.0, 50.0, t / 0.3)
-		return (sin(TAU * f * t) * 0.9 + randf_range(-0.35, 0.35)) * exp(-t * 13.0))
-	_sounds["thud"] = _make(0.2, func(t: float) -> float:
-		return (sin(TAU * 65.0 * t) + randf_range(-0.25, 0.25)) * exp(-t * 18.0) * 0.8)
-	_sounds["clink"] = _make(0.5, func(t: float) -> float:
-		return (sin(TAU * 2100.0 * t) * 0.5 + sin(TAU * 3170.0 * t) * 0.3) * exp(-t * 9.0))
-	_sounds["crash"] = _make(0.9, func(t: float) -> float:
-		var n := randf_range(-1.0, 1.0)
-		return (n * 0.6 + sin(TAU * 2600.0 * t) * 0.2 * randf()) * exp(-t * 5.0))
+	for id in TAKES:
+		var takes: Array = []
+		for k in int(TAKES[id]):
+			takes.append(load("res://assets/audio/sfx/%s_%d.wav" % [id, k]))
+		if takes.size() == 1:
+			_sounds[id] = takes[0]
+			continue
+		var any := AudioStreamRandomizer.new()
+		any.playback_mode = AudioStreamRandomizer.PLAYBACK_RANDOM_NO_REPEATS
+		any.random_pitch = 1.04
+		any.random_volume_offset_db = 1.0
+		for w in takes:
+			any.add_stream(-1, w)
+		_sounds[id] = any
+	var amb: AudioStreamWAV = _sounds["ambience"]
+	amb.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	amb.loop_end = int(round(amb.get_length() * amb.mix_rate))
 	_sounds["jump"] = _make(0.14, func(t: float) -> float:
 		return sin(TAU * lerpf(260.0, 520.0, t / 0.14) * t) * 0.3 * (1.0 - t / 0.14))
-	_sounds["land"] = _make(0.12, func(t: float) -> float:
-		return randf_range(-1.0, 1.0) * 0.35 * exp(-t * 35.0))
-	_sounds["step"] = _make(0.07, func(t: float) -> float:
-		return (randf_range(-1.0, 1.0) * 0.25 + sin(TAU * 120.0 * t) * 0.3) * exp(-t * 60.0))
 	_sounds["grab"] = _make(0.09, func(t: float) -> float:
 		return sin(TAU * lerpf(500.0, 800.0, t / 0.09) * t) * 0.25 * (1.0 - t / 0.09))
 	_sounds["release"] = _make(0.09, func(t: float) -> float:
 		return sin(TAU * lerpf(700.0, 380.0, t / 0.09) * t) * 0.2 * (1.0 - t / 0.09))
-	_sounds["whoosh"] = _make(0.35, func(t: float) -> float:
-		return randf_range(-1.0, 1.0) * 0.4 * sin(PI * t / 0.35))
 	_sounds["slip"] = _make(0.5, func(t: float) -> float:
 		return sin(TAU * lerpf(900.0, 140.0, t / 0.5) * t) * 0.4 * (1.0 - t / 0.5))
-	_sounds["honk"] = _make(0.6, func(t: float) -> float:
-		var v := signf(sin(TAU * 392.0 * t)) * 0.18 + signf(sin(TAU * 494.0 * t)) * 0.18
-		return v * minf(1.0, t * 40.0) * minf(1.0, (0.6 - t) * 20.0))
 	# the truck radio keying up: a click and a burst of hiss
 	_sounds["radio_on"] = _make(0.16, func(t: float) -> float:
 		var click := sin(TAU * 1800.0 * t) * 0.5 * exp(-t * 300.0)
 		return click + randf_range(-1.0, 1.0) * 0.22 * exp(-t * 18.0))
-	_sounds["crunch"] = _make(0.8, func(t: float) -> float:
-		return (randf_range(-1.0, 1.0) * 0.7 + sin(TAU * 90.0 * t) * 0.4) * exp(-t * 6.0))
 	# a loop: rushing water (low-passed noise with a slow swell)
 	var lp := [0.0, 0.0]
 	var water := _make(2.0, func(t: float) -> float:
@@ -81,68 +95,12 @@ func _build() -> void:
 		hs[0] = lerpf(hs[0], randf_range(-1.0, 1.0), 0.75)
 		var sputter := 0.75 + 0.25 * signf(sin(TAU * 7.0 * t))
 		return hs[0] * 0.55 * sputter * minf(1.0, t * 30.0) * minf(1.0, (3.2 - t) * 2.0))
-	# city ambience: a low traffic rumble, a far-off horn, and birds now and then
-	var amb_len := 9.0
-	var rum := [0.0, 0.0]
-	var chirps: Array = []
-	var crng := RandomNumberGenerator.new()
-	crng.seed = 42
-	for i in 6:
-		chirps.append([crng.randf_range(0.3, amb_len - 0.6), crng.randf_range(2600.0, 4200.0), crng.randi_range(2, 4)])
-	var amb := _make(amb_len, func(t: float) -> float:
-		rum[0] = lerpf(rum[0], randf_range(-1.0, 1.0), 0.02)
-		rum[1] = lerpf(rum[1], rum[0], 0.05)
-		var v: float = rum[1] * 3.0 * (0.75 + 0.25 * sin(TAU * t / amb_len))
-		for c in chirps:
-			var dt: float = t - c[0]
-			if dt > 0.0 and dt < 0.09 * c[2]:
-				var k := fmod(dt, 0.09) / 0.09
-				v += sin(TAU * (c[1] + 900.0 * k) * dt) * 0.12 * sin(PI * k)
-		# fade the loop seam
-		var edge := minf(t, amb_len - t)
-		return v * minf(1.0, 0.6 + edge * 2.0))
-	amb.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	amb.loop_end = int(amb_len * RATE)
-	_sounds["ambience"] = amb
-	_sounds["clang"] = _make(0.7, func(t: float) -> float:
-		return (sin(TAU * 523.0 * t) * 0.4 + sin(TAU * 1347.0 * t) * 0.25 + sin(TAU * 2213.0 * t) * 0.15 + randf_range(-0.2, 0.2) * exp(-t * 40.0)) * exp(-t * 6.0))
-	_sounds["shatter"] = _make(1.1, func(t: float) -> float:
-		var tinkle := 0.0
-		for k in 4:
-			var tk := 0.08 + k * 0.17
-			if t > tk:
-				tinkle += sin(TAU * (2400.0 + k * 730.0) * (t - tk)) * exp(-(t - tk) * 22.0) * 0.25
-		return randf_range(-1.0, 1.0) * 0.6 * exp(-t * 9.0) + tinkle)
-	_sounds["rattle"] = _make(0.35, func(t: float) -> float:
-		return randf_range(-1.0, 1.0) * 0.35 * (0.5 + 0.5 * signf(sin(TAU * 28.0 * t))) * exp(-t * 7.0))
-	_sounds["door"] = _make(0.25, func(t: float) -> float:
-		return (sin(TAU * 110.0 * t) * 0.6 + randf_range(-0.3, 0.3)) * exp(-t * 22.0))
-	# (engines: scripts/engine_sound.gd plays real loops)
-	_sounds["drill"] = _make(2.4, func(t: float) -> float:
-		var buzz := signf(sin(TAU * 95.0 * t)) * 0.22 + sin(TAU * 1900.0 * t) * 0.07
-		return buzz * (0.6 + 0.4 * sin(TAU * 6.0 * t)) * minf(1.0, (2.4 - t) * 4.0))
 	_sounds["achoo"] = _make(0.55, func(t: float) -> float:
 		if t < 0.2:
 			return sin(TAU * lerpf(350.0, 520.0, t / 0.2) * t) * 0.3
 		return randf_range(-1.0, 1.0) * 0.6 * exp(-(t - 0.2) * 8.0))
-	_sounds["meow"] = _make(0.42, func(t: float) -> float:
-		var k := t / 0.42
-		var f := 620.0 + 520.0 * sin(PI * k)
-		var v := sin(TAU * f * t) + 0.4 * sin(TAU * f * 2.0 * t)
-		return v * 0.22 * sin(PI * k))
-	_sounds["win"] = _make(1.1, func(t: float) -> float:
-		var notes := [523.0, 659.0, 784.0, 1047.0, 1319.0]
-		var n: int = mini(int(t / 0.18), 4)
-		return (sin(TAU * notes[n] * t) + 0.3 * sin(TAU * notes[n] * 2.0 * t)) * 0.25 * exp(-fmod(t, 0.18) * 4.0))
-	_sounds["lose"] = _make(1.2, func(t: float) -> float:
-		var notes := [392.0, 370.0, 349.0, 233.0]
-		var n: int = mini(int(t / 0.3), 3)
-		return signf(sin(TAU * notes[n] * t)) * 0.12 * (1.0 - fmod(t, 0.3) * 2.0))
 	_sounds["ding"] = _make(0.6, func(t: float) -> float:
 		return (sin(TAU * 1320.0 * t) + 0.5 * sin(TAU * 1980.0 * t)) * 0.22 * exp(-t * 5.0))
-	_sounds["cash"] = _make(0.5, func(t: float) -> float:
-		var f := 1500.0 if t < 0.1 else 2200.0
-		return sin(TAU * f * t) * 0.25 * exp(-fmod(t, 0.1) * 12.0) + randf_range(-1, 1) * 0.1 * exp(-t * 10.0))
 	# two fingers, very loud: what the crew does instead of talking (fweet... FWEEEET)
 	_sounds["whistle"] = _make(0.8, func(t: float) -> float:
 		var ph := 0.0
@@ -220,5 +178,6 @@ func play_at(id: String, pos: Vector3, volume_db: float = 0.0, pitch: float = 1.
 	p.stream = _sounds[id]
 	p.volume_db = volume_db
 	p.pitch_scale = pitch
+	p.max_distance = 40.0 + maxf(0.0, volume_db) * 9.0   # (a wall coming down carries further than a cup)
 	p.global_position = pos
 	p.play()

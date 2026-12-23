@@ -53,7 +53,8 @@ var _chase_pos := Vector3.INF
 var _was_in = null
 var _settle := 0.0     # just sat down: the head turns from the door to the windscreen
 static var _other_view: Dictionary = {}   # V: the kinds of vehicle (chase_cam or not) you watch the other way round
-var _shade: MeshInstance3D    # your own shadow
+var _shade: MeshInstance3D    # the shadow
+static var _shade_mesh: ArrayMesh
 var _look_t := -99.0   # when the mouse last moved the view
 var test_interact := false
 var test_drive := Vector3.ZERO  # throttle, steer, handbrake (tests)
@@ -141,18 +142,23 @@ func setup(w: Node, id: int, nm: String, col: Color, pos: Vector3, face_yaw: flo
 	head.position = Vector3(0, EYE, 0)
 	add_child(head)
 
+	# the mover's shadow in one piece (the model is two dozen); it's there for your own mover
+	# too, though you only see that one from outside
+	Art.set_shadows(model, false)
+	if _shade_mesh == null:
+		_shade_mesh = Art.shadow_mesh(Art.merge_mesh(model))
+	_shade = MeshInstance3D.new()
+	_shade.mesh = _shade_mesh
+	_shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	add_child(_shade)
+	Art.indoors(self)
+
 	if is_local:
 		camera = Camera3D.new()
 		camera.fov = 78.0
 		camera.near = 0.05
 		head.add_child(camera)
 		camera.current = true
-		# you don't see yourself (not from in here), only your shadow on the ground
-		Art.set_shadows(model, true)
-		_shade = MeshInstance3D.new()
-		_shade.mesh = Art.shadow_mesh(Art.merge_mesh(model))
-		_shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
-		add_child(_shade)
 		for arm in _arms:
 			arm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	else:
@@ -650,9 +656,8 @@ func _update_model(delta: float) -> void:
 		model.basis = Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, -_tilt) * Basis(Vector3.FORWARD, sin(_wobble) * 0.06 * clampf(hspeed / 3.0, 0.0, 1.0))
 		model.scale = Vector3(1.0 / sqrt(squash), squash, 1.0 / sqrt(squash))
 	model.visible = not is_local or chasing()
-	if _shade != null:
-		_shade.visible = seat < 0
-		_shade.transform = model.transform
+	_shade.visible = seat < 0 or model.visible
+	_shade.transform = model.transform
 	for p in _pupils:
 		var n: Node3D = p["node"]
 		var target: Vector3 = p["rest"] + Vector3(sin(_wobble * 3.1) * 0.02, cos(_wobble * 2.3) * 0.02, 0) * (0.3 + clampf(hspeed, 0.0, 1.0))
@@ -712,7 +717,7 @@ func _update_hands(delta: float) -> void:
 		var up := Vector3.UP if absf(forward.y) < 0.95 else Vector3.FORWARD
 		h.global_transform = Transform3D(Basis.looking_at(forward, up), _hand_pos[i])
 		# your own mittens are smaller so they don't block the view
-		var hs: float = 0.62 if inside else (vehicle.rider_scale if seated else 1.0)
+		var hs: float = (vehicle.mitten if seated else 0.62) if inside else (vehicle.rider_scale if seated else 1.0)
 		h.scale = Vector3(-hs if i == 0 else hs, hs, hs)
 		var arm: MeshInstance3D = _arms[i]
 		var length := d.length()
@@ -722,5 +727,5 @@ func _update_hands(delta: float) -> void:
 			var y_axis := d / length
 			var x_axis := y_axis.cross(Vector3.FORWARD if absf(y_axis.z) < 0.95 else Vector3.RIGHT).normalized()
 			var z_axis := x_axis.cross(y_axis)
-			var thick: float = (0.62 if seated else 0.4) if inside else (vehicle.rider_scale if seated else 1.0)
+			var thick: float = (vehicle.mitten if seated else 0.4) if inside else (vehicle.rider_scale if seated else 1.0)
 			arm.global_transform = Transform3D(Basis(x_axis * thick, y_axis * length, z_axis * thick), sh + d * 0.5)

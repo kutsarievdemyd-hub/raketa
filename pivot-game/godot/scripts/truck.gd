@@ -126,6 +126,8 @@ var engine_kind := "truck"   # which engine it sounds like (EngineSound.LOOPS); 
 var chase_cam := false        # the view you start with: from behind (a car off the street, a bicycle) or from the seat (V changes it)
 var rider_scale := 1.0        # how big the crew look in the seats (a small car is a squeeze)
 var grip_r := 0.0             # the steering wheel's radius, if there are hands to put on it
+var grip_turn := 0.7          # how far round the hands go with it before they slide
+var mitten := 0.62            # the size of your own hands as you see them from the seat
 var wheel_turn := 4.0         # how far it turns for the front wheels' angle
 var smashes := true           # ploughs through lamp posts and fences (a bicycle doesn't)
 var skid_spots: Array = [Vector3(-1.05, 0.0, 1.55), Vector3(1.05, 0.0, 1.55)]   # the driven wheels (skid marks)
@@ -134,6 +136,7 @@ var top_speed := MAX_SPEED
 var home := Transform3D.IDENTITY   # where it's put back if it ends up in the sea
 var last_active := 0.0             # host: when it last moved or had someone in it (snapshots)
 var engine_pos := Vector3(0, 1.0, -3.6)
+var horn_sound := "airhorn"
 var horn_pitch := 1.0
 var nose_point := Vector3(0, 1.2, -4.4)   # the front (what it smashes shop windows and poles with)
 var steam_spots: Array = [Vector3(0.3, 1.4, -4.0), Vector3(-0.4, 1.2, -4.0), Vector3(0, 2.4, -3.0)]
@@ -180,7 +183,7 @@ func setup(w: Node, host: bool) -> void:
 		_engine.position = engine_pos
 		add_child(_engine)
 		_engine.setup(engine_kind, {"truck": 6.0, "car": 4.5}.get(engine_kind, 10.0))
-		_engine.volume_db = {"truck": -2.0, "car": -4.0, "train": 0.0, "ship": 0.0, "plane": 1.0}.get(engine_kind, 0.0)
+		_engine.volume_db = {"truck": -2.0, "car": -2.0, "train": 0.0, "ship": 0.0, "plane": 1.0}.get(engine_kind, 0.0)
 
 	if not is_host:
 		freeze = true
@@ -201,6 +204,7 @@ func _build() -> void:
 
 	model = Art.model("truck")
 	add_child(model)
+	_plain_shadow()
 	for n in ["WheelF_L", "WheelF_R", "WheelM_L", "WheelM_R", "WheelR_L", "WheelR_R"]:
 		var wn: Node3D = model.find_child(n, true, false)
 		if wn != null:
@@ -239,6 +243,19 @@ func _build() -> void:
 	for sx in [-0.78, 0.78]:
 		_add_headlight(Vector3(sx, 1.05, -4.25), sx < 0.0)
 	_make_ramp(Art.flat(Color("#C9CED6"), 0.35, 0.7), 6, 0.38)
+
+
+## The parts that make the truck's shadow. The other eighty (lamps, handles, lettering, seals,
+## slats) lie on these and only cost: every caster is drawn again for every shadow map it's in.
+const CASTS := ["ChassisRail", "CargoRoof", "CargoWallL", "CargoWallR", "CargoFloor", "CargoFront", "CabRoof", "CabFloor",
+	"CabBack", "Attic", "Hood", "Visor", "CornerPost", "Bumper", "RearBumper", "Ladder", "Dash", "Seat", "SeatBack", "Door",
+	"SideGuard", "Fender", "GrilleBack", "FuelTank", "BatteryBox", "APillar", "BPillar", "MirrorHead", "MirrorArm",
+	"SteeringWheel", "Step", "WheelF_L", "WheelF_R", "WheelM_L", "WheelM_R", "WheelR_L", "WheelR_R"]
+
+func _plain_shadow() -> void:
+	for g in model.find_children("*", "MeshInstance3D", true, false):
+		if not String(g.name).get_slice("_00", 0) in CASTS:
+			(g as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 ## A headlight (a spot that's dark by day) and its glowing lens.
@@ -346,7 +363,7 @@ func grips() -> Array:
 		return []
 	var parent := _steering_wheel.get_parent() as Node3D
 	var t: Transform3D = parent.global_transform * _steering_base
-	var turn := clampf(-steer * wheel_turn, -0.7, 0.7)
+	var turn := clampf(-steer * wheel_turn, -grip_turn, grip_turn)
 	var out: Array = []
 	for a in [PI - 0.35 + turn, 0.35 + turn]:
 		out.append(t * Vector3(cos(a) * grip_r, 0.012, -sin(a) * grip_r))
@@ -626,6 +643,8 @@ func _add_toys() -> void:
 	model.add_child(base)
 	var body := MeshInstance3D.new()
 	var cm := CylinderMesh.new()
+	cm.radial_segments = 16
+	cm.rings = 1
 	cm.top_radius = 0.022
 	cm.bottom_radius = 0.03
 	cm.height = 0.07
@@ -638,6 +657,8 @@ func _add_toys() -> void:
 	base.add_child(neck)
 	var head := MeshInstance3D.new()
 	var sm := SphereMesh.new()
+	sm.radial_segments = 20
+	sm.rings = 10
 	sm.radius = 0.04
 	sm.height = 0.08
 	head.mesh = sm
@@ -646,6 +667,8 @@ func _add_toys() -> void:
 	neck.add_child(head)
 	var cap := MeshInstance3D.new()
 	var cap_m := SphereMesh.new()
+	cap_m.radial_segments = 20
+	cap_m.rings = 6
 	cap_m.radius = 0.042
 	cap_m.height = 0.042
 	cap_m.is_hemisphere = true
@@ -862,6 +885,7 @@ func _sound_engine(delta: float, driving: bool) -> void:
 	if _engine == null:
 		return
 	_engine.running = driving
+	_engine.aboard = seats.has(multiplayer.get_unique_id())
 	_engine.rpm = engine_rpm(delta)
 	_engine.effort = clampf(absf(throttle) * (1.0 if signf(throttle) == signf(speed) or absf(speed) < 1.0 else 0.4), 0.0, 1.0)
 
@@ -1132,6 +1156,8 @@ func _line_cargo_box() -> void:
 		Art.mesh_box(self, Vector3(-inner + 0.42 + randf_range(-0.03, 0.03), FLOOR_Y + 0.05 + b * 0.09, -L / 2 + 0.4), Vector3(0.75, 0.085, 0.55), blanket, bb)
 	var roll := MeshInstance3D.new()
 	var cm := CylinderMesh.new()
+	cm.radial_segments = 24
+	cm.rings = 1
 	cm.top_radius = 0.06
 	cm.bottom_radius = 0.06
 	cm.height = 1.6

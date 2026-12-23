@@ -67,6 +67,8 @@ func _build_car() -> void:
 	if _steering_wheel != null:
 		_steering_base = _steering_wheel.transform
 		grip_r = 0.16
+		grip_turn = 0.4   # (it's close to your nose in a car: whole mittens would hide the road)
+		mitten = 0.42
 	rider_scale = 0.8
 	# the physics wheels sit where the model's wheels are
 	c_wheel_r = spec["wr"]
@@ -110,7 +112,8 @@ func _build_car() -> void:
 	sweep_hi = Vector3(w * 0.5 + 0.05, cab.y, l * 0.5 + 0.1)
 	engine_kind = "car"
 	engine_pos = Vector3(0, 0.6, -l * 0.5 + 0.7)
-	horn_pitch = 1.35
+	horn_sound = "honk"
+	horn_pitch = randf_range(0.92, 1.12)
 	nose_point = Vector3(0, 0.6, -l * 0.5 - 0.05)
 	steam_spots = [Vector3(0, top, -l * 0.5 + 0.5), Vector3(-0.3, top, -l * 0.5 + 0.7), Vector3(0.3, top, -l * 0.5 + 0.7)]
 	skid_spots = [Vector3(c_wheels[2].x, 0, c_wheels[2].z), Vector3(c_wheels[3].x, 0, c_wheels[3].z)]
@@ -274,8 +277,10 @@ func _drive(state: PhysicsDirectBodyState3D) -> void:
 			f_long += -signf(v_fwd) * c_brake * 0.25
 		if handbrake and not front:
 			f_long += -signf(v_fwd) * minf(c_brake * 0.4, absf(v_fwd) * mass * 0.25 / dt)
-		if driver() != 0 and throttle == 0.0 and not handbrake and absf(v_fwd) < 0.4:
-			f_long += -v_fwd * mass * 0.25 / dt * 0.5
+		if driver() != 0 and throttle == 0.0 and not handbrake:
+			# foot off: it slows down by itself and stops (it used to creep on for ten seconds)
+			var drag := (0.4 if bike else 1.7) if absf(v_fwd) < 5.0 else 0.4
+			f_long += -signf(v_fwd) * minf(mass * 0.25 * drag, absf(v_fwd) * mass * 0.25 / dt * 0.5)
 		if driver() == 0 and absf(v_fwd) < 3.0:
 			f_long += -v_fwd * mass * 0.25 / dt * 0.5
 		var f := side * f_lat + fwd * f_long

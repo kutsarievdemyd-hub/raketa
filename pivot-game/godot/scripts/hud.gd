@@ -668,16 +668,21 @@ func _draw() -> void:
 		_t(bold, Vector2(14, 129 - (14 - ns) * 0.4), main_name, ns, INK)
 		_bar(Rect2(70, 113, 140, 22), couch.condition / 100.0, _cond_col(couch.condition), 5)
 	var x := 220.0
+	var chips := 0
+	for i in range(1, world.items.size() if not free else 0):
+		chips += 0 if world.items[i].junk else 1
+	var pitch := minf(23.0, 108.0 / maxf(1.0, chips))   # (they get narrower rather than run off the ticket)
 	for i in range(1, world.items.size() if not free else 0):
 		var it = world.items[i]
 		if it.junk:
 			continue
-		var rc := Rect2(x, 113, 18, 22)
+		var rc := Rect2(x, 113, pitch - minf(5.0, pitch * 0.25), 22)
+		var mx := minf(4.0, rc.size.x * 0.25)
 		_card(rc, _cond_col(it.condition) if not it.is_broken() else Color("#5B5F78"), 5, 2, 2)
 		if it.is_broken():
-			draw_line(rc.position + Vector2(4, 5), rc.end - Vector2(4, 5), INK, 2.5)
-			draw_line(Vector2(rc.end.x - 4, rc.position.y + 5), Vector2(rc.position.x + 4, rc.end.y - 5), INK, 2.5)
-		x += 23.0
+			draw_line(rc.position + Vector2(mx, 5), rc.end - Vector2(mx, 5), INK, 2.5)
+			draw_line(Vector2(rc.end.x - mx, rc.position.y + 5), Vector2(rc.position.x + mx, rc.end.y - 5), INK, 2.5)
+		x += pitch
 	_untilt()
 	# something of the town's got broken: what it costs floats up beside the ticket
 	for k in range(_bill_pops.size() - 1, -1, -1):
@@ -785,12 +790,13 @@ func _item_tag(c: Vector2, it, holding: bool) -> void:
 	_key_row(Vector2(c.x, ky), keys)
 
 
-func _key_row(center: Vector2, keys: Array) -> void:
+## `min_x`: where the row may start at the earliest (it moves over for the message card).
+func _key_row(center: Vector2, keys: Array, min_x: float = 0.0) -> void:
 	var bold := UI.bold()
 	var total := 0.0
 	for k in keys:
 		total += bold.get_string_size(k[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 12 + 5 + bold.get_string_size(k[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 16
-	var x := center.x - total * 0.5
+	var x := maxf(center.x - total * 0.5, min_x)
 	for k in keys:
 		x += _key(Vector2(x, center.y), k[0], 13) + 5
 		_t(bold, Vector2(x, center.y + 1), k[1], 14, Color(CREAM, 0.85), HORIZONTAL_ALIGNMENT_LEFT, -1, 4)
@@ -962,7 +968,10 @@ func _draw_bubbles(sz: Vector2, v) -> void:
 
 
 ## Dot on the radio and the client on the phone: small cards in the bottom-left corner.
+var _cards_right := 0.0   # how far the message cards reach from the left
+
 func _draw_cards(sz: Vector2, v) -> void:
+	_cards_right = 0.0
 	if v.cards.is_empty():
 		return
 	var now := Net.now()
@@ -993,6 +1002,7 @@ func _draw_card(bottom_left: Vector2, e: Dictionary, now: float, sz: Vector2) ->
 	var w := maxf(_lines_width(body, lines, fsize), bold.get_string_size(who + sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x) + 92.0
 	var h := 44.0 + lines.size() * lh
 	var r := Rect2(bottom_left.x + slide, bottom_left.y - h, w, h)
+	_cards_right = maxf(_cards_right, r.end.x)
 	var col: Color = e["color"]
 	draw_style_box(UI.flat(Color(0, 0, 0, 0.25 * alpha), 16), Rect2(r.position + Vector2(0, 4), r.size))
 	draw_style_box(UI.flat(Color(UI.SLATE, 0.93 * alpha), 14, 2, Color(1, 1, 1, 0.08 * alpha)), r)
@@ -1180,7 +1190,7 @@ func _draw_truck(sz: Vector2, c: Vector2, me, _now: float) -> void:
 			keys = (info["keys"] as Array).duplicate()
 			keys.append(["H", info["horn"]])
 		keys.append(["V", "camera"])
-		_key_row(Vector2(c.x, sz.y - 30), keys)
+		_key_row(Vector2(c.x, sz.y - 30), keys, _cards_right + 18.0)
 
 
 func _draw_results(sz: Vector2) -> void:

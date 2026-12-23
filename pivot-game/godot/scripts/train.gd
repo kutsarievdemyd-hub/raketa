@@ -73,7 +73,7 @@ func _build() -> void:
 	ramp_fits_ground = true
 	engine_kind = "train"
 	engine_pos = Vector3(0, 2.0, -11.0)
-	horn_pitch = 0.62
+	horn_pitch = 1.33
 	nose_point = Vector3(0, 1.6, T_FRONT)
 	steam_spots = [Vector3(0, HOOD_TOP + 0.2, -11.5), Vector3(0.8, 2.0, T_FRONT + 0.2), Vector3(-0.8, HOOD_TOP + 0.1, -9.5)]
 
@@ -222,6 +222,7 @@ func _see_through() -> StandardMaterial3D:
 	var g := Art.flat(Color("#9CC4E4"), 0.05, 0.3).duplicate()
 	g.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	g.albedo_color = Color(0.62, 0.78, 0.9, 0.25)
+	Art.clear_near(g)
 	return g
 
 

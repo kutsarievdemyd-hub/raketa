@@ -49,7 +49,7 @@ func setup(w: Node, k: String, pos: Vector3) -> void:
 			cap.height = 1.6
 			cs.shape = cap
 			cs.position = Vector3(0, 0.8, 0)
-			model = Art.model("karen")
+			model = Art.folded("karen")
 			_tag = Art.label(self, Vector3(0, 2.05, 0), "Karen (4B)", 36, Color("#FFB3E1"))
 			_tag.no_depth_test = false
 		"cat":
@@ -59,14 +59,14 @@ func setup(w: Node, k: String, pos: Vector3) -> void:
 			sh.size = Vector3(0.34, 0.45, 0.8)
 			cs.shape = sh
 			cs.position = Vector3(0, 0.22, 0)
-			model = Art.model("cat")
+			model = Art.folded("cat")
 		"banana":
 			mass = 0.2
 			var bs := BoxShape3D.new()
 			bs.size = Vector3(0.28, 0.08, 0.08)
 			cs.shape = bs
 			cs.position = Vector3(0, 0.04, 0)
-			model = Art.model("banana")
+			model = Art.folded("banana")
 			var area := Area3D.new()
 			area.collision_mask = 1 | 8
 			var acs := CollisionShape3D.new()
@@ -78,6 +78,7 @@ func setup(w: Node, k: String, pos: Vector3) -> void:
 			area.body_entered.connect(_on_banana_touched)
 	add_child(cs)
 	add_child(model)
+	Art.indoors(model)
 	add_to_group("npcs")
 
 

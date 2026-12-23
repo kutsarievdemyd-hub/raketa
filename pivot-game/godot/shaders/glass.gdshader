@@ -7,6 +7,7 @@ render_mode cull_disabled;
 uniform vec4 tint : source_color = vec4(0.75, 0.89, 0.96, 0.22);
 uniform float rough = 0.05;
 uniform float metal = 0.3;
+uniform float near_fade = 0.0;   // clearer the closer it is, up to here (see Art.clear_near)
 uniform int hits = 0;
 uniform vec4 hit[8];          // where (in the mesh's own space); w = how far its cracks run
 uniform float seeds[8];
@@ -142,8 +143,9 @@ void fragment() {
 		haze = max(haze, (0.32 + 0.26 * id) * crazed);
 	}
 	float k = clamp(max(c, white), 0.0, 1.0);
+	float a = near_fade > 0.0 ? tint.a * smoothstep(0.0, near_fade, length(VERTEX)) : tint.a;
 	ALBEDO = mix(tint.rgb, vec3(0.94, 0.97, 1.0), clamp(k + haze, 0.0, 1.0));
-	ALPHA = clamp(tint.a + (0.94 - tint.a) * k + haze, 0.0, 0.96);
+	ALPHA = clamp(a + (0.94 - a) * k + haze, 0.0, 0.96);
 	ROUGHNESS = mix(rough, 0.55, clamp(k + haze * 1.5, 0.0, 1.0));
 	METALLIC = metal * (1.0 - k);
 	SPECULAR = 0.5;

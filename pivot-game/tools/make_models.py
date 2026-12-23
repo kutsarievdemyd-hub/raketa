@@ -770,10 +770,11 @@ def truck():
     # blue stripe + logo on both sides
     for sx in (-1, 1):
         box((0.02, L, 0.4), (sx * (W / 2 + 0.05), 0, z0 + 0.9), blue, bevel=0.0, name="Stripe", grid=0.22)
-        t = text("FRAGILE MOVERS INC.", (sx * (W / 2 + 0.07), 0, z0 + 1.6), 0.32, blue,
-                 rot=(math.radians(90), 0, math.radians(90 if sx > 0 else -90)), name="Logo")
-        text("1.2 stars on Yelp", (sx * (W / 2 + 0.07), 0, z0 + 1.25), 0.16, INK,
-             rot=(math.radians(90), 0, math.radians(90 if sx > 0 else -90)), name="Rating")
+        # (painted on: thicker than this and the small print is all sides, no letters)
+        text("FRAGILE MOVERS INC.", (sx * (W / 2 + 0.053), 0, z0 + 1.6), 0.32, blue,
+             rot=(math.radians(90), 0, math.radians(90 if sx > 0 else -90)), extrude=0.003, name="Logo")
+        text("1.2 stars on Yelp", (sx * (W / 2 + 0.053), 0, z0 + 1.25), 0.16, INK,
+             rot=(math.radians(90), 0, math.radians(90 if sx > 0 else -90)), extrude=0.003, name="Rating")
     # cab: hollow, so the driver sees a real cabin from inside
     cy0, cy1 = L / 2 + 0.1, L / 2 + 1.9  # cab spans y 2.3 .. 4.1
     cyc = (cy0 + cy1) / 2

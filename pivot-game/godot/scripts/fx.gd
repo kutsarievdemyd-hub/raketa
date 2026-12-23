@@ -675,7 +675,7 @@ static func fracture(parent: Node, model: Node3D, xf: Transform3D, box: AABB, ce
 	var parts: Array = []
 	var inv := xf.affine_inverse()
 	for mi in model.find_children("*", "MeshInstance3D", true, false):
-		if mi.mesh == null or not mi.is_visible_in_tree():
+		if mi.mesh == null or not mi.is_visible_in_tree() or mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
 			continue
 		var mats: Array = []
 		for s in mi.mesh.get_surface_count():

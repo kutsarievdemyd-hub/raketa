@@ -54,6 +54,23 @@ const CATALOG := {
 	"harp": ["Golden Harp", "harp", 16.0, 1100.0, 2.4],
 }
 
+## What a knock on it sounds like, when it isn't what its fragility says (from 2 up: "clink",
+## china; under that "bonk", hollow wood).
+const KNOCKS := {
+	"thud": ["couch", "armchair", "mattress", "books", "kitchen", "mystery", "box", "parcels", "basket", "cat_tree", "plant", "cactus",
+		"moose", "cake", "flamingo", "bust", "gnome"],
+	"clang": ["fridge", "washer", "microwave", "trophy", "bicycle", "armor", "treadmill", "arcade"],
+	"bonk": ["clock", "painting", "phone_table", "guitar", "harp"],
+}
+
+
+static func knock_sound(kind: String, fragility: float) -> String:
+	for snd in KNOCKS:
+		if kind in KNOCKS[snd]:
+			return snd
+	return "clink" if fragility >= 2.0 else "bonk"
+
+
 ## Jobs. pickup / drop: "maple" (1 Maple Ln), "higgins" (Apt 9, 9 Higgins St), a house
 ## number (an index into the city's suburban houses), a port / station / airport ("port",
 ## "station", "airport", "crate", "cove", "palm") or a house on an island ("cove:2": the

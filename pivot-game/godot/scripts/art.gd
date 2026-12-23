@@ -6,10 +6,26 @@ static var _scenes: Dictionary = {}
 
 
 static func model(name: String) -> Node3D:
-	if not _scenes.has(name):
+	var first := not _scenes.has(name)
+	if first:
 		_scenes[name] = load("res://assets/models/%s.glb" % name)
 	var ps: PackedScene = _scenes[name]
-	return ps.instantiate()
+	var root: Node3D = ps.instantiate()
+	if first:   # (every copy shares its materials)
+		for mi in root.find_children("*", "MeshInstance3D", true, false):
+			for s in (mi as MeshInstance3D).mesh.get_surface_count():
+				var m := (mi as MeshInstance3D).mesh.surface_get_material(s) as BaseMaterial3D
+				if m != null and m.resource_name in ["Windshield", "CarGlass"] and m.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+					clear_near(m)
+	return root
+
+
+## Glass to look out through: the closer it is to your eyes, the less there is of its tint and of
+## the sky in it. (From behind the wheel the whole street was in a blue haze.)
+static func clear_near(m: BaseMaterial3D, dist: float = 4.5) -> void:
+	m.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
+	m.distance_fade_min_distance = 0.0
+	m.distance_fade_max_distance = dist
 
 
 ## Street things whose parts never move on their own. The city puts thousands of them down,
@@ -49,6 +65,39 @@ static func prop(name: String) -> Node3D:
 	return root
 
 
+static var _folded: Dictionary = {}
+
+## `name`'s model as one mesh of at most three surfaces (matt, shiny, metal) with the colours in
+## its vertices: for things of plain colours whose parts never move on their own. (A pedestrian
+## from Blender is a dozen meshes, a client with a pearl necklace is twenty-seven.)
+static func folded(name: String) -> Node3D:
+	var e: Array = _folded.get(name, [])
+	if e.is_empty():
+		var src := model(name)
+		var fold := {}
+		for g in src.find_children("*", "MeshInstance3D", true, false):
+			var mesh: Mesh = (g as MeshInstance3D).mesh
+			for s in mesh.get_surface_count():
+				var b := mesh.surface_get_material(s) as BaseMaterial3D
+				if b == null or b.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or b.emission_enabled \
+						or b.albedo_texture != null or b.normal_texture != null:
+					continue
+				if b.metallic >= 0.5:
+					fold[b.resource_name] = ["FoldMetal", 0.3, 0.8]
+				elif b.roughness < 0.45:
+					fold[b.resource_name] = ["FoldShiny", 0.3, 0.0]
+				else:
+					fold[b.resource_name] = ["FoldMatt", 0.65, 0.0]
+		e = [merge_mesh(src, [], fold), src.transform]
+		src.free()
+		_folded[name] = e
+	var root := Node3D.new()
+	root.name = name
+	root.transform = e[1]
+	add_merged(root, e[0])
+	return root
+
+
 ## `mesh` under `root`, with its shadow cast by a twin of a single surface (see shadow_mesh).
 static func add_merged(root: Node3D, mesh: Mesh, shadow: Mesh = null) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
@@ -60,8 +109,76 @@ static func add_merged(root: Node3D, mesh: Mesh, shadow: Mesh = null) -> MeshIns
 	sh.name = "Shadow"
 	sh.mesh = shadow if shadow != null else shadow_mesh(mesh)
 	sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	sh.lod_bias = 0.5   # (a shadow can do with half the detail)
 	sh.set_meta("no_dent", true)
 	root.add_child(sh)
+	return mi
+
+
+## What the lamps indoors cast shadows of: the walk-up, and whatever goes in and out of it.
+## (They'd draw half the town otherwise: all its balconies are one multimesh.)
+const INDOORS := 1 << 2
+
+static func indoors(root: Node) -> void:
+	for gi in root.find_children("*", "GeometryInstance3D", true, false):
+		gi.layers |= INDOORS
+	if root is GeometryInstance3D:
+		root.layers |= INDOORS
+
+
+static var _whole: Dictionary = {}   # model name -> its shadow in one piece
+
+## `root` (a copy of model `name` that keeps its parts) casts one shadow, not one per part.
+static func one_shadow(root: Node3D, name: String) -> void:
+	if not _whole.has(name):
+		_whole[name] = shadow_mesh(merge_mesh(root, [], {}, false))
+	set_shadows(root, false)
+	var sh := MeshInstance3D.new()
+	sh.name = "Shadow"
+	sh.mesh = _whole[name]
+	sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	sh.lod_bias = 0.5
+	sh.set_meta("no_dent", true)
+	root.add_child(sh)
+
+
+## Shadow-only meshes, one surface each, of everything in `parts`: [[mesh, transform], ...].
+## `wall`: with the walls' material, so the holes knocked into those let the light through.
+## `off`: how far (m) it may stray from the real thing.
+static func shadow_of(parts: Array, wall: bool, off: float) -> MeshInstance3D:
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var idx := PackedInt32Array()
+	for p in parts:
+		var mesh: Mesh = p[0]
+		var xf: Transform3D = p[1]
+		var nb := Transform3D(xf.basis.inverse().transposed(), Vector3.ZERO)
+		var flip := xf.basis.determinant() < 0.0
+		for s in mesh.get_surface_count():
+			var a := mesh.surface_get_arrays(s)
+			var base := verts.size()
+			var pv: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+			verts.append_array(xf * pv)
+			norms.append_array(nb * (a[Mesh.ARRAY_NORMAL] as PackedVector3Array))
+			var pi: PackedInt32Array = a[Mesh.ARRAY_INDEX] if a[Mesh.ARRAY_INDEX] != null else PackedInt32Array(range(pv.size()))
+			var at := idx.size()
+			idx.resize(at + pi.size())
+			for i in range(0, pi.size() - 2, 3):
+				idx[at + i] = base + pi[i]
+				idx[at + i + 1] = base + (pi[i + 2] if flip else pi[i + 1])
+				idx[at + i + 2] = base + (pi[i + 1] if flip else pi[i + 2])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_INDEX] = idx
+	if _shadow_mat == null:
+		_shadow_mat = StandardMaterial3D.new()
+		_shadow_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var mi := MeshInstance3D.new()
+	mi.mesh = _thinned(arrays, off, _shadow_mat)
+	mi.material_override = holed(_shadow_mat) if wall else _shadow_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 	return mi
 
 
@@ -106,12 +223,27 @@ static func shadow_mesh(mesh: Mesh) -> ArrayMesh:
 	arrays[Mesh.ARRAY_VERTEX] = verts
 	arrays[Mesh.ARRAY_NORMAL] = norms
 	arrays[Mesh.ARRAY_INDEX] = idx
-	var im := ImporterMesh.new()
-	im.add_surface(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, _shadow_mat)
-	im.generate_lods(60.0, 25.0, [])
-	var out := im.get_mesh()
+	var out := _thinned(arrays, 0.012, _shadow_mat)
 	_shadow_meshes[id] = out
 	return out
+
+
+## A mesh of `arrays` whose finest level is the one that's off by `off` metres at most. (With a
+## centimetre a car's shadow takes half its triangles, a pedestrian's an eighth, and it's all
+## drawn again for every cascade.)
+static func _thinned(arrays: Array, off: float, mat: Material) -> ArrayMesh:
+	var im := ImporterMesh.new()
+	im.add_surface(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, mat)
+	im.generate_lods(60.0, 25.0, [])
+	var lods := {}
+	for l in im.get_surface_lod_count(0):
+		if im.get_surface_lod_size(0, l) <= off:
+			arrays[Mesh.ARRAY_INDEX] = im.get_surface_lod_indices(0, l)
+		else:
+			lods[im.get_surface_lod_size(0, l)] = im.get_surface_lod_indices(0, l)
+	im = ImporterMesh.new()
+	im.add_surface(Mesh.PRIMITIVE_TRIANGLES, arrays, [], lods, mat)
+	return im.get_mesh()
 
 
 static var _fold_mats: Dictionary = {}
@@ -150,7 +282,7 @@ static func _same_look(m: Material) -> Variant:
 ## Every visible mesh under `src` (which needn't be in the tree) as one mesh in `src`'s frame:
 ## one surface per material, with levels of detail. `fold`: material name -> [group, roughness,
 ## metallic (, alpha)], for the ones whose colours can go into the vertices of one shared surface.
-static func merge_mesh(src: Node3D, skip: Array = [], fold: Dictionary = {}) -> ArrayMesh:
+static func merge_mesh(src: Node3D, skip: Array = [], fold: Dictionary = {}, lods: bool = true) -> ArrayMesh:
 	var groups := {}     # material id (or fold group) -> [material, [[arrays, transform, colour], ...]]
 	var order: Array = []
 	for node in src.find_children("*", "MeshInstance3D", true, false):
@@ -276,7 +408,8 @@ static func merge_mesh(src: Node3D, skip: Array = [], fold: Dictionary = {}) -> 
 			arrays[Mesh.ARRAY_COLOR] = cols
 		arrays[Mesh.ARRAY_INDEX] = idx
 		im.add_surface(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, mat, mat.resource_name if mat != null else "")
-	im.generate_lods(60.0, 25.0, [])
+	if lods:
+		im.generate_lods(60.0, 25.0, [])
 	return im.get_mesh()
 
 
@@ -305,8 +438,9 @@ static func surface(tex: String, tile: float = 2.0, tint: Color = Color.WHITE) -
 
 
 const METALLIC := {"metal": 0.55, "glass": 0.35}
-# The tarmac's stones are warm and so is the sun: together a road looked like a dirt track.
-const TONE := {"asphalt": Color(0.955, 1.0, 1.065)}
+# The tarmac's stones are warm and so is the sun: together a road looked like a dirt track, and in
+# the shade it was all but black.
+const TONE := {"asphalt": Color(1.43, 1.5, 1.6)}
 # How much sky the textured surfaces give back at a glance along them. Brick, tarmac, render and
 # shingles hardly any: with the usual 0.5 every roof and road went pale in the distance.
 const MATTE := 0.18

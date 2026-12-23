@@ -3,6 +3,7 @@
 ## peer: positions come from the synced clock, so everyone sees roughly the same crowd.
 extends Node3D
 
+const Art = preload("res://scripts/art.gd")
 const MODELS := ["ped_business", "ped_jogger", "ped_granny", "ped_kid", "ped_dog", "ped_worker", "ped_tourist",
 	"ped_skater", "ped_courier", "ped_parent", "ped_chef", "ped_mime"]
 const INSET := 1.9  # walking line, metres inside the curb
@@ -31,7 +32,7 @@ func add_loop(block: Rect2, count: int, rng: RandomNumberGenerator) -> void:
 	for k in count:
 		var kind: String = MODELS[rng.randi() % MODELS.size()]
 		var holder := Node3D.new()
-		var m: Node3D = load("res://assets/models/%s.glb" % kind).instantiate()
+		var m := Art.folded(kind)
 		holder.add_child(m)
 		holder.set_meta("bubble_h", 1.55 if kind == "ped_kid" else 2.05)
 		add_child(holder)
@@ -84,6 +85,7 @@ func _place(w: Dictionary, t: float, delta: float) -> void:
 
 
 var _item_prev: Dictionary = {}
+var _tick := 0
 
 
 static var _star_mat: StandardMaterial3D
@@ -166,15 +168,25 @@ func _physics_process(delta: float) -> void:
 		if v.length() > 4.0 and v.length() < 40.0:
 			flying.append([pos, v])
 	var far: float = 90.0 * [1.0, 1.5, 2.0, 2.6][Net.gfx]  # people further off just keep their clock
-	for w in walkers:
+	var tick := delta
+	_tick += 1
+	for i in walkers.size():
+		var w: Dictionary = walkers[i]
 		var node: Node3D = w["node"]
 		var m: Node3D = w["model"]
+		delta = tick
 		w["say_cd"] -= delta
-		if cam != null and cam.global_position.distance_to(node.global_position) > far and w["down"] < 0.0:
+		var dist := cam.global_position.distance_to(node.global_position) if cam != null else 0.0
+		if dist > far and w["down"] < 0.0:
 			# far away: just keep the clock (lag stays), skip the work
 			node.visible = false
 			continue
 		node.visible = true
+		if dist > 45.0 and w["down"] < 0.0:
+			# a step a tick is less than a pixel from here: these take turns, one in three
+			if (_tick + i) % 3 != 0:
+				continue
+			delta = tick * 3.0
 		if w["down"] >= 0.0:
 			# knocked over: tumble, lie there, get back up grumbling
 			w["down"] += delta

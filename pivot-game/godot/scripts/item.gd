@@ -68,6 +68,8 @@ func setup(w: Node, id: int, nm: String, model_name: String, kg: float, worth: f
 	model = Art.model(model_name)
 	add_child(model)
 	_colors = Fx.colors_of(model)
+	Art.one_shadow(model, model_name)
+	Art.indoors(model)
 	add_to_group("items")
 	if model_name == "flamingo":
 		# it's full of air: drifts down, bounces, and wanders off in the wind

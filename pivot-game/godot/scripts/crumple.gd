@@ -174,6 +174,8 @@ static func _hit_glass(mi: MeshInstance3D) -> ShaderMaterial:
 		m.set_shader_parameter("tint", was.albedo_color)
 		m.set_shader_parameter("rough", was.roughness)
 		m.set_shader_parameter("metal", was.metallic)
+		if was.distance_fade_mode != BaseMaterial3D.DISTANCE_FADE_DISABLED:
+			m.set_shader_parameter("near_fade", was.distance_fade_max_distance)
 	m.set_shader_parameter("hits", 0)
 	m.set_meta("hit", PackedVector4Array())
 	m.set_meta("seeds", PackedFloat32Array())
