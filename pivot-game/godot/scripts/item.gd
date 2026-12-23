@@ -83,8 +83,7 @@ func setup(w: Node, id: int, nm: String, model_name: String, kg: float, worth: f
 
 func setup_network_role(is_host: bool) -> void:
 	if not is_host:
-		freeze = true
-		freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+		Art.follow(self)
 		contact_monitor = false
 	net_pos = global_position
 	net_rot = global_basis.get_rotation_quaternion()

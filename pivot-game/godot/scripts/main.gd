@@ -46,6 +46,7 @@ func _ready() -> void:
 		Net.player_name = "Guest"
 		Net.join(Net.arg_value("--join", "127.0.0.1"))
 		return
+	await Net.curtain("")
 	_show_menu("")
 
 
@@ -57,9 +58,11 @@ func _start_world() -> void:
 		world.free()
 	world = WorldScript.new()
 	add_child(world)
+	Net.lift_curtain()
 	world.leave_requested.connect(func(): Net.end_session(""))
 	if Net.has_arg("--autotest") or Net.has_arg("--shots") or Net.has_arg("--jobshots") or Net.has_arg("--steamshots") or Net.has_arg("--trailer") or Net.has_arg("--trailer2") or Net.has_arg("--trailer3") or Net.has_arg("--net-test"):
 		var t = AutotestScript.new()
+		t.name = "Autotest"
 		t.world = world
 		add_child(t)
 
@@ -80,6 +83,9 @@ func _clear_menu() -> void:
 
 func _show_menu(message: String) -> void:
 	var left := world != null
+	if not left and _ui != null and not _ui.leaving:
+		_ui._set_status(message)   # (we didn't get anywhere: the menu is still up)
+		return
 	if world != null:
 		world.queue_free()
 		world = null
@@ -89,8 +95,10 @@ func _show_menu(message: String) -> void:
 		# the town the game was in goes at the end of this frame (we may be inside one of its own
 		# buttons, so it can't just be pulled out): build the menu's town after that
 		await get_tree().process_frame
+		await Net.curtain("Back to the office")
 	_build_menu_scene()
 	_build_menu_ui(message)
+	Net.lift_curtain()
 
 
 func _build_menu_scene() -> void:
@@ -156,12 +164,14 @@ func _build_menu_ui(message: String) -> void:
 func start_solo() -> void:
 	Net.save_settings()
 	_ui.fade_out()
+	await Net.curtain(Net.town_title())
 	Net.play_solo()
 
 
 func start_host() -> void:
 	Net.save_settings()
 	_ui.fade_out()
+	await Net.curtain(Net.town_title())
 	Net.host()
 
 

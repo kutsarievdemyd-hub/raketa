@@ -217,12 +217,67 @@ func _hello() -> void:
 func _welcome(job: int, free: bool = false) -> void:
 	job_id = job
 	free_roam = free
+	await curtain(town_title())
+	if not is_online() or multiplayer.multiplayer_peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
+		return   # (the host went home in the meantime)
 	session_started.emit()
 	_register.rpc_id(1, player_name)
 
 
-func _on_peer_connected(_id: int) -> void:
-	pass
+## Building the town takes a computer several seconds, and it answers nobody meanwhile. ENet gives
+## up on a silent player after about five, so a friend with a slower laptop never got in. While
+## anyone may be building they get a minute or two; in the game, up to half a minute.
+var _calm_at := 0   # msec: when whoever was building should be long done (0: nobody is)
+
+func _on_peer_connected(id: int) -> void:
+	_patience(id, true)
+	_calm_at = Time.get_ticks_msec() + 90000
+
+
+## The town is about to be built (again): here, and at everyone else's.
+func town_coming() -> void:
+	for id in multiplayer.get_peers():
+		_patience(id, true)
+	_calm_at = Time.get_ticks_msec() + 90000
+
+
+func _patience(id: int, building: bool) -> void:
+	var enet := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	if enet == null or (id != 1 and not multiplayer.is_server()):
+		return   # (a guest only has the host on the line)
+	enet.get_peer(id).set_timeout(32, 60000 if building else 15000, 120000 if building else 30000)
+
+
+## Sends what's waiting right now (before a few seconds of building, not after).
+func flush() -> void:
+	var enet := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	if enet != null and enet.host != null:
+		enet.host.flush()
+
+
+# ---------------------------------------------------------------- the loading card
+
+var _curtain: CanvasLayer
+
+## Covers the screen while a town gets built. Await it: it comes back once the card has been drawn.
+func curtain(title: String = "") -> void:
+	if automated():
+		return
+	if _curtain == null:
+		_curtain = preload("res://scripts/curtain.gd").new()
+		add_child(_curtain)
+	_curtain.up(title)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+
+## ...and off again, a few frames later (the first ones are the slow ones).
+func lift_curtain() -> void:
+	if _curtain == null or not _curtain.visible:
+		return
+	for i in 5:
+		await get_tree().process_frame
+	_curtain.fade()
 
 
 func _on_peer_disconnected(id: int) -> void:
@@ -255,8 +310,17 @@ func _sync_roster(r: Dictionary) -> void:
 	roster_changed.emit()
 
 
+## What the loading card calls the town being built.
+func town_title(job: int = job_id) -> String:
+	return "Free roam" if free_roam else String(preload("res://scripts/jobs.gd").get_job(job)["title"])
+
+
 func _process(delta: float) -> void:
 	clock += delta
+	if _calm_at > 0 and Time.get_ticks_msec() > _calm_at:
+		_calm_at = 0
+		for id in multiplayer.get_peers():
+			_patience(id, false)
 	if Input.is_action_just_pressed("photo") and not has_arg("--autotest"):
 		var f := get_viewport().gui_get_focus_owner()
 		if not (f is LineEdit or f is TextEdit):

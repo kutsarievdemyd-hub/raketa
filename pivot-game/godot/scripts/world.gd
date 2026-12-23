@@ -16,6 +16,7 @@ const TruckScript = preload("res://scripts/truck.gd")
 const ShipScript = preload("res://scripts/ship.gd")
 const TrainScript = preload("res://scripts/train.gd")
 const PlaneScript = preload("res://scripts/plane.gd")
+const StreetScript = preload("res://scripts/street.gd")
 const CarVehicle = preload("res://scripts/car_vehicle.gd")
 const Cars = preload("res://scripts/cars.gd")
 const Fx = preload("res://scripts/fx.gd")
@@ -74,6 +75,7 @@ var client_model: Node3D
 var anchors: Dictionary
 var sfx: Node
 var voice: Node
+var street: Node    # online: keeps everybody's street the same
 var hud: Control
 var stats: Dictionary = {}
 var results: Dictionary = {}
@@ -144,6 +146,10 @@ func _ready() -> void:
 	hud = HudScript.new()
 	hud.world = self
 	layer.add_child(hud)
+	street = StreetScript.new()
+	street.name = "Street"
+	street.world = self
+	add_child(street)
 	_build_level()
 	Net.player_joined.connect(_on_player_joined)
 	Net.player_left.connect(_on_player_left)
@@ -296,6 +302,7 @@ func _time_of_day(night: bool) -> void:
 
 
 func _build_level() -> void:
+	Net.town_coming()
 	if level_root != null:
 		level_root.free()
 	items.clear()
@@ -482,6 +489,7 @@ func _build_level() -> void:
 	city_bill = 0
 	_truck_said = 0
 	_was_flipped = false
+	street.town_built()
 
 
 const STREETS := ["Maple Ln", "Birch Ave", "Willow Way", "Oak Ct", "Cedar Cres",
@@ -770,6 +778,7 @@ func _server_add_player(id: int) -> void:
 				b[3] = hv.global_transform
 			b[6] = -1  # (no one yells twice)
 			_s_event.rpc_id(id, "hijack", b)
+		street.catch_up(id)
 		_fleet_all_until = Time.get_ticks_msec() * 0.001 + 3.0
 		if not results.is_empty():
 			_s_results.rpc_id(id, results)
@@ -1374,6 +1383,11 @@ func _truck_dent(dv: float, dvec: Vector3, at: Vector3, v = null) -> void:
 		dispatch("truck_hurt")
 
 
+## Host: a vehicle ran into a car of the traffic: for everybody, that car is a wreck now.
+func wreck_traffic(id: int, xf: Transform3D, push: Vector3, by) -> void:
+	_event_all("wreck", [id, xf, push, vehicles.find(by)])
+
+
 ## A parked car (or one from traffic) got properly wrecked.
 func on_car_wrecked(_car: Node) -> void:
 	if multiplayer.is_server() and is_playing():
@@ -1515,6 +1529,8 @@ func dispatch(group: String, cooldown: float = 0.0, urgent: bool = false, idx: i
 
 
 func _event_all(ev: String, args: Array) -> void:
+	if ev in ["hole", "pane", "tdent"]:
+		street.note(ev, args)
 	_s_event(ev, args)
 	_peers_rpc("_s_event", [ev, args])
 
@@ -1618,14 +1634,21 @@ func _s_event(ev: String, args: Array) -> void:
 			_make_stolen(args)
 			if String(args[4]) != "bike" and _hijacker_is_me(args):
 				Achievements.unlock("grand_theft")
+		"wreck":
+			var tr = anchors.get("traffic")
+			if tr != null:
+				tr.wreck(int(args[0]), args[1], args[2], _vehicle_at(int(args[3])))
 		"unhijack":
 			var gone = _vehicle_at(int(args[0]))
 			if gone != null:
 				vehicles[int(args[0])] = null
 				gone.queue_free()
+		"curtain":
+			Net.curtain(args[0])
 		"restart":
 			_build_level()
 			_shake = 0.0
+			Net.lift_curtain()
 		"center":
 			voice.note(args[0], args[1])
 		"sound2d":
@@ -1712,7 +1735,9 @@ func _s_snapshot(ps: Array, its: PackedFloat32Array, ns: PackedFloat32Array, g: 
 		npcs[i].net_rot = Quaternion(ns[k + 3], ns[k + 4], ns[k + 5], ns[k + 6]).normalized()
 	if results.is_empty():
 		state = g[0]
-	time = g[1]
+	# (our own clock runs in between, see _physics_process: this only keeps it right)
+	var off: float = float(g[1]) - time
+	time += off if absf(off) > 0.4 else off * 0.1
 	rage = g[2]
 	if truck != null:
 		truck.apply_snapshot(g[3])
@@ -1750,10 +1775,10 @@ func _fleet_snapshot() -> Array:
 # ---------------------------------------------------------------- main loop
 
 func _physics_process(delta: float) -> void:
-	if not multiplayer.is_server():
-		return
 	if state == State.PLAYING:
 		time += delta
+	if not multiplayer.is_server():
+		return
 	_carry_strapped()
 	_apply_grabs(delta)
 	if state == State.PLAYING:
@@ -2012,8 +2037,6 @@ func _process(delta: float) -> void:
 	if me != null:
 		var lp: Vector3 = me.global_position
 		sfx.ambience(lp.x > -12.3 and lp.x < 5.3 and lp.z > -15.3 and lp.z < 0.0, delta)
-	if not multiplayer.is_server() and state == State.PLAYING:
-		time += delta  # smoothed between snapshots
 	# Mrs. Higgins: shakes her cane when angry, looks at the couch
 	_client_wobble += delta * (2.0 + rage * 0.08)
 	if client_model != null and items.size() > 0:
@@ -2348,12 +2371,32 @@ func _awards() -> Array:
 	return out
 
 
+var _changing := false
+
+## Host, from the buttons: the loading card comes down for everyone, then the same job again
+## (or job `next`).
+func again(next: int = -1) -> void:
+	if not multiplayer.is_server() or _changing:
+		return
+	_changing = true
+	var title := Net.town_title(next if next >= 0 else Net.job_id)
+	_peers_rpc("_s_event", ["curtain", [title]])
+	await Net.curtain(title)
+	_changing = false
+	if next >= 0:
+		load_job(next)
+	else:
+		restart()
+	Net.lift_curtain()
+
+
 ## Host only: start the level again for everybody.
 func restart() -> void:
 	if not multiplayer.is_server():
 		return
-	_s_event("restart", [])
 	_peers_rpc("_s_event", ["restart", []])
+	Net.flush()   # (they build theirs while we build ours)
+	_s_event("restart", [])
 	var spawns: Array = anchors["spawns"]
 	var i := 0
 	for id in players.keys():

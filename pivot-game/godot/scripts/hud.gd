@@ -151,7 +151,7 @@ func _resume() -> void:
 
 func _restart() -> void:
 	if multiplayer.is_server():
-		world.restart()
+		world.again()
 	_resume()
 
 
@@ -179,11 +179,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		else:
 			Net.save_settings()
 	elif event.is_action_pressed("restart") and multiplayer.is_server():
-		world.restart()
+		world.again()
 	elif event is InputEventKey and event.pressed and event.physical_keycode in [KEY_ENTER, KEY_KP_ENTER] and not world.results.is_empty() and multiplayer.is_server():
-		world.restart()
+		world.again()
 	elif event is InputEventKey and event.pressed and event.physical_keycode == KEY_N and not world.results.is_empty() and multiplayer.is_server():
-		world.load_job(Career.next_job(world.job_id))
+		world.again(Career.next_job(world.job_id))
 	elif event is InputEventMouseButton and event.pressed and not paused and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not world.test_mode:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 

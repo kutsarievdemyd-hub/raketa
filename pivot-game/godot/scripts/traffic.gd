@@ -17,6 +17,7 @@ var world: Node
 var bumps: Array = []  # [position, across-x?] of the speed bumps: cars hop over them
 var cars: Array = []  # {id, body, model, kind, color, path:Array[Vector3], cum:Array[float], len, s0, lag, wait, honk_cd}
 var _next_id := 0      # every peer numbers the cars the same way (the city is built the same everywhere)
+var _by_id: Dictionary = {}
 
 
 func add_loop(block: Rect2, count: int, rng: RandomNumberGenerator) -> void:
@@ -42,8 +43,57 @@ func add_loop(block: Rect2, count: int, rng: RandomNumberGenerator) -> void:
 			"s0": total * (k + rng.randf_range(0.1, 0.6)) / count, "lag": 0.0, "wait": 0.0, "honk_cd": 0.0,
 			"speed": SPEED * rng.randf_range(0.85, 1.1),
 		})
+		_by_id[_next_id] = cars[cars.size() - 1]
 		_next_id += 1
 		_place(cars[cars.size() - 1], 0.0)
+
+
+# ---------------------------------------------------------------- online
+
+## Host: what the guests have to know: [number, lag, braking?] of the cars that are braking or have
+## lost time since the last call, and some of the others in turn (in case an update got lost).
+func lags(turn: int) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	for i in cars.size():
+		var car: Dictionary = cars[i]
+		var held: bool = car.get("held", false)
+		var lag: float = car["lag"]
+		if i % 24 != turn % 24 and held == car.get("told_held", false) and absf(lag - float(car.get("told", 0.0))) < 0.02:
+			continue
+		car["told"] = lag
+		car["told_held"] = held
+		out.append_array([float(car["id"]), lag, 1.0 if held else 0.0])
+		if out.size() >= 180:
+			break
+	return out
+
+
+## Host: somebody joined: every car again.
+func tell_all() -> void:
+	for car in cars:
+		car["told"] = -1000.0
+
+
+## Guest: the host's numbers.
+func take_lags(a: PackedFloat32Array) -> void:
+	for k in range(0, a.size() - 2, 3):
+		var car = _by_id.get(int(a[k]))
+		if car != null:
+			car["lag_to"] = a[k + 1]
+			car["host_held"] = a[k + 2] > 0.5
+
+
+## Guest: a car drifts to where the host has it: it slows down or hurries a little, and only one
+## that's standing rolls back (slowly).
+func _keep_up(car: Dictionary, dt: float) -> void:
+	var v: float = car["speed"]
+	if car.get("host_held", false):
+		car["lag_to"] += v * dt
+	var d: float = car["lag_to"] - car["lag"]
+	if absf(d) > 15.0:
+		car["lag"] = car["lag_to"]
+	else:
+		car["lag"] += clampf(d * 2.0 * dt, -v * 0.7 * dt, (0.5 if car.get("held", false) else v * 0.7) * dt)
 
 
 ## The loop: a rectangle LANE metres outside the block's curb, corners rounded, clockwise
@@ -118,6 +168,7 @@ func _physics_process(delta: float) -> void:
 	if world == null:
 		return
 	var t: float = world.time
+	var host: bool = world.multiplayer.is_server()
 	_tick += 1
 	# who could see a car or get in its way: the movers and the camera
 	var eyes := PackedVector3Array()
@@ -139,6 +190,9 @@ func _physics_process(delta: float) -> void:
 			near2 = minf(near2, e.distance_squared_to(at))
 		if near2 > far2:
 			# out of sight: it just keeps time (the clock says where it is), moved now and then
+			car["held"] = false
+			if not host and car.has("lag_to"):
+				car["lag"] = car["lag_to"]
 			if (_tick + i) % 8 == 0:
 				_place(car, t)
 			continue
@@ -164,6 +218,8 @@ func _physics_process(delta: float) -> void:
 				car["lag"] -= car["speed"] * dt * 0.4
 		else:
 			car["wait"] = 0.0
+		if not host and car.has("lag_to"):
+			_keep_up(car, dt)
 		if car.get("alarm", 0.0) > 0.0:
 			car["alarm"] -= dt
 			car["beep"] = car.get("beep", 0.0) - dt
@@ -201,10 +257,13 @@ func on_truck_crash(pos: Vector3, push: Vector3 = Vector3.ZERO, by: Node3D = nul
 	if best.is_empty():
 		return
 	if best_d < 4.6 and push.length() > 3.0:
-		_wreck(best, push, by)
+		# (the host says which one, so that it's the same one for everybody)
+		if world.multiplayer.is_server():
+			world.wreck_traffic(int(best["id"]), (best["body"] as Node3D).global_transform, push, by)
 		return
 	best["alarm"] = 6.0
-	best["lag"] += 2.0
+	if world.multiplayer.is_server():
+		best["lag"] += 2.0
 	_driver_yells(best["body"])
 
 
@@ -267,10 +326,17 @@ func _blocked(car: Dictionary, me: int, pos: Vector3, fwd: Vector3) -> bool:
 	return false
 
 
-func _wreck(car: Dictionary, push: Vector3, by: Node3D = null) -> void:
+## Every peer: car `id` was hit at `xf` and is a wreck from now on. No push: it has been one for a
+## while (we just joined).
+func wreck(id: int, xf: Transform3D, push: Vector3, by: Node3D = null) -> void:
+	var car = _by_id.get(id)
+	if car == null:
+		return
+	_by_id.erase(id)
 	cars.erase(car)
 	var old: AnimatableBody3D = car["body"]
-	var xf := old.global_transform
+	var rng := RandomNumberGenerator.new()
+	rng.seed = id * 7919 + 13   # (it spins the same way for everybody)
 	var kind: String = car.get("kind", "car")
 	# from now on it's a real car body: it flies, rolls, dents where it lands
 	var rb := CarBody.new()
@@ -283,6 +349,12 @@ func _wreck(car: Dictionary, push: Vector3, by: Node3D = null) -> void:
 	add_child(rb)
 	rb.global_transform = xf
 	old.queue_free()
+	world.street.add_wreck(id, rb)
+	rb.add_to_group("cars_moved")
+	wrecks.append(rb)
+	if push == Vector3.ZERO:
+		rb.full_model()
+		return
 	var truck = by if by != null else (world.truck if world != null else null)
 	if truck != null:
 		rb.add_collision_exception_with(truck)
@@ -293,16 +365,15 @@ func _wreck(car: Dictionary, push: Vector3, by: Node3D = null) -> void:
 			var b = wt.get_ref()
 			if a != null and b != null:
 				a.remove_collision_exception_with(b))
-	var side := randf_range(-1.0, 1.0)
+	var side := rng.randf_range(-1.0, 1.0)
 	rb.linear_velocity = push * 0.9 + Vector3(0, 2.0 + push.length() * 0.12, 0)
-	rb.angular_velocity = Vector3(randf_range(-1.5, 1.5), side * 3.0, randf_range(-2.5, 2.5)) * clampf(push.length() / 8.0, 0.5, 1.6)
+	rb.angular_velocity = Vector3(rng.randf_range(-1.5, 1.5), side * 3.0, rng.randf_range(-2.5, 2.5)) * clampf(push.length() / 8.0, 0.5, 1.6)
 	# the truck's grille, right in the door: a proper dent where it hit
 	var tp: Vector3 = truck.global_transform * (truck.nose_point + Vector3(0, -0.4, 0.2)) if truck != null else xf.origin
 	var spec: Dictionary = Cars.KINDS[kind]
 	var lp := xf.affine_inverse() * tp
 	lp = Vector3(clampf(lp.x, -spec["w"] * 0.5, spec["w"] * 0.5), clampf(lp.y, 0.35, float(spec["body"])), clampf(lp.z, -spec["l"] * 0.5, spec["l"] * 0.5))
 	rb.hit(xf * lp, push * 0.9, clampf(push.length() * 0.9, 4.0, 11.0))
-	rb.add_to_group("cars_moved")
 	Fx.steam(rb, Vector3(0, 1.0, -float(spec["l"]) * 0.5 + 0.5))
 	if world != null and world.sfx != null:
 		world.sfx.play_at("crash", xf.origin, 2.0, 0.75)
@@ -310,7 +381,6 @@ func _wreck(car: Dictionary, push: Vector3, by: Node3D = null) -> void:
 	if world != null and world.has_method("on_city_damage"):
 		world.on_city_damage("cars")
 		world.on_car_wrecked(rb)
-	wrecks.append(rb)
 
 
 func car_color(m: Node3D) -> Color:
@@ -327,6 +397,7 @@ func take_car(id: int) -> Vector3:
 	for car in cars:
 		if int(car["id"]) == id:
 			cars.erase(car)
+			_by_id.erase(id)
 			var body: Node3D = car["body"]
 			var at := body.global_position
 			body.queue_free()

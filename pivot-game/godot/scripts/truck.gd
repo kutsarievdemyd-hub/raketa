@@ -61,7 +61,6 @@ var _headlights: Array = []
 ## transform change during the last physics step (players standing in the back ride along)
 var frame_delta := Transform3D.IDENTITY
 var _prev_xform: Transform3D
-var _sweep_prev := Vector3.INF
 
 var net_xform: Transform3D
 var _wheel_nodes: Array = []   # [node, base transform, is_front]
@@ -94,6 +93,7 @@ var _steering_wheel: Node3D
 var _steering_base: Transform3D
 var _ray_exclude: Array[RID] = []
 var _damage_shown := 0
+var _heard := false   # guest: the host has told us about this vehicle
 var _comp: Array = [0.0, 0.0, 0.0, 0.0]   # spring compression per physics wheel (for the visuals)
 # crashes: what the body (not the wheels) last bumped into sideways, and where
 var _hit_obj: Object = null
@@ -186,8 +186,7 @@ func setup(w: Node, host: bool) -> void:
 		_engine.volume_db = {"truck": -2.0, "car": -2.0, "train": 0.0, "ship": 0.0, "plane": 1.0}.get(engine_kind, 0.0)
 
 	if not is_host:
-		freeze = true
-		freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+		Art.follow(self)
 		contact_monitor = false
 
 
@@ -392,7 +391,7 @@ func _physics_process(delta: float) -> void:
 		global_transform = global_transform.interpolate_with(net_xform, 0.4)
 	frame_delta = global_transform * _prev_xform.affine_inverse()
 	_prev_xform = global_transform
-	_smash_sweep(delta)
+	_smash_sweep()
 
 	# ramp: open when parked with nobody driving, closed (tailgate) otherwise
 	if is_host:
@@ -828,17 +827,14 @@ func _skids(delta: float) -> void:
 		_skid_last[side] = p
 
 
-## Trees, lamp posts, fences, bus stops... in the way at speed give way (every peer does this
-## itself, from where the truck is); the truck loses the speed it took to plough through.
-func _smash_sweep(delta: float) -> void:
-	if world == null or not smashes:
+## Host: trees, lamp posts, fences, bus stops... in the way at speed give way (the guests hear
+## which ones, see street.gd); the truck loses the speed it took to plough through.
+func _smash_sweep() -> void:
+	if world == null or not smashes or not is_host:
 		return
 	var v := linear_velocity
-	if not is_host:
-		v = Vector3.ZERO if _sweep_prev == Vector3.INF else (global_position - _sweep_prev) / maxf(delta, 0.001)
-	_sweep_prev = global_position
 	var lost := Smash.sweep(world, global_transform, sweep_lo, sweep_hi, v, mass)
-	if is_host and lost > 0.0:
+	if lost > 0.0:
 		linear_velocity -= v.normalized() * lost
 
 
@@ -949,6 +945,11 @@ func apply_snapshot(s: Array) -> void:
 	flipped = s[5]
 	throttle = s[6]
 	if s.size() > 7:
+		if not _heard:
+			_heard = true
+			_damage_shown = int(s[7])   # (we've just joined: those are old crashes)
+			if _damage_shown >= 4:
+				_show_damage(4)
 		crashes = s[7]
 
 

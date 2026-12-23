@@ -314,9 +314,28 @@ static func smash(world: Node, idx: int, vel: Vector3) -> void:
 			_burst(world, parent, e, copy, xf, vel)
 		_:
 			_shove(world, parent, e, copy, xf, vel)
+	if world != null and world.get("street") != null:
+		world.street.smashed(idx, vel)
 	if world != null and world.has_method("on_city_damage"):
 		world.on_city_damage({"tree": "trees", "palm": "trees", "street_lamp": "poles", "traffic_light": "poles"}.get(e["kind"], "props"))
 	(parent as Node).get_tree().call_group("flocks", "scare_from", xf.origin)
+
+
+## Item `idx` came down before we joined: nothing to see, it just isn't there any more.
+static func gone(idx: int) -> void:
+	if idx < 0 or idx >= items.size() or items[idx]["broken"]:
+		return
+	var e: Dictionary = items[idx]
+	e["broken"] = true
+	if not is_instance_valid(e["node"]):
+		return
+	(e["node"] as Node).set_meta("bent", true)
+	_hide(e)
+	for col in e["cols"]:
+		if is_instance_valid(col):
+			(col as CollisionObject3D).collision_layer = 0
+			(col as CollisionObject3D).collision_mask = 0
+			(col as Node).queue_free()
 
 
 ## The thing's meshes (wherever they ended up), as a new model in its own space.

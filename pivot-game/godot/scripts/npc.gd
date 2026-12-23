@@ -84,8 +84,7 @@ func setup(w: Node, k: String, pos: Vector3) -> void:
 
 func setup_network_role(is_host: bool) -> void:
 	if not is_host:
-		freeze = true
-		freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+		Art.follow(self)
 	net_pos = global_position
 	net_rot = global_basis.get_rotation_quaternion()
 

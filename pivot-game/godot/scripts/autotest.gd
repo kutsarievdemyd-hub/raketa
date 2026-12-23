@@ -4,10 +4,15 @@
 ##   --trailer, --trailer2, --trailer3   scripted trailers; record them with --write-movie (see tools/make_trailer.sh)
 ##   --host --net-test     network check, host side
 ##   --join IP --net-test  network check, client side
+##     PIVOT_NET=town (all of them) with --freeroam on the host and two guests, the second one
+##     PIVOT_NET_LATE=1 and started half a minute later: does everybody see the same town?
 extends Node
 
 const Art = preload("res://scripts/art.gd")
 const City = preload("res://scripts/city.gd")
+const Smash = preload("res://scripts/smash.gd")
+const Breakage = preload("res://scripts/breakage.gd")
+const Cars = preload("res://scripts/cars.gd")
 
 var world: Node
 var _failed := false
@@ -26,7 +31,12 @@ func _ready() -> void:
 	elif Net.has_arg("--look"):
 		await _look()
 	elif Net.has_arg("--net-test"):
-		if multiplayer.is_server():
+		if OS.get_environment("PIVOT_NET") == "town":
+			if multiplayer.is_server():
+				await _town_host()
+			else:
+				await _town_guest()
+		elif multiplayer.is_server():
 			await _net_host()
 		else:
 			await _net_client()
@@ -902,6 +912,10 @@ func _net_host() -> void:
 		await _rsecs(0.5)
 		t += 0.5
 	_check("host sees the client join", world.players.size() == 2, "%d players" % world.players.size())
+	if OS.get_environment("PIVOT_NET") == "leave":   # the host goes home: the friend must get the menu back
+		await _rsecs(4.0)
+		_done()
+		return
 	var couch = world.items[0]
 	var c0: Vector3 = couch.global_position
 	var grabbed := false
@@ -943,9 +957,13 @@ func _net_host() -> void:
 
 func _net_client() -> void:
 	var t := 0.0
-	while (world.local_player() == null or world.players.size() < 2) and t < 15.0:
+	while is_instance_valid(world) and (world.local_player() == null or world.players.size() < 2) and t < 15.0:
 		await _rsecs(0.5)
 		t += 0.5
+	if not is_instance_valid(world):
+		_check("client stays in the game", false, "the host dropped us")
+		_done()
+		return
 	_check("client spawned with the host", world.players.size() == 2, "%d players" % world.players.size())
 	var p = world.local_player()
 	if p == null:
@@ -986,6 +1004,310 @@ func _net_client() -> void:
 	_check("client camera rides along", p.global_position.distance_to(truck.seat_transform(0).origin) < 2.0)
 	await _rsecs(1.0)
 	_done()
+
+
+# ---------------------------------------------------------------- network: the same town for all
+
+var _reports: Dictionary = {}     # host: peer -> the town as they see it
+var _phase := ""                  # guest: what the host wants us to do now
+
+
+@rpc("authority", "reliable")
+func _t_phase(ph: String) -> void:
+	_phase = ph
+
+
+@rpc("any_peer", "reliable")
+func _t_report(r: Dictionary) -> void:
+	_reports[multiplayer.get_remote_sender_id()] = r
+
+
+## The town as this computer has it: what's down, the holes, the wrecks and the shoved cars, and
+## where the traffic is around `at`.
+func _town_report(at: Vector3) -> Dictionary:
+	var down: Array = []
+	for i in Smash.items.size():
+		if Smash.items[i]["broken"]:
+			down.append(i)
+	var tr = world.anchors["traffic"]
+	var cars := {}
+	for c in tr.cars:
+		var p: Vector3 = (c["body"] as Node3D).global_position
+		if p.distance_to(at) < 110.0:
+			cars[int(c["id"])] = p
+	var bodies := {}
+	for no in world.street._bodies:
+		var b = world.street._bodies[no]
+		if is_instance_valid(b) and (no >= 1000 or b.has_meta("shoved") or (b as Node3D).global_position.distance_to(at) < 30.0):
+			bodies[no] = b.global_position
+	var fleet: Array = []
+	for v in world.vehicles:
+		fleet.append([v.kind, v.global_position, v.global_basis.get_rotation_quaternion()] if v != null else [])
+	var npcs: Array = []
+	for n in world.npcs:
+		npcs.append([n.global_position, n.global_basis.get_rotation_quaternion()])
+	var panes := 0
+	for p in world.anchors.get("panes", []):
+		panes += 1 if p["broken"] else 0
+	return {"down": down, "holes": Breakage.holes.size(), "cars": cars, "traffic": tr.cars.size(), "bodies": bodies, "fleet": fleet,
+		"panes": panes, "npcs": npcs, "time": world.time, "job": -1 if world.free_roam else world.job_id, "items": world.items.size(),
+		"dents": world.truck.dents, "players": world.players.size(), "smashable": Smash.items.size()}
+
+
+## Everybody reports; the host compares.
+func _compare(label: String, at: Vector3, guests: Array) -> void:
+	_reports.clear()
+	for g in guests:
+		_t_phase.rpc_id(g, "report %s" % var_to_str(at))
+	var mine := _town_report(at)
+	var t := 0.0
+	while _reports.size() < guests.size() and t < 8.0:
+		await _rsecs(0.1)
+		t += 0.1
+	for g in guests:
+		if not _reports.has(g):
+			_check("%s: guest %d answers" % [label, guests.find(g) + 1], false)
+			continue
+		var r: Dictionary = _reports[g]
+		var who := "%s, guest %d" % [label, guests.find(g) + 1]
+		_check(who + ": the same things are down", r["down"] == mine["down"], "%d, host %d (of %d / %d)" % [r["down"].size(), mine["down"].size(), r["smashable"], mine["smashable"]])
+		_check(who + ": the same holes and windows", r["holes"] == mine["holes"] and r["panes"] == mine["panes"], "%d + %d, host %d + %d" % [r["holes"], r["panes"], mine["holes"], mine["panes"]])
+		_check(who + ": the same traffic", r["traffic"] == mine["traffic"], "%d cars, host %d" % [r["traffic"], mine["traffic"]])
+		var worst := 0.0
+		var n := 0
+		for id in mine["cars"]:
+			if r["cars"].has(id):
+				n += 1
+				worst = maxf(worst, (r["cars"][id] as Vector3).distance_to(mine["cars"][id]))
+		_check(who + ": its cars are where the host's are", n > 0 and worst < 2.0, "%d nearby, worst %.2f m, clock %.2f s off" % [n, worst, mine["time"] - r["time"]])
+		worst = 0.0
+		n = 0
+		var lost := 0
+		for no in mine["bodies"]:
+			if not r["bodies"].has(no):
+				lost += 1 if no >= 1000 else 0
+				continue
+			n += 1
+			worst = maxf(worst, (r["bodies"][no] as Vector3).distance_to(mine["bodies"][no]))
+		_check(who + ": shoved and wrecked cars too", lost == 0 and worst < 0.6, "%d cars, worst %.2f m, %d wrecks missing" % [n, worst, lost])
+		var ok: bool = r["fleet"].size() == mine["fleet"].size()
+		var which := ""
+		worst = 0.0
+		for i in mine["fleet"].size():
+			if ok and mine["fleet"][i].size() > 0:
+				ok = r["fleet"][i].size() > 0 and r["fleet"][i][0] == mine["fleet"][i][0]
+				if ok:
+					var fd: float = (r["fleet"][i][1] as Vector3).distance_to(mine["fleet"][i][1])
+					fd += (r["fleet"][i][2] as Quaternion).angle_to(mine["fleet"][i][2]) * 3.0   # (askew counts too)
+					if fd > worst:
+						worst = fd
+						which = "%s at %s, host %s" % [mine["fleet"][i][0], str(r["fleet"][i][1]), str(mine["fleet"][i][1])]
+		_check(who + ": the same vehicles in the same places", ok and worst < 1.0, "%d, worst %.2f m %s" % [r["fleet"].size(), worst, which])
+		worst = 0.0
+		which = ""
+		for i in mini(mine["npcs"].size(), r["npcs"].size()):
+			# (they walk about, and the reports are a tenth of a second apart)
+			var nd: float = (r["npcs"][i][0] as Vector3).distance_to(mine["npcs"][i][0]) + (r["npcs"][i][1] as Quaternion).angle_to(mine["npcs"][i][1]) * 0.4
+			if nd > worst:
+				worst = nd
+				which = "%d at %s %s, host %s %s" % [i, str(r["npcs"][i][0]), str((r["npcs"][i][1] as Quaternion).get_euler().y), str(mine["npcs"][i][0]), str((mine["npcs"][i][1] as Quaternion).get_euler().y)]
+		_check(who + ": Karen, the cat and the banana", mine["npcs"].size() == r["npcs"].size() and worst < 0.8, "worst %.2f %s" % [worst, which])
+		_check(who + ": the same job and cargo", r["job"] == mine["job"] and r["items"] == mine["items"] and r["players"] == mine["players"],
+			"job %d items %d players %d, host %d %d %d" % [r["job"], r["items"], r["players"], mine["job"], mine["items"], mine["players"]])
+
+
+func _guests() -> Array:
+	var out: Array = world.players.keys()
+	out.erase(1)
+	return out
+
+
+func _wait_players(n: int, secs: float) -> bool:
+	var t := 0.0
+	while world.players.size() < n and t < secs:
+		await _rsecs(0.25)
+		t += 0.25
+	return world.players.size() >= n
+
+
+func _town_host() -> void:
+	_check("town: the first guest joins", await _wait_players(2, 60.0), "%d players" % world.players.size())
+	if world.players.size() < 2:
+		_done()
+		return
+	await _rsecs(1.0)
+	var truck = world.truck
+	var here: Vector3 = truck.global_position
+	var a: int = _guests()[0]
+	# wreck the neighbourhood: a dozen street things, a house, a window, a car, a parked car
+	var near: Array = range(Smash.items.size())
+	near.sort_custom(func(x, y): return (Smash.items[x]["node"] as Node3D).global_position.distance_to(here) < (Smash.items[y]["node"] as Node3D).global_position.distance_to(here))
+	for k in 12:
+		Smash.smash(world, near[k], Vector3(6, 0, 3))
+	var blds: Array = world.anchors["buildings"]
+	for k in range(3, blds.size(), 29):
+		var r: Rect2 = blds[k]["rect"]
+		var at := Vector3(r.get_center().x, 1.0, r.end.y)
+		var plan := Breakage.plan(blds, k, at, Vector3(0, 0, -12), 12.0)
+		if not plan.is_empty():
+			world._event_all("hole", [plan, Vector3(0, 0, -1), 12.0, 77 + k])
+		if Breakage.holes.size() >= 3:
+			break
+	world.break_pane(0, Vector3(0, 0, -6))
+	var tr = world.anchors["traffic"]
+	var cs: Array = tr.cars.duplicate()
+	cs.sort_custom(func(x, y): return (x["body"] as Node3D).global_position.distance_to(here) < (y["body"] as Node3D).global_position.distance_to(here))
+	world.wreck_traffic(int(cs[0]["id"]), (cs[0]["body"] as Node3D).global_transform, Vector3(9, 0, 2), truck)
+	var parked: Array = get_tree().get_nodes_in_group("parked_cars")
+	parked.sort_custom(func(x, y): return x.global_position.distance_to(here) < y.global_position.distance_to(here))
+	for k in 3:
+		parked[k].sleeping = false
+		parked[k].linear_velocity = Vector3(5, 1.5, -4)
+		parked[k].angular_velocity = Vector3(0, 2.0, 0)
+	# the truck drives off, straight into whatever is there
+	truck.crashes += 1
+	world.on_truck_crash(8.0, Vector3(0, 0, -8), Vector3(0, 0, 6), null, Vector3.INF, truck)
+	# our own mover stands in the road: cars wait, and the guest sees them wait
+	var me = world.local_player()
+	var c1: Dictionary = cs[3]
+	var bd: Node3D = c1["body"]
+	_put(me, bd.global_position - bd.global_basis.z * 9.0, null)
+	await _rsecs(7.0)
+	await _compare("town", here, [a])
+	await _compare("town, by the waiting cars", me.global_position, [a])
+	# the guest takes a car out of the traffic, and a bicycle
+	_t_phase.rpc_id(a, "steal")
+	var t := 0.0
+	while t < 25.0 and world.vehicle_of(a) == null:
+		await _rsecs(0.1)
+		t += 0.1
+	var sv = world.vehicle_of(a)
+	_check("town: the guest takes a car", sv != null and sv.kind == "car", str(sv.get("car_kind")) if sv != null else "none")
+	if sv != null:
+		var from: Vector3 = sv.global_position
+		await _rsecs(4.0)
+		_check("town: ...and drives it", sv.global_position.distance_to(from) > 8.0, "%.1f m" % sv.global_position.distance_to(from))
+	t = 0.0
+	while t < 25.0 and (world.vehicle_of(a) == null or world.vehicle_of(a).kind != "bike"):
+		await _rsecs(0.1)
+		t += 0.1
+	sv = world.vehicle_of(a)
+	_check("town: the guest hops on a bicycle", sv != null and sv.kind == "bike")
+	await _rsecs(5.0)
+	# somebody comes late
+	print("LATE please")
+	_check("town: the second guest joins", await _wait_players(3, 90.0), "%d players" % world.players.size())
+	await _rsecs(5.0)
+	var gs := _guests()
+	gs.erase(a)
+	gs.push_front(a)
+	await _compare("late", here, gs)
+	# and another job for everyone, by boat
+	world.again(37)
+	_check("next job: the host is there", world.job_id == 37 and world.truck.kind == "ship")
+	t = 0.0
+	while t < 40.0 and _reports.size() < gs.size() + 100:
+		await _rsecs(0.5)
+		t += 0.5
+		if t > 14.0:
+			break
+	_check("next job: nobody got lost", world.players.size() == 3, "%d players" % world.players.size())
+	await _compare("next job", world.truck.global_position, gs)
+	for g in gs:
+		_t_phase.rpc_id(g, "done")
+	await _rsecs(1.5)
+	_done()
+
+
+func _town_guest() -> void:
+	var t := 0.0
+	while is_instance_valid(world) and _phase != "done" and t < 240.0:
+		await _rsecs(0.05)
+		t += 0.05
+		if not is_instance_valid(world):
+			break
+		if _phase.begins_with("report "):
+			var at: Vector3 = str_to_var(_phase.substr(7))
+			_phase = ""
+			_t_report.rpc_id(1, _town_report(at))
+		elif _phase == "steal":
+			_phase = ""
+			await _town_steal()
+	_check("guest: stayed till the end", _phase == "done", "%.0f s" % t)
+	_done()
+
+
+func _no_bike_near(at: Vector3) -> bool:
+	for b in get_tree().get_nodes_in_group("bicycles") + get_tree().get_nodes_in_group("parked_cars"):
+		if (b as Node3D).global_position.distance_to(at) < 9.0:
+			return false
+	return true
+
+
+## A guest helps themselves: stands in front of a car till it stops, walks up, E; then a bicycle.
+func _town_steal() -> void:
+	var p = world.local_player()
+	var tr = world.anchors["traffic"]
+	var car: Dictionary = {}
+	var bd := INF
+	for c in tr.cars:
+		var d: float = (c["body"] as Node3D).global_position.distance_to(p.global_position)
+		var bz: Vector3 = (c["body"] as Node3D).global_basis.z
+		if d > 14.0 and d < bd and maxf(absf(bz.x), absf(bz.z)) > 0.99 and _no_bike_near((c["body"] as Node3D).global_position - bz * 9.0):
+			bd = d
+			car = c
+	var body: Node3D = car["body"]
+	_put(p, body.global_position - body.global_basis.z * 9.0 + Vector3(0, 0.1, 0), null)
+	await _rsecs(3.0)
+	print("  car stops %.1f m away, held %s" % [body.global_position.distance_to(p.global_position), str(car.get("held"))])
+	for k in 120:
+		if world.vehicle_of(p.peer_id) != null or not is_instance_valid(body):
+			break
+		var l: Vector3 = body.global_transform.affine_inverse() * p.global_position
+		p.test_look_at = body.global_position + Vector3(0, 1.0, 0)
+		p.test_move = Vector2(0, -1) if absf(l.z) > float(Cars.KINDS[car["kind"]]["l"]) * 0.5 + 0.7 else Vector2.ZERO
+		if k % 20 == 0:
+			print("  step %d: %.1f m ahead, %.1f aside, held %s" % [k, -l.z, l.x, str(car.get("held"))])
+		if p.test_move == Vector2.ZERO:
+			await _rsecs(0.3)
+			p.test_interact = true
+			await _rsecs(1.0)
+		await _rsecs(0.05)
+	p.test_move = Vector2.ZERO
+	p.test_look_at = null
+	var v = world.vehicle_of(p.peer_id)
+	_check("guest: in somebody else's car", v != null and v.kind == "car")
+	if v != null:
+		p.test_drive = Vector3(1, 0, 0)
+		await _rsecs(3.0)
+		p.test_drive = Vector3(-1, 0, 0)
+		await _rsecs(1.5)
+		p.test_drive = Vector3.ZERO
+		await _rsecs(1.5)
+		p.test_interact = true
+		await _rsecs(1.0)
+		_check("guest: out again, beside it", world.vehicle_of(p.peer_id) == null and p.global_position.distance_to(v.global_position) < 4.5, "%.1f m" % p.global_position.distance_to(v.global_position))
+	var bike = null
+	bd = INF
+	for b in get_tree().get_nodes_in_group("bicycles"):
+		var d: float = (b as Node3D).global_position.distance_to(p.global_position)
+		if d < bd:
+			bd = d
+			bike = b
+	if bike != null:
+		_put(p, bike.global_position - bike.global_basis.x * 0.9 + Vector3(0, 0.3, 0), bike.global_position)
+		await _rsecs(1.5)
+		p.test_interact = true
+		await _rsecs(1.0)
+		p.test_look_at = null
+		var bv = world.vehicle_of(p.peer_id)
+		_check("guest: on a bicycle", bv != null and bv.kind == "bike", "%.1f m away" % bd)
+		if bv != null:
+			var b0: Vector3 = bv.global_position
+			p.test_drive = Vector3(1, 0, 0)
+			await _rsecs(3.0)
+			p.test_drive = Vector3.ZERO
+			_check("guest: pedals off", bv.global_position.distance_to(b0) > 4.0, "%.1f m" % bv.global_position.distance_to(b0))
 
 
 # ---------------------------------------------------------------- screenshots
@@ -2728,7 +3050,6 @@ func _look_houses() -> void:
 ## PIVOT_LOOK=smash: the truck ploughs through a tree, a lamp post, a bus stop, a fence and
 ## more, and a bench (look_smash_*.png); checks they all gave way.
 func _look_smash() -> void:
-	var Smash = load("res://scripts/smash.gd")
 	world.hud.visible = false
 	world.local_player().visible = false
 	var truck = world.truck
@@ -3266,7 +3587,6 @@ func _look_tip() -> void:
 ## Destruction: the truck through a house wall, through a city block, into a parked car.
 ## PIVOT_LOOK=crash (prints PASS/FAIL lines and writes look_crash_*.png)
 func _look_crash() -> void:
-	var Breakage = load("res://scripts/breakage.gd")
 	var p = world.local_player()
 	var truck = world.truck
 	var bs: Array = world.anchors.get("buildings", [])
@@ -3392,7 +3712,6 @@ func _look_crash() -> void:
 ## nothing should jump (a thing placed in a wall or in another one gets shoved out). Headless it
 ## only does that check (prints ROOM lines and PASS/FAIL).
 func _look_rooms() -> void:
-	var Breakage = load("res://scripts/breakage.gd")
 	var shots := DisplayServer.get_name() != "headless"
 	world.hud.visible = false
 	var bs: Array = world.anchors.get("buildings", [])
@@ -3569,7 +3888,6 @@ func _look_hud() -> void:
 
 ## PIVOT_LOOK=housecrash: the trailer's truck-through-a-house shot, with stills (look_hc_*.png)
 func _look_housecrash() -> void:
-	var Breakage = load("res://scripts/breakage.gd")
 	var n0: int = Breakage.holes.size()
 	var shots := [0]
 	var snap := func():
@@ -3734,7 +4052,6 @@ func _look_walkup() -> void:
 	# the truck comes through Drill Guy's wall, then through the front of the lobby; a vase
 	# leaves Mrs. Higgins' flat by the window
 	world.break_pane(0, Vector3(0, 1.0, 6.0))
-	var Breakage = load("res://scripts/breakage.gd")
 	var bs: Array = world.anchors["buildings"]
 	for e in [["drill", Vector3(-8.6, 1.35, 0.05), 10.0], ["lobby", Vector3(2.2, 1.35, 0.05), 12.0]]:
 		var bi := -1
@@ -3821,7 +4138,6 @@ func _cactus_scene(a, b) -> void:
 ## slow motion at the wall, then the view from inside the living room it just joined.
 ## Trailer A and PIVOT_LOOK=housecrash. Returns false if there was no house to hit.
 func _house_crash(watcher_id: int, wname: String, wcol: int, still: String = "", ready: Callable = Callable(), staged: Callable = Callable()) -> bool:
-	var Breakage = load("res://scripts/breakage.gd")
 	var truck = world.truck
 	var bs: Array = world.anchors.get("buildings", [])
 	var tp: Vector3 = truck.global_position
@@ -5225,7 +5541,6 @@ func _t3_plane() -> void:
 ## The truck through everything in town: a lamp post, a bus shelter, the fountain, a school bus,
 ## a goal, the gnomes outside the storage units, a parked car, and a house.
 func _t3_smash() -> void:
-	var Smash = load("res://scripts/smash.gd")
 	await _go_job(0)
 	_t3_view(false)
 	await _secs(1.0)

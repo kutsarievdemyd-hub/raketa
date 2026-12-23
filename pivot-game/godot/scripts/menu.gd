@@ -79,7 +79,10 @@ func _music_db() -> float:
 
 
 ## Fade the music out (starting a game).
+var leaving := false
+
 func fade_out() -> void:
+	leaving = true
 	var tw := create_tween().set_parallel()
 	tw.tween_property(music, "volume_db", -40.0, 0.6)
 	tw.tween_property(_window, "modulate:a", 0.0, 0.3)

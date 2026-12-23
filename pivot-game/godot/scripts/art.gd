@@ -801,3 +801,14 @@ static func set_shadows(root: Node, on: bool) -> void:
 			gi.visible = on   # (a shadow twin)
 			continue
 		gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+## Online: a guest's copy of something the host moves goes exactly where it's put. (The axes a body
+## is locked on stay locked when it's kinematic, too: the guests' train stood skew across the
+## rails, and Karen never turned round.)
+static func follow(b: RigidBody3D) -> void:
+	b.freeze = true
+	b.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+	for axis in [PhysicsServer3D.BODY_AXIS_LINEAR_X, PhysicsServer3D.BODY_AXIS_LINEAR_Y, PhysicsServer3D.BODY_AXIS_LINEAR_Z,
+			PhysicsServer3D.BODY_AXIS_ANGULAR_X, PhysicsServer3D.BODY_AXIS_ANGULAR_Y, PhysicsServer3D.BODY_AXIS_ANGULAR_Z]:
+		b.set_axis_lock(axis, false)
