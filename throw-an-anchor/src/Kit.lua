@@ -1,12 +1,12 @@
 --!nocheck
 -- THROW AN ANCHOR! • Kit — дістає завантажені 3D-моделі й будує з них острови.
--- Моделі лежать у ReplicatedStorage > IslandModels (kit1..kit4, land1..land4)
+-- Моделі лежать у ReplicatedStorage > IslandModels (kit1..kit5, land1..land4)
 local RS = game:GetService("ReplicatedStorage")
 local Islands = require(script.Parent:WaitForChild("Islands"))
+local Harbor = require(script.Parent:WaitForChild("Harbor"))
 local Kit = {}
 local V3 = Vector3.new
-local index, native = nil, {}
-for _, k in ipairs(Islands.Kit) do native[k[1]] = V3(k[3], k[4], k[5]) end
+local index, native = nil, Harbor.size
 
 -- Studio може повернути або збільшити файл під час імпорту. Три кубики REF_ у кожному файлі показують, як саме.
 local function load()
@@ -28,7 +28,7 @@ end
 function Kit.missing()
 	if not index then load() end
 	local list = {}
-	for _, k in ipairs(Islands.Kit) do if not index["K_" .. k[1]] then table.insert(list, k[1]) end end
+	for name in pairs(native) do if not index["K_" .. name] then table.insert(list, name) end end
 	return list
 end
 
