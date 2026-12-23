@@ -1336,10 +1336,16 @@ static func _drill(root: Node3D, w: float, d: float, H: float, rng: RandomNumber
 	cm.rings = 1
 	mm.mesh = cm
 	mm.instance_count = 260
+	var gaps: Array = root.get_meta("holes_in", [])
 	for i in mm.instance_count:
 		var u := rng.randf_range(-0.5, 0.5)
 		var y := 0.35 + (H - 0.6) * pow(rng.randf(), 0.8)
 		var side := i % 5
+		var on: int = [0, 0, 0, -1, 1][side]
+		var along: float = u * (w - 0.2) if side < 3 else -d * 0.55 + u * (d - 1.2)
+		if gaps.any(func(h: Array) -> bool: return h[0] == on and along > h[1] - 0.05 and along < h[2] + 0.05 and y > h[3] - 0.1 and y < h[4] + 0.1):
+			mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ZERO), Vector3(0, 0, -d)))      # (that's a window)
+			continue
 		if side < 3:
 			mm.set_instance_transform(i, Transform3D(Basis(Vector3.RIGHT, PI / 2), Vector3(u * (w - 0.2), y, -d + 0.012)))
 		else:

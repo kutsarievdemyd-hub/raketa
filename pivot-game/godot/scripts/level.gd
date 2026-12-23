@@ -7,6 +7,9 @@ const Art = preload("res://scripts/art.gd")
 const City = preload("res://scripts/city.gd")
 const Cars = preload("res://scripts/cars.gd")
 const Fx = preload("res://scripts/fx.gd")
+const Shells = preload("res://scripts/shells.gd")
+const Walkup = preload("res://scripts/walkup.gd")
+const Smash = preload("res://scripts/smash.gd")
 
 const FLOOR2 := 3.2
 const STEP_RISE := 0.16
@@ -27,8 +30,8 @@ const STAIR_WINDOW := Vector2(2.5, 3.3)
 
 static func build(root: Node3D) -> Dictionary:
 	var m := {
-		"brick": Art.holed(Art.surface("brick", 2.0)),   # (the truck can go through it)
-		"plaster": Art.holed(Art.surface("plaster", 3.0)),
+		"brick": Art.surface("brick", 2.0),   # (the truck can go through it)
+		"plaster": Art.surface("plaster", 3.0),
 		"plaster_warm": Art.surface("plaster", 3.0, Color(1.0, 0.93, 0.85)),
 		"wallpaper": Art.surface("wallpaper", 1.6),
 		"tiles": Art.surface("tiles", 2.4),
@@ -37,13 +40,12 @@ static func build(root: Node3D) -> Dictionary:
 		"concrete": Art.surface("concrete", 3.0),
 		"asphalt": Art.surface("asphalt", 6.0),
 		"sidewalk": Art.surface("concrete", 1.5, Color(0.92, 0.9, 0.86)),
-		"trim": Art.holed(Art.flat(Color("#EDE6D6"), 0.5)),
-		"frame": Art.holed(Art.flat(Color("#F4F1EA"), 0.45)),
+		"trim": Art.flat(Color("#EDE6D6"), 0.5),
+		"frame": Art.flat(Color("#F4F1EA"), 0.45),
 		"teal": Art.flat(Color("#2A9D8F"), 0.6),
 		"metal": Art.flat(Color("#B8BEC6"), 0.35, 0.7),
 		"elevator": Art.flat(Color("#6B7079"), 0.4, 0.6),
 		"dark": Art.flat(Color("#2B2F36"), 0.6),
-		"panes": [],
 	}
 	var t0 := Time.get_ticks_msec()
 	var city := City.build(root)
@@ -59,6 +61,16 @@ static func build(root: Node3D) -> Dictionary:
 	var c := {"root": lv, "rng": crng, "town": "", "bendables": city["bendables"], "buildings": city["buildings"], "lawns": [],
 		"trim": m["trim"], "roof": Art.surface("concrete", 2.0, Color(0.62, 0.62, 0.66))}
 	_street(c)
+	# the walls first: they break like everybody else's
+	var top := _body(lv, "TopFloor")
+	var e := City._register(c, top, Rect2(-12.3, -15.3, 17.6, 15.3), 9.8, "city", m["brick"], Vector3.BACK)
+	e["layout"] = "walkup"
+	e["plan"] = {"rooms": [], "walls": []}      # (Walkup.lay() fills it in)
+	Shells._know(e, c["buildings"].size() - 1)
+	var up := Walkup.new()
+	up.setup(e)
+	up.position = Vector3.ZERO
+	up.lay(m)
 	_facade(lv, m, c)
 	_lobby(lv, m)
 	_stairs(lv, m)
@@ -67,6 +79,10 @@ static func build(root: Node3D) -> Dictionary:
 	_details(lv, m)
 	_interior(lv, m)
 	_lights(lv)
+	up.adopt(lv)
+	lv.add_child(up)
+	up.raise()
+	Smash.claim(lv, func(p: Vector2) -> bool: return e["rect"].has_point(p))
 	# hundreds of boxes, books, frames, mugs...: drawn together where they can be. Up close
 	# indoors only the really tiny things go without a shadow.
 	City._lod_pass(lv, 0.2)
@@ -93,11 +109,11 @@ static func build(root: Node3D) -> Dictionary:
 		"transport": city["transport"],
 		"isle_houses": city["isle_houses"],
 		"main_houses": city["main_houses"],
-		"panes": m["panes"],
+		"walkup": up,
 		"drill_pos": Vector3(-4.8, 1.2, -4.0),
 		"client_pos": Vector3(-11.0, FLOOR2, -8.8),
 		"karen_pos": Vector3(-2.4, FLOOR2 + 0.05, -6.6),
-		"karen_door": Vector3(-1.6, FLOOR2 + 0.05, -4.9),
+		"karen_door": Vector3(-2.65, FLOOR2 + 0.05, -4.9),
 		"cat_pos": Vector3(-2.0, 0.3, -3.0),
 		"cat_min": Vector3(-4.4, 0, -7.8),
 		"cat_max": Vector3(4.4, 0, -1.0),
@@ -165,7 +181,9 @@ static func _wall(root: Node3D, lo: Vector3, hi: Vector3, holes: Array, mat: Mat
 
 ## A piece of the building: a sharp-edged box from corner to corner, with its collider.
 static func _slab(root: Node3D, a: Vector3, b: Vector3, m: Material) -> StaticBody3D:
-	return Art.block(root, a, b, m, 0.0)
+	var sb := Art.block(root, a, b, m, 0.0)
+	sb.set_meta("fixed", true)      # (floors and stairs stay: solids.gd)
+	return sb
 
 
 static func _body(root: Node3D, nm: String) -> StaticBody3D:
@@ -176,49 +194,15 @@ static func _body(root: Node3D, nm: String) -> StaticBody3D:
 	return sb
 
 
-static func _hung(b: Dictionary, n: Node3D) -> Node3D:
-	(b["decor"] as Array).append(n)
-	for g in n.find_children("*", "MeshInstance3D", true, false) + ([n] if n is MeshInstance3D else []):
-		g.set_meta("keep", true)   # (it can come off: it's not baked into the rest)
-	return n
-
-
 static func _facade(root: Node3D, m: Dictionary, c: Dictionary) -> void:
 	var b: Material = m["brick"]
-	# the front wall, with the entrance (1.4 m wide, 2.4 m tall) and Mrs. Higgins' two windows
-	var holes := [Rect2(-0.7, 0.0, 1.4, 2.4)]
-	for x in FLAT_WINDOWS:
-		holes.append(Rect2(x - WIN.x * 0.5, WIN_Y - WIN.y * 0.5, WIN.x, WIN.y))
-	_wall(root, Vector3(-12.3, 0, -0.3), Vector3(5.3, 9.8, 0), holes, b)
-	var upper := _body(root, "FrontAbove")
-	_wall(root, Vector3(-12.3, 2.95, -0.3), Vector3(5.3, 9.8, 0), holes, null, upper)
-	# downstairs the truck can come through it: into Drill Guy's flat, or into the lobby
-	var flat := _body(root, "DrillGuysFlat")
-	Art.shape_box(flat, Vector3(-8.65, 1.475, -5.15), Vector3(7.3, 2.95, 10.3))
-	var fr: Dictionary = City._register(c, flat, Rect2(-12.3, -10.3, 7.3, 10.3), 2.95, "city", b)
-	fr.merge({"interior": "drill", "room_h": 2.74, "ceil_to": 3.19, "wall_t": 0.33, "decor": []})
-	var front := _body(root, "LobbyFront")
-	var boxes: Array = []
-	for e in [[-5.0, -0.7, 0.0], [0.7, 5.3, 0.0], [-0.7, 0.7, 2.4]]:
-		var bx := AABB(Vector3(e[0], e[2], -0.3), Vector3(e[1] - e[0], 2.95 - e[2], 0.3))
-		boxes.append(bx)
-		Art.shape_box(front, bx.get_center(), bx.size)
-	var lr: Dictionary = City._register(c, front, Rect2(-5.0, -8.5, 10.3, 8.5), 2.95, "city", b)
-	lr.merge({"open": "lobby", "boxes": boxes, "depth": 0.6, "decor": [], "inside": m["plaster"]})
-	m["flat_reg"] = fr
-	m["lobby_reg"] = lr
 	# the foundation under the front wall, and a stone step in the doorway
 	_slab(root, Vector3(-12.3, -1, -0.3), Vector3(5.3, 0, 0), m["concrete"])
 	Art.mesh_box(root, Vector3(0, 0.008, -0.14), Vector3(1.4, 0.03, 0.42), m["trim"])
 	# bands between the floors
 	for y in [3.15, 6.35]:
-		Art.mesh_box(root, Vector3(-3.5, y, 0.03), Vector3(17.6, 0.12, 0.12), m["trim"])
-	# door frame + awning
-	var df := Art.model("door_frame")
-	df.position = Vector3(0, 0, -0.08)
-	df.scale = Vector3(1.25, 1.0, 1.1)
-	root.add_child(df)
-	_hung(lr, df)
+		Art.mesh_box(root, Vector3(-3.5, y, 0.03), Vector3(17.6, 0.12, 0.12), m["trim"]).set_meta("strip", true)
+	# awning
 	var canopy := Node3D.new()
 	canopy.name = "Canopy"
 	root.add_child(canopy)
@@ -230,28 +214,22 @@ static func _facade(root: Node3D, m: Dictionary, c: Dictionary) -> void:
 		var z := Vector3(sx, 2.84, 1.12)
 		Art.mesh_box(canopy, (a + z) * 0.5, Vector3(0.035, 0.035, a.distance_to(z)), Art.flat(Color("#2B2F36"), 0.5, 0.5),
 			Basis.looking_at(z - a, Vector3.UP))
-	_hung(lr, canopy)
-	# windows: Drill Guy's downstairs, Mrs. Higgins' (real ones, see her flat), Karen's, and upstairs
+	# the top floor's windows are painted on (the rest are real: walkup.gd)
 	var looks := {}
-	for e in [[-10.0, 1.6, "lit"], [-7.0, 1.6, "dark"], [-3.2, 4.8, "curtain"], [2.8, 4.8, "sky"],
-			[-10.0, 8.0, "dark"], [-7.0, 8.0, "lit"], [-3.2, 8.0, "sky"], [2.8, 8.0, "lit"]]:
+	for e in [[-10.0, 8.0, "dark"], [-7.0, 8.0, "lit"], [-3.2, 8.0, "sky"], [2.8, 8.0, "lit"]]:
 		_window(root, Vector3(e[0], e[1], 0.0), m, e[2], looks)
 	_glass(root, looks)
-	for x in FLAT_WINDOWS:
-		_real_window(root, Vector3(x, WIN_Y, 0), Vector3.BACK, m)
-		# a stone sill, and a box of flowers on it
-		Art.mesh_box(root, Vector3(x, WIN_Y - WIN.y * 0.5 - 0.05, 0.08), Vector3(1.5, 0.08, 0.2), m["trim"])
+	# a stone sill under every window
+	for e in [[-10.0, 0.85, 1.5], [-7.0, 0.85, 1.5], [-10.0, 4.1, 1.5], [-7.0, 4.1, 1.5], [-3.2, 4.05, 1.6], [2.8, 4.05, 1.6]]:
+		Art.mesh_box(root, Vector3(e[0], e[1] - 0.05, 0.08), Vector3(e[2], 0.08, 0.2), m["trim"])
 	# the top floor, the roof, and the lower roof over the stairs
-	_slab(root, Vector3(-12.3, 6.41, -10.3), Vector3(-0.3, 9.8, -0.3), b)
-	_slab(root, Vector3(-0.3, 6.82, -10.3), Vector3(5.3, 9.8, -0.3), b)
+	_slab(root, Vector3(-12.3, 6.41, -10.3), Vector3(-0.3, 9.8, 0), b)
+	_slab(root, Vector3(-0.3, 6.82, -10.3), Vector3(5.3, 9.8, 0), b)
+	_slab(root, Vector3(-0.3, 6.41, -0.31), Vector3(5.3, 6.82, 0), b)
 	City._roof(c, Rect2(-12.3, -10.3, 17.6, 10.3), 9.8)
 	City._flat(c, Rect2(-0.3, -15.3, 5.6, 5.0), 6.83, c["roof"])
 	for e in [[Vector3(2.5, 6.9, -15.3), Vector3(5.9, 0.22, 0.3)], [Vector3(-0.3, 6.9, -12.8), Vector3(0.3, 0.22, 4.7)]]:
 		Art.mesh_box(root, e[0], e[1], m["trim"])
-	# the backs of the walls that show from the yard
-	_wall(root, Vector3(-12.3, 0, -10.32), Vector3(-0.3, 6.41, -10.3), [], b)
-	_wall(root, Vector3(-0.32, 0, -15.3), Vector3(-0.3, 6.81, -10.32), [], b)
-	_wall(root, Vector3(-0.32, 0, -15.32), Vector3(5.3, 6.81, -15.3), [Rect2(STAIR_WINDOW.x - WIN.x * 0.5, STAIR_WINDOW.y - WIN.y * 0.5, WIN.x, WIN.y)], b)
 
 
 ## A window you can look into (a room is painted behind the glass: see window.gdshader), with a
@@ -282,116 +260,13 @@ static func _glass(root: Node3D, looks: Dictionary) -> void:
 		root.add_child(mmi)
 
 
-## A real window in a real opening: a deep white casing through the wall, sashes with glazing
-## bars, and a pane you can see (and throw things) through. `c`: the middle of the opening on
-## the wall's outer face, `n`: out of the building.
-static func _real_window(root: Node3D, c: Vector3, n: Vector3, m: Dictionary) -> void:
-	var b := Basis(Vector3.UP, City._yaw_face(n))
-	var f: Material = m["frame"]
-	var w := WIN.x
-	var h := WIN.y
-	# the casing: from just outside the wall to just past the plaster inside
-	for s in [-1.0, 1.0]:
-		Art.mesh_box(root, c + b * Vector3(s * (w * 0.5 - 0.018), 0, -0.155), Vector3(0.036, h, 0.36), f, b, 0.004)
-		Art.mesh_box(root, c + b * Vector3(0, s * (h * 0.5 - 0.018), -0.155), Vector3(w - 0.072, 0.036, 0.36), f, b, 0.004)
-		# trim round it on the outside
-		Art.mesh_box(root, c + b * Vector3(s * (w * 0.5 + 0.045), 0, 0.012), Vector3(0.09, h + 0.18, 0.05), f, b, 0.008)
-		Art.mesh_box(root, c + b * Vector3(0, s * (h * 0.5 + 0.045), 0.012), Vector3(w, 0.09, 0.05), f, b, 0.008)
-	# the sashes and their bars go when the glass does
-	var bars: Array = []
-	for e in [[Vector3(0, 0, -0.13), Vector3(0.045, h - 0.07, 0.045)], [Vector3(0, h * 0.14, -0.13), Vector3(w - 0.07, 0.04, 0.045)]]:
-		var bar := Art.mesh_box(root, c + b * (e[0] as Vector3), e[1], f, b, 0.006)
-		bar.set_meta("keep", true)
-		bars.append(bar)
-	for s in [-1.0, 1.0]:
-		Art.mesh_box(root, c + b * Vector3(s * (w * 0.5 - 0.055), 0, -0.13), Vector3(0.04, h - 0.07, 0.045), f, b, 0.006)
-		Art.mesh_box(root, c + b * Vector3(0, s * (h * 0.5 - 0.055), -0.13), Vector3(w - 0.15, 0.04, 0.045), f, b, 0.006)
-	var g := Art.solid(root, c + b * Vector3(0, 0, -0.13), Vector3(w - 0.08, h - 0.08, 0.05), null, b, false)
-	g.name = "Pane"
-	var glass := Art.mesh_box(root, c + b * Vector3(0, 0, -0.13), Vector3(w - 0.13, h - 0.13, 0.01), pane_mat(), b, 0.0)
-	glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	glass.set_meta("keep", true)
-	g.set_meta("pane", (m["panes"] as Array).size())
-	m["panes"].append({"body": g, "glass": glass, "bars": bars, "pos": c + b * Vector3(0, 0, -0.13), "basis": b, "broken": false})
-
-
-static var _pane_mat: StandardMaterial3D
-
-static func pane_mat() -> StandardMaterial3D:
-	if _pane_mat == null:
-		_pane_mat = StandardMaterial3D.new()
-		_pane_mat.albedo_color = Color(0.82, 0.92, 0.96, 0.13)
-		_pane_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		_pane_mat.roughness = 0.04
-		_pane_mat.metallic_specular = 0.9
-	return _pane_mat
-
-
-## Every peer: something went through window `idx` at `vel`. The glass and the bars go flying;
-## a few jagged bits stay in the frame.
-static func break_pane(world: Node, panes: Array, idx: int, vel: Vector3) -> void:
-	if idx < 0 or idx >= panes.size() or panes[idx]["broken"]:
-		return
-	var p: Dictionary = panes[idx]
-	p["broken"] = true
-	var g: StaticBody3D = p["body"]
-	if not is_instance_valid(g):
-		return
-	var parent := g.get_parent() as Node3D
-	var at: Vector3 = p["pos"]
-	var b: Basis = p["basis"]
-	g.collision_layer = 0
-	g.collision_mask = 0
-	g.queue_free()
-	(p["glass"] as Node).queue_free()
-	for bar in p["bars"]:
-		(bar as Node).queue_free()
-	var way := vel.limit_length(5.0)
-	Fx.shards(parent, at + way.normalized() * 0.15, [Color("#DDF2FF"), Color("#BFE3F5"), Color("#FFFFFF")], 30, 0.08, 3.5, true)
-	Fx.splinters(parent, at, Color("#F4F1EA"), 7, 0.4, 3.0)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 40 + idx
-	for i in 11:
-		# teeth of glass round the edge, pointing in
-		var side := i % 4
-		var u := rng.randf_range(-0.42, 0.42)
-		var tooth := PrismMesh.new()
-		tooth.size = Vector3(rng.randf_range(0.1, 0.24), rng.randf_range(0.09, 0.26), 0.01)
-		tooth.left_to_right = rng.randf_range(0.2, 0.8)
-		var mi := MeshInstance3D.new()
-		mi.mesh = tooth
-		mi.material_override = pane_mat()
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var half := WIN * 0.5 - Vector2(0.07, 0.07)
-		var hh: float = tooth.size.y * 0.5
-		var spot: Vector3 = [Vector3(u * WIN.x, -half.y + hh, 0), Vector3(half.x - hh, u * WIN.y, 0),
-			Vector3(u * WIN.x, half.y - hh, 0), Vector3(-half.x + hh, u * WIN.y, 0)][side]
-		mi.transform = Transform3D(b * Basis(Vector3.BACK, side * PI / 2), at + b * spot)
-		parent.add_child(mi)
-	if world != null and world.get("sfx") != null:
-		world.sfx.play_at("shatter", at, 2.0, 1.05)
-
-
 static func _lobby(root: Node3D, m: Dictionary) -> void:
 	# floor (tiles) is its own slab so it doesn't fight with the street
 	_slab(root, Vector3(-5, -1, -8.5), Vector3(5.3, 0, -0.3), m["tiles"])
 	_slab(root, Vector3(-12.3, -1, -15.3), Vector3(-5, 0, -0.3), m["concrete"])
 	_slab(root, Vector3(-5, -1, -15.3), Vector3(0, 0, -8.5), m["concrete"])   # (the yard behind)
-	# walls
-	Art.mesh_box(root, Vector3(-5.15, 1.6, -5.3), Vector3(0.3, 3.2, 10.0), m["plaster"], Basis(), 0.0)  # west (Drill Guy's flat behind; his collider)
-	_slab(root, Vector3(5, 0, -15.3), Vector3(5.3, 6.8, -0.3), m["plaster"])  # east, full height
-	_slab(root, Vector3(-5, 0, -8.8), Vector3(-0.005, 3.2, -8.5), m["plaster"])  # north (stairs open at x 2.6..5)
-	_slab(root, Vector3(-0.005, 0, -8.8), Vector3(2.59, 2.85, -8.5), m["plaster"])  # under the top of flight B
-	_slab(root, Vector3(2.61, 3.2, -8.8), Vector3(5, 6.8, -8.5), m["plaster"])  # above the stair opening
-	# one coat of plaster over the whole north side (the steps behind end in the same plane)
-	_strip(root, Vector3(-5, 0, -8.5), Vector3(2.6, 0, -8.5), Vector3.BACK, 0.0, 3.0, 0.012, m["plaster"])
 	# ceiling (its top is the 2nd floor)
-	_slab(root, Vector3(-5, 3.0, -8.5), Vector3(5, FLOOR2, -0.3), m["plaster"])
-	# plaster over the brick on the inside of the front wall
-	_wall(root, Vector3(-5, 0, -0.32), Vector3(5, 3.0, -0.3), [Rect2(-0.7, 0, 1.4, 2.4)], m["plaster"])
-	# baseboards
-	Art.mesh_box(root, Vector3(-4.98, 0.06, -4.4), Vector3(0.04, 0.12, 8.2), m["trim"])
-	Art.mesh_box(root, Vector3(4.98, 0.06, -4.4), Vector3(0.04, 0.12, 8.2), m["trim"])
+	_slab(root, Vector3(-5, 3.0, -8.5), Vector3(5, FLOOR2, -0.32), m["plaster"])
 	# props
 	var mb := Art.model("mailboxes")
 	mb.position = Vector3(4.9, 0.6, -3.0)
@@ -414,14 +289,10 @@ static func _lobby(root: Node3D, m: Dictionary) -> void:
 	root.add_child(s)
 	_poster(root, Vector3(-0.72, 1.62, -8.482), 0.0, Vector2(0.4, 0.3), "The elevator is broken.\nIt's always broken.", Color("#FFFDF4"), Color("#1B1F3B"), 20, -0.03)
 	# Drill Guy's door
-	var d := Art.model("door_leaf")
-	d.position = Vector3(-4.97, 0, -3.45)
-	d.rotation.y = -PI / 2
-	root.add_child(d)
-	Art.label(root, Vector3(-4.985, 2.35, -4.0), "1B", 32, Color("#FFFFFF"), false).rotation.y = PI / 2
+	Art.label(root, Vector3(-4.985, 2.42, -2.92), "1B", 32, Color("#FFFFFF"), false).rotation.y = PI / 2
 	City._knockable({"root": root}, "plant", Vector3(-4.4, 0, -0.9), 0.0, Vector3(0.42, 0.85, 0.42), 60.0)
 	City._knockable({"root": root}, "plant", Vector3(4.4, 0, -0.9), 1.0, Vector3(0.42, 0.85, 0.42), 60.0)
-	_hung(m["lobby_reg"], _prop(root, "radiator", Vector3(-3.2, 0, -0.45), 0.0))
+	_prop(root, "radiator", Vector3(-3.2, 0, -0.45), 0.0)
 	var p := Art.model("painting")
 	p.position = Vector3(1.05, 1.72, -8.46)
 	p.rotation.y = PI
@@ -432,26 +303,18 @@ static func _lobby(root: Node3D, m: Dictionary) -> void:
 
 static func _stairs(root: Node3D, m: Dictionary) -> void:
 	var warm: Material = m["plaster_warm"]
-	# stairwell shell (its north wall has a window onto the yard)
-	_slab(root, Vector3(-0.3, 0, -15.0), Vector3(0, 6.8, -8.51), warm)
-	var north := _body(root, "StairsNorth")
-	_wall(root, Vector3(-0.3, 0, -15.3), Vector3(5, 6.8, -15.0),
-		[Rect2(STAIR_WINDOW.x - WIN.x * 0.5, STAIR_WINDOW.y - WIN.y * 0.5, WIN.x, WIN.y)], warm, north)
 	_slab(root, Vector3(-0.29, 6.6, -15.29), Vector3(5.29, 6.81, -8.51), m["plaster"])
 	_slab(root, Vector3(0, 6.2, -8.79), Vector3(2.61, 6.6, -8.51), warm)   # over the way into the corridor
 	_slab(root, Vector3(0, -1, -15.0), Vector3(5, 0, -8.5), m["concrete"])
 	# landing between the two flights
 	_slab(root, Vector3(0, 0, -15.0), Vector3(5, 1.6, -12.5), m["concrete"])
 	Art.mesh_box(root, Vector3(2.5, 1.605, -13.75), Vector3(4.6, 0.012, 2.2), m["carpet"])
-	# divider wall between the flights (doubles as the railing)
-	_slab(root, Vector3(2.4, 0, -12.5), Vector3(2.6, 4.2, -8.505), warm)
+	# the rail on top of the wall between the flights
 	Art.mesh_box(root, Vector3(2.5, 4.22, -10.5), Vector3(0.28, 0.06, 4.0), Art.flat(Color("#6E3B23"), 0.5))
 	# flight A: lobby (y=0, z=-8.5) up to the landing (y=1.6, z=-12.5), x 2.6..5
 	_flight(root, m, 2.6, 5.0, -8.5, -1.0, 0.0)
 	# flight B: landing (y=1.6, z=-12.5) up to floor 2 (y=3.2, z=-8.5), x 0..2.4
 	_flight(root, m, 0.0, 2.4, -12.5, 1.0, 1.6)
-	_real_window(root, Vector3(STAIR_WINDOW.x, STAIR_WINDOW.y, -15.3), Vector3.FORWARD, m)
-	Art.mesh_box(root, Vector3(STAIR_WINDOW.x, STAIR_WINDOW.y - WIN.y * 0.5 - 0.02, -14.92), Vector3(1.3, 0.05, 0.22), m["frame"])
 	_poster(root, Vector3(1.2, 6.4, -8.797), PI, Vector2(1.5, 0.22), "FLOOR 9 (we renumbered)", Color("#1F5D50"), Color("#FFF6E5"), 32)
 	_ceiling_lamp(root, Vector3(2.5, 6.6, -12.0))
 
@@ -467,8 +330,12 @@ static func _flight(root: Node3D, m: Dictionary, x0: float, x1: float, z0: float
 		var za := z0 + dir * STEP_RUN * i
 		var zb := z0 + dir * STEP_RUN * (i + 1)
 		var zc := (za + zb) * 0.5
-		var h := top - y0 + 0.01
-		Art.mesh_box(root, Vector3(cx, y0 + h * 0.5 - 0.005, zc), Vector3(w, h, STEP_RUN), m["concrete"], Basis(), 0.0)
+		if dir > 0.0 and i == steps - 1:
+			# (the last one lies on top of the lobby's wall)
+			_step(root, m, cx, w, za, zb - 0.3, y0, top)
+			_step(root, m, cx, w, zb - 0.3, zb, 2.98, top)
+		else:
+			_step(root, m, cx, w, za, zb, y0, top)
 		Art.mesh_box(root, Vector3(cx, top + 0.008, zc), Vector3(w - 0.5, 0.012, STEP_RUN - 0.004), m["carpet"])
 		Art.mesh_box(root, Vector3(cx, top - 0.014, za + dir * 0.018), Vector3(w, 0.044, 0.05), Art.flat(Color("#6E3B23"), 0.5))
 	# the ramp collider
@@ -482,23 +349,22 @@ static func _flight(root: Node3D, m: Dictionary, x0: float, x1: float, z0: float
 	var n := b.y
 	var ramp := Art.solid(root, mid - n * 0.1, Vector3(w, 0.2, length + 0.1), null, b, false)
 	ramp.name = "Ramp"
+	ramp.set_meta("fixed", true)
+
+
+static func _step(root: Node3D, m: Dictionary, cx: float, w: float, za: float, zb: float, y0: float, y1: float) -> void:
+	Art.mesh_box(root, Vector3(cx, (y0 + y1) * 0.5, (za + zb) * 0.5), Vector3(w, y1 - y0 + 0.01, absf(zb - za)), m["concrete"], Basis(), 0.0)
 
 
 static func _corridor(root: Node3D, m: Dictionary) -> void:
 	var y := FLOOR2
-	var wp: Material = m["wallpaper"]
 	Art.mesh_box(root, Vector3(-1.2, y + 0.006, -6.5), Vector3(7.6, 0.012, 4.0), m["wood"], Basis(), 0.0)
 	Art.mesh_box(root, Vector3(-1.2, y + 0.017, -6.5), Vector3(6.8, 0.012, 1.6), m["carpet"])
-	_slab(root, Vector3(-5, y, -4.5), Vector3(2.9, 6.4, -4.2), wp)  # south
-	_slab(root, Vector3(2.6, y, -8.49), Vector3(2.9, 6.4, -4.5), wp)  # east
-	_slab(root, Vector3(-5, y, -8.8), Vector3(-0.005, 6.4, -8.5), wp)  # north
 	_slab(root, Vector3(-4.99, 6.2, -8.505), Vector3(2.59, 6.41, -4.505), m["plaster"])  # ceiling
-	# Karen's door (4B) on the south wall
-	var d := Art.model("door_leaf")
-	d.position = Vector3(-2.1, y, -4.47)
-	d.rotation.y = PI
-	root.add_child(d)
-	Art.label(root, Vector3(-1.6, y + 2.35, -4.515), "4B", 32, Color("#FFFFFF"), false).rotation.y = PI
+	# over Karen's flat, and its bathroom
+	_slab(root, Vector3(-5, 6.2, -4.505), Vector3(5, 6.41, -0.31), m["plaster"])
+	_slab(root, Vector3(2.59, 6.2, -8.79), Vector3(5, 6.41, -4.505), m["plaster"])
+	Art.label(root, Vector3(-2.65, y + 2.42, -4.515), "4B", 32, Color("#FFFFFF"), false).rotation.y = PI
 	var p := Art.model("painting")
 	p.position = Vector3(1.6, y + 1.7, -4.54)
 	root.add_child(p)
@@ -510,29 +376,10 @@ static func _corridor(root: Node3D, m: Dictionary) -> void:
 
 static func _apartment(root: Node3D, m: Dictionary) -> void:
 	var y := FLOOR2
-	var wp: Material = m["wallpaper"]
 	# the floor, over Drill Guy's ceiling
-	var fl := _body(root, "FlatFloor")
-	Art.shape_box(fl, Vector3(-8.65, 3.075, -5.3), Vector3(7.3, 0.25, 10.0))
+	_slab(root, Vector3(-12.3, 2.955, -10.3), Vector3(-5.0, FLOOR2, -0.3), m["concrete"])
 	Art.mesh_box(root, Vector3(-8.5, y + 0.006, -5.15), Vector3(7.0, 0.012, 9.7), m["wood"], Basis(), 0.0)
-	# walls
-	_slab(root, Vector3(-12.3, y, -10), Vector3(-12, 6.4, -0.3), wp)
-	_slab(root, Vector3(-12.3, y, -10.3), Vector3(-5, 6.4, -10), wp)
-	_slab(root, Vector3(-5.3, y, -10), Vector3(-5, 6.4, -7.2), wp)
-	_slab(root, Vector3(-5.3, y, -5.8), Vector3(-5, 6.4, -0.3), wp)
-	_slab(root, Vector3(-5.3, 5.6, -7.2), Vector3(-5, 6.4, -5.8), wp)
 	_slab(root, Vector3(-11.99, 6.2, -9.99), Vector3(-5.01, 6.41, -0.31), m["plaster"])
-	# the paper on the inside of the front wall, with the two windows in it
-	var holes: Array = []
-	for x in FLAT_WINDOWS:
-		holes.append(Rect2(x - WIN.x * 0.5, WIN_Y - WIN.y * 0.5, WIN.x, WIN.y))
-	_wall(root, Vector3(-12, y, -0.32), Vector3(-5.3, 6.2, -0.3), holes, wp)
-	# door frame
-	var df := Art.model("door_frame")
-	df.position = Vector3(-5.15, y, -6.5)
-	df.rotation.y = PI / 2
-	df.scale = Vector3(1.2, 1.0, 1.0)
-	root.add_child(df)
 	# the rug (delivery spot)
 	var rc := (RUG_MIN + RUG_MAX) * 0.5
 	Art.mesh_box(root, Vector3(rc.x, y + 0.018, rc.z), Vector3(RUG_MAX.x - RUG_MIN.x, 0.012, RUG_MAX.z - RUG_MIN.z), Art.flat(Color("#4C8C4A"), 0.95))
@@ -669,8 +516,6 @@ static func _poster(root: Node3D, pos: Vector3, yaw: float, size: Vector2, text:
 
 static func _details(root: Node3D, m: Dictionary) -> void:
 	var y := FLOOR2
-	var fr: Dictionary = m["flat_reg"]
-	var lr: Dictionary = m["lobby_reg"]
 	# ---- street ----
 	Cars.parked(root, "car", Color("#7FC8A9"), Vector3(-8.2, 0, 4.5), -PI / 2 + 0.06)
 	Cars.parked(root, "car_sedan", Color("#FF8FB1"), Vector3(12.6, 0, 14.1), PI / 2)
@@ -705,11 +550,11 @@ static func _details(root: Node3D, m: Dictionary) -> void:
 	for i in 11:
 		Art.mesh_box(root, Vector3(-3.0, 0.006, 4.0 + i * 1.05), Vector3(2.6, 0.01, 0.5), Art.flat(Color("#F2EEE3"), 0.6))
 	# posters on the building
-	for e in [[fr, Vector3(-8.72, 1.75, 0.006), Vector2(0.72, 0.95), "MOVERS WANTED!\nNo experience needed.\n(Obviously.)\nCall Fragile Movers Inc.", "#FFD23F", "#1B1F3B", 26, 0.04],
-			[fr, Vector3(-8.06, 1.35, 0.006), Vector2(0.46, 0.5), "LOST:\nMy will to carry things", "#FFFDF4", "#C1272D", 24, -0.06],
-			[fr, Vector3(-11.45, 1.5, 0.006), Vector2(0.55, 0.75), "BAND\nTONIGHT\nThe Pivots\n(we only know one song)", "#FF8FC7", "#1B1F3B", 22, 0.05],
-			[lr, Vector3(1.75, 1.75, 0.006), Vector2(0.7, 0.55), "NO PARKING\n(except trucks)\n(except YOUR truck)", "#FFFFFF", "#C1272D", 22, 0.0]]:
-		_hung(e[0], _poster(root, e[1], 0.0, e[2], e[3], Color(e[4]), Color(e[5]), e[6], e[7]))
+	for e in [[Vector3(-8.72, 1.75, 0.006), Vector2(0.72, 0.95), "MOVERS WANTED!\nNo experience needed.\n(Obviously.)\nCall Fragile Movers Inc.", "#FFD23F", "#1B1F3B", 26, 0.04],
+			[Vector3(-8.06, 1.35, 0.006), Vector2(0.46, 0.5), "LOST:\nMy will to carry things", "#FFFDF4", "#C1272D", 24, -0.06],
+			[Vector3(-11.45, 1.5, 0.006), Vector2(0.55, 0.75), "BAND\nTONIGHT\nThe Pivots\n(we only know one song)", "#FF8FC7", "#1B1F3B", 22, 0.05],
+			[Vector3(1.75, 1.75, 0.006), Vector2(0.7, 0.55), "NO PARKING\n(except trucks)\n(except YOUR truck)", "#FFFFFF", "#C1272D", 22, 0.0]]:
+		_poster(root, e[0], 0.0, e[1], e[2], Color(e[3]), Color(e[4]), e[5], e[6])
 	var graffiti := Art.label(root, Vector3(3.35, 2.05, 0.008), "PIVOT!!", 330, Color("#2EA8C9"), false)
 	graffiti.pixel_size = 0.0016
 	graffiti.outline_size = 34
@@ -738,9 +583,7 @@ static func _details(root: Node3D, m: Dictionary) -> void:
 	_d(root, "shoes", Vector3(-4.4, 0, -2.5), 0.3)
 	_d(root, "photo_frames", Vector3(-4.97, 1.6, -6.2), -PI / 2)
 	for p in [[Vector3(-0.95, 1.2, -0.33), 0.0], [Vector3(-4.97, 1.2, -4.4), -PI / 2], [Vector3(4.97, 1.2, -1.6), PI / 2]]:
-		var sw := _d(root, "light_switch", p[0], p[1])
-		if p[1] == 0.0:
-			_hung(lr, sw)
+		_d(root, "light_switch", p[0], p[1])
 	_poster(root, Vector3(2.27, 1.62, -8.482), 0.0, Vector2(0.44, 0.36), "PLEASE do not\nmove furniture\non the stairs\n- Management", Color("#FFFFFF"), Color("#1B1F3B"), 18, 0.03)
 
 	# ---- stairs ----
@@ -748,7 +591,7 @@ static func _details(root: Node3D, m: Dictionary) -> void:
 	_d(root, "plant", Vector3(0.45, 1.6, -14.6), 0.5)
 
 	# ---- corridor ----
-	_d(root, "doormat_karen", Vector3(-1.6, y + 0.002, -5.0), PI)
+	_d(root, "doormat_karen", Vector3(-2.65, y + 0.002, -5.0), PI)
 	_poster(root, Vector3(-1.6, y + 1.55, -4.535), PI, Vector2(0.42, 0.34), "NO SOLICITORS\nNO MOVERS\nNO FUN", Color("#FFFDF4"), Color("#C1272D"), 20, 0.0)
 	_d(root, "shoes", Vector3(-0.5, y, -4.75), PI)
 	_d(root, "doormat_higgins", Vector3(-4.45, y + 0.002, -6.5), -PI / 2)
@@ -780,7 +623,7 @@ static func _strip(root: Node3D, a: Vector3, b: Vector3, n: Vector3, y0: float, 
 	c.y = (y0 + y1) * 0.5
 	var along := absf(b.x - a.x) + absf(b.z - a.z)
 	var size := Vector3(along, y1 - y0, depth) if absf(n.z) > 0.5 else Vector3(depth, y1 - y0, along)
-	Art.mesh_box(root, c, size, mat, Basis(), 0.0 if depth < 0.03 else -1.0)
+	Art.mesh_box(root, c, size, mat, Basis(), 0.0 if depth < 0.03 else -1.0).set_meta("strip", true)
 
 
 ## Painted lower wall with a wooden rail on top and a skirting board, on a straight wall.
@@ -867,9 +710,9 @@ static func _scribble(root: Node3D, pos: Vector3, yaw: float, text: String, size
 
 static func _interior(root: Node3D, m: Dictionary) -> void:
 	var y := FLOOR2
-	var sage := Art.holed(Art.flat(Color("#8DB8A6"), 0.75))
-	var rail := Art.holed(Art.flat(Color("#6E3B23"), 0.5))
-	var skirt := Art.holed(Art.flat(Color("#5A3420"), 0.55))
+	var sage := Art.flat(Color("#8DB8A6"), 0.75)
+	var rail := Art.flat(Color("#6E3B23"), 0.5)
+	var skirt := Art.flat(Color("#5A3420"), 0.55)
 	var cream := Art.flat(Color("#EDE6D6"), 0.5)
 	var panel := Art.flat(Color("#9C6B47"), 0.6)
 	var E := Vector3.RIGHT
@@ -907,8 +750,8 @@ static func _interior(root: Node3D, m: Dictionary) -> void:
 		var tl := Art.label(root, Vector3(-2.0, 1.1, -8.398 + 0.004 * s), "DO NOT USE · DO NOT USE", 13, Color("#1B1F3B"), false)
 		tl.outline_size = 0
 		tl.rotation.z = s * 0.62
-	_hung(m["lobby_reg"], _d(root, "exit_sign", Vector3(0, 2.96, -0.32), 0.0))
-	_hung(m["lobby_reg"], _d(root, "intercom", Vector3(-1.12, 1.4, 0.0), PI))
+	_d(root, "exit_sign", Vector3(0, 2.96, -0.32), 0.0)
+	_d(root, "intercom", Vector3(-1.12, 1.4, 0.0), PI)
 	for p in [[Vector3(-5.0, 2.0, -7.6), -PI / 2], [Vector3(-5.0, 2.0, -5.6), -PI / 2], [Vector3(5.0, 2.1, -4.3), PI / 2], [Vector3(5.0, 2.1, -8.0), PI / 2]]:
 		_d(root, "wall_sconce", p[0], p[1])
 	_poster(root, Vector3(4.993, 1.7, -7.1), -PI / 2, Vector2(0.46, 0.6), "TENANT OF\nTHE MONTH\n\nMR. WHISKERS\n(the cat)\n12 months running", Color("#FFF3C4"), Color("#1B1F3B"), 20, 0.02)

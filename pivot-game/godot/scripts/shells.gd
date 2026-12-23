@@ -326,6 +326,13 @@ func open(i: int) -> Shell:
 	return sh
 
 
+## A building that was put up open and stays that way (walkup.gd).
+func adopt(sh: Shell) -> void:
+	sh.reparent(self)
+	opened[sh.idx] = sh
+	keep[sh.idx] = true
+
+
 func shut(i: int) -> void:
 	var sh = opened.get(i)
 	if sh == null:
@@ -634,11 +641,9 @@ func _rubble(sh: Shell, k: int, poly: PackedVector2Array, vel: Vector3, rng: Ran
 	var bx: Rect2 = Slab.box_of(poly)
 	var skin: Material = Slab._mat_at(s.front, bx.get_center().x)
 	var inner: Material = Slab._mat_at(s.back, bx.get_center().x) if not s.back.is_empty() else null
-	var tone := Color(0.8, 0.76, 0.7)
-	if skin is StandardMaterial3D:
-		tone = (skin as StandardMaterial3D).albedo_color
-	var core: Color = (s.core as StandardMaterial3D).albedo_color
-	var paper: Color = (inner as StandardMaterial3D).albedo_color if inner is StandardMaterial3D else tone
+	var tone := Art.tone(skin)
+	var core := Art.tone(s.core)
+	var paper := Art.tone(inner) if inner != null else core
 	var floor_y: float = sh.F.origin.y + float(sh.b["floor"])
 	var brick: bool = s.bricks or s.hard < 0.5
 	var n := int(clampf(area * (15.0 if s.hard > 0.5 else 9.0), 8.0, 95.0))

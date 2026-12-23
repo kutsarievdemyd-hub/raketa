@@ -24,11 +24,7 @@ var _by_id: Dictionary = {}
 
 
 func add_loop(block: Rect2, count: int, rng: RandomNumberGenerator) -> void:
-	var path := _rounded_rect(block)
-	var cum: Array = [0.0]
-	for i in range(1, path.size()):
-		cum.append(cum[i - 1] + (path[i] as Vector3).distance_to(path[i - 1]))
-	var total: float = cum[cum.size() - 1]
+	var ways := [_way(block, LANE), _way(block, LANE + 0.45)]     # (wide ones keep a bit further from what's parked)
 	for k in count:
 		var body := AnimatableBody3D.new()
 		body.sync_to_physics = true
@@ -45,12 +41,13 @@ func add_loop(block: Rect2, count: int, rng: RandomNumberGenerator) -> void:
 		var m := Cars.proxy(kind, col, true)
 		body.add_child(m)
 		add_child(body)
-		var notes: Dictionary = m.book.notes
 		var half: float = float(Cars.KINDS[kind]["l"]) * 0.5
+		var way: Array = ways[1 if Cars.KINDS[kind].has("big") else 0]
+		var total: float = way[1][way[1].size() - 1]
 		cars.append({
 			"id": _next_id, "color": col,
 			"body": body, "model": m, "kind": kind, "wr": float(Cars.KINDS[kind]["wr"]), "reach": half, "more": maxf(0.0, half - 2.4),
-			"fore": -m.book.axle("WheelFL"), "aft": m.book.axle("WheelRL"), "path": path, "cum": cum, "len": total,
+			"fore": -m.book.axle("WheelFL"), "aft": m.book.axle("WheelRL"), "path": way[0], "cum": way[1], "len": total,
 			"s0": total * (k + rng.randf_range(0.1, 0.6)) / count, "lag": 0.0, "wait": 0.0, "honk_cd": 0.0,
 			"speed": SPEED * rng.randf_range(0.85, 1.1),
 		})
@@ -196,9 +193,18 @@ func _keep_up(car: Dictionary, dt: float) -> void:
 		car["lag"] += clampf(d * 2.0 * dt, -v * 0.7 * dt, (0.5 if car.get("held", false) else v * 0.7) * dt)
 
 
-## The loop: a rectangle LANE metres outside the block's curb, corners rounded, clockwise
+## A loop round a block and how far along it each of its points is.
+func _way(block: Rect2, lane: float) -> Array:
+	var path := _rounded_rect(block, lane)
+	var cum: Array = [0.0]
+	for i in range(1, path.size()):
+		cum.append(cum[i - 1] + (path[i] as Vector3).distance_to(path[i - 1]))
+	return [path, cum]
+
+
+## The loop: a rectangle `lane` metres outside the block's curb, corners rounded, clockwise
 ## seen from above with the block on the driver's right.
-func _rounded_rect(r: Rect2) -> Array:
+func _rounded_rect(r: Rect2, lane: float) -> Array:
 	var pts: Array = []
 	var corners := [
 		[Vector2(r.end.x, r.position.y), -PI / 2],  # NE: arrive going +x, leave going +z
@@ -211,7 +217,7 @@ func _rounded_rect(r: Rect2) -> Array:
 		var a0: float = c[1]
 		for i in 7:
 			var a := a0 + (PI / 2) * i / 6.0
-			pts.append(Vector3(ctr.x + cos(a) * LANE, 0.0, ctr.y + sin(a) * LANE))
+			pts.append(Vector3(ctr.x + cos(a) * lane, 0.0, ctr.y + sin(a) * lane))
 	pts.append(pts[0])
 	return pts
 

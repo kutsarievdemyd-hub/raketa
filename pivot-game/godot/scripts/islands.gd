@@ -383,7 +383,7 @@ static func _hall(c: Dictionary, r: Rect2, h: float, wall: Material, n: Vector3,
 	City._windows(c, f, t, n, width, h, 1.8 if h < 7.0 else 4.0, false, {"plain": true})
 	# glass doors in the middle of it
 	var F := Transform3D(Basis(Vector3.UP.cross(-n), Vector3.UP, -n), f)
-	var steel := Art.holed(Art.flat(Color("#5A6270"), 0.4, 0.5))
+	var steel := Art.flat(Color("#5A6270"), 0.4, 0.5)
 	City._gap(City._lpane(c, F, Vector3(0, 1.3, -0.04), Vector3(2.8, 2.6, 0.05), 0, 1.3, 3.2, 7.0), "door", "glass")
 	for dx in [-1.4, 0.0, 1.4]:
 		City._shut(City._lbox(c, F, Vector3(dx, 1.3, -0.07), Vector3(0.09, 2.6, 0.05), steel, false))
@@ -559,7 +559,7 @@ static func _port(c: Dictionary) -> void:
 		_gantry(c, Vector3(cx, 0, zq - 6.0), Vector3(0, 0, 1))
 	# the ferry terminal
 	var term := Rect2(BERTH_X - 14.0, ez1 + 4.0, 28.0, 11.0)
-	_hall(c, term, 6.0, Art.holed(Art.surface("plaster", 3.0, Color("#E8F1F7"))), Vector3(0, 0, 1), "FERRY", Color("#2A9D8F"))
+	_hall(c, term, 6.0, Art.surface("plaster", 3.0, Color("#E8F1F7")), Vector3(0, 0, 1), "FERRY", Color("#2A9D8F"))
 	_sign(c, Vector3(BERTH_X - 22.0, 0, zq - 10.0), Vector3(0, 0, -1), "TO CLAMSHELL COVE", "ferry twice a day (when the captain feels like it)", Color("#2A9D8F"), 10.0)
 	# where the cargo for the boat waits: a painted loading bay by the berth
 	var bay := Vector3(BERTH_X, 0, zq - 7.0)
@@ -779,7 +779,7 @@ static func _station(c: Dictionary) -> void:
 	_buffer(c, xa + 0.4, 1.0)
 	_platform(c, xa + 4.0, x1, "PIVOT CENTRAL", true, false)
 	# the station house behind the platform
-	_hall(c, Rect2(xa + 8.0, RAIL_Z + 9.0, 26.0, 11.0), 7.0, Art.holed(Art.surface("brick", 2.0, Color(1.0, 0.86, 0.78))), Vector3(0, 0, -1), "PIVOT CENTRAL", Color("#2E5AAC"))
+	_hall(c, Rect2(xa + 8.0, RAIL_Z + 9.0, 26.0, 11.0), 7.0, Art.surface("brick", 2.0, Color(1.0, 0.86, 0.78)), Vector3(0, 0, -1), "PIVOT CENTRAL", Color("#2E5AAC"))
 	# the freight bay where cargo waits for the train (on the platform)
 	var bay := Vector3(xa + 21.0, PLATFORM_Y, RAIL_Z + 4.4)
 	Art.mesh_box(c["root"], bay + Vector3(0, 0.008, 0.6), Vector3(14.0, 0.01, 4.2), Art.flat(Color("#E9C46A"), 0.7))
@@ -860,7 +860,7 @@ static func _airport(c: Dictionary) -> void:
 	c["transport"]["airport"] = {"pos": Vector3(-268.0, 0.0, 100.0), "yaw": PI / 2, "cargo": Vector3(-250.0, 0.0, 100.0), "away": Vector3(1, 0, 0),
 		"name": "Pivot International, Gate 1", "spawn": Vector3(-238.0, 0.0, 100.0), "face": Vector3(-1, 0, 0), "lay": [-7.0, 7.0, -4.0, 5.0]}
 	c["no_props"].append(Rect2(-292.0, 64.0, 66.0, 74.0))
-	_hall(c, Rect2(-252.0, 140.0, 22.0, 40.0), 8.0, Art.holed(Art.surface("plaster", 3.0, Color("#F4F7FA"))), Vector3(-1, 0, 0), "ARRIVALS", Color("#3D5A80"))
+	_hall(c, Rect2(-252.0, 140.0, 22.0, 40.0), 8.0, Art.surface("plaster", 3.0, Color("#F4F7FA")), Vector3(-1, 0, 0), "ARRIVALS", Color("#3D5A80"))
 	_sign(c, Vector3(-236.0, 0, 128.0), Vector3(-1, 0, 0), "PIVOT INTERNATIONAL", "1 gate · 1 plane · 0 lost luggage (so far)", Color("#3D5A80"), 11.0)
 	_hangar(c, Rect2(-300.0, 18.0, 44.0, 36.0))
 	_tower(c, Vector3(-246.0, 0, 30.0))
@@ -927,7 +927,7 @@ static func _runway(c: Dictionary, x: float, za: float, zb: float) -> void:
 ## A hangar: a big shed with a curved roof and sliding doors toward the runway.
 static func _hangar(c: Dictionary, r: Rect2) -> void:
 	var root: Node3D = c["root"]
-	var metal := Art.holed(Art.surface("metal", 2.0, Color("#C9CED6")))
+	var metal := Art.surface("metal", 2.0, Color("#C9CED6"))
 	var h := 9.0
 	var ctr := Vector3(r.get_center().x, 0, r.get_center().y)
 	var body := Art.solid(root, ctr + Vector3(0, h * 0.5, 0), Vector3(r.size.x, h, r.size.y), null, Basis(), false)
@@ -1152,7 +1152,7 @@ static func _lighthouse(c: Dictionary, p: Vector3) -> void:
 	lamp.distance_fade_length = 100.0
 	root.add_child(lamp)
 	Solids.drawn(tower, root, from)
-	Art.solid(root, p + Vector3(-7.0, 1.6, 0), Vector3(5.0, 3.2, 4.0), Art.holed(Art.surface("siding", 2.4, Color("#F4F1EA"))))
+	Art.solid(root, p + Vector3(-7.0, 1.6, 0), Vector3(5.0, 3.2, 4.0), Art.surface("siding", 2.4, Color("#F4F1EA")))
 	City._prism(root, p + Vector3(-7.0, 3.9, 0), Vector3(5.4, 1.4, 4.4), Art.flat(Color("#D62828"), 0.6))
 
 

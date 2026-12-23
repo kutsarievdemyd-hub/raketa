@@ -105,6 +105,7 @@ class Person:
 	var looks_about := 0.0       # seconds till they look at something else (0: they don't)
 	var chair: Node3D = null     # what they're sitting on, and where that was
 	var chair_at := Vector3.ZERO
+	var tool: Node3D = null      # what's in their hands while they're at it
 	# the dog, the balloon
 	var pet: Node3D = null
 	var pet_at := Vector3.ZERO
@@ -380,14 +381,14 @@ const STAFF := {"bakery": {"ped_chef": 2, "ped_barista": 1}, "cafe": {"ped_baris
 	"warehouse": {"ped_worker": 1, "ped_driver": 1}, "hangar": {"ped_mechanic": 2, "ped_pilot": 1}, "church": {"ped_nun": 1}, "school": {"ped_teacher": 1},
 	"terminal": {"ped_steward": 2, "ped_pilot": 1}, "hotel": {"ped_steward": 2, "ped_clerk": 1}, "storage": {"ped_guard": 1}, "parking": {"ped_guard": 1},
 	"cinema": {"ped_waiter": 1}, "museum": {"ped_guard": 1}, "library": {"ped_teacher": 1}, "bank": {"ped_clerk": 2, "ped_guard": 1}, "cityhall": {"ped_mayor": 1, "ped_office": 1},
-	"drill": {"ped_fire": 1}, "lobby": {"ped_guard": 2, "ped_granny": 1}}
+	"lobby": {"ped_guard": 2, "ped_granny": 1}}
 const DROP_IN := {
 	"office": {"ped_business": 3, "ped_office": 4, "ped_lady": 1, "ped_courier": 1}, "school": {"ped_student": 4, "ped_girl": 3}, "gym": {"ped_jogger": 3, "ped_punk": 1, "ped_beach": 1, "ped_mayor": 0.6},
 	"garage": {"ped_driver": 2, "ped_biker": 2, "ped_lady": 1}, "warehouse": {"ped_driver": 2, "ped_mechanic": 1, "ped_business": 1}, "hangar": {"ped_pilot": 2, "ped_mechanic": 1},
 	"church": {"ped_granny": 3, "ped_grandpa": 2, "ped_lady": 1, "ped_mayor": 0.6, "ped_business": 1}, "terminal": {"ped_business": 2, "ped_lady": 2, "ped_beach": 2, "ped_student": 1, "ped_steward": 1, "ped_pilot": 1},
 	"dance": {"ped_lady": 2, "ped_girl": 2, "ped_granny": 1, "ped_punk": 1}, "museum": {"ped_teacher": 2, "ped_student": 2, "ped_lady": 1, "ped_grandpa": 1, "ped_mime": 1},
 	"library": {"ped_student": 4, "ped_teacher": 1, "ped_grandpa": 1, "ped_granny": 1}, "hotel": {"ped_business": 2, "ped_beach": 2, "ped_lady": 2, "ped_pilot": 1},
-	"drill": {"ped_fire": 1}, "storage": {"ped_driver": 1, "ped_punk": 1}}
+	"storage": {"ped_driver": 1, "ped_punk": 1}}
 const ANYONE := {"ped_lady": 3, "ped_business": 2, "ped_office": 3, "ped_student": 3, "ped_granny": 2, "ped_grandpa": 2, "ped_hair": 1, "ped_teacher": 1, "ped_punk": 1,
 	"ped_beach": 1, "ped_girl": 1, "ped_mime": 0.5, "ped_nun": 0.5, "ped_farmer": 0.7, "ped_fisher": 0.5, "ped_police": 0.7, "ped_doctor": 0.7, "ped_driver": 0.7}
 const AT_HOME := {"ped_granny": 3, "ped_grandpa": 3, "ped_lady": 1, "ped_teacher": 1, "ped_student": 2, "ped_girl": 1, "ped_hair": 1, "ped_punk": 1, "ped_farmer": 0.6,
@@ -463,6 +464,28 @@ func move_in(c: Crowd, b: int, theme: String, root: Node3D, rng: RandomNumberGen
 		p.looks_about = rng.randf_range(2.0, 9.0)
 		taken.append(s[1])
 		_settled(p)
+
+
+## Drill Guy, at it. He's never done.
+func driller(c: Crowd, b: int, at: Vector3, yaw: float) -> Node3D:
+	var p := add_at(c, "ped_drill", 0, at, yaw, "drill", 0.0, "", INSIDE + b * 64)
+	p.staff = true
+	var tool := Node3D.new()
+	tool.name = "Drill"
+	var body := Art.flat(Color("#FFC93C"), 0.45)
+	var dark := Art.flat(Color("#23262B"), 0.6)
+	var steel := Art.flat(Color("#B8BEC6"), 0.3, 0.8)
+	Art.mesh_box(tool, Vector3(0, 0.02, -0.02), Vector3(0.062, 0.075, 0.19), body, Basis(), 0.018)
+	Art.mesh_box(tool, Vector3(0, 0.02, 0.078), Vector3(0.056, 0.068, 0.03), dark, Basis(), 0.012)
+	Art.mesh_box(tool, Vector3(0, -0.07, 0.035), Vector3(0.036, 0.13, 0.045), dark, Basis(Vector3.RIGHT, 0.22), 0.012)
+	Art.mesh_box(tool, Vector3(0, -0.145, 0.05), Vector3(0.06, 0.045, 0.1), dark, Basis(), 0.012)
+	Art.mesh_box(tool, Vector3(0, 0.02, -0.14), Vector3(0.04, 0.04, 0.06), dark, Basis(), 0.014)
+	Art.mesh_box(tool, Vector3(0, 0.02, -0.25), Vector3(0.012, 0.012, 0.17), steel, Basis(), 0.0)
+	tool.position = Vector3(0.05, 1.21, -0.33)
+	p.node.add_child(tool)
+	p.tool = tool
+	_settled(p)
+	return tool
 
 
 ## (lit by the lamps in there, and not by the sun through the roof)
@@ -712,6 +735,8 @@ func _move(p: Person, delta: float, dist: float, far: float, me: Node3D, cam: Ca
 		if p.mood_t <= 0.0:
 			_next_mood(p)
 	f.transform = Transform3D(Basis(Vector3.UP, p.yaw), to + Vector3(0, y, 0))
+	if p.tool != null:
+		p.tool.visible = p.mood_t <= 0.0 and p.leap_t <= 0.0
 	if dist < 20.0:
 		# they look at you, or at whoever they're with
 		var near := me != null and me.global_position.distance_squared_to(to) < 30.0
@@ -790,6 +815,8 @@ func _walk_dog(p: Person, delta: float, dist: float) -> void:
 	pet.watching = p.node.watching if p.node.watching != null else p.node
 	if dist < 45.0 or _frame % 3 == 0:
 		pet.step(delta if dist < 45.0 else delta * 3.0)
+	if near_dog(p, delta):
+		_woof(p)
 	if p.line.visible:
 		var f := p.node
 		var hand: Vector3 = f.global_transform * ((f.sk as Skeleton3D).get_bone_global_pose(Folk.HAND_R) * (Vector3(0, -0.07, 0) * float(f.size)))
@@ -952,9 +979,26 @@ func knock(p: Person, vel: Vector3, spin: float, group := "ped_hit", limp := 1.6
 	if group != "":
 		_say(p, group)
 	if world.sfx != null:
-		world.sfx.play_at("bonk", p.at + Vector3(0, 0.9, 0), clampf(-6.0 + vel.length() * 0.5, -6.0, 3.0), randf_range(0.9, 1.35))
+		world.sfx.play_at("punch" if group == "ped_punch" else "bonk", p.at + Vector3(0, 0.9, 0), clampf(-6.0 + vel.length() * 0.5, -6.0, 3.0), randf_range(0.9, 1.25))
 	if p.pet != null:
-		p.pet.bark()
+		_woof(p)
+
+
+## A dog has something to say to whoever comes close, now and then.
+func near_dog(p: Person, delta: float) -> bool:
+	_woof_cd -= delta
+	if _woof_cd > 0.0 or p.node.watching == null or not p.node.watching is CharacterBody3D or p.pet_at.distance_squared_to((p.node.watching as Node3D).global_position) > 9.0:
+		return false
+	_woof_cd = randf_range(5.0, 14.0)
+	return randf() < 0.6
+
+
+var _woof_cd := 3.0
+
+func _woof(p: Person) -> void:
+	p.pet.bark()
+	if world.sfx != null:
+		world.sfx.play_at("woof", (p.pet as Node3D).global_position + Vector3(0, 0.3, 0), -5.0, randf_range(0.9, 1.25))
 
 
 ## (it's gone for good; the next one is a new one)
@@ -1283,7 +1327,7 @@ func _fight(p: Person, delta: float, base: Vector3, me: Node3D) -> void:
 			world.sfx.play_at("whoosh", p.at + Vector3(0, 1.2, 0), -6.0, randf_range(1.0, 1.3))
 		if p.foe == me and not me.stunned:
 			me.bonk(d / l * 3.4, 0.55)
-			world.sfx.play_at("bonk", me.global_position + Vector3(0, 1.4, 0), 0.0, randf_range(0.9, 1.1))
+			world.sfx.play_at("punch", me.global_position + Vector3(0, 1.4, 0), 0.0, randf_range(0.9, 1.1))
 
 
 # ------------------------------------------------------------------ those who turn up

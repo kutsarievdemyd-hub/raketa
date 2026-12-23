@@ -11,12 +11,10 @@ uniform vec3 sky_tint : source_color = vec3(0.62, 0.76, 0.92);
 uniform vec2 pane = vec2(1.2, 1.5);
 uniform vec3 frame_col : source_color = vec3(0.95, 0.94, 0.9);
 
-#include "res://shaders/holes.gdshaderinc"
 
 varying vec3 v_obj;
 varying vec3 v_cam;
 varying flat vec3 v_seed;  // (flat: a hash of it must be the same for the whole pane)
-varying vec3 v_world;
 
 float h1(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
 
@@ -24,7 +22,6 @@ void vertex() {
 	v_obj = VERTEX;
 	v_cam = (inverse(MODEL_MATRIX) * vec4(CAMERA_POSITION_WORLD, 1.0)).xyz;
 	v_seed = floor(MODEL_MATRIX[3].xyz * 1.7);
-	v_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
 vec3 palette(float k) {
@@ -34,9 +31,6 @@ vec3 palette(float k) {
 }
 
 void fragment() {
-	if (hole_count > 0 && in_hole(v_world)) {
-		discard;
-	}
 	float L = lit * mix(1.0, 0.3, daylight);
 	float s1 = h1(v_seed);
 	float s2 = h1(v_seed + 7.3);

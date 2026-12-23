@@ -59,6 +59,7 @@ const POSES := {
 	"punch": {"l": Vector3(-0.16, 1.22, -0.24), "r": Vector3(0.05, 1.26, -0.50), "el": Vector3(-1, -0.8, 0), "er": Vector3(1, -0.3, 0), "chest": Vector3(-6, 26, 0), "head": Vector3(0, -14, 0)},
 	"guard": {"l": Vector3(-0.12, 1.26, -0.30), "r": Vector3(0.14, 1.22, -0.24), "el": Vector3(-1, -0.9, 0), "er": Vector3(1, -0.9, 0), "chest": Vector3(-8, -14, 0), "hips": Vector3(0, -0.05, 0)},
 	"carry": {"l": Vector3(-0.21, 0.98, -0.36), "r": Vector3(0.21, 0.98, -0.36), "el": Vector3(-1, -0.5, 0.6), "er": Vector3(1, -0.5, 0.6), "chest": Vector3(6, 0, 0), "arms": "lr"},
+	"drill": {"l": Vector3(-0.05, 1.27, -0.37), "r": Vector3(0.055, 1.13, -0.27), "el": Vector3(-1, -0.7, 0.2), "er": Vector3(1, -0.5, 0.5), "chest": Vector3(-7, 6, 0), "head": Vector3(-4, -4, 5), "fl": Vector3(-0.14, 0.085, -0.16), "fr": Vector3(0.15, 0.085, 0.15)},
 	"cook": {"l": Vector3(-0.16, 1.02, -0.36), "r": Vector3(0.08, 1.10, -0.42), "el": Vector3(-1, -0.5, 0.4), "er": Vector3(1, -0.5, 0.4), "chest": Vector3(-8, 0, 0), "head": Vector3(-20, 0, 0)},
 }
 

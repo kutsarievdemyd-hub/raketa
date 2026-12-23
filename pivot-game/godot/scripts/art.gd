@@ -1,6 +1,8 @@
 ## Materials, models and geometry helpers.
 extends RefCounted
 
+const Tones = preload("res://scripts/tones.gd")
+
 static var _mats: Dictionary = {}
 static var _scenes: Dictionary = {}
 
@@ -150,9 +152,8 @@ static func one_shadow(root: Node3D, name: String) -> void:
 
 
 ## Shadow-only meshes, one surface each, of everything in `parts`: [[mesh, transform], ...].
-## `wall`: with the walls' material, so the holes knocked into those let the light through.
 ## `off`: how far (m) it may stray from the real thing.
-static func shadow_of(parts: Array, wall: bool, off: float) -> MeshInstance3D:
+static func shadow_of(parts: Array, off: float) -> MeshInstance3D:
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()
 	var idx := PackedInt32Array()
@@ -184,7 +185,7 @@ static func shadow_of(parts: Array, wall: bool, off: float) -> MeshInstance3D:
 		_shadow_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var mi := MeshInstance3D.new()
 	mi.mesh = _thinned(arrays, off, _shadow_mat)
-	mi.material_override = holed(_shadow_mat) if wall else _shadow_mat
+	mi.material_override = _shadow_mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 	return mi
 
@@ -461,6 +462,15 @@ static func tex_path(tex: String, kind: String) -> String:
 	return "res://assets/textures/%s%s_%s.jpg" % ["lo/" if _lo_tex else "", tex, kind]
 
 
+## The colour `m` is on the whole (its texture's average, or just its colour).
+static func tone(m: Material) -> Color:
+	var sm := m as StandardMaterial3D
+	if sm == null:
+		return Color(0.8, 0.78, 0.74)
+	var c := sm.albedo_color * (Tones.OF.get(sm.get_meta("tex", ""), Color.WHITE) as Color)
+	return Color(minf(c.r, 1.0), minf(c.g, 1.0), minf(c.b, 1.0))
+
+
 static func _load_maps(m: StandardMaterial3D) -> void:
 	var tex: String = m.get_meta("tex")
 	m.albedo_texture = load(tex_path(tex, "albedo"))
@@ -468,8 +478,7 @@ static func _load_maps(m: StandardMaterial3D) -> void:
 	m.roughness_texture = load(tex_path(tex, "rough"))
 
 
-## Switches every textured material (and its copy that can have holes) to the small or
-## the big maps. Called when the graphics setting changes.
+## Switches every textured material to the small or the big maps. Called when the graphics setting changes.
 static func set_texture_quality(lo: bool) -> void:
 	if lo == _lo_tex:
 		return
@@ -477,101 +486,6 @@ static func set_texture_quality(lo: bool) -> void:
 	for m in _mats.values():
 		if m is StandardMaterial3D and m.has_meta("tex"):
 			_load_maps(m)
-	for h in _holed.values():
-		var sm: Material = h.get_meta("solid", null)
-		if sm is StandardMaterial3D and sm.has_meta("tex") and sm.albedo_texture != null:
-			h.set_shader_parameter("albedo_tex", sm.albedo_texture)
-			h.set_shader_parameter("normal_tex", sm.normal_texture)
-			h.set_shader_parameter("rough_tex", sm.roughness_texture)
-
-
-# ------------------------------------------------------------ holes in walls
-# Materials that can have holes knocked into them (the truck went through the wall).
-# They all share the same list of holes: set_holes() updates every one of them.
-static var _holed: Dictionary = {}     # original material's instance id -> holed copy
-static var _hole_mats: Array = []      # every material that takes the hole list
-static var _holes: Array = []          # [centre on the wall, outward normal, radius, depth]
-static var _wall_shader: Shader
-const MAX_HOLES := 16
-
-
-## The same look as `m` (a flat colour or world-triplanar textures, maybe glowing), but it
-## can have holes knocked into it. One copy per material, so batching still works.
-static func holed(m: Material) -> Material:
-	if m == null:
-		return null
-	if m is ShaderMaterial:
-		register_holed(m)
-		return m
-	var id := m.get_instance_id()
-	if _holed.has(id):
-		return _holed[id]
-	var sm := m as StandardMaterial3D
-	if sm == null:
-		return m
-	if _wall_shader == null:
-		_wall_shader = load("res://shaders/wall.gdshader")
-	var h := ShaderMaterial.new()
-	h.shader = _wall_shader
-	h.resource_name = sm.resource_name
-	var tex := sm.albedo_texture != null
-	h.set_shader_parameter("textured", tex)
-	h.set_shader_parameter("tint", sm.albedo_color)
-	h.set_shader_parameter("roughness", sm.roughness)
-	h.set_shader_parameter("metallic", sm.metallic)
-	h.set_shader_parameter("shine", sm.metallic_specular)
-	if tex:
-		h.set_shader_parameter("albedo_tex", sm.albedo_texture)
-		h.set_shader_parameter("normal_tex", sm.normal_texture)
-		h.set_shader_parameter("rough_tex", sm.roughness_texture)
-		h.set_shader_parameter("normal_scale", sm.normal_scale)
-		h.set_shader_parameter("tile", 1.0 / maxf(sm.uv1_scale.x, 0.001))
-	if sm.emission_enabled:
-		h.set_shader_parameter("emission", sm.emission)
-		h.set_shader_parameter("emission_energy", sm.emission_energy_multiplier)
-	h.set_meta("solid", sm)  # the plain version: for chunks of rubble (they must not vanish)
-	_holed[id] = h
-	register_holed(h)
-	return h
-
-
-## The plain material behind a holed one (or the material itself).
-static func solid_of(m: Material) -> Material:
-	if m != null and m.has_meta("solid"):
-		return m.get_meta("solid")
-	return m
-
-
-static func register_holed(m: ShaderMaterial) -> void:
-	if not _hole_mats.has(m):
-		_hole_mats.append(m)
-		_apply_holes(m)
-
-
-static func set_holes(list: Array) -> void:
-	_holes = list.slice(maxi(0, list.size() - MAX_HOLES))
-	for m in _hole_mats:
-		_apply_holes(m)
-
-
-static func clear_holes() -> void:
-	set_holes([])
-
-
-static func _apply_holes(m: ShaderMaterial) -> void:
-	var a := PackedVector4Array()
-	var b := PackedVector4Array()
-	a.resize(MAX_HOLES)
-	b.resize(MAX_HOLES)
-	for i in _holes.size():
-		var h: Array = _holes[i]
-		var c: Vector3 = h[0]
-		var n: Vector3 = h[1]
-		a[i] = Vector4(c.x, c.y, c.z, h[2])
-		b[i] = Vector4(n.x, n.y, n.z, h[3])
-	m.set_shader_parameter("holes", a)
-	m.set_shader_parameter("hole_n", b)
-	m.set_shader_parameter("hole_count", _holes.size())
 
 
 static func flat(c: Color, rough: float = 0.7, metal: float = 0.0) -> StandardMaterial3D:
@@ -629,10 +543,6 @@ static func _switch(m: StandardMaterial3D) -> void:
 	var l: Array = m.get_meta("lamp")
 	m.albedo_color = l[0] if _night else l[2]
 	m.emission_energy_multiplier = float(l[1]) * (1.0 if _night else 0.05)
-	var h: ShaderMaterial = _holed.get(m.get_instance_id())
-	if h != null:
-		h.set_shader_parameter("tint", m.albedo_color)
-		h.set_shader_parameter("emission_energy", m.emission_energy_multiplier)
 
 
 static var _round_cache: Dictionary = {}

@@ -194,14 +194,14 @@ static func _door(sh: Node3D, fit: Dictionary, node: Node3D, size: Vector2, thic
 	var style: String = g.get("style", "flat")
 	var w := size.x
 	var h := size.y
-	var inside: bool = fit["slab"] >= 4
+	var inside: bool = fit["slab"] >= sh.outside
 	if style in ["gate", "unit"]:
 		_gate(sh, fit, node, size, thick, g)
 		return
 	var L: Array = LOOKS.get(style, LOOKS["flat"])
 	var own: Color = Color("#7A4A32")
 	if g.get("m") != null:
-		var gm: Material = Art.solid_of(g["m"])
+		var gm: Material = g["m"]
 		if gm is StandardMaterial3D:
 			own = gm.albedo_color
 	if style == "flat" and inside:
@@ -307,7 +307,7 @@ static func _gate(sh: Node3D, fit: Dictionary, node: Node3D, size: Vector2, thic
 	var h := size.y
 	var c := Color("#9AA3AD")
 	if g.get("m") != null:
-		var gm: Material = Art.solid_of(g["m"])
+		var gm: Material = g["m"]
 		if gm is StandardMaterial3D:
 			c = gm.albedo_color
 	var fm := Art.flat(Color("#4A4F57"), 0.5, 0.4)

@@ -487,8 +487,8 @@ def bus_inside(s, L):
             p.append(sweep([(x, y - 0.055, 2.17), (x, y - 0.03, 2.26), (x, y + 0.03, 2.26), (x, y + 0.055, 2.17), (x, y - 0.055, 2.17)], 0.018, 0.018, INNER, bev=0.0))
     # the wall behind the driver, and the thing that eats your ticket
     p += [box((0.86, 0.03, 1.15), (-0.76, 3.46, zf + 0.6), INNER, bevel=0.01, segments=1), box((0.8, 0.012, 0.5), (-0.76, 3.46, zf + 1.45), MIRROR, bevel=0.0),
-          tube([(-0.12, 4.3, zf), (-0.12, 4.3, 1.22)], 0.025, IRON, n=8), box((0.2, 0.16, 0.26), (-0.12, 4.3, 1.34), POLE, bevel=0.03, segments=2),
-          box((0.012, 0.1, 0.09), (-0.015, 4.3, 1.39), SIGN, bevel=0.0)]
+          tube([(0.06, 4.05, zf), (0.06, 4.05, 1.12)], 0.025, IRON, n=8), box((0.18, 0.15, 0.24), (0.06, 4.05, 1.22), POLE, bevel=0.03, segments=2),
+          box((0.012, 0.1, 0.09), (0.155, 4.05, 1.27), SIGN, bevel=0.0)]
     # the ceiling with its lights
     p.append(box((2.1, 9.7, 0.02), (0, -0.05, 2.80), LINING, bevel=0.0))
     for sx in (-1, 1):
@@ -502,7 +502,7 @@ def bus_inside(s, L):
 
 KINDS = {}
 KINDS["bus"] = dict(make=bus, L=10.2, W=2.44, H=2.95, wr=0.47, yf=2.60, yr=-2.75, belt=1.15, cab=[2.36, 2.95, 10.0, 0.0], pipes=[(-0.8, -5.1, 0.33)],
-                    notes=dict(rear_engine=True, doors=[["DoorFR", "DoorFR2"], ["DoorMR", "DoorMR2"]], door=[1.75, -4.14]))
+                    notes=dict(rear_engine=True, doors=[["DoorFR", "DoorFR2"], ["DoorMR", "DoorMR2"]], door=[1.75, -4.14], door2=[1.75, -0.02]))
 
 
 # ------------------------------------------------------------------ the school bus

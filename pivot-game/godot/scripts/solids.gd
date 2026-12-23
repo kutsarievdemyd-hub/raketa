@@ -78,7 +78,7 @@ static func _bodies(n: Node, up: Transform3D, out: Array, owned: Dictionary) -> 
 		return
 	var cls := n.get_class()
 	if cls == "StaticBody3D":
-		if (n as StaticBody3D).collision_layer & 1 and not owned.has(n) and not n.has_meta("building"):
+		if (n as StaticBody3D).collision_layer & 1 and not owned.has(n) and not n.has_meta("building") and not n.has_meta("fixed"):
 			out.append([n, up * (n as Node3D).transform])
 	elif cls == "Node3D" and n.get_child_count() > 0:
 		var xf := up * (n as Node3D).transform

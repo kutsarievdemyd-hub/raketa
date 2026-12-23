@@ -23,7 +23,7 @@ var reveal: Material        # the sides of its openings (null: the outside's mat
 var ends := 0               # which of its ends show: 1 the left, 2 the right, 4 the top
 var hard := 1.0             # how much it takes to get through (a partition: 0.25)
 var bricks := false         # it breaks along its bricks
-var skirts: Array = []      # skirting boards: [from u, to u, is it on the inside, material]
+var skirts: Array = []      # skirting boards: [from u, to u, is it on the inside, material(, the floor's height)]
 var id := 0                 # which wall of its building this is
 
 
@@ -401,15 +401,16 @@ func build(out: Dictionary) -> void:
 				_quad(out, side, at(a), at(b), at(b, -thick), at(a, -thick), t * o.x + Vector3(0, o.y, 0))
 			else:
 				# broken through: rough inside, and never the same twice
-				var ma := at(a + o * _rough(a), -thick * (0.35 + 0.3 * _hash(a, 5.0)))
-				var mb := at(b + o * _rough(b), -thick * (0.35 + 0.3 * _hash(b, 5.0)))
+				var ma := _middle(a)
+				var mb := _middle(b)
 				_quad(out, core, at(a), at(b), mb, ma, Vector3.ZERO, t * o.x + Vector3(0, o.y, 0))
 				_quad(out, core, ma, mb, at(b, -thick), at(a, -thick), Vector3.ZERO, t * o.x + Vector3(0, o.y, 0))
 	for s in skirts:
-		for e in _along(s[0], s[1], y0 + 0.05):
+		var foot: float = s[4] if s.size() > 4 else y0
+		for e in _along(s[0], s[1], foot + 0.05):
 			var mid: float = (e.x + e.y) * 0.5
 			var side := -n if s[2] else n
-			add_box(out, s[3], at(Vector2(mid, y0 + 0.05), -thick if s[2] else 0.0) + side * 0.007, Vector3(e.y - e.x, 0.1, 0.014), t, n)
+			add_box(out, s[3], at(Vector2(mid, foot + 0.05), -thick if s[2] else 0.0) + side * 0.007, Vector3(e.y - e.x, 0.1, 0.014), t, n)
 
 
 ## The stretches of `a`..`b` where there's still wall at height `y`.
@@ -430,8 +431,11 @@ static func _hash(p: Vector2, s: float) -> float:
 	return fposmod(sin(p.x * 91.7 + p.y * 47.3 + s) * 4375.85, 1.0)
 
 
-static func _rough(p: Vector2) -> float:
-	return -0.05 + 0.11 * _hash(p, 1.0)
+## How the break runs half way through the wall at outline point `p`: the same for both edges
+## that meet there (and for the next column's), or you'd see daylight between them.
+func _middle(p: Vector2) -> Vector3:
+	var q := (p * 50.0).round()
+	return at(p + Vector2(_hash(q, 1.0) - 0.5, _hash(q, 2.0) - 0.5) * 0.12, -thick * (0.35 + 0.3 * _hash(q, 5.0)))
 
 
 ## What an edge of an untouched rectangle is: 0 nothing to see, 1 the side of an opening or an end.

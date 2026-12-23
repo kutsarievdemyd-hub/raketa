@@ -11,7 +11,6 @@ extends Node
 const Art = preload("res://scripts/art.gd")
 const City = preload("res://scripts/city.gd")
 const Smash = preload("res://scripts/smash.gd")
-const Breakage = preload("res://scripts/breakage.gd")
 const Cars = preload("res://scripts/cars.gd")
 const Shells = preload("res://scripts/shells.gd")
 
@@ -1056,8 +1055,8 @@ func _town_report(at: Vector3) -> Dictionary:
 	for n in world.npcs:
 		npcs.append([n.global_position, n.global_basis.get_rotation_quaternion()])
 	var panes := 0
-	for p in world.anchors.get("panes", []):
-		panes += 1 if p["broken"] else 0
+	for fit in world.anchors["walkup"].fits:
+		panes += 1 if fit.has("smashed") else 0
 	return {"down": down, "holes": _cuts(), "cars": cars, "traffic": tr.cars.size(), "bodies": bodies, "fleet": fleet,
 		"panes": panes, "npcs": npcs, "time": world.time, "job": -1 if world.free_roam else world.job_id, "items": world.items.size(),
 		"dents": world.truck.dents, "players": world.players.size(), "smashable": Smash.items.size()}
@@ -1163,7 +1162,7 @@ func _town_host() -> void:
 		if cut >= 3:
 			break
 	_check("town: walls to compare", _cuts() >= 3, str(_cuts()))
-	world.break_pane(0, Vector3(0, 0, -6))
+	world.break_glass(world.anchors["walkup"].idx, 2, Vector3(0, 0, -6))
 	var tr = world.anchors["traffic"]
 	var cs: Array = tr.cars.duplicate()
 	cs.sort_custom(func(x, y): return (x["body"] as Node3D).global_position.distance_to(here) < (y["body"] as Node3D).global_position.distance_to(here))
@@ -1355,7 +1354,7 @@ func _ram(car: Dictionary, push: Vector3) -> void:
 
 ## How many times something has gone through a wall so far.
 func _cuts() -> int:
-	var n := Breakage.holes.size()
+	var n := 0
 	for b in Shells.bs:
 		var cuts: Dictionary = b.get("cuts", {})
 		for k in cuts:
@@ -2888,8 +2887,8 @@ func _look_zfight() -> void:
 					continue
 				if absf(f[5] - o[5]) > 0.0007 or f[6] == o[6]:
 					continue
-				var ma: Material = Art.solid_of(boxes[f[6]][4])
-				var mb: Material = Art.solid_of(boxes[o[6]][4])
+				var ma: Material = boxes[f[6]][4]
+				var mb: Material = boxes[o[6]][4]
 				if ma == mb or str(Art._same_look(ma)) == str(Art._same_look(mb)):
 					continue
 				var s: Array = f if f[7] < o[7] else o
@@ -2938,7 +2937,7 @@ func _look_zfight() -> void:
 
 
 func _zf_mat(m: Material) -> String:
-	var b := Art.solid_of(m) as BaseMaterial3D
+	var b := m as BaseMaterial3D
 	if b == null:
 		return m.resource_name if m != null and m.resource_name != "" else str(m).left(20)
 	return "%s%s%s" % [b.resource_name + " " if b.resource_name != "" else "", str(b.get_meta("tex", "")) + " " if b.has_meta("tex") else "", b.albedo_color.to_html(false)]
@@ -3931,6 +3930,19 @@ func _look_ride() -> void:
 		await _frames(4)
 		p.test_look_at = null
 		await _ride_shots(p, "car")
+	# (anything there's a model of: it's put in the middle of the road)
+	var Cars = load("res://scripts/cars.gd")
+	for kind in only.split(",", false):
+		if not Cars.KINDS.has(kind) or kind == "car":
+			continue
+		var at := Vector3(28.0, 0.0, 40.0)
+		var b = Cars.parked(world.level_root, kind, Color("#B8D0E0"), at, 0.0)
+		_put(p, b.global_transform * (Cars.door(kind) + Vector3(0, 0.3, 0)), b.global_position + Vector3(0, 1.5, 0))
+		await _frames(4)
+		p.test_interact = true
+		await _frames(4)
+		p.test_look_at = null
+		await _ride_shots(p, kind)
 	if only == "" or "bike" in only:
 		var best = null
 		var bd := INF
@@ -4038,7 +4050,7 @@ func _ride_shots(p, tag: String) -> void:
 	if tag != "bike":
 		var h: Vector3 = v.hull_e
 		for k in 3:
-			v.dent(Vector3(-h.x * 0.8 + h.x * 0.8 * k, v.hull_c.y + h.y * 0.35, v.hull_c.z - h.z + (0.9 if tag == "car" else 0.05)), Vector3(0, -0.03, 0.12), 1.2, 6.5, 11 + k)
+			v.dent(Vector3(-h.x * 0.8 + h.x * 0.8 * k, v.hull_c.y + h.y * (0.35 if h.y < 1.0 else 0.0), v.hull_c.z - h.z + (0.9 if tag == "car" else 0.05)), Vector3(0, -0.03, 0.12), 1.2, 6.5, 11 + k)
 		await _frames(6)
 		await _shot("look_ride_%s_%s_hit.png" % [tag, "behind" if from_seat else "seat"])
 		p.flip_view()
@@ -4049,7 +4061,7 @@ func _ride_shots(p, tag: String) -> void:
 	p.flip_view()
 	_fp(false)
 	p.visible = true
-	var c: Vector3 = v.global_transform * Vector3(-3.4 if tag != "truck" else -6.0, 1.7, -3.2 if tag != "truck" else -6.5)
+	var c: Vector3 = v.global_transform * Vector3(-v.hull_e.x - 2.5 if tag != "truck" else -6.0, 1.7, -v.hull_e.z - 1.2 if tag != "truck" else -6.5)
 	_shoot_cam(c, v.global_transform * Vector3(0, 0.9 if tag != "truck" else 1.5, -0.2 if tag != "truck" else -1.8), 48.0)
 	await _frames(4)
 	await _shot("look_ride_%s_outside.png" % tag)
@@ -4597,6 +4609,37 @@ func _look_boom() -> void:
 	_check("boom: the house has a hole in it", _cuts() > cuts0)
 
 
+## PIVOT_LOOK=rounds (headless, --freeroam): a minute and a half of traffic: nobody may touch what's
+## parked at the kerb, and nobody may stand about for no reason.
+func _look_rounds() -> void:
+	var tr = world.anchors["traffic"]
+	await _secs(1.0)
+	var from := {}
+	for b in get_tree().get_nodes_in_group("parked_cars"):
+		from[b] = b.global_position
+	var t0: float = world.time
+	while world.time - t0 < 90.0:
+		await _secs(5.0)
+	var moved := 0
+	for b in from:
+		if is_instance_valid(b) and b.global_position.distance_to(from[b]) > 0.25:
+			moved += 1
+			var by := ""
+			var best := INF
+			for car in tr.cars:
+				for p in car["path"]:
+					if (p as Vector3).distance_to(b.global_position) < best:
+						best = (p as Vector3).distance_to(b.global_position)
+						by = car["kind"]
+			print("ROUNDS shoved: %s at %s by %.2f m (%s goes by here)" % [b.kind, str(from[b]), b.global_position.distance_to(from[b]), by])
+	var late := 0
+	for car in tr.cars:
+		if car["lag"] > 20.0:
+			late += 1
+			print("ROUNDS late: %s %d lag %.1f at %s" % [car["kind"], car["id"], car["lag"], str((car["body"] as Node3D).global_position)])
+	print("ROUNDS %d parked, %d shoved; %d cars, %d late" % [from.size(), moved, tr.cars.size(), late])
+
+
 ## PIVOT_LOOK=drivers (with --freeroam): who's at the wheel out there, dragging one of them out,
 ## a punch or two in the street, a crash, and changing seats (writes drv_*.png).
 func _look_drivers() -> void:
@@ -4656,11 +4699,15 @@ func _look_drivers() -> void:
 		print("JACK car %d %s crew %s" % [best["id"], best["kind"], str(tr.crew_of(best["id"], best["kind"]))])
 		_put(p, body.global_transform * Vector3(-1.75, 0.2, 0.2), body.global_position + Vector3(0, 1, 0))
 		_fp(false)
-		_shoot_cam(body.global_transform * Vector3(-5.0, 2.1, -3.4), body.global_transform * Vector3(-0.9, 0.8, 0.0), 50.0)
+		var spot: Vector3 = load("res://scripts/cars.gd").door(best["kind"])
+		var look := func() -> void:
+			_put(p, body.global_transform * (spot + Vector3(0, 0.2, 0)), body.global_position + Vector3(0, 1, 0))
+			var s := signf(spot.x)
+			_shoot_cam(body.global_transform * (spot + Vector3(s * 4.2, 2.1, -3.4)), body.global_transform * (spot + Vector3(s * 0.4, 0.8, 0.6)), 56.0)
+		look.call()
 		world.hud.visible = false
 		await _secs(0.25)
-		_put(p, body.global_transform * Vector3(-1.75, 0.2, 0.2), body.global_position + Vector3(0, 1, 0))
-		_shoot_cam(body.global_transform * Vector3(-5.0, 2.1, -3.4), body.global_transform * Vector3(-0.9, 0.8, 0.0), 50.0)
+		look.call()
 		await _shot("drv_2_before.png")
 		p.test_interact = true
 		for k in 6:
@@ -4771,9 +4818,6 @@ func _try_env() -> void:
 			for m in Art._mats.values():
 				if m is StandardMaterial3D and m.has_meta("tex") and not Art.SHINE.has(m.get_meta("tex")):
 					m.metallic_specular = float(kv[1])
-			for h in Art._holed.values():
-				if h is ShaderMaterial and h.get_shader_parameter("textured"):
-					h.set_shader_parameter("shine", float(kv[1]))
 			continue
 		world._env.set(kv[0], float(kv[1]))
 
@@ -4842,6 +4886,20 @@ func _look_walkup() -> void:
 		["lawn", pk + Vector3(-3.0, 1.7, -14.0), pk + Vector3(0.5, 1.6, 0.0), 66.0],
 		["road_from_truck", Vector3(-45.0, 2.4, 9.6), Vector3(0.0, 2.2, 5.0), 60.0],
 	]
+	views.append_array([
+		["r_drill", Vector3(-11.5, 1.68, -0.8), Vector3(-5.6, 1.0, -4.7), 74.0],
+		["r_drill2", Vector3(-6.0, 1.68, -1.2), Vector3(-11.6, 1.0, -4.9), 74.0],
+		["r_bed", Vector3(-5.8, 1.68, -6.6), Vector3(-11.4, 0.8, -9.7), 74.0],
+		["r_living", Vector3(-4.5, 4.88, -0.8), Vector3(1.2, 3.9, -3.7), 74.0],
+		["r_living2", Vector3(0.9, 4.88, -3.7), Vector3(-4.4, 3.9, -0.8), 74.0],
+		["r_kitchen", Vector3(2.0, 4.88, -3.8), Vector3(4.6, 3.9, -0.7), 80.0],
+		["r_bath", Vector3(4.6, 4.88, -4.9), Vector3(3.2, 3.7, -8.2), 80.0],
+	])
+	var up = world.anchors["walkup"]
+	up.furnish()
+	while not up.furnish_some():
+		await _frames(1)
+	await _secs(0.5)
 	var only := OS.get_environment("PIVOT_VIEWS")
 	for v in views:
 		if only != "" and not v[0] in only.split(","):
@@ -4853,20 +4911,13 @@ func _look_walkup() -> void:
 		return
 	# the truck comes through Drill Guy's wall, then through the front of the lobby; a vase
 	# leaves Mrs. Higgins' flat by the window
-	world.break_pane(0, Vector3(0, 1.0, 6.0))
-	var bs: Array = world.anchors["buildings"]
-	for e in [["drill", Vector3(-8.6, 1.35, 0.05), 10.0], ["lobby", Vector3(2.2, 1.35, 0.05), 12.0]]:
-		var bi := -1
-		for i in bs.size():
-			if bs[i].get("interior", "") == e[0] or bs[i].get("open", "") == e[0]:
-				bi = i
-		var plan: Array = Breakage.plan(bs, bi, e[1], Vector3(0, 0, -1), e[2])
-		_check("a hole into the %s" % e[0], not plan.is_empty())
-		if plan.is_empty():
-			continue
-		world._event_all("hole", [plan, Vector3(0, 0, -1), e[2], 11])
+	world.break_glass(up.idx, 2, Vector3(0, 1.0, 6.0))
+	for e in [["drill", Vector3(-8.6, 1.35, 0.05), 1.9], ["lobby", Vector3(2.2, 1.35, 0.05), 1.7]]:
+		var n0 := _cuts()
+		world.shells.blast(e[1], e[2], 9.0, up.idx)
+		_check("a hole into the %s" % e[0], _cuts() > n0)
 		await _secs(1.6)
-		var c: Vector3 = plan[2]
+		var c: Vector3 = e[1]
 		_shoot_cam(c + Vector3(1.6, 0.6, 6.5), c + Vector3(0, 0.1, -1.0), 60.0)
 		await _frames(6)
 		await _shot("look_walk_hole_%s.png" % e[0])

@@ -10,8 +10,8 @@ extends RefCounted
 const Art = preload("res://scripts/art.gd")
 const Fx = preload("res://scripts/fx.gd")
 const Crumple = preload("res://scripts/crumple.gd")
-const Breakage = preload("res://scripts/breakage.gd")
 const Solids = preload("res://scripts/solids.gd")
+const Interiors = preload("res://scripts/interiors.gd")
 
 const CELL := 8.0
 const MAX_FALLEN := 40
@@ -114,7 +114,6 @@ const STOCK := {
 ## {"kind", "node", "cols" (its colliders), "box" (model space), "sc" (its scale), "pos", "r", "y0", "y1",
 ## "mm": [[MultiMeshInstance3D, index]...] (where its meshes went), "broken"}
 static var items: Array = []
-static var _solids := 0        # where solids.gd's begin
 static var _grid: Dictionary = {}
 static var _fallen: Array = []
 static var _cyl: CylinderMesh = null
@@ -130,7 +129,7 @@ static func reset() -> void:
 ## `box`: its bounds, for things that aren't a model (palms).
 static func add(kind: String, node: Node3D, col: Node3D, box_override := AABB()) -> void:
 	var idx := items.size()
-	var box: AABB = box_override if box_override.size != Vector3.ZERO else Breakage.model_aabb(kind)
+	var box: AABB = box_override if box_override.size != Vector3.ZERO else Interiors.model_aabb(kind)
 	var parent := node.get_parent() as Node3D
 	var xf: Transform3D = (parent.transform if parent != null else Transform3D.IDENTITY) * node.transform
 	var sc := xf.basis.get_scale()
@@ -160,8 +159,9 @@ static func claim(root: Node3D, indoors: Callable) -> void:
 		for col in e["cols"]:
 			if col != null:
 				owned[col] = true
-	_solids = items.size()
+	var base := items.size()
 	for s in Solids.find(root, owned, indoors):
+		s["base"] = base         # (who holds up whom is counted from here)
 		var idx := items.size()
 		var xf: Transform3D = s["xf"]
 		var wb: AABB = s["wb"]
@@ -440,11 +440,12 @@ static func smash(world: Node, idx: int, vel: Vector3) -> void:
 	(parent as Node).get_tree().call_group("flocks", "scare_from", xf.origin)
 	# whatever it was holding up
 	for h in e.get("holds", []):
-		var o: Dictionary = items[_solids + int(h)]
-		if not o["broken"] and not Solids.hangs(o, items, _solids):
+		var j: int = int(e["base"]) + int(h)
+		var o: Dictionary = items[j]
+		if not o["broken"] and not Solids.hangs(o, items, e["base"]):
 			(parent as Node).get_tree().create_timer(randf_range(0.05, 0.35)).timeout.connect(func() -> void:
-				if not items.is_empty() and is_instance_valid(node) and node.is_inside_tree() and items.size() > _solids + int(h) and items[_solids + int(h)] == o:
-					smash(world, _solids + int(h), vel * 0.12 + Vector3(0, -0.5, 0)))
+				if not items.is_empty() and is_instance_valid(node) and node.is_inside_tree() and items.size() > j and items[j] == o:
+					smash(world, j, vel * 0.12 + Vector3(0, -0.5, 0)))
 
 
 ## Item `idx` came down before we joined: nothing to see, it just isn't there any more.
@@ -781,7 +782,7 @@ static func knocked(world: Node, b: RigidBody3D, kind: String, other: Node, v: f
 			model = ch
 	if model == null:
 		return false
-	var box: AABB = b.get_meta("box") if b.has_meta("box") else Breakage.model_aabb(kind)
+	var box: AABB = b.get_meta("box") if b.has_meta("box") else Interiors.model_aabb(kind)
 	var parent := b.get_parent()
 	var at := b.global_transform * box.get_center()
 	var hit_dir := b.linear_velocity.normalized()

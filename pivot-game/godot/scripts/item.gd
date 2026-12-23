@@ -204,11 +204,8 @@ func _physics_process(_delta: float) -> void:
 	# out of a window (or in through one): the glass goes, it carries on
 	if was.length() > 3.4 and mass >= 1.0:
 		for b in get_colliding_bodies():
-			if b.has_meta("pane") or b.has_meta("glass"):
-				if b.has_meta("pane"):
-					world.break_pane(b.get_meta("pane"), was)
-				else:
-					world.break_glass(b.get_meta("glass")[0], b.get_meta("glass")[1], was)
+			if b.has_meta("glass"):
+				world.break_glass(b.get_meta("glass")[0], b.get_meta("glass")[1], was)
 				linear_velocity = was * 0.75
 				_prev_vel = linear_velocity
 				return

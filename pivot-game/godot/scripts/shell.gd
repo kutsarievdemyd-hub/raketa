@@ -20,6 +20,7 @@ var b: Dictionary
 var idx := 0
 var F := Transform3D()         # the building's frame: x along its front, z into it
 var slabs: Array = []          # its walls: the front, the back, the left, the right, then the ones inside
+var outside := 4               # how many of them are the ones round it
 var parts: Array = []          # what each of them is made of (Slab.build), and the floors last
 var skins: Array = [null, null] # the two meshes all that's drawn as: the walls outside, the rest
 var bodies: Array = []         # the collider of each
@@ -82,9 +83,9 @@ func _walls() -> void:
 		s.setup(e[0], e[1], e[2], e[3], 0.0, ring, Plan.OUT)
 		var ms: Array = []
 		for part in b["walls"]:
-			ms.append([float(part["b"]) + w * 0.5, Art.solid_of(part["m"])])
+			ms.append([float(part["b"]) + w * 0.5, part["m"]])
 		if ms.is_empty():
-			ms = [[w, Art.solid_of(b["wall"])]]
+			ms = [[w, b["wall"]]]
 		if side == Plan.LEFT:
 			ms = [[d, ms[0][1]]]
 		elif side == Plan.RIGHT:
@@ -207,7 +208,7 @@ func _draw(which: int) -> void:
 		mi.layers |= Art.INDOORS
 		add_child(mi)
 		skins[which] = mi
-	(skins[which] as MeshInstance3D).mesh = Slab.mesh_of(Slab.weld(parts.slice(0, 4) if which == 0 else parts.slice(4)), position)
+	(skins[which] as MeshInstance3D).mesh = Slab.mesh_of(Slab.weld(parts.slice(0, outside) if which == 0 else parts.slice(outside)), position)
 
 
 ## Floors and ceilings, room by room, and the slab between this floor and the next.
@@ -274,7 +275,7 @@ func _fit_out() -> void:
 func _fit(k: int, r: Rect2, g: Dictionary) -> void:
 	var s = slabs[k]
 	var fl: float = b["floor"]
-	if r.position.y < fl:
+	if r.position.y < fl and outside == 4:
 		r = Rect2(r.position.x, fl, r.size.x, r.end.y - fl)
 	var n := fits.size()
 	var fit := {"slab": k, "r": r, "kind": g["kind"], "style": g.get("style", ""), "i": n}
@@ -390,7 +391,7 @@ func _see_through() -> void:
 		occ = null
 	var vs := PackedVector3Array()
 	var ix := PackedInt32Array()
-	for k in 4:
+	for k in outside:
 		var s = slabs[k]
 		for r in s.boxes():
 			if r.size.x < 0.5 or r.size.y < 1.6:
@@ -495,18 +496,19 @@ func _furnish(k: int, bay: int, bays: int) -> void:
 	var off := q * Vector3((bay - (bays - 1) * 0.5) * bw, 0, 0.35)
 	var root := Node3D.new()
 	root.name = "Room_%d_%d" % [k, bay]
-	root.transform = Transform3D(Basis(), -position) * F * Transform3D(q, Vector3(at.x, float(b["floor"]) - FLOOR, at.y) + off)
+	var fl: float = rm.get("y", b["floor"])
+	root.transform = Transform3D(Basis(), -position) * F * Transform3D(q, Vector3(at.x, fl - FLOOR, at.y) + off)
 	add_child(root)
 	roots.append(root)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = _seed(rm) + 31 * bay
-	var H: float = float(b["ring"]) - 0.2 - float(b["floor"]) + FLOOR
+	var H: float = rm.get("h", float(b["ring"]) - 0.2) - fl + FLOOR
 	var d := deep + 0.35
 	root.set_meta("open_l", bay > 0)
 	root.set_meta("open_r", bay < bays - 1)
 	root.set_meta("again", bay > 0)
 	root.set_meta("theme", rm["theme"])
-	_keep_clear(root, bw, d)
+	_keep_clear(root, bw, d, H)
 	Interiors.fixtures(root, looks[k], bw, d, H)
 	Interiors.furnish(root, rm["theme"], bw, d, H, rng, rm["kind"])
 	Art.indoors(root)
@@ -515,7 +517,7 @@ func _furnish(k: int, bay: int, bays: int) -> void:
 
 ## Nothing goes in front of the room's doors, nothing tall in front of its windows, and nothing
 ## hangs where the wall isn't.
-func _keep_clear(root: Node3D, w: float, d: float) -> void:
+func _keep_clear(root: Node3D, w: float, d: float, H: float) -> void:
 	var inv: Transform3D = (Transform3D(Basis(), position) * root.transform).affine_inverse()
 	var clear: Array = []
 	var low: Array = []
@@ -528,7 +530,8 @@ func _keep_clear(root: Node3D, w: float, d: float) -> void:
 		var lo := Vector2(minf(a.x, e.x), minf(a.z, e.z))
 		var hi := Vector2(maxf(a.x, e.x), maxf(a.z, e.z))
 		var room := Rect2(-w * 0.5, -d, w, d)
-		if not room.grow(0.3).intersects(Rect2(lo, hi - lo).grow(0.05)):
+		var foot: float = r.position.y - (root.position.y + position.y)
+		if not room.grow(0.3).intersects(Rect2(lo, hi - lo).grow(0.05)) or foot > H or foot + r.size.y < 0.2:
 			continue
 		var along_x := hi.x - lo.x > hi.y - lo.y
 		if fit["kind"] in ["door", "gate"]:
@@ -539,7 +542,7 @@ func _keep_clear(root: Node3D, w: float, d: float) -> void:
 			low.append(Rect2(lo - Vector2(0.45, 0.45), hi - lo + Vector2(0.9, 0.9)))
 		# (which wall: 0 the back one, -1 the left, 1 the right, 2 the front)
 		var which := 0 if along_x and lo.y < -d * 0.5 else 2 if along_x else -1 if lo.x < 0.0 else 1
-		walls.append([which, (lo.x if along_x else lo.y) - 0.1, (hi.x if along_x else hi.y) + 0.1, r.position.y, r.end.y])
+		walls.append([which, (lo.x if along_x else lo.y) - 0.1, (hi.x if along_x else hi.y) + 0.1, foot, foot + r.size.y])
 	root.set_meta("clear", clear)
 	root.set_meta("low", low)
 	root.set_meta("holes_in", walls)
@@ -563,7 +566,7 @@ func cut(k: int, poly: PackedVector2Array, vel: Vector3, rng: RandomNumberGenera
 	var s = slabs[k]
 	s.cut(poly)
 	_make(k)
-	_draw(0 if k < 4 else 1)
+	_draw(0 if k < outside else 1)
 	_see_through()
 	for fit in fits:
 		if fit["slab"] == k and not fit.has("lost") and _share(fit["r"], poly) > 0.22:
@@ -634,7 +637,7 @@ func _fling(node: Node3D, size: Vector2, vel: Vector3, rng: RandomNumberGenerato
 	Art.shape_box(body, ab.get_center() * sc, (ab.size * sc).max(Vector3(0.05, 0.05, 0.05)) * 0.9)
 	var mi := MeshInstance3D.new()
 	mi.mesh = src.mesh
-	mi.material_override = Art.solid_of(src.material_override)
+	mi.material_override = src.material_override
 	mi.scale = sc
 	body.add_child(mi)
 	get_parent().add_child(body)

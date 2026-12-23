@@ -11,12 +11,10 @@ instance uniform vec3 dims = vec3(1.45, 3.05, 4.6);  // glass centre above the f
 instance uniform int kind = 0;                       // what's inside: City.WINDOW_LOOKS
 uniform vec3 sky_tint : source_color = vec3(0.62, 0.76, 0.92);
 
-#include "res://shaders/holes.gdshaderinc"
 
 varying vec3 v_obj;
 varying vec3 v_cam;
 varying flat vec3 v_seed;  // (flat: a hash of it must be the same for the whole pane)
-varying vec3 v_world;
 
 float h1(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
 float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -25,7 +23,6 @@ void vertex() {
 	v_obj = VERTEX;
 	v_cam = (inverse(MODEL_MATRIX) * vec4(CAMERA_POSITION_WORLD, 1.0)).xyz;
 	v_seed = floor(MODEL_MATRIX[3].xyz * 1.3);
-	v_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
 vec3 stock(float k) {
@@ -377,9 +374,6 @@ vec3 floor_col(vec2 p, vec3 s) {
 }
 
 void fragment() {
-	if (hole_count > 0 && in_hole(v_world)) {
-		discard;
-	}
 	vec3 s = vec3(h1(v_seed), h1(v_seed + 7.3), h1(v_seed + 19.1));
 	float floor_y = -dims.x;
 	float ceil_y = dims.y - dims.x;

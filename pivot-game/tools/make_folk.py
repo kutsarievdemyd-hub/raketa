@@ -630,6 +630,19 @@ def mechanic(F):
     shoes(F, "boot", "#33302F", sole="#111215")
 
 
+@folk("ped_drill", 1.0, hold="none", stride=0.9)
+def drill_guy(F):
+    bd = Build(fat=0.95, broad=0.3)
+    stance(bd)
+    L = Look(skin=FAIR, hair="sides", hair_c="#6B4A2E", nose="wide", beard="stubble", smile=1.0, mood=0.5, eyes="#4A6B8A", cheek=0.8, jaw=0.1, brow_t=1.2, eye=1.08, blush=0.6)
+    face(F, L, "headphones", "#F7C531", specs=("square", "#C9302C"))
+    tee(F, bd, "#F1EBDD", TOP, STRIPES, "#C9504A", b=0.06, skin=L.skin, r1=0.072)
+    dungarees(F, bd, "#4C6E8F")
+    hands(F, L.skin, big=1.08)
+    watch(F, -1, "#22242A", "#F4F1EA")
+    shoes(F, "slipper", "#B0413E", sole="#2A2024")
+
+
 @folk("ped_teacher", hold="none", stride=0.95)
 def teacher(F):
     bd = Build(fat=0.2, fem=0.9, chest=0.7)

@@ -216,10 +216,6 @@ func set_off(key: String, at: Vector3, size: float) -> void:
 			if float(e[1]) < hole:
 				_later.append(func() -> void: world.shells.blast(at, hole, 9.0, e[0]))
 			_later.append(func() -> void: world.shells.shatter(e[0], at, r * 1.25))
-	var panes: Array = world.anchors.get("panes", [])
-	for i in panes.size():
-		if not panes[i]["broken"] and (panes[i]["pos"] as Vector3).distance_to(at) < r * 1.2:
-			world.break_pane(i, ((panes[i]["pos"] as Vector3) - at).normalized() * 7.0)
 
 
 ## What the physics has within `r` of `at`: [[body, how close (0..1)], ...].

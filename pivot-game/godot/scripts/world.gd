@@ -40,7 +40,6 @@ const HOLE_PEOPLE := {
 const SHOP_ROOMS := ["bakery", "cafe", "restaurant", "salon", "laundry", "boutique", "furniture", "books", "store",
 	"supermarket", "convenience", "gym", "dance", "garage"]
 const City = preload("res://scripts/city.gd")
-const Breakage = preload("res://scripts/breakage.gd")
 const Shells = preload("res://scripts/shells.gd")
 const Smash = preload("res://scripts/smash.gd")
 const Folk = preload("res://scripts/folk.gd")
@@ -327,6 +326,7 @@ func _build_level() -> void:
 	shells.name = "Shells"
 	shells.world = self
 	level_root.add_child(shells)
+	shells.adopt(anchors["walkup"])
 	if anchors.has("traffic"):
 		anchors["traffic"].world = self
 	if anchors.has("people"):
@@ -1145,7 +1145,7 @@ func _make_stolen(a: Array) -> void:
 	f.y = 0.0
 	var yaw := atan2(-f.x, -f.z) if f.length() > 0.01 else 0.0
 	# parked nose-in against a wall (a bike in a rack): it comes out facing the open side
-	if _nose_blocked(v, xf.origin, yaw, gone) and not _nose_blocked(v, xf.origin, yaw + PI, gone):
+	if src != "traffic" and _nose_blocked(v, xf.origin, yaw, gone) and not _nose_blocked(v, xf.origin, yaw + PI, gone):
 		yaw += PI
 	v.place(xf.origin + Vector3(0, 0.06, 0), yaw)
 	v.home = v.global_transform
@@ -1254,8 +1254,11 @@ func _do_seat(id: int) -> void:
 		return
 	var cur: int = v.seat_of(id)
 	var n: int = v.seats.size()
-	for k in range(1, n):
-		var to: int = (cur + k) % n
+	# round the car seat by seat; in a bus it's to the wheel and back
+	var next: Array = range(cur + 1, n) + range(0, cur)
+	if n > 5 and cur > 0:
+		next = [0] + next
+	for to: int in next:
 		if int(v.seats[to]) != 0:
 			continue
 		v.seats[cur] = 0
@@ -1265,7 +1268,6 @@ func _do_seat(id: int) -> void:
 			v.steer_input = 0.0
 			v.handbrake = false
 		var vi := vehicles.find(v)
-		_event_all("seat", [id, -1, vi])
 		_event_all("seat", [id, to, vi])
 		_event_all("sfx", ["grab", v.global_position + Vector3(0, 1.5, 0), -8.0, 0.8, 0.0])
 		return
@@ -1428,6 +1430,10 @@ func break_glass(b: int, i: int, vel: Vector3) -> void:
 		return
 	_event_all("glass", [b, i, vel])
 	on_city_damage("windows")
+	if b == int(anchors["walkup"].idx) and i in anchors["walkup"].FLAT and job.get("client", "") == "Mrs. Higgins" and _client_cd <= 0.0:
+		_client_cd = 3.0
+		rage = minf(99.0, rage + 5.0)
+		client_says("higgins_hit")
 
 
 var _voice_t := -99.0
@@ -1452,7 +1458,7 @@ func _wall_noise(i: int, k: int, poly: PackedVector2Array, seed: int) -> void:
 		var near := clampf(1.0 - me.global_position.distance_to(c) / 30.0, 0.0, 1.0)
 		_shake = maxf(_shake, 0.65 * near * big)
 	get_tree().call_group("flocks", "scare_from", c)
-	if k >= 4 or big < 0.35 or time - _voice_t < 5.0:
+	if k >= sh.outside or big < 0.35 or time - _voice_t < 5.0:
 		return
 	_voice_t = time
 	var inside = null
@@ -1486,11 +1492,9 @@ func on_truck_crash(dv: float, pre: Vector3 = Vector3.ZERO, dvec: Vector3 = Vect
 		v = truck
 	stats["crashes"] += 1
 	_event_all("sfx", ["crunch" if v.kind != "bike" else "clang", v.global_position, clampf(-14.0 + dv * 1.5, -14.0, 3.0), randf_range(0.8, 1.1), minf(0.5, dv * 0.05)])
-	# (a bicycle doesn't go through walls, however fast you pedal)
-	var wall := _truck_wall(pre, obj, at, v) if v.mass > 500.0 else false
-	if (dv > 7.0 or wall) and _crash_cd <= 0.0:
+	if dv > 7.0 and _crash_cd <= 0.0:
 		_crash_cd = 4.0
-		dispatch("house_hit" if wall else "crash")
+		dispatch("crash")
 	_truck_dent(dv, dvec, at, v)
 	# what it ran into has a mark of it too
 	if obj is Node and v.mass > 500.0:
@@ -1519,69 +1523,6 @@ func on_rammed(v, dv: float, dir: Vector3, at: Vector3) -> void:
 		_crash_cd = 4.0
 		dispatch("crash")
 	_truck_dent(dv * 1.2 + 1.0, dir * dv, at, v)
-
-
-## Host: did the vehicle just go through a wall? Then every peer gets the same hole, and the
-## vehicle carries on (slower) into whoever's living room that is.
-func _truck_wall(pre: Vector3, obj: Object, at: Vector3, v = null) -> bool:
-	if v == null:
-		v = truck
-	var buildings: Array = anchors.get("buildings", [])
-	var speed := Vector3(pre.x, 0, pre.z).length()
-	if buildings.is_empty() or speed < Breakage.MIN_SPEED_HOUSE:
-		return false
-	var bi := -1
-	if obj is Node and (obj as Node).has_meta("building"):
-		bi = int((obj as Node).get_meta("building"))
-	if bi < 0 or at == Vector3.INF:
-		# the physics didn't say: look ahead of the vehicle, the way it was going
-		var hit := _probe_wall(pre, v)
-		if hit.is_empty():
-			return false
-		bi = hit[0]
-		at = hit[1]
-	if (buildings[bi] as Dictionary).has("F"):
-		return false      # (these have real walls: shells.gd)
-	var plan := Breakage.plan(buildings, bi, at, pre, speed)
-	if plan.is_empty():
-		return false
-	var seed := randi()
-	_event_all("hole", [plan, pre.normalized(), speed, seed])
-	v.linear_velocity = pre * 0.5
-	on_city_damage("walls")
-	return true
-
-
-## Host: a flying thing hit one of the walk-up's windows (level.gd). It goes through.
-func break_pane(idx: int, vel: Vector3) -> void:
-	var panes: Array = anchors.get("panes", [])
-	if idx < 0 or idx >= panes.size() or panes[idx]["broken"]:
-		return
-	_event_all("pane", [idx, vel])
-	on_city_damage("windows")
-	if job.get("client", "") == "Mrs. Higgins" and _client_cd <= 0.0:
-		_client_cd = 3.0
-		rage = minf(99.0, rage + 5.0)
-		client_says("higgins_hit")
-
-
-func _probe_wall(pre: Vector3, v = null) -> Array:
-	if v == null:
-		v = truck
-	var dir := Vector3(pre.x, 0, pre.z).normalized()
-	if dir == Vector3.ZERO:
-		return []
-	var space: PhysicsDirectSpaceState3D = v.get_world_3d().direct_space_state
-	var side := dir.cross(Vector3.UP)
-	var h: float = clampf(v.hull_c.y, 0.6, 1.35)
-	for off in [0.0, -0.9, 0.9]:
-		var from: Vector3 = v.global_position + Vector3(0, h, 0) + side * off * minf(1.0, v.hull_e.x / 1.2)
-		var q := PhysicsRayQueryParameters3D.create(from, from + dir * (v.hull_e.z + 3.3), 1)
-		q.exclude = v._ray_exclude
-		var hh: Dictionary = space.intersect_ray(q)
-		if not hh.is_empty() and hh["collider"] is Node and (hh["collider"] as Node).has_meta("building"):
-			return [int(hh["collider"].get_meta("building")), hh["position"]]
-	return []
 
 
 ## Host: the vehicle gets a dent where it hit (every peer makes the same one).
@@ -1794,7 +1735,7 @@ func dispatch(group: String, cooldown: float = 0.0, urgent: bool = false, idx: i
 
 
 func _event_all(ev: String, args: Array) -> void:
-	if ev in ["hole", "pane", "tdent", "cut", "glass", "boom", "lean"]:
+	if ev in ["tdent", "cut", "glass", "boom", "lean"]:
 		street.note(ev, args)
 	_s_event(ev, args)
 	_peers_rpc("_s_event", [ev, args])
@@ -1860,7 +1801,8 @@ func _s_event(ev: String, args: Array) -> void:
 			if pn != null:
 				if pn != me:
 					pn._swing = 0.0
-				sfx.play_at("whoosh" if String(args[1]) == "" else "bonk", pn.global_position + Vector3(0, 1.3, 0) + (args[3] as Vector3) * 0.8, -5.0, randf_range(1.05, 1.3))
+				var hit := String(args[1])
+				sfx.play_at("whoosh" if hit == "" else "punch" if hit in ["ped", "player", "karen", "client"] else "bonk", pn.global_position + Vector3(0, 1.3, 0) + (args[3] as Vector3) * 0.8, -5.0, randf_range(1.05, 1.3))
 				if String(args[1]) == "ped" and anchors.get("people") != null:
 					anchors["people"].punched(int(args[2]), pn, args[3], 1.0)
 		"strap":
@@ -1884,6 +1826,7 @@ func _s_event(ev: String, args: Array) -> void:
 			_shake = maxf(_shake, args[4])
 		"drill":
 			sfx.play_at("drill", anchors["drill_pos"], 2.0)
+			anchors["walkup"].drilling(2.4)
 			_shake = maxf(_shake, 0.25)
 			if voice.since("drill") > 50.0:
 				voice.radio("drill", voice.pick("drill"))
@@ -1899,10 +1842,10 @@ func _s_event(ev: String, args: Array) -> void:
 		"seat":
 			var sv = _vehicle_at(int(args[2]) if args.size() > 2 else 0)
 			var was: int = sv.seats.find(int(args[0])) if sv != null else -1
+			if was >= 0:
+				sv.seats[was] = 0
 			if sv != null and int(args[1]) >= 0:
 				sv.seats[int(args[1])] = int(args[0])
-			elif was >= 0:
-				sv.seats[was] = 0
 			# (only for coming and going: whoever changes seats climbs over)
 			if sv != null and sv.kind == "car" and (was < 0) != (int(args[1]) < 0):
 				sv.model.use_door(was if was >= 0 else int(args[1]))
@@ -1954,12 +1897,6 @@ func _s_event(ev: String, args: Array) -> void:
 			voice.note(args[0], args[1])
 		"sound2d":
 			sfx.play(args[0], args[1])
-		"hole":
-			var t0 := Time.get_ticks_usec()
-			Breakage.apply(self, anchors.get("buildings", []), args[0], args[1], args[2], args[3])
-			if test_mode:
-				print("hole built in %.1f ms" % ((Time.get_ticks_usec() - t0) / 1000.0))
-			_hole_voices(args[0], args[3])
 		"cut":
 			var t0 := Time.get_ticks_usec()
 			var late: bool = args.size() > 5
@@ -1970,8 +1907,6 @@ func _s_event(ev: String, args: Array) -> void:
 				print("wall cut in %.1f ms" % ((Time.get_ticks_usec() - t0) / 1000.0))
 		"glass":
 			shells.smash_glass(args[0], args[1], args[2], args.size() > 3)
-		"pane":
-			Level.break_pane(self, anchors.get("panes", []), args[0], args[1])
 		"tdent":
 			var dvh = _vehicle_at(int(args[5]) if args.size() > 5 else 0)
 			if dvh != null:
@@ -2475,29 +2410,6 @@ func say_at(pos: Vector3, _vname: String, group: String, who: String, color: Col
 		idx = voice.pick(group)
 	var secs: float = voice.at(anchor, group, idx % maxi(1, voice.count(group)), who, color, group == "ped_house")
 	get_tree().create_timer(secs + 1.0).timeout.connect(anchor.queue_free)
-
-
-## Every peer: whoever lives behind the new hole has something to say about it (the same
-## line everywhere), and people on the street jump.
-func _hole_voices(plan: Array, seed: int) -> void:
-	var c: Vector3 = plan[2]
-	var n: Vector3 = plan[3]
-	if anchors.has("people") and anchors["people"] != null:
-		anchors["people"].on_honk(c)
-	# who's in there: the room says what kind of place it is
-	var theme := ""
-	var slot: int = plan[0]
-	if slot >= 0 and slot < Breakage.holes.size() and is_instance_valid(Breakage.holes[slot]["node"]):
-		theme = String((Breakage.holes[slot]["node"] as Node).get_meta("theme", ""))
-	var who: Array = HOLE_PEOPLE.get(theme, ["ped_house", "Resident"])
-	say_at(c - n * 2.0 + Vector3(0, 0.2, 0), "ped_f" if seed % 2 == 0 else "ped_m", who[0], who[1], Color("#FFE7BF"), seed >> 3)
-	# the trophies: the local player was at the wheel of whatever went through
-	var me = local_player()
-	if me != null:
-		for v in vehicles:
-			if v != null and is_instance_valid(v) and v.seats.size() > 0 and v.seats[0] == me.peer_id \
-					and (v as Node3D).global_position.distance_to(c) < 12.0 and theme in SHOP_ROOMS:
-				Achievements.unlock("window_shopping")
 
 
 # ---------------------------------------------------------------- endings
