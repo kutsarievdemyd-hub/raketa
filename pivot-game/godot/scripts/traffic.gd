@@ -176,21 +176,26 @@ func take_lags(a: PackedFloat32Array) -> void:
 	for k in range(0, a.size() - 2, 3):
 		var car = _by_id.get(int(a[k]))
 		if car != null:
+			if not car.has("lag_to"):
+				car["lag"] = a[k + 1]        # (we've only just come: that's where it is)
 			car["lag_to"] = a[k + 1]
 			car["host_held"] = a[k + 2] > 0.5
 
 
 ## Guest: a car drifts to where the host has it: it slows down or hurries a little, and only one
-## that's standing rolls back (slowly).
+## that's standing rolls back (slowly, unless it's a long way off).
 func _keep_up(car: Dictionary, dt: float) -> void:
 	var v: float = car["speed"]
-	if car.get("host_held", false):
+	var stands: bool = car.get("host_held", false)
+	if stands:
 		car["lag_to"] += v * dt
 	var d: float = car["lag_to"] - car["lag"]
-	if absf(d) > 15.0:
+	if absf(d) > (3.0 if stands else 15.0):
 		car["lag"] = car["lag_to"]
-	else:
-		car["lag"] += clampf(d * 2.0 * dt, -v * 0.7 * dt, (0.5 if car.get("held", false) else v * 0.7) * dt)
+		return
+	var back := 0.6 + maxf(0.0, d - 1.0)
+	var most: float = back if car.get("held", false) else v + back if stands else v * 0.7
+	car["lag"] += clampf(d * 2.0 * dt, -v * 0.7 * dt, most * dt)
 
 
 ## A loop round a block and how far along it each of its points is.
@@ -324,7 +329,12 @@ func _physics_process(delta: float) -> void:
 		# (each looks ahead every fourth tick, taking turns: a hundred cars all watching each other
 		# was the dearest script in the game, and nobody's reactions are that quick)
 		if (_tick + i) % 4 == 0:
-			car["held"] = _blocked(car, i, at, -body.global_basis.z)
+			var stop := _blocked(car, i, at, -body.global_basis.z)
+			if car.has("host_held"):
+				# (a guest: the host's word counts, our own eyes only bridge the moment till it comes)
+				car["own"] = int(car.get("own", 0)) + 1 if stop else 0
+				stop = car["host_held"] or (stop and int(car["own"]) < 10)
+			car["held"] = stop
 			if near2 < roll2 * 3.0:
 				# brake lamps, and the indicator before a corner
 				var here := -body.global_basis.z
@@ -338,7 +348,7 @@ func _physics_process(delta: float) -> void:
 			if car["wait"] > 1.5 and car["honk_cd"] <= 0.0 and world.sfx != null:
 				car["honk_cd"] = randf_range(2.5, 4.5)
 				world.sfx.play_at("honk", body.global_position + Vector3(0, 1, 0), -6.0, randf_range(0.92, 1.18))
-			if car["wait"] > 8.0:
+			if car["wait"] > 8.0 and host:
 				# patience gone: it just pushes through (kinematic, so things get shoved)
 				car["lag"] -= car["speed"] * dt * 0.4
 		else:

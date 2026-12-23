@@ -690,7 +690,7 @@ func _throw_leaf(leaf: Dictionary, vel: Vector3, rng: RandomNumberGenerator) -> 
 
 
 ## Only the glass goes: the frame stays, with teeth in it.
-func smash_glass(i: int, vel: Vector3) -> bool:
+func smash_glass(i: int, vel: Vector3, show := true) -> bool:
 	if i < 0 or i >= fits.size():
 		return false
 	var fit: Dictionary = fits[i]
@@ -698,7 +698,8 @@ func smash_glass(i: int, vel: Vector3) -> bool:
 		return false
 	fit["smashed"] = true
 	b["lost"]["g%d" % i] = true
-	_shatter(fit, vel)
+	if show:
+		_shatter(fit, vel)
 	if is_instance_valid(fit.get("body")):
 		(fit["body"] as Node).queue_free()
 	var g: MeshInstance3D = fit["glass"]

@@ -760,7 +760,7 @@ func blast(at: Vector3, radius: float, vel_of: float = 9.0, only := -1) -> void:
 func smash_glass(b: int, i: int, vel: Vector3, late := false) -> void:
 	if b < 0 or b >= bs.size() or not bs[b].has("F"):
 		return
-	if late:
+	if late and not opened.has(b):
 		bs[b]["lost"]["g%d" % i] = true
 		return
-	open(b).smash_glass(i, vel)
+	open(b).smash_glass(i, vel, not late)

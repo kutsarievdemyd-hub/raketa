@@ -1039,15 +1039,18 @@ func _town_report(at: Vector3) -> Dictionary:
 			down.append(i)
 	var tr = world.anchors["traffic"]
 	var cars := {}
+	var notes := {}
 	for c in tr.cars:
 		var p: Vector3 = (c["body"] as Node3D).global_position
 		if p.distance_to(at) < 110.0:
 			cars[int(c["id"])] = p
+			notes[int(c["id"])] = "%s lag %.2f to %.2f%s" % [c["kind"], c["lag"], float(c.get("lag_to", -1.0)), " held" if c.get("held", false) else ""]
 	var bodies := {}
 	for no in world.street._bodies:
 		var b = world.street._bodies[no]
 		if is_instance_valid(b) and (no >= 1000 or b.has_meta("shoved") or (b as Node3D).global_position.distance_to(at) < 30.0):
 			bodies[no] = b.global_position
+			notes["b%d" % no] = "%s %s" % [str(b.get("kind")), str((b as Node3D).global_rotation.snapped(Vector3.ONE * 0.01))]
 	var fleet: Array = []
 	for v in world.vehicles:
 		fleet.append([v.kind, v.global_position, v.global_basis.get_rotation_quaternion()] if v != null else [])
@@ -1058,7 +1061,7 @@ func _town_report(at: Vector3) -> Dictionary:
 	for fit in world.anchors["walkup"].fits:
 		panes += 1 if fit.has("smashed") else 0
 	return {"down": down, "holes": _cuts(), "cars": cars, "traffic": tr.cars.size(), "bodies": bodies, "fleet": fleet,
-		"panes": panes, "npcs": npcs, "time": world.time, "job": -1 if world.free_roam else world.job_id, "items": world.items.size(),
+		"panes": panes, "notes": notes, "npcs": npcs, "time": world.time, "job": -1 if world.free_roam else world.job_id, "items": world.items.size(),
 		"dents": world.truck.dents, "players": world.players.size(), "smashable": Smash.items.size()}
 
 
@@ -1083,12 +1086,17 @@ func _compare(label: String, at: Vector3, guests: Array) -> void:
 		_check(who + ": the same traffic", r["traffic"] == mine["traffic"], "%d cars, host %d" % [r["traffic"], mine["traffic"]])
 		var worst := 0.0
 		var n := 0
+		var said := ""
 		for id in mine["cars"]:
 			if r["cars"].has(id):
 				n += 1
-				worst = maxf(worst, (r["cars"][id] as Vector3).distance_to(mine["cars"][id]))
-		_check(who + ": its cars are where the host's are", n > 0 and worst < 2.0, "%d nearby, worst %.2f m, clock %.2f s off" % [n, worst, mine["time"] - r["time"]])
+				var cd: float = (r["cars"][id] as Vector3).distance_to(mine["cars"][id])
+				if cd > worst:
+					worst = cd
+					said = "%s, host %s" % [r["notes"].get(id), mine["notes"].get(id)]
+		_check(who + ": its cars are where the host's are", n > 0 and worst < 2.0, "%d nearby, worst %.2f m (%s), clock %.2f s off" % [n, worst, said, mine["time"] - r["time"]])
 		worst = 0.0
+		said = ""
 		n = 0
 		var lost := 0
 		for no in mine["bodies"]:
@@ -1096,8 +1104,11 @@ func _compare(label: String, at: Vector3, guests: Array) -> void:
 				lost += 1 if no >= 1000 else 0
 				continue
 			n += 1
-			worst = maxf(worst, (r["bodies"][no] as Vector3).distance_to(mine["bodies"][no]))
-		_check(who + ": shoved and wrecked cars too", lost == 0 and worst < 0.6, "%d cars, worst %.2f m, %d wrecks missing" % [n, worst, lost])
+			var cd: float = (r["bodies"][no] as Vector3).distance_to(mine["bodies"][no])
+			if cd > worst:
+				worst = cd
+				said = "%d %s %s, host %s %s" % [no, r["notes"].get("b%d" % no), str(r["bodies"][no]), mine["notes"].get("b%d" % no), str(mine["bodies"][no])]
+		_check(who + ": shoved and wrecked cars too", lost == 0 and worst < 0.6, "%d cars, worst %.2f m (%s), %d wrecks missing" % [n, worst, said, lost])
 		var ok: bool = r["fleet"].size() == mine["fleet"].size()
 		var which := ""
 		worst = 0.0
@@ -1262,6 +1273,8 @@ func _town_steal() -> void:
 	for c in tr.cars:
 		var d: float = (c["body"] as Node3D).global_position.distance_to(p.global_position)
 		var bz: Vector3 = (c["body"] as Node3D).global_basis.z
+		if Cars.KINDS[c["kind"]].get("big", false):
+			continue
 		if d > 14.0 and d < bd and maxf(absf(bz.x), absf(bz.z)) > 0.99 and _no_bike_near((c["body"] as Node3D).global_position - bz * 9.0):
 			bd = d
 			car = c
