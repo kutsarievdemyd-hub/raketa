@@ -918,6 +918,27 @@ func _turn(p: Person, way: float) -> void:
 
 
 ## Knocked over by something that came along at `vel` (m/s).
+## Something blew up at `at`: whoever's within `r` metres is thrown, everybody further off runs.
+func blast(at: Vector3, r: float, seed: int) -> void:
+	var said := false
+	for p: Person in _near(at, r):
+		if p.state == DOWN:
+			continue
+		var d := p.at + Vector3(0, 0.9, 0) - at
+		var k := clampf(1.0 - d.length() / r, 0.0, 1.0)
+		d.y = 0.0
+		p.hits += 1
+		knock(p, d.normalized() * lerpf(2.5, 11.0, k) + Vector3(0, lerpf(2.0, 7.0, k), 0), 3.0 + 6.0 * k, "", 2.4 + 2.0 * k)
+		if k > 0.35:
+			for g in p.node.find_children("*", "GeometryInstance3D", true, false):
+				(g as GeometryInstance3D).set_instance_shader_parameter("soot", 0.85)
+	scare(at, r * 5.0, 9.0)
+	for p: Person in _near(at, r * 2.6):
+		if not said and p.state == ON:
+			said = true
+			_say(p, "ped_boom")
+
+
 func knock(p: Person, vel: Vector3, spin: float, group := "ped_hit", limp := 1.6) -> void:
 	if p.state == DOWN:
 		return

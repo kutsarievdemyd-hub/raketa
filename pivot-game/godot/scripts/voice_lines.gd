@@ -229,6 +229,21 @@ const LINES := {
 		"Please bring the truck back in one piece. Or two. Two is fine.",
 		"The boss is going to see that dent."
 	],
+	"boom": [
+		"Was that... an explosion? I'm writing it down as 'traffic noise'.",
+		"I heard that all the way over here. Is everybody still in one piece?",
+		"Note to self: the insurance does NOT cover fireballs.",
+		"That was somebody's car. WAS.",
+		"Okay. Nobody touch anything for a minute."
+	],
+	"truck_boom": [
+		"The truck. Is ON FIRE. In several places. Including the sky.",
+		"You blew up the truck?! The TRUCK?! ...Stay there. I'll find something."
+	],
+	"spare_truck": [
+		"There. A new truck. It's coming out of your pay. Forever.",
+		"I sent you the spare one. There is no spare spare one. Well. There is. But still."
+	],
 	"truck_wrecked": [
 		"The truck is totaled. TOTALED. It still drives, though. Somehow."
 	],

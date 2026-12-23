@@ -13,6 +13,7 @@ const City = preload("res://scripts/city.gd")
 const Smash = preload("res://scripts/smash.gd")
 const Breakage = preload("res://scripts/breakage.gd")
 const Cars = preload("res://scripts/cars.gd")
+const Shells = preload("res://scripts/shells.gd")
 
 var world: Node
 var _failed := false
@@ -471,7 +472,7 @@ func _solo() -> void:
 	var n_cars: int = trf.cars.size()
 	var victim: Dictionary = trf.cars[0]
 	var vpos: Vector3 = victim["body"].global_position
-	trf.on_truck_crash(vpos, Vector3(9.0, 0, 0))
+	_ram(victim, Vector3(9.0, 0, 0))
 	await _secs(1.2)
 	var wreck_ok: bool = trf.wrecks.size() == 1 and trf.cars.size() == n_cars - 1 and trf.wrecks[0].global_position.distance_to(vpos) > 1.5
 	_check("a car hit by the truck becomes a physical wreck", wreck_ok, "wrecks %d, moved %.1f m" % [trf.wrecks.size(), trf.wrecks[0].global_position.distance_to(vpos) if trf.wrecks.size() > 0 else 0.0])
@@ -529,12 +530,17 @@ func _solo() -> void:
 		_check("a pot plant hit hard smashes", false, "no plant found")
 
 	# the truck clips a lamp post: it bends
-	var poles: Array = world.anchors["bendables"]
-	if not poles.is_empty():
-		var pole: Node3D = poles[0]
+	var post := -1
+	for i in Smash.items.size():
+		if String(Smash.items[i]["kind"]) == "street_lamp":
+			post = i
+			break
+	_check("there's a lamp post to hit", post >= 0)
+	if post >= 0:
+		var pole: Node3D = Smash.items[post]["node"]
 		var up0: Vector3 = pole.global_basis.y
-		City.bend_pole(world, poles, pole.global_position + Vector3(0.5, 0, 0), Vector3(-1, 0, 0))
-		await _secs(0.5)
+		world._event_all("lean", [post, Vector3(-1, 0, 0), 7.0, 5])
+		await _secs(0.8)
 		_check("a lamp post hit by the truck bends", pole.global_basis.y.angle_to(up0) > 0.25, "tilt %.2f" % pole.global_basis.y.angle_to(up0))
 	# straps: strapped cargo rides with the truck; a roll snaps the strap
 	truck.place(Vector3(-150.0, 0.3, 140.0), -PI / 2)
@@ -1052,7 +1058,7 @@ func _town_report(at: Vector3) -> Dictionary:
 	var panes := 0
 	for p in world.anchors.get("panes", []):
 		panes += 1 if p["broken"] else 0
-	return {"down": down, "holes": Breakage.holes.size(), "cars": cars, "traffic": tr.cars.size(), "bodies": bodies, "fleet": fleet,
+	return {"down": down, "holes": _cuts(), "cars": cars, "traffic": tr.cars.size(), "bodies": bodies, "fleet": fleet,
 		"panes": panes, "npcs": npcs, "time": world.time, "job": -1 if world.free_roam else world.job_id, "items": world.items.size(),
 		"dents": world.truck.dents, "players": world.players.size(), "smashable": Smash.items.size()}
 
@@ -1147,20 +1153,21 @@ func _town_host() -> void:
 	near.sort_custom(func(x, y): return (Smash.items[x]["node"] as Node3D).global_position.distance_to(here) < (Smash.items[y]["node"] as Node3D).global_position.distance_to(here))
 	for k in 12:
 		Smash.smash(world, near[k], Vector3(6, 0, 3))
-	var blds: Array = world.anchors["buildings"]
-	for k in range(3, blds.size(), 29):
-		var r: Rect2 = blds[k]["rect"]
-		var at := Vector3(r.get_center().x, 1.0, r.end.y)
-		var plan := Breakage.plan(blds, k, at, Vector3(0, 0, -12), 12.0)
-		if not plan.is_empty():
-			world._event_all("hole", [plan, Vector3(0, 0, -1), 12.0, 77 + k])
-		if Breakage.holes.size() >= 3:
+	var cut := 0
+	for k in range(3, Shells.bs.size(), 29):
+		var r: Rect2 = Shells.bs[k]["rect"]
+		if not Shells.bs[k].has("F"):
+			continue
+		world.shells.blast(Vector3(r.get_center().x, 1.0, r.end.y), 1.3, 9.0, k)
+		cut += 1
+		if cut >= 3:
 			break
+	_check("town: walls to compare", _cuts() >= 3, str(_cuts()))
 	world.break_pane(0, Vector3(0, 0, -6))
 	var tr = world.anchors["traffic"]
 	var cs: Array = tr.cars.duplicate()
 	cs.sort_custom(func(x, y): return (x["body"] as Node3D).global_position.distance_to(here) < (y["body"] as Node3D).global_position.distance_to(here))
-	world.wreck_traffic(int(cs[0]["id"]), (cs[0]["body"] as Node3D).global_transform, Vector3(9, 0, 2), truck)
+	_ram(cs[0], Vector3(9, 0, 2))
 	var parked: Array = get_tree().get_nodes_in_group("parked_cars")
 	parked.sort_custom(func(x, y): return x.global_position.distance_to(here) < y.global_position.distance_to(here))
 	for k in 3:
@@ -1316,6 +1323,9 @@ func _town_steal() -> void:
 # ---------------------------------------------------------------- screenshots
 
 func _shot(file: String) -> void:
+	if DisplayServer.get_name() == "headless":
+		await get_tree().process_frame      # (nothing's drawn: there's nothing to keep)
+		return
 	await RenderingServer.frame_post_draw
 	var dir := OS.get_environment("PIVOT_SHOTS_DIR")
 	if dir == "":
@@ -1330,6 +1340,33 @@ func _shot(file: String) -> void:
 # ---------------------------------------------------------------- steam screenshots
 
 var _scam: Camera3D
+
+
+## Something ran into a car of the traffic: it's knocked away with `push` (m/s).
+func _ram(car: Dictionary, push: Vector3) -> void:
+	var body: Node3D = car["body"]
+	var dir := Vector3(push.x, 0, push.z).normalized()
+	var side := absf(dir.dot(body.global_basis.x))
+	var spec: Dictionary = Cars.KINDS[car["kind"]]
+	var at := body.global_position - dir * lerpf(float(spec["l"]), float(spec["w"]), side) * 0.5 + Vector3(0, 0.6, 0)
+	world.wreck_traffic(int(car["id"]), body.global_transform, push * 0.85 + Vector3(0, 0.8, 0),
+		dir.cross(Vector3.UP) * -push.length() * 0.12 + Vector3(0, 1.2, 0), at, dir, push.length(), 7, world.truck)
+
+
+## How many times something has gone through a wall so far.
+func _cuts() -> int:
+	var n := Breakage.holes.size()
+	for b in Shells.bs:
+		var cuts: Dictionary = b.get("cuts", {})
+		for k in cuts:
+			n += (cuts[k] as Array).size()
+	return n
+
+
+## The panes of the shop at `sp` (its window faces `sn`) go.
+func _break_shop(sp: Vector3, sn: Vector3) -> void:
+	for e in Shells.near(Vector2(sp.x, sp.z), 1.5):
+		world.shells.shatter(e[0], sp + sn * 1.0, 4.5)
 
 
 func _bot(id: int, pname: String, col: int, pos: Vector3, yaw: float):
@@ -1515,7 +1552,7 @@ func _steam_shots() -> void:
 	var vside := vf.cross(Vector3.UP).normalized()
 	truck.place(vpos + vside * 5.5 + Vector3(0, 0.3, 0), atan2(vside.x, vside.z))
 	await _frames(2)
-	trf.on_truck_crash(vpos, -vside * 11.0)
+	_ram(victim, -vside * 11.0)
 	var wreck: Node3D = trf.wrecks[-1] if not trf.wrecks.is_empty() else vb
 	_bot(97, "Dana", 2, vpos + vside * 3.0 + vf * 3.5 + Vector3(0, 0.1, 0), 0.0)
 	_say(a, "INSURANCE! INSURANCE!")
@@ -1532,7 +1569,7 @@ func _steam_shots() -> void:
 	var sn: Vector3 = sh["n"]
 	var st: Vector3 = sh["t"]
 	var base := Vector3(sp.x, 0.1, sp.z)
-	City.smash_shop(world, shops, sp + sn * 1.0)
+	_break_shop(sp, sn)
 	preload("res://scripts/fx.gd").geyser(world.level_root, base + sn * 4.2 + st * 3.0, 30.0)
 	_bot(97, "Dana", 2, base + sn * 6.0 - st * 1.0, _yaw_to(base + sn * 6.0, base - sn * 4.0))
 	_bot(98, "Kevin", 1, base + sn * 5.0 + st * 1.5, _yaw_to(base, base + sn * 8.0))
@@ -1811,7 +1848,7 @@ func _shots() -> void:
 	var sp: Vector3 = sh["pos"]
 	var sn: Vector3 = sh["n"]
 	var st: Vector3 = sh["t"]
-	City.smash_shop(world, shops, sp + sn * 1.0)
+	_break_shop(sp, sn)
 	preload("res://scripts/fx.gd").geyser(world.level_root, Vector3(sp.x, 0.0, sp.z) + sn * 4.2 + st * 3.0, 30.0)
 	_put(p, Vector3(sp.x, 0.1, sp.z) + sn * 10.5 - st * 3.0, Vector3(sp.x, 1.6, sp.z) + sn * 2.5 + st * 1.0)
 	bot.net_pos = Vector3(sp.x, 0.1, sp.z) + sn * 5.5 - st * 1.5
@@ -1840,7 +1877,7 @@ func _shots() -> void:
 	var vside := vf.cross(Vector3.UP).normalized()
 	_put(p, vb.global_position + vf * 9.0 + vside * 6.0 + Vector3(0, 0.1, 0), vb.global_position + Vector3(0, 0.8, 0))
 	await _frames(2)
-	trf.on_truck_crash(vb.global_position, -vside * 9.0)
+	_ram(victim, -vside * 9.0)
 	await _secs(0.45)
 	await _shot("06e_wreck.png")
 
@@ -2909,6 +2946,85 @@ func _zf_mat(m: Material) -> String:
 
 ## PIVOT_LOOK=roadjunk (no renderer needed): everything that stands or hangs low over the
 ## middle of a road, by kind.
+## Every solid thing in the whole archipelago that can't be broken, by size (headless).
+func _look_solids() -> void:
+	var by := {}
+	var n := 0
+	for sb in get_tree().root.find_children("*", "StaticBody3D", true, false):
+		n += 1
+		if sb.collision_layer & 1 == 0 or Smash.whose(sb) >= 0:
+			continue
+		var bi := int(sb.get_meta("building")) if sb.has_meta("building") else -1
+		if bi >= 0 and (world.anchors["buildings"][bi] as Dictionary).has("F"):
+			continue
+		for cs in sb.get_children():
+			if not cs is CollisionShape3D or cs.shape == null or cs.disabled:
+				continue
+			var bb: AABB = cs.global_transform * (cs.shape.get_debug_mesh() as Mesh).get_aabb()
+			if bb.end.y < 0.32 or bb.position.y > 3.0 or bb.size.y < 0.1:
+				continue
+			var path := ""
+			var up: Node = sb
+			for i in 3:
+				up = up.get_parent()
+				if up == null or up == world.level_root:
+					break
+				path = str(up.name).rstrip("0123456789@") + "/" + path
+			var k := "%s%s %s%s" % [path, str(sb.name).rstrip("0123456789@"), str(bb.size.snapped(Vector3.ONE * 0.2)), " building %s" % world.anchors["buildings"][bi].get("theme", world.anchors["buildings"][bi].get("kind", "?")) if bi >= 0 else ""]
+			if not by.has(k):
+				by[k] = []
+			by[k].append(bb.get_center().snapped(Vector3.ONE * 0.1))
+	print("SOLIDS %d bodies" % n)
+	var keys := by.keys()
+	keys.sort_custom(func(a, b): return by[a].size() > by[b].size())
+	for k in keys:
+		print("SOLID %4d x %s  %s" % [by[k].size(), k, str(by[k].slice(0, 2))])
+
+
+## Everything tall that comes down in lengths, and what holds up a lot.
+func _look_towers() -> void:
+	for i in Smash.items.size():
+		var e: Dictionary = Smash.items[i]
+		if e.has("slim") or e.get("holds", []).size() > 5 or (e.has("bits") and e["spec"][0] == "tower"):
+			print("TOWER %d %s %s %s holds %d of %d by %d" % [i, str((e["pos"] as Vector3).snapped(Vector3.ONE * 0.1)), str((e["box"] as AABB).size.snapped(Vector3.ONE * 0.1)), str(e["spec"]), e.get("holds", []).size(), Smash.items.size(), e.get("hold", []).size()])
+
+
+## Knocks solids down: PIVOT_KNOCK="x,y,z[,n];..." the n nearest of them (default 1), with pictures.
+func _look_knock() -> void:
+	world.hud.visible = false
+	world.local_player().visible = false
+	var k := 0
+	for spec in OS.get_environment("PIVOT_KNOCK").split(";", false):
+		var v: PackedFloat64Array = spec.split_floats(",")
+		var at := Vector3(v[0], v[1], v[2])
+		var far := v[4] if v.size() > 4 else 11.0
+		var list: Array = []
+		for i in Smash.items.size():
+			var e: Dictionary = Smash.items[i]
+			if e.has("bits") and not e["broken"] and not e.has("walls"):
+				list.append([(e["pos"] as Vector3).distance_to(at * Vector3(1, 0, 1)), i])
+		list.sort_custom(func(a, b): return a[0] < b[0])
+		var look := at * Vector3(1, 0, 1) + Vector3(0, 2.0 + far * 0.06, 0)
+		_shoot_cam(look + Vector3(0.62, 0.0, 0.78) * far + Vector3(0, far * 0.28, 0), look, 62.0)
+		await _secs(0.15)
+		await _shot("knock_%02d_0.png" % k)
+		var n := int(v[3]) if v.size() > 3 else 1
+		var said: Array = []
+		var t0 := Time.get_ticks_usec()
+		for j in mini(n, list.size()):
+			var i: int = list[j][1]
+			said.append("%s %s %s holds %d" % [Smash.items[i]["made"], str(Smash.items[i]["spec"]), str((Smash.items[i]["box"] as AABB).size.snapped(Vector3.ONE * 0.01)), Smash.items[i].get("holds", []).size()])
+			Smash.smash(world, i, Vector3(-7.5, 0, -6.0))
+		print("KNOCK %d %.1f ms %s" % [k, (Time.get_ticks_usec() - t0) / 1000.0, "; ".join(said.slice(0, 3))])
+		await _secs(0.35)
+		await _shot("knock_%02d_1.png" % k)
+		await _secs(0.9)
+		await _shot("knock_%02d_2.png" % k)
+		await _secs(2.2)
+		await _shot("knock_%02d_3.png" % k)
+		k += 1
+
+
 func _look_roadjunk() -> void:
 	var by := {}
 	var stack: Array = [world.level_root]
@@ -3268,7 +3384,6 @@ func _look_houses() -> void:
 ## and at each of its rooms. PIVOT_IN=bakery,house:3,school (a theme, a kind or a layout, and
 ## which one of them), PIVOT_IN_ROOMS=0 for the outsides only, PIVOT_IN_ALONE=1 hides the town.
 func _look_inside() -> void:
-	const Shells := preload("res://scripts/shells.gd")
 	world.hud.visible = false
 	world.local_player().visible = false
 	var want := OS.get_environment("PIVOT_IN").split(",", false)
@@ -3382,7 +3497,6 @@ func _cam_flat(on: bool, size: float = 10.0) -> void:
 ## PIVOT_LOOK=at: pictures from anywhere: PIVOT_AT="x,y,z,to x,to y,to z[,fov];..." (building #i's own
 ## frame with "#i:x,y,z,..."). PIVOT_AT_OPEN=1 opens the buildings the frames are of.
 func _look_at() -> void:
-	const Shells := preload("res://scripts/shells.gd")
 	world.hud.visible = false
 	world.local_player().visible = false
 	var k := 0
@@ -3410,7 +3524,6 @@ func _look_at() -> void:
 ## different speeds, and the hole has to be where the truck was. PIVOT_WALLS=3 how many of each.
 ## With a screen it takes a picture of each (from outside, and from inside).
 func _look_walls() -> void:
-	const Shells := preload("res://scripts/shells.gd")
 	const Slab := preload("res://scripts/slab.gd")
 	world.hud.visible = false
 	world.local_player().visible = false
@@ -3517,9 +3630,9 @@ func _look_smash() -> void:
 		await _look_smash_junk(home)
 		return
 	var k := 0
-	var far_ok := ["school_bus", "forklift", "excavator", "soccer_goal"]  # (only a few of these, anywhere on the map)
+	var far_ok := ["forklift", "excavator", "soccer_goal"]  # (only a few of these, anywhere on the map)
 	for kind in ["tree", "street_lamp", "bus_stop", "picket_fence", "traffic_light", "fountain", "dumpster", "soccer_goal",
-			"school_bus", "forklift", "excavator"]:
+			"forklift", "excavator"]:
 		var best := -1
 		var best_d := 1e9
 		var run := Vector3.ZERO
@@ -4081,7 +4194,7 @@ func _look_crash() -> void:
 		_fp(false)
 		var side := n.cross(Vector3.UP)
 		_shoot_cam(c + n * 7.0 + side * 9.0 + Vector3(0, 2.5, 0), c + n * 3.0 + Vector3(0, 1.2, 0), 60.0)
-		var holes0: int = Breakage.holes.size()
+		var holes0 := _cuts()
 		var dents0: float = truck.dents
 		var t0 := Time.get_ticks_msec()
 		p.test_drive = Vector3(1, 0, 0)
@@ -4092,26 +4205,25 @@ func _look_crash() -> void:
 			top = maxf(top, truck.speed)
 			if i % 30 == 0:
 				print("CRASH t%d pos %s spd %.1f fwd %s driver %d" % [i, str(truck.global_position.snapped(Vector3.ONE * 0.1)), truck.speed, str((-truck.global_basis.z).snapped(Vector3.ONE * 0.01)), truck.driver()])
-			if hit_at < 0 and Breakage.holes.size() > holes0:
+			if hit_at < 0 and _cuts() > holes0:
 				hit_at = i
-				var hh: Dictionary = Breakage.holes[Breakage.holes.size() - 1]
-				print("CRASH hole at %.1f m/s after %d frames: building #%d %s at %s" % [top, i, hh["b"], bs[hh["b"]]["kind"], str(hh["c"])])
+				print("CRASH hole at %.1f m/s after %d frames: %s" % [top, i, str(world.shells.last)])
 			if hit_at >= 0 and i - hit_at == 3:
 				await _shot("look_crash_%d_impact.png" % shot)
 			if hit_at >= 0 and i - hit_at > 50:
 				break
 		p.test_drive = Vector3.ZERO
 		await _secs(1.2)
-		_check("%s wall broke" % b["kind"], Breakage.holes.size() > holes0, "top speed %.1f" % top)
+		_check("%s wall broke" % b["kind"], _cuts() > holes0, "top speed %.1f" % top)
 		_check("%s crash dented the truck" % b["kind"], truck.dents > dents0, "%.2f" % truck.dents)
 		await _shot("look_crash_%d_in.png" % shot)
 		# from inside the room, looking out at the truck's face
-		if Breakage.holes.size() > holes0:
-			var h: Dictionary = Breakage.holes[Breakage.holes.size() - 1]
-			var hc: Vector3 = h["c"]
+		if _cuts() > holes0:
+			var h: Dictionary = world.shells.last
+			var hc: Vector3 = h["at"]
 			var hn: Vector3 = h["n"]
 			var ht := Vector3(-hn.z, 0, hn.x)
-			_shoot_cam(hc - hn * (float(h["d"]) - 0.5) + ht * 0.8 + Vector3(0, 0.4, 0), hc + Vector3(0, -0.2, 0), 70.0)
+			_shoot_cam(hc - hn * 4.0 + ht * 0.8 + Vector3(0, 0.4, 0), hc + Vector3(0, -0.2, 0), 70.0)
 			await _frames(3)
 			await _shot("look_crash_%d_room.png" % shot)
 			_shoot_cam(hc + hn * 6.0 - ht * 5.0 + Vector3(0, 3.5, 0), hc, 55.0)
@@ -4161,122 +4273,6 @@ func _look_crash() -> void:
 		_shoot_cam(car.global_position + car.global_basis * Vector3(3.5, 1.8, -3.0), car.global_position + Vector3(0, 0.6, 0), 50.0)
 		await _frames(3)
 		await _shot("look_crash_car_after.png")
-	_check("no script errors", true)
-
-
-## PIVOT_LOOK=rooms: what's behind the walls. For each kind of room (PIVOT_ROOMS=bakery,office,...
-## or every kind), a building near the truck gets a hole, as if the truck had come through it at
-## 9-16 m/s, and that kind of room behind it: photographed from just inside the hole and from the
-## street (look_room_<kind>_in/out.png). Then everything in it is woken up for a second and a half:
-## nothing should jump (a thing placed in a wall or in another one gets shoved out). Headless it
-## only does that check (prints ROOM lines and PASS/FAIL).
-func _look_rooms() -> void:
-	var shots := DisplayServer.get_name() != "headless"
-	world.hud.visible = false
-	var bs: Array = world.anchors.get("buildings", [])
-	var themes: Array = Array(OS.get_environment("PIVOT_ROOMS").split(",", false))
-	if themes.is_empty():
-		themes = ["bakery", "cafe", "restaurant", "salon", "laundry", "boutique", "furniture", "books", "store", "supermarket",
-			"convenience", "gym", "dance", "garage", "office", "warehouse", "storage", "parking", "cinema", "church", "school",
-			"terminal", "hotel", "hangar", "living", "kitchen", "bedroom", "music", "den"]
-	var tp := Vector2(world.truck.global_position.x, world.truck.global_position.z)
-	var order: Array = []
-	for i in bs.size():
-		if bs[i]["kind"] == "city":
-			order.append(i)
-	order.sort_custom(func(a, b): return (bs[a]["rect"] as Rect2).get_center().distance_to(tp) < (bs[b]["rect"] as Rect2).get_center().distance_to(tp))
-	var k := 0
-	var sizes := maxi(1, OS.get_environment("PIVOT_ROOM_SIZES").to_int()) if OS.get_environment("PIVOT_ROOM_SIZES") != "" else 1
-	var runs: Array = []
-	for t in themes:
-		for si in sizes:
-			runs.append([t, si if sizes > 1 else runs.size()])
-	for ri in runs.size():
-		var theme: String = runs[ri][0]
-		var ti: int = runs[ri][1]
-		var made := false
-		while k < order.size() and not made:
-			var bi: int = order[k]
-			k += 1
-			var b: Dictionary = bs[bi]
-			var run := _run_up(b, 12.0)
-			if run.is_empty():
-				continue
-			var c: Vector3 = run[0]
-			var n: Vector3 = run[1]
-			var speed := 9.0 + 3.5 * float(ti % 3)
-			var a: Array = Breakage.plan(bs, bi, c, -n, speed)
-			if a.is_empty():
-				continue
-			made = true
-			var had = b.get("interior")
-			b["interior"] = theme
-			Breakage.apply(world, bs, a, -n, speed, 5000 + ri)
-			# one in three goes in again: the hole gets deeper
-			if ti % 3 == 2:
-				var a2: Array = Breakage.plan(bs, bi, a[2], -n, speed)
-				if not a2.is_empty():
-					Breakage.apply(world, bs, a2, -n, speed, 5000 + ri)
-			if had == null:
-				b.erase("interior")
-			else:
-				b["interior"] = had
-			var h: Dictionary = Breakage.holes[a[0]]
-			var room: Node3D = h["node"]
-			var d: float = h["d"]
-			var hn: Vector3 = h["n"]
-			var hc: Vector3 = h["c"]
-			var w: float = Breakage._room_width(b, h)
-			var rx: Transform3D = room.global_transform
-			var bodies: Array = room.find_children("*", "RigidBody3D", true, false)
-			print("ROOM %s: building #%d, %.1f x %.1f m, %d things%s" % [theme, bi, w, d, bodies.size(),
-				("; no room for " + ", ".join(room.get_meta("skipped"))) if not (room.get_meta("skipped", []) as Array).is_empty() else ""])
-			# the rubble that flew in: out of the way, so only the furniture's own shoves count
-			for rb in Breakage._rubble:
-				if is_instance_valid(rb):
-					rb.queue_free()
-			Breakage._rubble.clear()
-			await _frames(3 if not shots else 70)  # (the dust takes a second to settle)
-			if shots:
-				# anything not the room's own that pokes into it (the pavement, a lamp post's base...)
-				var ab := AABB(rx * Vector3(-w * 0.5 + 0.25, 0.08, -d + 0.25), Vector3.ZERO)
-				for corner_pt in [Vector3(w * 0.5 - 0.25, 0.08, -d + 0.25), Vector3(-w * 0.5 + 0.25, 2.6, -0.7), Vector3(w * 0.5 - 0.25, 2.6, -0.7)]:
-					ab = ab.expand(rx * corner_pt)
-				var poking: Array = []
-				for id in RenderingServer.instances_cull_aabb(ab, get_viewport().world_3d.scenario):
-					var vi := instance_from_id(id) as VisualInstance3D
-					if vi == null or room.is_ancestor_of(vi) or vi is CPUParticles3D or vi is GPUParticles3D:
-						continue
-					# only what is wholly in here (the walls, the street and the building are not)
-					var wa: AABB = vi.global_transform * vi.get_aabb()
-					if ab.grow(0.6).encloses(wa) and poking.size() < 12:
-						var what: String = vi.get_parent().get_meta("kind", "") if vi.get_parent() != null else ""
-						poking.append("%s %s at %s" % [vi.name, what, wa.get_center().snapped(Vector3.ONE * 0.1)])
-				print("ROOM %s: in it but not of it: %s" % [theme, ", ".join(poking) if not poking.is_empty() else "nothing"])
-				_shoot_cam(rx * Vector3(0.0, 1.75, -0.55), rx * Vector3(0.0, 0.9, -d), 82.0)
-				await _frames(3)
-				await _shot("look_room_%s%s_in.png" % [theme, "_%d" % ti if sizes > 1 else ""])
-				_shoot_cam(rx * Vector3(-1.4, 1.9, 4.2), rx * Vector3(0.0, 1.1, -d * 0.55), 62.0)
-				await _frames(3)
-				await _shot("look_room_%s%s_out.png" % [theme, "_%d" % ti if sizes > 1 else ""])
-			var before := {}
-			for rb in bodies:
-				before[rb] = [(rb as RigidBody3D).global_position, (rb as RigidBody3D).global_basis]
-				(rb as RigidBody3D).sleeping = false
-			await _secs(1.5)
-			var worst := 0.0
-			var bad: Array = []
-			for rb in bodies:
-				if not is_instance_valid(rb):
-					continue
-				var moved: float = (rb.global_position - before[rb][0]).length()
-				var tilt: float = rad_to_deg((before[rb][1] as Basis).y.angle_to(rb.global_basis.y))
-				worst = maxf(worst, moved)
-				if moved > 0.25 or tilt > 20.0:
-					bad.append("%s %.2fm %.0fdeg" % [rb.name, moved, tilt])
-			_check("%s room: nothing jumps" % theme, bad.is_empty(), "worst %.2f m%s" % [worst, ("; " + ", ".join(bad)) if not bad.is_empty() else ""])
-		if not made:
-			print("ROOM %s: no building left to try" % theme)
 	_check("no script errors", true)
 
 
@@ -4347,7 +4343,7 @@ func _look_hud() -> void:
 
 ## PIVOT_LOOK=housecrash: the trailer's truck-through-a-house shot, with stills (look_hc_*.png)
 func _look_housecrash() -> void:
-	var n0: int = Breakage.holes.size()
+	var n0 := _cuts()
 	var shots := [0]
 	var snap := func():
 		while true:
@@ -4361,7 +4357,7 @@ func _look_housecrash() -> void:
 	snap.call()
 	var ok: bool = await _house_crash(97, "Dana", 2, "S11_living_room.png")
 	shots[0] = 99
-	_check("house crash shot found a house and broke it", ok and Breakage.holes.size() > n0)
+	_check("house crash shot found a house and broke it", ok and _cuts() > n0)
 	await _frames(4)
 	await _shot("look_hc_end.png")
 
@@ -4520,6 +4516,87 @@ func _open_ground(at: Vector3) -> Vector3:
 	return at
 
 
+## PIVOT_LOOK=boom (with --freeroam): a parked car on fire, and then it goes up (boom_*.png; what it
+## does to the houses, the people and the cars round it is printed). PIVOT_BOOM=n picks another car.
+## What stands within `far` metres of a car's nose: [who, how far] (empty: a free road).
+func _ahead(car: Node3D, far: float) -> Array:
+	var q := PhysicsRayQueryParameters3D.create(car.global_position + Vector3(0, 0.6, 0), car.global_position + Vector3(0, 0.6, 0) - car.global_basis.z * far, 1 | 2 | 16)
+	q.exclude = [car.get_rid()]
+	var hit := car.get_world_3d().direct_space_state.intersect_ray(q)
+	return [] if hit.is_empty() else [str(hit["collider"]), snappedf(car.global_position.distance_to(hit["position"]), 0.1)]
+
+
+func _look_boom() -> void:
+	var p = world.local_player()
+	world.hud.visible = false
+	p.set_physics_process(false)
+	var tr = world.anchors["traffic"]
+	var list: Array = []
+	for b in get_tree().get_nodes_in_group("parked_cars"):
+		var near := 0
+		for o in get_tree().get_nodes_in_group("parked_cars"):
+			if o != b and (o as Node3D).global_position.distance_to(b.global_position) < 8.0:
+				near += 1
+		var wall := 99.0
+		for e in Shells.near(Vector2(b.global_position.x, b.global_position.z), 12.0):
+			wall = minf(wall, e[1])
+		if near >= 1 and wall < 7.0:
+			list.append([near * 2.0 - wall, b])
+	list.sort_custom(func(x, y): return x[0] > y[0])
+	if list.is_empty():
+		_check("boom: a car to blow up", false)
+		return
+	var car = list[int(OS.get_environment("PIVOT_BOOM")) % list.size()][1]
+	var at: Vector3 = car.global_position
+	var key := "s%d" % car.no
+	print("BOOM car %s %s at %s, houses near %s" % [key, car.model.kind, str(at), str(Shells.near(Vector2(at.x, at.z), 11.0).map(func(e): return [e[0], snappedf(e[1], 0.1)]))])
+	# from the road, with the houses behind it
+	var h: Array = Shells.near(Vector2(at.x, at.z), 12.0)
+	h.sort_custom(func(x, y): return x[1] < y[1])
+	var c: Vector2 = (Shells.bs[h[0][0]]["rect"] as Rect2).get_center()
+	var r: Rect2 = Shells.bs[h[0][0]]["rect"]
+	var wallp := Vector2(clampf(at.x, r.position.x, r.end.x), clampf(at.z, r.position.y, r.end.y))
+	var out := Vector3(at.x - wallp.x, 0, at.z - wallp.y).normalized()
+	var side := out.cross(Vector3.UP)
+	p.global_position = at + out * 13.0 + Vector3(0, 0.1, 0)
+	_fp(false)
+	p.visible = false
+	var eye := at + out * 12.5 + side * 5.0 + Vector3(0, 2.6, 0)
+	_shoot_cam(eye, at + Vector3(0, 1.8, 0), 62.0)
+	await _secs(0.5)
+	await _shot("boom_00_before.png")
+	world.boom.light(key, 3)
+	await _secs(1.7)
+	await _shot("boom_02_fire.png")
+	var cuts0 := _cuts()
+	var burnt0: int = world.boom._on.size()
+	var ppl = world.anchors["people"]
+	var t0 := Time.get_ticks_usec()
+	world.boom.set_off(key, car.global_transform * Vector3(0, 0.6, 0), 1.0)
+	print("BOOM set off in %.1f ms" % ((Time.get_ticks_usec() - t0) / 1000.0))
+	var t := 0.0
+	for e in [0.04, 0.13, 0.3, 0.65, 1.2, 2.4]:
+		await _secs(e - t)
+		t = e
+		await _shot("boom_1_%03d.png" % int(e * 100))
+	_shoot_cam(at + out * 7.0 - side * 3.5 + Vector3(0, 1.9, 0), at + Vector3(0, 0.7, 0), 62.0)
+	await _secs(1.0)
+	await _shot("boom_2_after.png")
+	var burnt := 0
+	for b in get_tree().get_nodes_in_group("parked_cars"):
+		burnt += 1 if b.burnt else 0
+	var panes := 0
+	for i in world.shells.opened:
+		for fit in world.shells.opened[i].fits:
+			panes += 1 if fit.has("smashed") else 0
+	print("BOOM walls cut %d, panes %d, on fire %d, wrecks %d" % [_cuts() - cuts0, panes, world.boom._on.size(), tr.wrecks.size()])
+	_shoot_cam(eye + out * 9.0, at + Vector3(0, 3.0, 0), 62.0)
+	await _secs(1.0)
+	await _shot("boom_3_later.png")
+	_check("boom: it's a burnt wreck", car.burnt)
+	_check("boom: the house has a hole in it", _cuts() > cuts0)
+
+
 ## PIVOT_LOOK=drivers (with --freeroam): who's at the wheel out there, dragging one of them out,
 ## a punch or two in the street, a crash, and changing seats (writes drv_*.png).
 func _look_drivers() -> void:
@@ -4544,9 +4621,34 @@ func _look_drivers() -> void:
 				_shoot_cam(body.global_transform * Vector3(-2.6, 1.5, -0.6), body.global_transform * Vector3(-0.1, 1.05, -0.1), 40.0)
 				await _shot("drv_1_side.png")
 		p.set_physics_process(true)
+	if "big" in only:
+		# the big ones, out on their rounds: from the pavement, a third along and from behind
+		_fp(false)
+		p.set_physics_process(false)
+		var n := 0
+		for car in tr.cars:
+			if not load("res://scripts/cars.gd").KINDS[car["kind"]].has("big"):
+				continue
+			var body: Node3D = car["body"]
+			var half: float = car["reach"]
+			print("BIG %d %s crew %s" % [car["id"], car["kind"], str(tr.crew_of(car["id"], car["kind"]))])
+			p.global_position = body.global_position + Vector3(0, 40, 0)
+			for view in 2:
+				for i in 3:
+					var from := Vector3(-4.2, 1.9, -half - 3.0) if view == 0 else Vector3(4.4, 2.1, half * 0.35)
+					var to := Vector3(0.2, 1.4, -half * 0.35) if view == 0 else Vector3(0.0, 1.5, -half * 0.3)
+					_shoot_cam(body.global_transform * from, body.global_transform * to, 62.0)
+					await _frames(1)
+				await _shot("big_%02d_%s_%d.png" % [n, car["kind"], view])
+			n += 1
+			if n >= 8:
+				break
+		p.set_physics_process(true)
 	if only == "" or "jack" in only:
 		var best := {}
 		for car in tr.cars:
+			if OS.get_environment("PIVOT_KIND") != "" and car["kind"] != OS.get_environment("PIVOT_KIND"):
+				continue
 			if best.is_empty() or (car["body"] as Node3D).global_position.length() < (best["body"] as Node3D).global_position.length():
 				best = car
 		var body: Node3D = best["body"]
@@ -4616,7 +4718,7 @@ func _look_drivers() -> void:
 			_shoot_cam(xf * Vector3(-5.0, 2.4, -7.0), xf * Vector3(0, 0.8, -1.0), 52.0)
 			await _frames(2)
 		var hard := 16.0 if "hard" in only else 7.0
-		world.wreck_traffic(car["id"], body.global_transform, -body.global_basis.z * -hard + Vector3(0, 0.5, 0), world.truck)
+		_ram(car, body.global_basis.z * hard)
 		for k in 7:
 			await _secs(0.25 if k < 3 else 0.9)
 			await _shot("drv_5_%d.png" % k)
@@ -4894,7 +4996,7 @@ func _house_crash(watcher_id: int, wname: String, wcol: int, still: String = "",
 	if staged.is_valid():
 		staged.call()  # (the camera's in place)
 	await _frames(6)
-	var holes0: int = Breakage.holes.size()
+	var holes0 := _cuts()
 	if ready.is_valid():
 		ready.call()  # (all set: the shot starts here)
 	truck.launch(-n * 12.5)
@@ -4903,7 +5005,7 @@ func _house_crash(watcher_id: int, wname: String, wcol: int, still: String = "",
 		await get_tree().physics_frame
 		var aim: Vector3 = truck.global_position.lerp(wc, 0.55)
 		_scam.look_at(_scam.global_position.lerp(aim + Vector3(0, -0.2, 0), 0.9))
-		if Breakage.holes.size() > holes0:
+		if _cuts() > holes0:
 			hit = true
 			break
 	if not hit:
@@ -4911,12 +5013,12 @@ func _house_crash(watcher_id: int, wname: String, wcol: int, still: String = "",
 	print("TRAILER_MARK @hit frame %d" % Engine.get_frames_drawn())   # (for the music, in trailer 3)
 	Engine.time_scale = 0.3
 	await _frames(22)
-	var h: Dictionary = Breakage.holes[Breakage.holes.size() - 1]
-	var hc: Vector3 = h["c"]
+	var h: Dictionary = world.shells.last
+	var hc: Vector3 = h["at"]
 	var hn: Vector3 = h["n"]
 	var ht := Vector3(-hn.z, 0, hn.x)
 	_scam.fov = 70.0
-	_scam.global_position = hc - hn * (float(h["d"]) - 0.5) + ht * 1.25 + Vector3(0, 0.55, 0)
+	_scam.global_position = hc - hn * 4.0 + ht * 1.25 + Vector3(0, 0.55, 0)
 	_scam.look_at(hc + Vector3(0, -0.2, 0))
 	if still != "":
 		await _frames(8)
@@ -5241,7 +5343,7 @@ func _trailer_a() -> void:
 		_scam.look_at(base + sn * 2.0 + Vector3(0, 1.9, 0))
 		if t > 0.15 and not smashed[0]:
 			smashed[0] = true
-			City.smash_shop(world, shops, sp + sn * 1.0)
+			_break_shop(sp, sn)
 			_say(a, "That was load-bearing glass.")
 		if t > 0.45 and not smashed[1]:
 			smashed[1] = true
@@ -5323,7 +5425,7 @@ func _trailer_a() -> void:
 	_scam.global_position = vpos + vf * 11.0 - vside * 3.0 + Vector3(0, 1.8, 0)
 	_scam.look_at(vpos + Vector3(0, 0.6, 0))
 	await _frames(2)
-	trf.on_truck_crash(vpos, -vside * 11.0)
+	_ram(victim, -vside * 11.0)
 	var wreck: Node3D = trf.wrecks[-1] if not trf.wrecks.is_empty() else vb
 	Engine.time_scale = 0.35
 	await _run(0.9, func(t):
@@ -6249,7 +6351,7 @@ func _t3_smash() -> void:
 	# PIVOT_T3_SMASH=fountain,house shoots just those again (see make_trailer.sh: PARTS)
 	var pick := OS.get_environment("PIVOT_T3_SMASH")
 	var want := func(what: String) -> bool: return pick == "" or what in pick.split(",")
-	for s in [["street_lamp", false], ["bus_stop", false], ["fountain", true], ["school_bus", false], ["soccer_goal", false]]:
+	for s in [["street_lamp", false], ["bus_stop", false], ["fountain", true], ["soccer_goal", false]]:
 		if want.call(String(s[0])):
 			await _t3_smash_one(Smash, String(s[0]), home, bool(s[1]))
 	if want.call("gnome"):
@@ -6298,7 +6400,7 @@ func _t3_smash_cam(p: Vector3, run: Vector3, own: Array) -> Vector3:
 ## motion as it hits if `slow`.
 func _t3_smash_one(Smash, kind: String, home: Vector3, slow: bool) -> void:
 	var truck = world.truck
-	var far_ok := ["school_bus", "forklift", "excavator", "soccer_goal"]
+	var far_ok := ["forklift", "excavator", "soccer_goal"]
 	var best := -1
 	var best_d := 1e9
 	var run := Vector3.ZERO
@@ -6636,11 +6738,14 @@ func _free_roam_tests() -> void:
 	var bd := INF
 	for b in get_tree().get_nodes_in_group("parked_cars"):
 		var d: float = (b as Node3D).global_position.distance_to(p.global_position)
+		if v != null and (b as Node3D).global_position.distance_to(v.global_position) < 7.0:
+			continue      # (or it's the one just left that opens its door)
 		if d < bd:
 			bd = d
 			best = b
 	if best != null:
 		var bp: Vector3 = best.global_position
+		print("parked car %s at %s, ahead of it %s" % [best.model.kind, str(bp), str(_ahead(best, 9.0))])
 		_put(p, bp - best.global_basis.x * 1.8 + Vector3(0, 0.3, 0), bp)
 		await _frames(2)
 		p.test_interact = true
@@ -6651,11 +6756,15 @@ func _free_roam_tests() -> void:
 			"%.1f m away" % bd)
 		if pv != null:
 			p.test_drive = Vector3(1, 0, 0)
-			await _secs(1.5)
+			var far := 0.0
+			for i in 9:
+				await _secs(0.25)
+				far = maxf(far, pv.global_position.distance_to(bp))
+				print("  driven %.1f m, %.1f m/s, rolls %.2f, %s" % [pv.global_position.distance_to(bp), pv.linear_velocity.length(), pv.global_basis.y.y, str(pv.get_colliding_bodies().map(func(b): return str(b.name)))])
 			p.test_drive = Vector3(-1, 0, 0)
-			await _secs(1.5)
+			await _secs(0.8)
 			p.test_drive = Vector3.ZERO
-			_check("free roam: the parked car drives off", pv.global_position.distance_to(bp) > 2.0, "%.1f m" % pv.global_position.distance_to(bp))
+			_check("free roam: the parked car drives off", far > 3.0, "%.1f m" % far)
 			p.test_interact = true
 			await _frames(4)
 

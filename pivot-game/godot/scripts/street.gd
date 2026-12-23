@@ -30,11 +30,18 @@ func town_built() -> void:
 	var i := 0
 	for b in get_tree().get_nodes_in_group("parked_cars"):
 		_bodies[i] = b
+		b.no = i
 		i += 1
 
 
 func add_wreck(id: int, body: RigidBody3D) -> void:
 	_bodies[WRECK + id] = body
+	body.no = WRECK + id
+
+
+func body_no(no: int) -> RigidBody3D:
+	var b = _bodies.get(no)
+	return b if b != null and is_instance_valid(b) else null
 
 
 ## Host: a street thing came down (see smash.gd).
@@ -101,11 +108,15 @@ func catch_up(id: int) -> void:
 		_s_gone.rpc_id(id, _down)
 	for e in _log:
 		# (one more argument: it happened a while ago, so no dust and no noise)
-		world._s_event.rpc_id(id, e[0], e[1] + [true] if e[0] in ["cut", "glass"] else e[1])
+		if e[0] != "boom":
+			world._s_event.rpc_id(id, e[0], e[1] + [true] if e[0] in ["cut", "glass"] else e[1])
 	for no in _bodies.keys():
 		var b = _bodies[no]
 		if no >= WRECK and is_instance_valid(b):
-			world._s_event.rpc_id(id, "wreck", [no - WRECK, b.global_transform, Vector3.ZERO, -1])
+			world._s_event.rpc_id(id, "wreck", [no - WRECK, b.global_transform])
+	for e in _log:
+		if e[0] == "boom":
+			world._s_event.rpc_id(id, "boom", e[1] + [true])
 	for it in world.items:
 		if it.strapped:
 			world._s_event.rpc_id(id, "strap", [it.item_id, true, false])

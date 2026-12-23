@@ -8,7 +8,7 @@ const RATE := 22050
 ## name -> how many takes there are (assets/audio/sfx/<name>_<take>.wav): one at random each time.
 const TAKES := {"crash": 3, "crunch": 4, "shatter": 3, "clang": 3, "clink": 3, "thud": 4, "bonk": 3, "step": 5, "land": 2,
 	"door": 2, "rattle": 2, "whoosh": 2, "honk": 1, "airhorn": 1, "drill": 1, "cash": 1, "win": 1, "lose": 1, "meow": 1,
-	"ambience": 1, "boom": 3, "fire": 1, "punch": 3, "woof": 3}
+	"ambience": 1, "boom": 3, "fire": 1, "punch": 3, "woof": 3, "siren": 1, "chimes": 1}
 
 var _sounds: Dictionary = {}
 var _players2d: Array = []
@@ -59,7 +59,7 @@ func _build() -> void:
 		for w in takes:
 			any.add_stream(-1, w)
 		_sounds[id] = any
-	for id in ["ambience", "fire"]:
+	for id in ["ambience", "fire", "siren"]:
 		var amb: AudioStreamWAV = _sounds[id]
 		amb.loop_mode = AudioStreamWAV.LOOP_FORWARD
 		amb.loop_end = int(round(amb.get_length() * amb.mix_rate))

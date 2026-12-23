@@ -26,16 +26,20 @@ var c_engine := 0.0
 var c_brake := 0.0
 var c_reverse := 8.0
 var c_alat := Vector2(6.0, 12.0)   # how hard it may corner: slow, fast (m/s²)
-var _wheel_vis: Array = []         # [node, base transform, front?]
+var c_gone := [false, false, false, false]   # wheels it has lost
+var _wheel_vis: Array = []         # (the bicycle's) [node, base transform, front?]
 var _lean := 0.0
 var _pedal := 0.0
+var _given: Node3D
 
 
-## Before setup(): what it is and what colour.
-func configure(k: String, col: Color) -> void:
+## Before setup(): what it is and what colour, and, if it's one off the street that has been
+## knocked about already, how it looks (it stays the car it was).
+func configure(k: String, col: Color, had: Node3D = null) -> void:
 	car_kind = k
 	paint = col
 	bike = k == "bicycle"
+	_given = had
 
 
 func _build() -> void:
@@ -47,11 +51,12 @@ func _build() -> void:
 
 func _build_car() -> void:
 	kind = "car"
-	var spec: Dictionary = Cars.KINDS.get(car_kind, Cars.KINDS["car"])
+	var spec: Dictionary = Cars.spec(car_kind)
 	var w: float = spec["w"]
 	var l: float = spec["l"]
 	var top: float = spec["body"]
 	var cab: Vector4 = spec["cab"]
+	var fast: float = spec.get("fast", 1.0)
 	mass = spec["mass"]
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 	center_of_mass = Vector3(0, 0.42, 0)
@@ -61,26 +66,30 @@ func _build_car() -> void:
 	pm.friction = 0.5
 	pm.bounce = 0.05
 	physics_material_override = pm
-	model = Cars.model(car_kind, paint)
+	if _given != null:
+		model = _given
+		model.rolls = true
+		model.transform = Transform3D.IDENTITY
+		model.apart()
+	else:
+		model = Cars.model(car_kind, paint)
+	model.set_range(220.0)
 	add_child(model)
-	_steering_wheel = model.find_child("SteeringWheel", true, false)
-	if _steering_wheel != null:
-		_steering_base = _steering_wheel.transform
-		grip_r = 0.16
-		grip_turn = 0.4   # (it's close to your nose in a car: whole mittens would hide the road)
-		mitten = 0.42
-	rider_scale = Cars.RIDER
+	_steering_wheel = model.steering
+	_steering_base = model.steering_at
+	grip_r = 0.16
+	grip_turn = 0.4   # (it's close to your nose in a car: whole mittens would hide the road)
+	mitten = 0.42
+	rider_scale = Cars.rider(car_kind)
 	# the physics wheels sit where the model's wheels are
 	c_wheel_r = spec["wr"]
 	c_wheelbase = spec["wb"]
 	c_wheels = []
-	for n in ["WheelFL", "WheelFR", "WheelRL", "WheelRR"]:
-		var wn: Node3D = model.find_child(n, true, false)
-		var at := _in_model(wn) if wn != null else Vector3(
-			(-1.0 if n.ends_with("L") else 1.0) * (w * 0.5 - 0.1), c_wheel_r, (-0.5 if n.begins_with("WheelF") else 0.5) * c_wheelbase)
+	for i in 4:
+		var n: String = model.WHEELS[i]
+		var at: Vector3 = (model.book.parts[model.book.index[n]][2] as Transform3D).origin
 		c_wheels.append(Vector3(at.x, c_wheel_r, at.z))
-		if wn != null:
-			_wheel_vis.append([wn, wn.transform, n.begins_with("WheelF")])
+		c_gone[i] = model.bit(n) == null
 	# springs that hold it at 0.15 m, damped a bit firmer than the truck's
 	c_susp = 0.3
 	c_spring = mass * 9.8 / (4.0 * 0.15)
@@ -89,37 +98,48 @@ func _build_car() -> void:
 	c_lat = mass * 2.7
 	c_roll = mass * 0.012
 	c_mu = 1.2
-	c_engine = mass * 5.6
+	c_engine = mass * 5.6 * fast
 	c_brake = mass * 9.0
-	top_speed = lerpf(32.0, 25.0, clampf((mass - 950.0) / 750.0, 0.0, 1.0))
+	top_speed = lerpf(32.0, 25.0, clampf((mass - 950.0) / 950.0, 0.0, 1.0)) * (0.6 + 0.4 * fast)
 	c_reverse = 8.0
 	gear_top = [top_speed * 0.22, top_speed * 0.4, top_speed * 0.58, top_speed * 0.78, 99.0]
 	# bodywork, a bit off the ground (the wheels hold it up, not the box)
 	for body in [self, _proxy]:
-		Art.shape_box(body, Vector3(0, (0.3 + top) * 0.5, 0), Vector3(w, top - 0.3, l))
-		Art.shape_box(body, Vector3(0, (top + cab.y) * 0.5, cab.w), Vector3(cab.x, cab.y - top, cab.z))
-	# the driver behind the windscreen, on the left like the truck's
-	seat_spots = [Cars.seat(car_kind, 0), Cars.seat(car_kind, 1)]
-	var eye_z: float = seat_spots[0].z
-	door_spots = [Vector3(-(w * 0.5 + 0.55), 0.0, eye_z), Vector3(w * 0.5 + 0.55, 0.0, eye_z)]
-	seats = [0, 0]
+		Cars.shapes(body, car_kind, 0.3)
+	# the driver behind the windscreen, on the left like the truck's; whoever else, by their own door
+	seat_spots = []
+	door_spots = []
+	seats = []
+	for i in Cars.seats(car_kind):
+		seat_spots.append(Cars.seat(car_kind, i))
+		door_spots.append(Cars.door(car_kind, i))
+		seats.append(0)
 	cargo_lo = Vector3(0, -100, 0)
 	cargo_hi = Vector3(0, -100, 0)
+	if spec.has("bed"):
+		# (what's in the back of a pickup rides along)
+		var b: Array = spec["bed"]
+		cargo_lo = Vector3(-float(b[2]), float(b[3]) - 0.1, float(b[0]))
+		cargo_hi = Vector3(float(b[2]), float(b[3]) + 2.2, float(b[1]))
 	hull_c = Vector3(0, cab.y * 0.5, 0)
 	hull_e = Vector3(w * 0.5, cab.y * 0.5, l * 0.5)
 	sweep_lo = Vector3(-w * 0.5 - 0.05, 0.15, -l * 0.5 - 0.3)
 	sweep_hi = Vector3(w * 0.5 + 0.05, cab.y, l * 0.5 + 0.1)
 	engine_kind = "car"
-	engine_pos = Vector3(0, 0.6, -l * 0.5 + 0.7)
-	horn_sound = "honk"
-	horn_pitch = randf_range(0.92, 1.12)
+	var big: bool = spec.has("big")
+	var at_back: bool = model.book.notes.get("rear_engine", false)
+	engine_pos = Vector3(0, 0.6, l * 0.5 - 0.7 if at_back else -l * 0.5 + 0.7)
+	horn_sound = "chimes" if car_kind == "ice_cream" else "airhorn" if big and l > 6.0 else "honk"
+	horn_pitch = 1.0 if car_kind == "ice_cream" else randf_range(0.8, 0.9) if big else randf_range(0.92, 1.12)
 	nose_point = Vector3(0, 0.6, -l * 0.5 - 0.05)
-	steam_spots = [Vector3(0, top, -l * 0.5 + 0.5), Vector3(-0.3, top, -l * 0.5 + 0.7), Vector3(0.3, top, -l * 0.5 + 0.7)]
+	var ez := l * 0.5 - 0.3 if at_back else -l * 0.5 + 0.5
+	steam_spots = [Vector3(0, top, ez), Vector3(-0.3, top, ez + 0.2), Vector3(0.3, top, ez + 0.2)]
 	skid_spots = [Vector3(c_wheels[2].x, 0, c_wheels[2].z), Vector3(c_wheels[3].x, 0, c_wheels[3].z)]
 	chase_cam = true
 	for sx in [-1.0, 1.0]:
-		_add_headlight(Vector3(sx * (w * 0.5 - 0.3), 0.66, -l * 0.5 - 0.03), false, 26.0)
-	_add_exhaust(Vector3(-w * 0.5 + 0.35, 0.26, l * 0.5 + 0.08), Vector3(0, 0.2, 1), 0.6)
+		_add_headlight(Vector3(sx * (w * 0.5 - 0.3), 0.92 if big else 0.66, -l * 0.5 - 0.03), false, 26.0, false)
+	var pipe: Array = model.book.notes["pipes"][0] if big and not (model.book.notes["pipes"] as Array).is_empty() else [-w * 0.5 + 0.35, 0.26, l * 0.5 + 0.08]
+	_add_exhaust(Vector3(pipe[0], pipe[1], pipe[2]), Vector3(0, 1, 0.1) if float(pipe[1]) > 1.5 else Vector3(0, 0.2, 1), 1.0 if big else 0.6)
 	_exhaust.amount = 12
 
 
@@ -175,19 +195,12 @@ func _build_bike() -> void:
 	chase_cam = true
 
 
-## Where a node of the model is, in the car's frame (the model isn't in the tree yet).
-func _in_model(n: Node3D) -> Vector3:
-	var xf := n.transform
-	var p := n.get_parent()
-	while p != null and p != model:
-		if p is Node3D:
-			xf = (p as Node3D).transform * xf
-		p = p.get_parent()
-	return model.transform * xf.origin
-
-
 func can_exit() -> bool:
 	return true
+
+
+func wear() -> float:
+	return minf(0.7, super() + 0.2 * c_gone.count(true))
 
 
 ## On a bicycle you lean with it, and hold the handlebars.
@@ -207,7 +220,7 @@ func hud_info() -> Dictionary:
 	if bike:
 		return {"enter": "ride", "keys": [["WASD", "pedal"], ["E", "get off"]], "horn": "ring", "value": mph, "unit": "mph",
 			"max": 25.0, "danger": false, "extra": ""}
-	return {"enter": "drive", "keys": [["WASD", "drive"], ["Space", "handbrake"], ["E", "get out"]], "horn": "honk",
+	return {"enter": "drive", "keys": [["WASD", "drive"], ["Space", "handbrake"], ["E", "get out"]], "horn": "siren" if has_siren() else "jingle" if car_kind == "ice_cream" else "honk",
 		"value": mph, "unit": "mph", "max": 80.0, "danger": mph > 55.0, "extra": ""}
 
 
@@ -232,15 +245,16 @@ func _drive(state: PhysicsDirectBodyState3D) -> void:
 	var hits: Array = []
 	for i in c_wheels.size():
 		var wl: Vector3 = c_wheels[i]
+		var wr := c_wheel_r if not c_gone[i] else c_wheel_r * 0.45   # (down on the hub)
 		var mount := xf * (wl + Vector3(0, c_susp - 0.15, 0))
-		var q := PhysicsRayQueryParameters3D.create(mount, mount - up * (c_susp + c_wheel_r), 1)
+		var q := PhysicsRayQueryParameters3D.create(mount, mount - up * (c_susp + wr), 1)
 		q.exclude = _ray_exclude
 		var hit := space.intersect_ray(q)
 		if hit.is_empty():
 			_comp[i] = 0.0
 			hits.append(null)
 			continue
-		var spring_len: float = mount.distance_to(hit["position"]) - c_wheel_r
+		var spring_len: float = mount.distance_to(hit["position"]) - wr
 		_comp[i] = c_susp - spring_len
 		hits.append([hit["position"], mount])
 	var drive_scale := 1.0 - limp
@@ -265,6 +279,12 @@ func _drive(state: PhysicsDirectBodyState3D) -> void:
 		var lat := c_lat * (0.25 if (handbrake and not front) else 1.0)
 		var f_lat := -v_side * lat
 		var f_long := -v_fwd * c_roll
+		if c_gone[i]:
+			# metal on tarmac: it drags, and it neither steers nor drives
+			f_lat *= 0.35
+			f_long = -signf(v_fwd) * minf(load * 0.5, absf(v_fwd) * mass * 0.25 / dt)
+			state.apply_force(side * f_lat + fwd * f_long, p - xf.origin)
+			continue
 		if not front:
 			if throttle > 0.0 and speed < top_speed * (1.0 - limp * 0.5):
 				# a bit less shove near the top (it's a city car, not a rocket)
@@ -293,8 +313,18 @@ func _drive(state: PhysicsDirectBodyState3D) -> void:
 		state.apply_torque(tilt * mass * 30.0 - state.angular_velocity * Vector3(1, 0, 1) * mass * 2.0)
 
 
+var _lifts := [0.0, 0.0, 0.0, 0.0]
+var _airbag: Node3D
+
 func _animate(delta: float) -> void:
 	_spin += speed * delta / c_wheel_r
+	if not bike:
+		for i in 4:
+			_lifts[i] = lerpf(_lifts[i], clampf(float(_comp[i]) - 0.15, -0.12, 0.11) if is_host else 0.0, minf(1.0, delta * 25.0))
+		model.roll(_spin, steer, _lifts)
+		var there := driver() != 0 and not burnt
+		var back := throttle < 0.0 and speed < 0.6
+		model.lights(there and not back and (throttle < 0.0 or handbrake or (throttle == 0.0 and absf(speed) < 0.3)), there and back, _blink(delta) if there else 0, siren != null)
 	for e in _wheel_vis:
 		var n: Node3D = e[0]
 		if not is_instance_valid(n) or n.has_meta("detached"):
@@ -319,8 +349,40 @@ func _animate(delta: float) -> void:
 	_sound_engine(delta, driving)
 
 
-## A dent in a car's panels; the bumpers and mirrors near it come off, lights and the
-## glass break (every peer does this, from the same seed).
+## The siren (police, ambulance, firemen): the horn button turns it on and off.
+var siren: AudioStreamPlayer3D
+
+func has_siren() -> bool:
+	return car_kind in Cars.SIRENS and not burnt
+
+
+func wail(on: bool) -> void:
+	if not on or not has_siren():
+		if siren != null:
+			siren.queue_free()
+			siren = null
+		return
+	if siren == null:
+		siren = Cars.siren(self)
+
+
+var _blinks := 0
+var _blink_t := 0.0
+
+## The indicators: on when it's turning off somewhere, and for a moment after.
+func _blink(delta: float) -> int:
+	if absf(steer) > 0.3 and absf(speed) < 9.0 and absf(speed) > 0.5:
+		_blinks = 1 if steer < 0.0 else 2
+		_blink_t = 0.8
+	else:
+		_blink_t -= delta
+		if _blink_t <= 0.0:
+			_blinks = 0
+	return _blinks
+
+
+## A knock (every peer, from the same seed): panels, bits, lamps and glass are the model's
+## business; what that does to the driving is ours.
 func dent(p: Vector3, push: Vector3, radius: float, dv: float, seed: int) -> void:
 	if model == null:
 		return
@@ -329,37 +391,87 @@ func dent(p: Vector3, push: Vector3, radius: float, dv: float, seed: int) -> voi
 		model.rotation.x = clampf(model.rotation.x + randf_range(-0.04, 0.04), -0.08, 0.08)
 		dents += push.length()
 		return
-	super(p, push, radius, dv, seed)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = seed
 	var parent := get_parent()
-	if dv > 4.0:
-		for part_name in ["BumperF", "BumperR", "MirrorL", "MirrorR"]:
-			var part: Node3D = model.find_child(part_name, true, false)
-			if part == null or part.has_meta("detached"):
-				continue
-			var pl := to_local(part.global_position)
-			if part_name.begins_with("Bumper"):
-				pl = Vector3(0, 0.45, (-1.0 if part_name == "BumperF" else 1.0) * hull_e.z)
-			if pl.distance_to(p) < radius + 0.35 and rng.randf() < clampf((dv - 3.0) / 4.0, 0.3, 0.9):
-				var away := global_basis * Vector3(signf(pl.x) * 0.5, 0.6, signf(pl.z))
-				Crumple.detach(part, parent, linear_velocity * 0.6 + away * rng.randf_range(1.5, 3.5),
-					8.0 if part_name.begins_with("Bumper") else 1.5, 45.0)
-		for light in ["HeadlightL", "HeadlightR", "TailLightL", "TailLightR"]:
-			var l: MeshInstance3D = model.find_child(light, true, false) as MeshInstance3D
-			if l != null and not l.has_meta("broken") and to_local(l.global_position).distance_to(p) < radius:
-				l.set_meta("broken", true)
-				l.material_override = Art.flat(Color("#3A3D44"), 0.3)
-				Fx.shards(parent, l.global_position, [Color("#FFF7D6") if light.begins_with("Head") else Color("#E63946"), Color("#FFFFFF")], 6, 0.04, 2.5)
-				if light.begins_with("Head"):
-					_lights_out[0 if light.ends_with("L") else 1] = true
-					_apply_lights()
-	var glass: MeshInstance3D = model.find_child("Cabin", true, false) as MeshInstance3D
-	if glass != null and dv > 3.0:
-		Cars.crack_glass(glass, self, p, dv, seed)
-	if dv > 9.0 or (dv > 5.0 and p.y > hull_e.y):
-		if glass != null and not glass.has_meta("smashed"):
-			Crumple.smash_glass(glass, parent, global_position + Vector3(0, 1.2, 0))
-			var sfx = get_tree().get_first_node_in_group("sfx")
-			if sfx != null:
-				sfx.play_at("shatter", global_position + Vector3(0, 1.0, 0), -2.0, 1.15)
+	var at := global_transform * p
+	var did: Dictionary = model.knock(self, p, push * 1.35, dv, seed, linear_velocity if is_host else seen_velocity)
+	dents += push.length()
+	for i in did["wheels"]:
+		c_gone[i] = true
+		limp = minf(0.6, limp + 0.2)
+	if (did["dark"] as Array).has(true):
+		for i in 2:
+			_lights_out[i] = _lights_out[i] or did["dark"][i]
+		_apply_lights()
+	Fx.dust(parent, at - Vector3(0, 0.2, 0), 0.7 + dv * 0.08)
+	Fx.shards(parent, at, [paint, Color("#C9CED6"), Color("#2A2D33")], 5 + mini(int(dv), 9), 0.05, 3.0)
+	var sfx = get_tree().get_first_node_in_group("sfx")
+	if sfx != null and int(did["glass"]) >= 2:
+		sfx.play_at("shatter", global_position + Vector3(0, 1.0, 0), -2.0, randf_range(1.05, 1.25))
+	_knock_out(model.panes, seed)
+	if dv > 9.5 and p.z < 0.0 and _airbag == null and driver() != 0:
+		_pop_airbag()
+
+
+## Bang: a big white cushion, just when you wanted to see where you're going.
+func _pop_airbag() -> void:
+	var m := MeshInstance3D.new()
+	var s := SphereMesh.new()
+	s.radius = 0.5
+	s.height = 1.0
+	s.radial_segments = 28
+	s.rings = 14
+	m.mesh = s
+	m.material_override = Art.flat(Color("#EFEBE2"), 0.92)
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(m)
+	m.transform = Transform3D(Basis.from_scale(Vector3.ONE * 0.05), _steering_base.origin)
+	_airbag = m
+	var up := _steering_base.basis.y.normalized()
+	if up.z < 0.0:
+		up = -up
+	var at := _steering_base.origin + up * 0.13
+	var full := Basis(Quaternion(Vector3.BACK, up)).scaled_local(Vector3(0.52, 0.52, 0.3))
+	var tw := m.create_tween()
+	tw.tween_property(m, "transform", Transform3D(full, at), 0.06)
+	tw.tween_interval(1.1)
+	tw.tween_property(m, "transform", Transform3D(Basis(Quaternion(Vector3.BACK, up)).scaled_local(Vector3(0.3, 0.42, 0.05)), at + Vector3(0, -0.16, 0.02)), 1.6).set_trans(Tween.TRANS_SINE)
+	var sfx = get_tree().get_first_node_in_group("sfx")
+	if sfx != null:
+		sfx.play_at("bonk", global_transform * at, 0.0, 0.6)
+
+
+## It blew up.
+func burn_out(late := false, seed := 0) -> void:
+	burnt = true
+	limp = 1.0
+	if bike:
+		return
+	model.burn_out(self, late, seed)
+	for i in 4:
+		c_gone[i] = model.bit(model.WHEELS[i]) == null
+	_lights_out = [true, true]
+	_apply_lights()
+	if _airbag != null:
+		_airbag.queue_free()
+		_airbag = null
+
+
+func mend() -> void:
+	if bike:
+		return
+	remove_child(model)
+	model.queue_free()
+	burnt = false
+	dents = 0.0
+	hurt = 0.0
+	limp = 0.0
+	c_gone = [false, false, false, false]
+	_damage_shown = crashes
+	_lights_out = [false, false]
+	model = Cars.model(car_kind, paint)
+	model.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	model.set_range(220.0)
+	add_child(model)
+	_steering_wheel = model.steering
+	_steering_base = model.steering_at
+	_apply_lights()

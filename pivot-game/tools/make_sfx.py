@@ -522,7 +522,48 @@ def woof(r):
     return finish(np.concatenate((x * env, np.zeros(int(0.03 * SR)))), -9.0, 1.4)
 
 
+def siren(r):
+    """Up and down it goes: a loop, so the last sample has to run into the first."""
+    sec = 4.2
+    t = times(sec)
+    u = 0.5 - 0.5 * np.cos(2 * np.pi * t / sec)
+    f = 560.0 * (1290.0 / 560.0) ** (u ** 0.8)
+    turns = np.cumsum(f) / SR
+    turns *= round(turns[-1]) / turns[-1]
+    ph = 2 * np.pi * turns
+    x = np.zeros(len(t))
+    for k in range(1, 9):
+        fk = f * k
+        x += k ** -0.8 * (0.5 + 1.8 / (1.0 + ((fk - 1700.0) / 700.0) ** 2)) / (1.0 + (fk / 4200.0) ** 4) * np.sin(k * ph + 0.5 * k * k)
+    y = x.copy()       # the street answers (round the seam as well)
+    for d, g in ((0.037, 0.2), (0.071, 0.15), (0.123, 0.1)):
+        y += np.roll(x, int(d * SR)) * g
+    y = np.tanh(y / np.sqrt(np.mean(y ** 2)) * 0.8)
+    return y / np.sqrt(np.mean(y ** 2)) * 10.0 ** (-14.0 / 20.0)
+
+
+def chimes(r):
+    """An ice-cream van's music box through a tin horn on its roof."""
+    beat = 0.19
+    tune = [(0, 76), (1, 79), (2, 84), (3, 79), (4, 81), (5, 84), (6, 79), (8, 77), (9, 81), (10, 86), (11, 81), (12, 83), (13, 79), (14, 74),
+            (16, 76), (17, 79), (18, 84), (19, 88), (20, 86), (21, 84), (22, 81), (23, 77), (24, 79), (25, 83), (26, 86), (28, 84)]
+    bass = [(0, 60), (4, 65), (8, 62), (12, 67), (16, 60), (20, 65), (24, 67), (28, 60)]
+    x = np.zeros(int((30 * beat + 1.6) * SR))
+    for at, n in tune:
+        f = 440.0 * 2.0 ** ((n - 69 + r.normal(0.0, 0.05)) / 12.0)
+        add(x, ring(r, 1.5, [f, f * 2.76, f * 5.4], [0.42, 0.13, 0.05], [1.0, 0.45, 0.25], 0.001), at * beat + r.uniform(0.0, 0.012), r.uniform(0.85, 1.0))
+    for at, n in bass:
+        f = 440.0 * 2.0 ** ((n - 69) / 12.0)
+        add(x, ring(r, 1.2, [f, f * 2.0, f * 2.76], [0.5, 0.3, 0.12], [0.6, 0.35, 0.2], 0.002), at * beat, 0.8)
+    spec = np.fft.rfft(x)
+    fr = np.maximum(np.fft.rfftfreq(len(x), 1.0 / SR), 1.0)
+    horn = 1.0 / (1.0 + (420.0 / fr) ** 4) / (1.0 + (fr / 5200.0) ** 4) * (1.0 + 0.9 / (1.0 + ((fr - 1450.0) / 380.0) ** 2))
+    x = np.fft.irfft(spec * horn, len(x))
+    return finish(x, -13.0, 1.6)
+
+
 SOUNDS = {   # name -> [maker, how many takes]
+    "siren": [siren, 1], "chimes": [chimes, 1],
     "boom": [boom, 3], "fire": [fire, 1], "punch": [punch, 3], "woof": [woof, 3],
     "crash": [crash, 3], "crunch": [crunch, 4], "shatter": [shatter, 3], "clang": [clang, 3], "clink": [clink, 3],
     "thud": [thud, 4], "bonk": [bonk, 3], "step": [step, 5], "land": [land, 2], "door": [door, 2], "rattle": [rattle, 2],

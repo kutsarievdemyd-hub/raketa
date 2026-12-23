@@ -1,203 +1,132 @@
-## The city's cars: five kinds (tools/make_cars.py makes the models). Parked cars are real
-## physics bodies that sleep until something hits them; traffic cars become one after a crash.
+## The town's cars: a dozen kinds (tools/make_cars.py models them, car_model.gd is how one looks).
+## Parked cars are real physics bodies that sleep until something hits them; traffic cars become
+## one after a crash.
 extends RefCounted
 
 const Art = preload("res://scripts/art.gd")
 const CarBody = preload("res://scripts/car_body.gd")
-const Crumple = preload("res://scripts/crumple.gd")
+const CarModel = preload("res://scripts/car_model.gd")
 
-## size = the lower body box (width, top of the body, length); cab = the cabin box
-## (width, top, length, centre z); mass in kg.
+## The lower body's box (width, its top, length); cab = the box round the glass house (width, top,
+## length, centre z); mass in kg; wr = a wheel's radius; wb = from axle to axle. own: it keeps the
+## paint it was made with. bed: what's open at the back (front, back, half its width, floor, rim).
 const KINDS := {
-	"car": {"w": 1.72, "body": 0.9, "l": 3.7, "cab": Vector4(1.45, 1.5, 1.9, 0.3), "mass": 950.0, "wr": 0.31, "wb": 2.35},
-	"car_sedan": {"w": 1.78, "body": 0.86, "l": 4.35, "cab": Vector4(1.5, 1.4, 2.0, 0.15), "mass": 1200.0, "wr": 0.32, "wb": 2.7},
-	"car_van": {"w": 1.86, "body": 1.05, "l": 4.5, "cab": Vector4(1.6, 1.86, 3.1, 0.45), "mass": 1600.0, "wr": 0.34, "wb": 2.9},
-	"car_taxi": {"w": 1.78, "body": 0.86, "l": 4.35, "cab": Vector4(1.5, 1.4, 2.0, 0.15), "mass": 1200.0, "wr": 0.32, "wb": 2.7},
-	"car_pickup": {"w": 1.86, "body": 1.02, "l": 4.8, "cab": Vector4(1.6, 1.68, 1.45, -0.55), "mass": 1700.0, "wr": 0.36, "wb": 3.0},
+	"car": {"w": 1.70, "body": 0.93, "l": 3.66, "cab": Vector4(1.35, 1.5, 2.1, 0.42), "mass": 950.0, "wr": 0.30, "wb": 2.33},
+	"car_sedan": {"w": 1.80, "body": 0.94, "l": 4.5, "cab": Vector4(1.46, 1.44, 1.88, 0.27), "mass": 1250.0, "wr": 0.325, "wb": 2.72},
+	"car_wagon": {"w": 1.80, "body": 0.94, "l": 4.5, "cab": Vector4(1.48, 1.48, 2.82, 0.79), "mass": 1350.0, "wr": 0.325, "wb": 2.72},
+	"car_van": {"w": 1.88, "body": 1.0, "l": 4.56, "cab": Vector4(1.62, 1.86, 3.29, 0.61), "mass": 1650.0, "wr": 0.34, "wb": 2.84},
+	"car_suv": {"w": 1.92, "body": 1.04, "l": 4.62, "cab": Vector4(1.65, 1.78, 2.95, 0.79), "mass": 1900.0, "wr": 0.375, "wb": 2.78},
+	"car_pickup": {"w": 1.94, "body": 1.05, "l": 5.12, "cab": Vector4(1.63, 1.76, 1.46, -0.11), "mass": 1800.0, "wr": 0.385, "wb": 3.14,
+		"bed": [0.56, 2.40, 0.755, 0.70, 1.06]},
+	"car_sport": {"w": 1.96, "body": 0.79, "l": 4.42, "cab": Vector4(1.38, 1.18, 1.84, 0.39), "mass": 1150.0, "wr": 0.335, "wb": 2.68, "fast": 1.5},
+	"car_muscle": {"w": 1.90, "body": 0.91, "l": 4.86, "cab": Vector4(1.45, 1.33, 1.7, 0.37), "mass": 1450.0, "wr": 0.345, "wb": 2.88, "fast": 1.35},
+	"car_taxi": {"w": 1.80, "body": 0.94, "l": 4.5, "cab": Vector4(1.46, 1.44, 1.88, 0.27), "mass": 1250.0, "wr": 0.325, "wb": 2.72, "own": true},
+	"car_police": {"w": 1.80, "body": 0.94, "l": 4.5, "cab": Vector4(1.46, 1.44, 1.88, 0.27), "mass": 1350.0, "wr": 0.325, "wb": 2.72, "own": true, "fast": 1.25},
+	"car_limo": {"w": 1.80, "body": 0.94, "l": 7.5, "cab": Vector4(1.46, 1.44, 4.86, 0.24), "mass": 2300.0, "wr": 0.325, "wb": 5.72},
+	# the big ones and the vans with a job (tools/make_big_cars.py)
+	"bus": {"w": 2.44, "body": 1.15, "l": 10.2, "cab": Vector4(2.36, 2.95, 10.0, 0.0), "mass": 5600.0, "wr": 0.47, "wb": 5.35, "paint": "#CF3530", "fast": 0.75, "big": true},
+	"bus_school": {"w": 2.40, "body": 1.66, "l": 10.4, "cab": Vector4(2.30, 3.1, 8.1, 1.02), "mass": 5200.0, "wr": 0.48, "wb": 6.8, "own": true, "fast": 0.75, "big": true},
+	"truck_fire": {"w": 2.42, "body": 1.5, "l": 8.0, "cab": Vector4(2.36, 2.72, 7.6, 0.05), "mass": 6000.0, "wr": 0.53, "wb": 4.07, "own": true, "fast": 1.05, "big": true},
+	"truck_garbage": {"w": 2.44, "body": 1.4, "l": 7.5, "cab": Vector4(2.36, 3.02, 7.2, 0.05), "mass": 5400.0, "wr": 0.50, "wb": 4.17, "own": true, "fast": 0.75, "big": true},
+	"truck_box": {"w": 2.44, "body": 1.3, "l": 6.5, "cab": Vector4(2.36, 3.1, 6.2, 0.05), "mass": 3400.0, "wr": 0.44, "wb": 3.95, "paint": "#2C8F63", "fast": 0.85, "big": true},
+	"ambulance": {"w": 2.08, "body": 1.2, "l": 5.9, "cab": Vector4(2.0, 2.52, 4.6, -0.65), "mass": 2400.0, "wr": 0.38, "wb": 3.7, "own": true, "fast": 1.2, "big": true},
+	"ice_cream": {"w": 1.98, "body": 1.15, "l": 5.0, "cab": Vector4(1.9, 2.40, 3.9, -0.5), "mass": 2100.0, "wr": 0.34, "wb": 3.12, "own": true, "fast": 0.8, "big": true},
 }
-const WEIGHTED := ["car", "car", "car", "car_sedan", "car_sedan", "car_sedan", "car_van", "car_van", "car_taxi", "car_pickup", "car_pickup"]
-const COLORS := ["#7FC8A9", "#FF8FB1", "#FFD23F", "#4D96FF", "#E63946", "#F4F1EA", "#8E6BFF", "#FF9F45", "#3A3D44", "#2DA44E", "#B8BEC6", "#1B1F3B"]
+## Who has a siren.
+const SIRENS := ["car_police", "ambulance", "truck_fire"]
+const WEIGHTED := ["car", "car", "car", "car", "car_sedan", "car_sedan", "car_sedan", "car_sedan", "car_wagon", "car_wagon", "car_van", "car_van",
+	"car_suv", "car_suv", "car_suv", "car_pickup", "car_pickup", "car_sport", "car_muscle", "car_taxi", "car_taxi", "car_police"]
+const COLORS := ["#7FC8A9", "#D8455A", "#F2C230", "#3F7FD6", "#B3202C", "#F1EEE6", "#2F3E6B", "#E98AA6", "#33363C", "#2C7A4B", "#B9C0C7", "#15171C",
+	"#F1EEE6", "#7A8791", "#D8CDB8", "#5B1F2A", "#8FB7D9", "#B9C0C7", "#33363C", "#4C6B5A"]
 
 
 static func pick(rng: RandomNumberGenerator) -> String:
 	return WEIGHTED[rng.randi() % WEIGHTED.size()]
 
 
-## Every car's lamps: bright lenses by day, properly on at night. (One material per kind, shared
-## by all the cars of that kind, whole or merged.)
+static func spec(kind: String) -> Dictionary:
+	return KINDS.get(kind, KINDS["car"])
+
+
+## All the books, ahead of time (on whatever thread the loading's done).
+static func preload_all() -> void:
+	for k in KINDS:
+		CarModel.book_of(k)
+
+
+## Every car's lamps: bright lenses by day, properly on at night.
 static func night(on: bool) -> void:
-	_lamps = 5.0 if on else 1.0
-	if _far_mat != null:
-		_far_mat.set_shader_parameter("lamps", _lamps)
-	for kind in KINDS:
-		var src := Art.model(kind)
-		for mi in src.find_children("*", "MeshInstance3D", true, false):
-			var mesh: Mesh = mi.mesh
-			for s in mesh.get_surface_count():
-				var m := mesh.surface_get_material(s) as BaseMaterial3D
-				if m == null or not m.resource_name in ["Headlight", "TailLight", "TaxiSign"]:
-					continue
-				if not m.has_meta("day"):
-					m.set_meta("day", m.emission_energy_multiplier)
-				m.emission_energy_multiplier = float(m.get_meta("day")) * (5.0 if on else 1.0) if m.resource_name != "TaxiSign" else (2.4 if on else 0.8)
-		src.free()
+	CarModel.night(on)
 
 
-static func model(kind: String, col: Color) -> Node3D:
-	var m := Art.model(kind if KINDS.has(kind) else "car")
-	if kind != "car_taxi":
-		Art.recolor(m, "CarPaint", col)
-	return m
-
-
-const WHEELS := ["WheelFL", "WheelFR", "WheelRL", "WheelRR"]
-## Which of a car's materials share a surface when it's drawn as one mesh (their colours go
-## into the vertices): [surface, roughness, metallic].
-const FOLD := {
-	"CarSeat": ["CarMatte", 0.6, 0.0], "CarTrim": ["CarMatte", 0.6, 0.0], "Rubber": ["CarMatte", 0.6, 0.0],
-	"Plate": ["CarMatte", 0.6, 0.0], "Ink": ["CarMatte", 0.6, 0.0], "CarAmber": ["CarMatte", 0.6, 0.0],
-	"Hubcap": ["CarMetal", 0.2, 0.9], "Chrome": ["CarMetal", 0.2, 0.9], "MirrorGlass": ["CarMetal", 0.2, 0.9],
-}
-static var _proxies: Dictionary = {}   # "kind|wheels" -> [mesh, paint surfaces, [[wheel name, mesh, transform]...], shadow]
-static var _paints: Dictionary = {}    # "kind|surface|colour" -> paint
-
-## Past this far (x City.draw_k) a car is one surface, without what's behind its dark glass:
-## what each material turns into there (see shaders/car_far.gdshader for the alphas).
-const FAR := 24.0
-const FOLD_FAR := {
-	"CarPaint": ["CarFar", 0.6, 0.0, 0.0], "TaxiPaint": ["CarFar", 0.6, 0.0, 0.0], "CarGlass": ["CarFar", 0.6, 0.0, 0.2],
-	"Hubcap": ["CarFar", 0.6, 0.0, 0.4], "Chrome": ["CarFar", 0.6, 0.0, 0.4], "MirrorGlass": ["CarFar", 0.6, 0.0, 0.4],
-	"Headlight": ["CarFar", 0.6, 0.0, 0.6], "TaxiSign": ["CarFar", 0.6, 0.0, 0.6], "TailLight": ["CarFar", 0.6, 0.0, 0.8],
-	"CarTrim": ["CarFar", 0.6, 0.0, 1.0], "CarSeat": ["CarFar", 0.6, 0.0, 1.0], "Rubber": ["CarFar", 0.6, 0.0, 1.0],
-	"Plate": ["CarFar", 0.6, 0.0, 1.0], "Ink": ["CarFar", 0.6, 0.0, 1.0], "CarAmber": ["CarFar", 0.6, 0.0, 1.0],
-	"Checker": ["CarFar", 0.6, 0.0, 1.0], "BedLiner": ["CarFar", 0.6, 0.0, 1.0], "Mattress": ["CarFar", 0.6, 0.0, 1.0],
-}
-static var _far: Dictionary = {}       # kind -> [mesh, its own paint (a taxi's)]
-static var _far_mat: ShaderMaterial
-static var _lamps := 1.0
-
-
-static func _far_data(kind: String) -> Array:
-	if not _far.has(kind):
-		var src := Art.model(kind)
-		var own: Variant = null
-		for mi in src.find_children("*", "MeshInstance3D", true, false):
-			for s in (mi as MeshInstance3D).mesh.get_surface_count():
-				var m := (mi as MeshInstance3D).mesh.surface_get_material(s) as BaseMaterial3D
-				if m != null and m.resource_name == "TaxiPaint":
-					own = m.albedo_color
-		_far[kind] = [Art.merge_mesh(src, ["Interior", "SteeringWheel"], FOLD_FAR), own]
-		src.free()
-	if _far_mat == null:
-		_far_mat = ShaderMaterial.new()
-		_far_mat.shader = load("res://shaders/car_far.gdshader")
-		_far_mat.set_shader_parameter("lamps", _lamps)
-	return _far[kind]
-
-
-## Up to where a car shows its seats and rolls its wheels, with the graphics setting it has now.
-static func near_range() -> float:
-	return FAR * [1.0, 1.5, 2.0, 2.6][Net.gfx]
-
-
-## How far a car made by proxy() is drawn (past near_range() the plain one stands in for it).
-static func set_range(car: Node3D, dist: float, margin: float = 6.0) -> void:
-	var near := minf(near_range(), dist)
-	for g in car.find_children("*", "GeometryInstance3D", true, false):
-		var gi := g as GeometryInstance3D
-		var whole := gi.name == "Far" or gi.name == "Shadow"
-		gi.visibility_range_end = dist if whole else near
-		gi.visibility_range_end_margin = margin if whole else 3.0
-		if gi.name == "Far":
-			gi.visibility_range_begin = near
-			gi.visibility_range_begin_margin = 3.0
-
-
-static func _proxy_data(kind: String, wheels: bool) -> Array:
-	var key := "%s|%d" % [kind, int(wheels)]
-	if _proxies.has(key):
-		return _proxies[key]
-	var src := Art.model(kind)
-	var mesh := Art.merge_mesh(src, WHEELS if wheels else [], FOLD)
-	var paint: Array = []   # (every surface that takes the car's colour)
-	for s in mesh.get_surface_count():
-		var sm := mesh.surface_get_material(s)
-		if sm != null and sm.resource_name == "CarPaint":
-			paint.append(s)
-	var wl: Array = []
-	var done := {}   # a kind's four wheels are mostly one mesh
-	if wheels:
-		for n in WHEELS:
-			var w := src.find_child(n, true, false) as MeshInstance3D
-			if w == null:
-				continue
-			var xf := w.transform
-			var up := w.get_parent()
-			while up != null and up != src:
-				xf = (up as Node3D).transform * xf
-				up = up.get_parent()
-			if not done.has(w.mesh):
-				var holder := Node3D.new()
-				var wm := MeshInstance3D.new()
-				wm.mesh = w.mesh
-				holder.add_child(wm)
-				done[w.mesh] = Art.merge_mesh(holder, [], FOLD)
-				holder.free()
-			wl.append([n, done[w.mesh], xf])
-	src.free()
-	# (the shadow has the wheels in it either way: round, so nobody sees they don't turn)
-	var solid: Mesh = _proxy_data(kind, false)[0] if wheels else mesh
-	_proxies[key] = [mesh, paint, wl, Art.shadow_mesh(solid)]
-	return _proxies[key]
-
-
-## The look of a car as the city shows it: one mesh of a few surfaces (a car from Blender is
-## two dozen meshes, and the city has hundreds of cars), plus, for the ones that drive, the
-## four wheels on their own so they can turn. CarBody swaps the real model in (the bumpers,
-## mirrors, lights and glass that come off one by one) the first time something knocks it.
+## A car as you see it: whole till something knocks it. `wheels`: they'll have to turn.
 static func proxy(kind: String, col: Color, wheels: bool = false) -> Node3D:
 	if not KINDS.has(kind):
 		kind = "car"
-	var e: Array = _proxy_data(kind, wheels)
-	var root := Node3D.new()
-	root.name = kind
-	root.set_meta("proxy", true)
-	root.set_meta("color", col)
-	var mi := Art.add_merged(root, e[0], e[3])
-	if kind != "car_taxi":
-		for s in e[1]:
-			var pkey := "%s|%d|%s" % [kind, s, col.to_html()]
-			if not _paints.has(pkey):
-				var pm: StandardMaterial3D = (mi.mesh.surface_get_material(s) as StandardMaterial3D).duplicate()
-				pm.albedo_color = col
-				_paints[pkey] = pm
-			mi.set_surface_override_material(s, _paints[pkey])
-	for w in e[2]:
-		var wm := MeshInstance3D.new()
-		wm.name = w[0]
-		wm.mesh = w[1]
-		wm.transform = w[2]
-		wm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		root.add_child(wm)
-	var fd := _far_data(kind)
-	var fm := MeshInstance3D.new()
-	fm.name = "Far"
-	fm.mesh = fd[0]
-	fm.material_override = _far_mat
-	fm.set_instance_shader_parameter("paint", fd[1] if fd[1] != null else col)
-	fm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	fm.set_meta("keep", true)      # (its paint is its own: it can't go into a multimesh)
-	fm.set_meta("no_dent", true)
-	root.add_child(fm)
-	set_range(root, 150.0 * [1.0, 1.5, 2.0, 2.6][Net.gfx])
-	return root
+	if KINDS[kind].has("paint"):
+		col = Color(KINDS[kind]["paint"])
+	var m := CarModel.make(kind, null if KINDS[kind].has("own") else col, wheels)
+	m.set_meta("proxy", true)
+	m.set_meta("color", col)
+	m.set_range(150.0 * [1.0, 1.5, 2.0, 2.6][Net.gfx])
+	return m
 
 
-## Collision boxes for a car of `kind` (on `body`, in the car's own frame).
-static func shapes(body: Node, kind: String) -> void:
-	var k: Dictionary = KINDS.get(kind, KINDS["car"])
+## The same with its doors and lids and engine, each on its own.
+static func model(kind: String, col: Color) -> Node3D:
+	var m := proxy(kind, col, true)
+	m.apart()
+	return m
+
+
+## A siren going on `on` (one that isn't heard from everywhere at once).
+static func siren(on: Node3D) -> AudioStreamPlayer3D:
+	var p := AudioStreamPlayer3D.new()
+	var sfx = on.get_tree().get_first_node_in_group("sfx") if on.is_inside_tree() else null
+	if sfx != null:
+		p.stream = sfx.stream("siren")
+		sfx.clear_air(p)
+	p.unit_size = 7.0
+	p.max_distance = 130.0
+	p.volume_db = -9.0
+	p.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_PHYSICS_STEP
+	p.position = Vector3(0, 2.0, 0)
+	p.autoplay = true
+	on.add_child(p)
+	return p
+
+
+static func near_range() -> float:
+	return CarModel.near_range()
+
+
+static func set_range(car: Node3D, dist: float, margin: float = 6.0) -> void:
+	car.set_range(dist, margin)
+
+
+static func spin_wheels(m: Node3D, angle: float) -> void:
+	m.roll(angle)
+
+
+## Collision boxes for a car of `kind` (on `body`, in the car's own frame), `up` off the ground.
+static func shapes(body: Node, kind: String, up := 0.0) -> void:
+	var k: Dictionary = spec(kind)
 	var top: float = k["body"]
-	Art.shape_box(body, Vector3(0, top * 0.5, 0), Vector3(k["w"], top, k["l"]))
+	var w: float = k["w"]
+	var l: float = k["l"]
+	if k.has("bed"):
+		# (you can put things in the back of it, or sit there)
+		var b: Array = k["bed"]
+		var z0 := -l * 0.5
+		Art.shape_box(body, Vector3(0, (up + top) * 0.5, (z0 + float(b[0])) * 0.5), Vector3(w, top - up, float(b[0]) - z0))
+		Art.shape_box(body, Vector3(0, (up + float(b[3])) * 0.5, (float(b[0]) + l * 0.5) * 0.5), Vector3(w, float(b[3]) - up, l * 0.5 - float(b[0])))
+		var side := w * 0.5 - float(b[2])
+		for sx in [-1.0, 1.0]:
+			Art.shape_box(body, Vector3(sx * (w * 0.5 - side * 0.5), (float(b[3]) + float(b[4])) * 0.5, (float(b[0]) + l * 0.5) * 0.5),
+				Vector3(side, float(b[4]) - float(b[3]), l * 0.5 - float(b[0])))
+		Art.shape_box(body, Vector3(0, (float(b[3]) + float(b[4])) * 0.5, (float(b[1]) + l * 0.5) * 0.5), Vector3(float(b[2]) * 2.0, float(b[4]) - float(b[3]), l * 0.5 - float(b[1])))
+	else:
+		Art.shape_box(body, Vector3(0, (up + top) * 0.5, 0), Vector3(w, top - up, l))
 	var cab: Vector4 = k["cab"]
 	Art.shape_box(body, Vector3(0, (top + cab.y) * 0.5, cab.w), Vector3(cab.x, cab.y - top, cab.z))
 
@@ -218,39 +147,30 @@ static func parked(root: Node3D, kind: String, col: Color, pos: Vector3, yaw: fl
 	return b
 
 
-## Where the driver's eyes are in a car of `kind` (i 1: the passenger's), and how big people are in it.
-const RIDER := 0.8
+# ---------------------------------------------------------------- who sits where
 
+## How big people are in a car (it's a squeeze; on a bus there's room).
+const RIDER := 0.86
+
+static func rider(kind: String) -> float:
+	return 0.94 if spec(kind).has("big") else RIDER
+
+static func seats(kind: String) -> int:
+	return (CarModel.book_of(kind if KINDS.has(kind) else "car").notes["seats"] as Array).size()
+
+
+## Where the eyes are of whoever's in seat `i` (0 at the wheel, 1 beside, then the back).
 static func seat(kind: String, i := 0) -> Vector3:
-	var spec: Dictionary = KINDS.get(kind, KINDS["car"])
-	var cab: Vector4 = spec["cab"]
-	return Vector3(-0.36 if i == 0 else 0.36, lerpf(spec["body"], cab.y, 0.62), cab.w - cab.z * 0.5 + 0.72)
+	var s: Array = CarModel.book_of(kind if KINDS.has(kind) else "car").notes["seats"]
+	var c: Array = s[mini(i, s.size() - 1)]
+	return Vector3(c[0], float(c[1]) + 0.76 * rider(kind), float(c[2]) - 0.03)
 
 
-## Rolls the wheels of a car model by `angle` (radians around the axle).
-static func spin_wheels(m: Node3D, angle: float) -> void:
-	var wheels: Array = m.get_meta("wheels", [])
-	if wheels.is_empty():
-		for n in ["WheelFL", "WheelFR", "WheelRL", "WheelRR"]:
-			var w: Node3D = m.find_child(n, true, false)
-			if w != null:
-				wheels.append([w, w.transform])
-		m.set_meta("wheels", wheels)
-	for e in wheels:
-		var w: Node3D = e[0]
-		if not is_instance_valid(w) or w.has_meta("detached"):
-			continue
-		var base: Transform3D = e[1]
-		w.transform = Transform3D(Basis(Vector3.RIGHT, -angle) * base.basis, base.origin)
-
-
-## A knock at `p` (in `ref`'s space) cracks the car's glass at the nearest point of it, if the
-## knock is hard enough for how far away that is.
-static func crack_glass(glass: MeshInstance3D, ref: Node3D, p: Vector3, dv: float, seed: int) -> void:
-	if glass.has_meta("smashed") or not glass.is_inside_tree():
-		return
-	var q: Vector3 = glass.global_transform.affine_inverse() * (ref.global_transform * p)
-	var near: Array = Crumple.on_glass(glass, q)
-	if near[1] > 0.25 + dv * 0.13:
-		return
-	Crumple.crack(glass, near[0], clampf(0.18 + dv * 0.055, 0.3, 0.7), seed)
+## Where somebody stands who's just got out of seat `i` (or is about to get in).
+static func door(kind: String, i := 0) -> Vector3:
+	var s := seat(kind, i)
+	var n: Dictionary = CarModel.book_of(kind if KINDS.has(kind) else "car").notes
+	if n.has("door"):
+		var d: Array = n["door2"] if n.has("door2") and i > 0 and s.z > float(n["door"][1]) * 0.5 else n["door"]
+		return Vector3(d[0], 0.0, d[1])
+	return Vector3((-1.0 if s.x < -0.05 else 1.0) * (float(spec(kind)["w"]) * 0.5 + 0.55), 0.0, s.z)

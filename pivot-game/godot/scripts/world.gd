@@ -17,6 +17,7 @@ const ShipScript = preload("res://scripts/ship.gd")
 const TrainScript = preload("res://scripts/train.gd")
 const PlaneScript = preload("res://scripts/plane.gd")
 const StreetScript = preload("res://scripts/street.gd")
+const BoomScript = preload("res://scripts/boom.gd")
 const CarVehicle = preload("res://scripts/car_vehicle.gd")
 const Cars = preload("res://scripts/cars.gd")
 const Fx = preload("res://scripts/fx.gd")
@@ -41,6 +42,7 @@ const SHOP_ROOMS := ["bakery", "cafe", "restaurant", "salon", "laundry", "boutiq
 const City = preload("res://scripts/city.gd")
 const Breakage = preload("res://scripts/breakage.gd")
 const Shells = preload("res://scripts/shells.gd")
+const Smash = preload("res://scripts/smash.gd")
 const Folk = preload("res://scripts/folk.gd")
 const Traffic = preload("res://scripts/traffic.gd")
 
@@ -79,6 +81,7 @@ var anchors: Dictionary
 var sfx: Node
 var voice: Node
 var street: Node    # online: keeps everybody's street the same
+var boom: Node3D    # fire and explosions
 var hud: Control
 var stats: Dictionary = {}
 var results: Dictionary = {}
@@ -111,11 +114,11 @@ var shells                       # the town's buildings and which are open (shel
 
 
 ## Host: property the movers wrecked on the way (billed at the end).
-var city_damage := {"hydrants": 0, "windows": 0, "poles": 0, "cars": 0, "walls": 0, "trees": 0, "props": 0}
+var city_damage := {"hydrants": 0, "windows": 0, "poles": 0, "cars": 0, "walls": 0, "trees": 0, "props": 0, "trucks": 0}
 var city_bill := 0   # ...in dollars so far (everyone's HUD shows it)
-const CITY_PRICES := {"hydrants": 75, "windows": 150, "poles": 60, "cars": 250, "walls": 400, "trees": 90, "props": 40}
+const CITY_PRICES := {"hydrants": 75, "windows": 150, "poles": 60, "cars": 250, "walls": 400, "trees": 90, "props": 40, "trucks": 1500}
 const CITY_NAMES := {"hydrants": "hydrant", "windows": "shop window", "poles": "lamp post", "cars": "car", "walls": "wall",
-	"trees": "tree", "props": "street fixture"}
+	"trees": "tree", "props": "street fixture", "trucks": "moving truck"}
 var _truck_said := 0   # dispatch has commented on the truck's state (1 = hurt, 2 = totaled)
 
 
@@ -154,6 +157,10 @@ func _ready() -> void:
 	street.name = "Street"
 	street.world = self
 	add_child(street)
+	boom = BoomScript.new()
+	boom.name = "Boom"
+	boom.world = self
+	add_child(boom)
 	_build_level()
 	Net.player_joined.connect(_on_player_joined)
 	Net.player_left.connect(_on_player_left)
@@ -494,11 +501,15 @@ func _build_level() -> void:
 	_prickle.clear()
 	_grip_block.clear()
 	stats = {"hits": 0, "drills": 0, "sneezes": 0, "fell": 0, "swims": 0, "sunk": 0, "crashes": 0, "flips": 0, "top_speed": 0.0, "per": {}}
-	city_damage = {"hydrants": 0, "windows": 0, "poles": 0, "cars": 0, "walls": 0, "trees": 0, "props": 0}
+	city_damage = {"hydrants": 0, "windows": 0, "poles": 0, "cars": 0, "walls": 0, "trees": 0, "props": 0, "trucks": 0}
+	_spare_t = -1.0
 	city_bill = 0
 	_truck_said = 0
 	_was_flipped = false
 	street.town_built()
+	boom.clear()
+	if not Net.automated():
+		boom.warm()
 
 
 const STREETS := ["Maple Ln", "Birch Ave", "Willow Way", "Oak Ct", "Cedar Cres",
@@ -912,7 +923,7 @@ func _do_interact(id: int) -> void:
 		return
 	var pos: Vector3 = p.global_position
 	for v in vehicles:
-		if v != null and v.flipped and pos.distance_to(v.global_position) < 6.0:
+		if v != null and v.flipped and not v.burnt and pos.distance_to(v.global_position) < 6.0:
 			v.unflip()
 			if v == truck and not free_roam:
 				dispatch("flipped_back")
@@ -923,7 +934,7 @@ func _do_interact(id: int) -> void:
 	var best_i := -1
 	var best_d := 2.6
 	for v in vehicles:
-		if v == null or not v.is_upright():
+		if v == null or v.burnt or not v.is_upright():
 			continue
 		for i in v.seats.size():
 			if int(v.seats[i]) != 0:
@@ -971,7 +982,7 @@ func exit_spot(seat: int, v = null) -> Vector3:
 	if v.kind == "ship" or (v.door_spots.size() < 2 and v.kind != "bike"):
 		return v.door_position(seat) + Vector3(0, 0.3, 0)
 	var own: Vector3 = v.door_spots[seat]
-	var other: Vector3 = v.door_spots[1 - seat] if v.door_spots.size() > 1 else Vector3(-own.x, own.y, own.z)
+	var other := Vector3(-own.x, own.y, own.z)
 	var cands: Array = [own, own + Vector3(0, 0, 0.9), own + Vector3(0, 0, -0.9), other, other + Vector3(0, 0, 0.9),
 		own + Vector3(signf(own.x) * 0.8, 0, 0)]
 	var space := get_world_3d().direct_space_state
@@ -1042,7 +1053,7 @@ func steal_candidate(pos: Vector3) -> Dictionary:
 			best = {"type": "traffic", "key": car["id"], "kind": car["kind"], "color": car["color"], "xform": (car["body"] as Node3D).global_transform}
 	for b in get_tree().get_nodes_in_group("parked_cars"):
 		var bp: Vector3 = (b as Node3D).global_position
-		if bp.distance_squared_to(pos) > 49.0 or not b.has_meta("base"):
+		if bp.distance_squared_to(pos) > 49.0 or not b.has_meta("base") or b.global_basis.y.y < 0.6:
 			continue
 		var spec: Dictionary = Cars.KINDS.get(b.kind, Cars.KINDS["car"])
 		var l: Vector3 = (b as Node3D).global_transform.affine_inverse() * pos
@@ -1106,21 +1117,28 @@ func _make_stolen(a: Array) -> void:
 	var xf: Transform3D = a[3]
 	var src: String = a[4]
 	var gone: Array[RID] = []   # (the street's one is freed at the end of the frame: not in the way till then)
+	var looks: Node3D = null    # (it's still the same car, dents and all)
+	var hurt := 0.0
 	match src:
 		"traffic":
 			var tr = anchors.get("traffic")
 			if tr != null:
-				tr.take_car(int(a[5]))
+				looks = tr.take_car(int(a[5]))
 		"parked", "bike":
 			var group := "parked_cars" if src == "parked" else "bicycles"
 			for b in get_tree().get_nodes_in_group(group):
 				if (b.get_meta("base", Vector3.INF) as Vector3).distance_to(a[5]) < 0.3:
 					b.remove_from_group(group)
 					gone.append((b as CollisionObject3D).get_rid())
+					if src == "parked":
+						looks = b.model
+						hurt = b.damage
+						b.remove_child(looks)
 					b.queue_free()
 					break
 	var v = CarVehicle.new()
-	v.configure(String(a[1]), Color(String(a[2])))
+	v.hurt = hurt
+	v.configure(String(a[1]), Color(String(a[2])), looks)
 	v.setup(self, multiplayer.is_server())
 	level_root.add_child(v)
 	var f := -xf.basis.z
@@ -1158,16 +1176,17 @@ func _flee(id: int, kind: String, xf: Transform3D, line: int) -> void:
 	if ppl == null:
 		return
 	var crew: Array = Traffic.crew_of(id, kind)
-	var spec: Dictionary = Cars.KINDS.get(kind, Cars.KINDS["car"])
 	for i in crew.size():
-		var side := -1.0 if i == 0 else 1.0
+		var spot: Vector3 = Cars.door(kind, Traffic.seat_of(crew, i))
+		var side := signf(spot.x)
 		var b := xf.basis.orthonormalized()
-		var at := xf.origin + b * Vector3(side * (float(spec["w"]) * 0.5 + 0.55), 0.30, 0.1)
+		# (one after another out of the same door of a bus)
+		var at := xf.origin + b * (spot + Vector3(side * 0.9 * (maxi(i, 1) - 1), 0.30, 0.1))
 		var by = null
 		for p in players.values():
 			if by == null or p.global_position.distance_to(at) < by.global_position.distance_to(at):
 				by = p
-		ppl.throw_out(1000000 + id * 2 + i, crew[i][0], crew[i][1], Transform3D(b, at), b * Vector3(side * 3.0, 1.9, 0.6), "carjacked" if i == 0 else "", line, by)
+		ppl.throw_out(1000000 + id * 16 + i, crew[i][0], crew[i][1], Transform3D(b, at), b * Vector3(side * 3.0, 1.9, 0.6), "carjacked" if i == 0 else "", line, by)
 
 
 ## Host: too many taken cars lying about: the oldest ones nobody is near go back to their owners.
@@ -1311,6 +1330,9 @@ func _do_honk(id: int) -> void:
 		return
 	if v.kind == "bike":
 		_event_all("sfx", ["ding", v.global_position + Vector3(0, 1.0, 0), -4.0, 1.5, 0.0])
+		return
+	if v.kind == "car" and v.has_siren():
+		_event_all("siren", [vehicles.find(v), v.siren == null])
 		return
 	var big: bool = v.kind != "truck" and v.kind != "car"  # a ship's horn (a train's, a plane's) carries further
 	_event_all("sfx", [v.horn_sound, v.global_position + Vector3(0, 1.0, 0), 7.0 if big else 4.0, v.horn_pitch, 0.0])
@@ -1470,12 +1492,33 @@ func on_truck_crash(dv: float, pre: Vector3 = Vector3.ZERO, dvec: Vector3 = Vect
 		_crash_cd = 4.0
 		dispatch("house_hit" if wall else "crash")
 	_truck_dent(dv, dvec, at, v)
+	# what it ran into has a mark of it too
+	if obj is Node and v.mass > 500.0:
+		var idx := Smash.whose(obj)
+		if idx >= 0:
+			_event_all("lean", [idx, pre.normalized(), dv, randi()])
+	if at != Vector3.INF:
+		_event_all("upset", [at])
 
 
-## Host: vehicle `v` went through a wall and it cost it something.
-func on_ploughed(v, dv: float, dvec: Vector3, at: Vector3) -> void:
+## Host: vehicle `v` went through a wall, or a lamp post, and it cost it something.
+func on_ploughed(v, dv: float, dvec: Vector3, at: Vector3, radius := 0.0) -> void:
 	v.crashes += 1
-	_truck_dent(dv, dvec, at, v)
+	_truck_dent(dv, dvec, at, v, radius)
+
+
+## Host: vehicle `v` and a car of the traffic ran into each other at `at` (traffic.gd): that
+## changed v's speed by `dv` along `dir`.
+func on_rammed(v, dv: float, dir: Vector3, at: Vector3) -> void:
+	_event_all("sfx", ["crunch" if v.kind != "bike" else "clang", at, clampf(-10.0 + dv * 2.0, -10.0, 4.0), randf_range(0.8, 1.1), minf(0.6, dv * 0.08)])
+	if dv < 1.0:
+		return
+	v.crashes += 1
+	stats["crashes"] += 1
+	if dv > 4.0 and _crash_cd <= 0.0:
+		_crash_cd = 4.0
+		dispatch("crash")
+	_truck_dent(dv * 1.2 + 1.0, dir * dv, at, v)
 
 
 ## Host: did the vehicle just go through a wall? Then every peer gets the same hole, and the
@@ -1497,6 +1540,8 @@ func _truck_wall(pre: Vector3, obj: Object, at: Vector3, v = null) -> bool:
 			return false
 		bi = hit[0]
 		at = hit[1]
+	if (buildings[bi] as Dictionary).has("F"):
+		return false      # (these have real walls: shells.gd)
 	var plan := Breakage.plan(buildings, bi, at, pre, speed)
 	if plan.is_empty():
 		return false
@@ -1540,7 +1585,7 @@ func _probe_wall(pre: Vector3, v = null) -> Array:
 
 
 ## Host: the vehicle gets a dent where it hit (every peer makes the same one).
-func _truck_dent(dv: float, dvec: Vector3, at: Vector3, v = null) -> void:
+func _truck_dent(dv: float, dvec: Vector3, at: Vector3, v = null, radius := 0.0) -> void:
 	if v == null:
 		v = truck
 	if dvec == Vector3.ZERO:
@@ -1549,9 +1594,12 @@ func _truck_dent(dv: float, dvec: Vector3, at: Vector3, v = null) -> void:
 	var push: Vector3 = (inv.basis * dvec).normalized()
 	var p: Vector3 = v.into_hull(inv * at) if at != Vector3.INF else v.hull_point(-push)
 	var depth := clampf((dv - 3.0) * 0.045, 0.05, 0.36)
-	var radius := clampf(0.7 + dv * 0.06, 0.9, 1.6) * clampf(v.hull_e.x / 1.2, 0.6, 1.0)
+	if radius <= 0.0:
+		radius = clampf(0.7 + dv * 0.06, 0.9, 1.6) * clampf(v.hull_e.x / 1.2, 0.6, 1.0)
 	_event_all("tdent", [p, push * depth, radius, dv, randi(), vehicles.find(v)])
-	v.limp = clampf((v.dents - 0.5) * 0.4, 0.0, 0.35)
+	v.limp = v.wear()
+	v.hurt += maxf(0.0, dv - 3.5)
+	boom.hurt("v%d" % vehicles.find(v), v.hurt)
 	if v != truck:
 		return
 	# dispatch notices when the truck starts looking like a crumpled can
@@ -1563,9 +1611,46 @@ func _truck_dent(dv: float, dvec: Vector3, at: Vector3, v = null) -> void:
 		dispatch("truck_hurt")
 
 
-## Host: a vehicle ran into a car of the traffic: for everybody, that car is a wreck now.
-func wreck_traffic(id: int, xf: Transform3D, push: Vector3, by) -> void:
-	_event_all("wreck", [id, xf, push, vehicles.find(by)])
+## Host: something hit a car of the traffic hard: for everybody, it's a wreck now (Traffic.wreck).
+func wreck_traffic(id: int, xf: Transform3D, vel: Vector3, spin: Vector3, at: Vector3, n: Vector3, dv: float, seed: int, by = null) -> void:
+	_event_all("wreck", [id, xf, vel, spin, at, n, dv, seed, vehicles.find(by) if by != null else -1])
+
+
+var _spare_t := -1.0      # host: how long till dispatch sends another truck
+
+## Host: something blew up. If that was the movers' own truck, there's a spare one.
+func on_boom(key: String, at: Vector3) -> void:
+	if key == "v0" and truck != null and truck.kind == "truck":
+		on_city_damage("trucks")
+		_spare_t = 8.0
+		dispatch("truck_boom", 0.0, true)
+		for it in items:
+			if it.strapped:
+				_unstrap(it, true)
+	elif is_playing():
+		dispatch("boom", 14.0)
+	stats["booms"] = int(stats.get("booms", 0)) + 1
+
+
+func _send_spare(delta: float) -> void:
+	if _spare_t < 0.0:
+		return
+	_spare_t -= delta
+	if _spare_t >= 0.0:
+		return
+	# where the old one lies, if there's room to stand there; on its wheels
+	var f: Vector3 = -truck.global_basis.z
+	f.y = 0.0
+	var at: Vector3 = truck.global_position
+	at.y = 0.0
+	var q := PhysicsRayQueryParameters3D.create(at + Vector3(0, 6.0, 0), at - Vector3(0, 6.0, 0), 1)
+	q.exclude = truck._ray_exclude
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if not hit.is_empty() and not hit["collider"] is RigidBody3D:
+		at.y = float(hit["position"].y)
+	_event_all("mend", [0, at + Vector3(0, 0.12, 0), atan2(-f.x, -f.z) if f.length() > 0.05 else 0.0])
+	_truck_said = 0
+	dispatch("spare_truck")
 
 
 ## A parked car (or one from traffic) got properly wrecked.
@@ -1709,7 +1794,7 @@ func dispatch(group: String, cooldown: float = 0.0, urgent: bool = false, idx: i
 
 
 func _event_all(ev: String, args: Array) -> void:
-	if ev in ["hole", "pane", "tdent", "cut", "glass"]:
+	if ev in ["hole", "pane", "tdent", "cut", "glass", "boom", "lean"]:
 		street.note(ev, args)
 	_s_event(ev, args)
 	_peers_rpc("_s_event", [ev, args])
@@ -1813,20 +1898,47 @@ func _s_event(ev: String, args: Array) -> void:
 				me.release(false)
 		"seat":
 			var sv = _vehicle_at(int(args[2]) if args.size() > 2 else 0)
+			var was: int = sv.seats.find(int(args[0])) if sv != null else -1
 			if sv != null and int(args[1]) >= 0:
 				sv.seats[int(args[1])] = int(args[0])
-			elif sv != null:
-				var k: int = sv.seats.find(int(args[0]))
-				if k >= 0:
-					sv.seats[k] = 0
+			elif was >= 0:
+				sv.seats[was] = 0
+			# (only for coming and going: whoever changes seats climbs over)
+			if sv != null and sv.kind == "car" and (was < 0) != (int(args[1]) < 0):
+				sv.model.use_door(was if was >= 0 else int(args[1]))
+		"siren":
+			var wv = _vehicle_at(int(args[0]))
+			if wv != null and wv.kind == "car":
+				wv.wail(args[1])
 		"hijack":
 			_make_stolen(args)
 			if String(args[4]) != "bike" and _hijacker_is_me(args):
 				Achievements.unlock("grand_theft")
 		"wreck":
 			var tr = anchors.get("traffic")
-			if tr != null:
-				tr.wreck(int(args[0]), args[1], args[2], _vehicle_at(int(args[3])))
+			if tr != null and args.size() > 8:
+				tr.wreck(int(args[0]), args[1], args[2], args[3], args[4], args[5], args[6], args[7], _vehicle_at(int(args[8])))
+			elif tr != null:
+				tr.wreck(int(args[0]), args[1])
+		"bump":
+			if anchors.get("traffic") != null:
+				anchors["traffic"].bump(int(args[0]), args[1], args[2], args[3], args[4])
+		"upset":
+			if anchors.get("traffic") != null:
+				anchors["traffic"].upset(args[0])
+			get_tree().call_group("flocks", "scare_from", args[0])
+		"lean":
+			Smash.lean(self, args[0], args[1], args[2], args[3])
+		"burn":
+			boom.burn(args[0], args[1])
+		"boom":
+			boom.go(args[0], args[1], args[2], args[3], args.size() > 4)
+		"mend":
+			boom.mend(args[0], args[1], args[2])
+		"soot":
+			var sp = players.get(int(args[0]))
+			if sp != null:
+				sp.sooty()
 		"unhijack":
 			var gone = _vehicle_at(int(args[0]))
 			if gone != null:
@@ -1987,6 +2099,7 @@ func _physics_process(delta: float) -> void:
 		return
 	_carry_strapped()
 	_apply_grabs(delta)
+	_send_spare(delta)
 	if state == State.PLAYING:
 		_rules(delta)
 	_snap_tick += 1

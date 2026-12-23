@@ -322,7 +322,7 @@ func _trim() -> void:
 		if bit["role"] == "band":
 			_band(bit, i)
 			continue
-		if b["lost"].has("t%d" % i):
+		if b["lost"].has("t%d" % i) or bit.has("lost"):
 			continue
 		var mi := MeshInstance3D.new()
 		mi.mesh = bit["mesh"]

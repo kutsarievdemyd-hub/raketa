@@ -3,3 +3,4 @@ __pycache__/
 # exported games (too big for git; send the zip instead)
 build/
 tools/folk_raw/
+tools/car_raw/

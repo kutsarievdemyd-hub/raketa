@@ -180,6 +180,7 @@ static func build(root: Node3D) -> Dictionary:
 	# the sea, the waterfront and the islands (their own random streams: the city's stays put)
 	Islands.build(c)
 	Shells.sort_out(c)
+	Smash.claim(root, func(p: Vector2) -> bool: return not Shells.near(p, 0.25).is_empty())
 	_flush(c)
 	_lod_pass(root)
 	_instance_pass(root)
@@ -2754,7 +2755,6 @@ static func _garage(c: Dictionary, sr: RandomNumberGenerator, F: Transform3D, re
 						var kind := Cars.pick(sr)
 						var car := Cars.proxy(kind, Color(Cars.COLORS[sr.randi() % Cars.COLORS.size()]))
 						car.transform = Transform3D(F.basis * Basis(Vector3.UP, PI + sr.randf_range(-0.05, 0.05)), F * Vector3(x, y + 0.01, 3.4))
-						car.get_child(0).set_meta("keep", true)  # (its own paint: nothing to share a multimesh with)
 						root.add_child(car)
 						_fade(car, 120.0)
 					x += 2.7
@@ -3064,34 +3064,6 @@ static func _shop(c: Dictionary, base: Vector3, t: Vector3, n: Vector3, width: f
 	return spec
 
 
-## The truck crashed at `pos` going along `dir`: a lamp post or traffic light right there bends.
-static func bend_pole(world: Node, poles: Array, pos: Vector3, dir: Vector3) -> bool:
-	for pole in poles:
-		var n: Node3D = pole
-		if not is_instance_valid(n) or n.has_meta("bent"):
-			continue
-		var d := n.global_position - pos
-		d.y = 0.0
-		if d.length() > 2.6:
-			continue
-		n.set_meta("bent", true)
-		Smash.unmerge(n)
-		var push := Vector3(dir.x, 0, dir.z).normalized()
-		if push == Vector3.ZERO:
-			push = d.normalized()
-		var axis := Vector3.UP.cross(push).normalized()
-		var tw := n.create_tween()
-		var target := Basis(axis, randf_range(0.35, 0.6)) * n.basis
-		tw.tween_method(func(k: float): n.basis = n.basis.slerp(target, k), 0.0, 1.0, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		Fx.shards(n.get_parent(), n.global_position + Vector3(0, 0.8, 0), [Color("#FFD23F"), Color("#FFF2A8"), Color("#55585E")], 14, 0.04, 4.0)
-		if world.sfx != null:
-			world.sfx.play_at("clang", n.global_position + Vector3(0, 1, 0), 4.0, 0.6)
-		if world.has_method("on_city_damage"):
-			world.on_city_damage("poles")
-		return true
-	return false
-
-
 ## What you see through a shop's window (`kind` in shaders/shop.gdshader), from the theme of the
 ## room behind it (interiors.gd). Everything else has shelves.
 const WINDOW_LOOKS := {"cafe": 2, "bakery": 2, "restaurant": 2, "office": 3, "laundry": 4, "salon": 5, "gym": 6, "dance": 6,
@@ -3120,66 +3092,6 @@ static func _shop_glass_mat() -> ShaderMaterial:
 		_shop_mat.shader = load("res://shaders/shop.gdshader")
 	Art.register_holed(_shop_mat)
 	return _shop_mat
-
-
-static var _glass: StandardMaterial3D
-
-static func _glass_mat() -> StandardMaterial3D:
-	if _glass == null:
-		_glass = StandardMaterial3D.new()
-		_glass.albedo_color = Color(0.9, 0.97, 1.0, 0.85)
-		_glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		_glass.roughness = 0.02
-		_glass.metallic_specular = 1.0
-		_glass.emission_enabled = true
-		_glass.emission = Color(0.75, 0.88, 1.0)
-		_glass.emission_energy_multiplier = 0.35
-	return _glass
-
-
-
-## The truck crashed at `pos`: smash the nearest shop window if it's right there.
-## Runs on every peer (crash count is synced), so it's purely cosmetic and needs no messages.
-static func smash_shop(world: Node, shops: Array, pos: Vector3) -> bool:
-	for sh in shops:
-		if sh.get("broken", false) or sh.get("holed", false):
-			continue
-		var d: Vector3 = pos - sh["pos"]
-		var along := absf(d.dot(sh["t"]))
-		var out := d.dot(sh["n"])
-		if along < sh["w"] * 0.5 + 1.0 and out > -0.5 and out < 3.2 and absf(d.y) < 2.5:
-			sh["broken"] = true
-			var glass: MeshInstance3D = sh["node"]
-			glass.material_override = Art.holed(Art.flat(Color("#2A2F3A"), 0.3, 0.2))
-			var bits: Array = []
-			sh["bits"] = bits
-			var parent := glass.get_parent()
-			Fx.shards(parent, sh["pos"] + sh["n"] * 0.4, [Color("#DDF2FF"), Color("#BFE3F5"), Color("#FFFFFF")], 34, 0.09, 4.5, true)
-			Fx.dust(parent, sh["pos"] + sh["n"] * 0.5 - Vector3(0, 0.8, 0), 1.2, Color(0.9, 0.95, 1.0))
-			# jagged leftovers in the frame
-			var rng := RandomNumberGenerator.new()
-			var b := glass.basis
-			for i in 12:
-				var x: float = rng.randf_range(-0.5, 0.5) * sh["w"]
-				var top := rng.randf() < 0.5
-				var shard := Art.mesh_box(parent, glass.position + sh["t"] * x + Vector3(0, 0.85 if top else -0.85, 0),
-					Vector3(rng.randf_range(0.3, 0.7), rng.randf_range(0.2, 0.6), 0.02), _glass_mat(), b * Basis(Vector3.BACK, rng.randf_range(-0.6, 0.6)))
-				shard.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				bits.append(shard)
-			# glittering glass all over the pavement
-			for i in 26:
-				var gp: Vector3 = sh["pos"] + sh["t"] * rng.randf_range(-0.5, 0.5) * sh["w"] + sh["n"] * rng.randf_range(0.2, 2.2)
-				gp.y = 0.03
-				var bit := Art.mesh_box(parent, gp, Vector3(rng.randf_range(0.06, 0.18), 0.01, rng.randf_range(0.05, 0.14)), _glass_mat(), Basis(Vector3.UP, rng.randf() * TAU))
-				bit.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			if world.sfx != null:
-				world.sfx.play_at("shatter", sh["pos"], 4.0, 0.8)
-			if world.has_method("on_city_damage"):
-				world.on_city_damage("windows")
-			if world.has_method("say_at"):
-				world.say_at(sh["pos"] + sh["n"] * 1.2 - Vector3(0, 1.2, 0), "man", "shopkeeper", "Shopkeeper", Color("#FF9A8A"))
-			return true
-	return false
 
 
 static func _entrance(c: Dictionary, base: Vector3, t: Vector3, n: Vector3, width: float) -> void:
@@ -4433,20 +4345,22 @@ static func _works(c: Dictionary, r: Rect2) -> void:
 	var sx := bx0
 	while sx <= bx1 + 0.01:
 		for sz in [sz0 - 0.5, sz0 + 0.5]:
-			_lbox(c, f, Vector3(sx, 6.5, sz), Vector3(0.06, 13.0, 0.06), tube, false)
-			_lbox(c, f, Vector3(sx, 1.5, sz), Vector3(0.1, 3.0, 0.1), null)
+			_lbox(c, f, Vector3(sx, 6.5, sz), Vector3(0.06, 13.0, 0.06), tube)
+		# (rail by rail and plank by plank, from post to post: that's how it comes down, too)
+		if sx + 2.4 <= bx1 + 0.01:
+			for y in [2.2, 4.4, 6.6, 8.8, 11.0]:
+				for sz in [sz0 - 0.5, sz0 + 0.5]:
+					_lbox(c, f, Vector3(sx + 1.2, y + 0.9, sz), Vector3(2.4, 0.05, 0.05), tube, false)
+				_lbox(c, f, Vector3(sx + 1.2, y, sz0), Vector3(2.38, 0.05, 1.0), plank, false)
 		sx += 2.4
-	for y in [2.2, 4.4, 6.6, 8.8, 11.0]:
-		for sz in [sz0 - 0.5, sz0 + 0.5]:
-			_lbox(c, f, Vector3((bx0 + bx1) * 0.5, y + 0.9, sz), Vector3(bx1 - bx0, 0.05, 0.05), tube, false)
-		_lbox(c, f, Vector3((bx0 + bx1) * 0.5, y, sz0), Vector3(bx1 - bx0, 0.05, 1.0), plank, false)
 	# the crane, the couch swinging off it toward the street
 	var crane := _lprop(c, f, "crane", -15.0, 41.0, Vector3(0.28, 0, -1.0), Vector3.ZERO, 900.0)
 	crane.set_meta("keep", true)
 	for g in crane.find_children("*", "MeshInstance3D", true, false):
 		g.set_meta("keep", true)
-	_lbox(c, f, Vector3(-15.0, 0.6, 41.0), Vector3(5.0, 1.2, 5.0), null)
-	_lbox(c, f, Vector3(-15.0, 19.0, 41.0), Vector3(1.9, 38.0, 1.9), null)
+	var mast := _lbox(c, f, Vector3(-15.0, 19.0, 41.0), Vector3(1.9, 38.0, 1.9), null)
+	Art.shape_box(mast, Vector3(0, -18.4, 0), Vector3(5.0, 1.2, 5.0))
+	mast.set_meta("drawn", [crane])
 	# dirt mound and the excavator digging at it
 	var dirt := Art.surface("concrete", 2.0, Color(0.6, 0.45, 0.3))
 	var mound := MeshInstance3D.new()
@@ -4862,8 +4776,7 @@ static func _school(c: Dictionary, r: Rect2, num: String = "404") -> void:
 		_lbox(c, f, Vector3(-12.0, 0.25 + row * 0.45, 34.2 + row * 0.7), Vector3(12.0, 0.5 + row * 0.9, 0.7), seat)
 	# the bus bay, two buses waiting
 	for bx in [-10.0, 6.0]:
-		var bus := _lprop(c, f, "school_bus", bx, 5.2, Vector3(1, 0, 0), Vector3.ZERO, 200.0)
-		Smash.add_collider(bus, _lbox(c, f, Vector3(bx, 1.6, 5.2), Vector3(10.4, 3.2, 2.5), null))
+		Cars.parked(c["root"], "bus_school", Color.WHITE, _lp(f, bx, 5.2), _yaw_model(f.basis * Vector3(1, 0, 0)))
 	# bikes at the rack and trees round the edge
 	for k in 4:
 		_lprop(c, f, "bicycle", 15.0 + k * 0.8, sz0 - 1.2, Vector3(1, 0, 0), Vector3(0.2, 1.0, 1.4), 50.0)

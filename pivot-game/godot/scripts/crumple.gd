@@ -25,7 +25,9 @@ static var _scuffed := {}        # a paint -> the same with scuffs
 ## space; |push| = how deep at the centre, in metres), fading out over `radius`.
 ## Meshes whose node (or parent) name starts with something in `skip` are left alone.
 ## Returns how many meshes will be bent.
-static func dent(root: Node3D, ref: Node3D, p: Vector3, push: Vector3, radius: float, skip: Array = [], seed: int = -1) -> int:
+## `mid`: roughly the middle of the thing, in the same space (sheet metal that's pushed along folds
+## up away from it).
+static func dent(root: Node3D, ref: Node3D, p: Vector3, push: Vector3, radius: float, skip: Array = [], seed: int = -1, mid := Vector3(0, 0.6, 0)) -> int:
 	if root == null or ref == null or not root.is_inside_tree():
 		return 0
 	if seed < 0:
@@ -53,7 +55,7 @@ static func dent(root: Node3D, ref: Node3D, p: Vector3, push: Vector3, radius: f
 	if parts.is_empty():
 		return 0
 	_lock.lock()
-	_jobs.append([parts, p, push, radius, seed])
+	_jobs.append([parts, p, push, radius, seed, mid])
 	var start := not _busy
 	_busy = true
 	_lock.unlock()
@@ -78,6 +80,11 @@ static func learn(m: Mesh) -> Array:
 			a.append([m.surface_get_arrays(s), m.surface_get_material(s)])
 		_arrays[m] = a
 	return _arrays[m]
+
+
+## A mesh whose arrays somebody already has: [[arrays, material], ...], surface by surface.
+static func teach(m: Mesh, surfs: Array) -> void:
+	_arrays[m] = surfs
 
 
 ## All of a model's, ahead of time (while the loading card's up).
@@ -112,7 +119,7 @@ static func _work() -> void:
 			var had: Array = _bent.get(part[0], part[1])
 			if had.is_empty():
 				continue
-			var got := _bend(had, part[2], j[1], j[2], j[3], n, folds)
+			var got := _bend(had, part[2], j[1], j[2], j[3], n, folds, j[5])
 			if got.is_empty():
 				continue
 			_bent[part[0]] = got
@@ -158,7 +165,7 @@ static func _scuff(m: BaseMaterial3D) -> BaseMaterial3D:
 const FINE := 0.13           # metres: no edge near a hit is longer than this
 
 ## One mesh, bent. `xf`: its place in the space `p` and `push` are in. [] if it wasn't touched.
-static func _bend(had: Array, xf: Transform3D, p: Vector3, push: Vector3, radius: float, n: FastNoiseLite, folds: FastNoiseLite) -> Array:
+static func _bend(had: Array, xf: Transform3D, p: Vector3, push: Vector3, radius: float, n: FastNoiseLite, folds: FastNoiseLite, mid: Vector3) -> Array:
 	var out: Array = []
 	var any := false
 	var inv := xf.affine_inverse()
@@ -169,6 +176,7 @@ static func _bend(had: Array, xf: Transform3D, p: Vector3, push: Vector3, radius
 	n.frequency = 1.0 / radius * 1.3
 	folds.frequency = 1.0 / radius * 2.1
 	var r2 := radius * radius
+	var wave := TAU / clampf(radius * 0.3, 0.2, 0.42)
 	for s in had:
 		var arr: Array = (s[0] as Array).duplicate()
 		var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
@@ -180,6 +188,11 @@ static func _bend(had: Array, xf: Transform3D, p: Vector3, push: Vector3, radius
 		if not _touches(q, arr[Mesh.ARRAY_INDEX], p, r2):
 			out.append(s)
 			continue
+		# (packed arrays are handed round, not copied, and these belong to every car of the kind:
+		# from here on it's our own)
+		for k in arr.size():
+			if arr[k] != null:
+				arr[k] = arr[k].duplicate()
 		_refine(arr, q, p, radius)
 		verts = arr[Mesh.ARRAY_VERTEX]
 		var col: PackedColorArray = arr[Mesh.ARRAY_COLOR] if arr[Mesh.ARRAY_COLOR] != null else PackedColorArray()
@@ -187,6 +200,8 @@ static func _bend(had: Array, xf: Transform3D, p: Vector3, push: Vector3, radius
 		if paint and col.is_empty():
 			col.resize(verts.size())
 			col.fill(Color.WHITE)
+		var car: bool = s[1] is ShaderMaterial      # (shaders/car.gdshader: how worn it is is in its UV2)
+		var worn: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV2] if car else PackedVector2Array()
 		var moved := PackedByteArray()
 		moved.resize(verts.size())
 		for i in verts.size():
@@ -205,18 +220,26 @@ static func _bend(had: Array, xf: Transform3D, p: Vector3, push: Vector3, radius
 			var in_ := k * (1.0 + 0.5 * a) - 0.38 * k * (1.0 - f) - 0.10 * smoothstep(0.55, 0.85, t) * (1.0 - smoothstep(0.85, 1.0, t))
 			var across := n.get_noise_3d(v.y * 1.7 + 31.0, v.z * 1.7, v.x * 1.7) * 0.30 * k
 			var over_ := n.get_noise_3d(v.z * 1.7, v.x * 1.7 + 57.0, v.y * 1.7) * 0.22 * k
-			q[i] = v + dir * (depth * in_) + side * (depth * across) + up * (depth * over_)
+			# what's pushed along its own length folds like an accordion, up and away from the middle
+			var out_ := v - mid
+			out_ -= dir * out_.dot(dir)
+			var fold := out_.normalized() * (sin(v.dot(dir) * wave + a * 2.6) * depth * k * 0.26)
+			q[i] = v + dir * (depth * in_) + side * (depth * across) + up * (depth * over_) + fold
 			verts[i] = inv * q[i]
 			moved[i] = 1
-			if paint:
-				var worn := clampf(k * depth * 3.2 * (0.45 + 0.9 * f) + maxf(0.0, a) * k * 0.35, 0.0, 0.62)
-				col[i] = col[i] * Color(1.0 - worn, 1.0 - worn * 0.97, 1.0 - worn * 0.92, 1.0)
+			if car:
+				worn[i] = Vector2(minf(1.0, worn[i].x + clampf(k * depth * 2.7 * (0.3 + 0.9 * f) + maxf(0.0, a) * k * 0.25, 0.0, 0.8)), worn[i].y)
+			elif paint:
+				var bare := clampf(k * depth * 3.2 * (0.45 + 0.9 * f) + maxf(0.0, a) * k * 0.35, 0.0, 0.62)
+				col[i] = col[i] * Color(1.0 - bare, 1.0 - bare * 0.97, 1.0 - bare * 0.92, 1.0)
 		if not near:
 			out.append(s)
 			continue
 		any = true
 		arr[Mesh.ARRAY_VERTEX] = verts
-		if paint:
+		if car:
+			arr[Mesh.ARRAY_TEX_UV2] = worn
+		elif paint:
 			arr[Mesh.ARRAY_COLOR] = col
 		if arr[Mesh.ARRAY_NORMAL] != null:
 			arr[Mesh.ARRAY_NORMAL] = _normals(verts, arr[Mesh.ARRAY_INDEX], arr[Mesh.ARRAY_NORMAL], moved)
@@ -409,8 +432,11 @@ static func _hit_glass(mi: MeshInstance3D) -> ShaderMaterial:
 		return had
 	var m := ShaderMaterial.new()
 	m.shader = GLASS
-	var was := mi.get_active_material(0) as BaseMaterial3D
-	if was != null:
+	var plain := mi.get_active_material(0)
+	var was := plain as BaseMaterial3D
+	if plain is ShaderMaterial and (plain as ShaderMaterial).shader == GLASS:
+		m = plain.duplicate()     # (a car's glass: this pane has its own from now on)
+	elif was != null:
 		m.set_shader_parameter("tint", was.albedo_color)
 		m.set_shader_parameter("rough", was.roughness)
 		m.set_shader_parameter("metal", was.metallic)
@@ -419,8 +445,29 @@ static func _hit_glass(mi: MeshInstance3D) -> ShaderMaterial:
 	m.set_shader_parameter("hits", 0)
 	m.set_meta("hit", PackedVector4Array())
 	m.set_meta("seeds", PackedFloat32Array())
+	if mi.mesh != null:
+		m.set_shader_parameter("face", _faces(mi.mesh))
 	mi.material_override = m
 	return m
+
+
+static var _facing := {}
+
+## Which way a pane faces, by and large (the cracks are drawn on that plane: on the curve itself
+## they'd come out stretched). Zero for glass with more than one side to it.
+static func _faces(m: Mesh) -> Vector3:
+	if not _facing.has(m):
+		var sum := Vector3.ZERO
+		var area := 0.0
+		for s in learn(m):
+			var v: PackedVector3Array = s[0][Mesh.ARRAY_VERTEX]
+			var idx: PackedInt32Array = s[0][Mesh.ARRAY_INDEX]
+			for t in range(0, idx.size() - 2, 3):
+				var n := (v[idx[t + 1]] - v[idx[t]]).cross(v[idx[t + 2]] - v[idx[t]])
+				area += n.length()
+				sum += n if n.dot(sum) >= 0.0 else -n
+		_facing[m] = sum.normalized() if area > 0.0 and sum.length() > area * 0.75 else Vector3.ZERO
+	return _facing[m]
 
 
 ## A knock on a pane that stays in its frame: a star of cracks round `at` (in the mesh's own
@@ -451,13 +498,44 @@ static func crack(mi: MeshInstance3D, at: Vector3, size: float, seed: int) -> vo
 static func on_glass(mi: MeshInstance3D, p: Vector3) -> Array:
 	var best := Vector3.ZERO
 	var bd := INF
-	for s in mi.mesh.get_surface_count():
-		for v in (mi.mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX] as PackedVector3Array):
-			var d := v.distance_squared_to(p)
+	for s in learn(mi.mesh):
+		var v: PackedVector3Array = s[0][Mesh.ARRAY_VERTEX]
+		var k := -1
+		for i in v.size():
+			var d := v[i].distance_squared_to(p)
 			if d < bd:
 				bd = d
-				best = v
+				k = i
+		if k < 0:
+			continue
+		best = v[k]
+		# (that's the nearest corner: now anywhere on the triangles round it)
+		var idx: PackedInt32Array = s[0][Mesh.ARRAY_INDEX]
+		var c := best
+		for t in range(0, idx.size() - 2, 3):
+			if v[idx[t]] != c and v[idx[t + 1]] != c and v[idx[t + 2]] != c:
+				continue
+			var q := _on_triangle(p, v[idx[t]], v[idx[t + 1]], v[idx[t + 2]])
+			var d := q.distance_squared_to(p)
+			if d < bd:
+				bd = d
+				best = q
 	return [best, sqrt(bd)]
+
+
+static func _on_triangle(p: Vector3, a: Vector3, b: Vector3, c: Vector3) -> Vector3:
+	var n := (b - a).cross(c - a)
+	var nn := n.length_squared()
+	if nn > 1e-14:
+		var q := p - n * ((p - a).dot(n) / nn)
+		if (b - a).cross(q - a).dot(n) >= 0.0 and (c - b).cross(q - b).dot(n) >= 0.0 and (a - c).cross(q - c).dot(n) >= 0.0:
+			return q
+	var best := Geometry3D.get_closest_point_to_segment(p, a, b)
+	for e in [[b, c], [c, a]]:
+		var q := Geometry3D.get_closest_point_to_segment(p, e[0], e[1])
+		if q.distance_squared_to(p) < best.distance_squared_to(p):
+			best = q
+	return best
 
 
 ## Glass that's had enough: crazed all over (it still hangs in the frame) and a spray of crumbs.
@@ -566,8 +644,13 @@ static func knock_glass(list: Array, ref: Node3D, p: Vector3, dv: float, seed: i
 		if not is_instance_valid(mi) or mi.mesh == null or not mi.is_inside_tree() or mi.has_meta("gone"):
 			continue
 		var to := mi.global_transform.affine_inverse() * (ref.global_transform * p)
+		var ab := mi.get_aabb()
+		# (a windscreen is glued in: it cracks when the body twists, a long way from the bump)
+		var far: float = mi.get_meta("far", 6.5)
+		if dv - to.distance_to(to.clamp(ab.position, ab.end)) * far < 1.6:
+			continue
 		var near := on_glass(mi, to)
-		var e := dv - float(near[1]) * 6.5
+		var e := dv - float(near[1]) * far
 		if e < 1.6:
 			continue
 		var n := int(mi.get_meta("cracks", 0))
@@ -580,7 +663,14 @@ static func knock_glass(list: Array, ref: Node3D, p: Vector3, dv: float, seed: i
 				smash_glass(mi, ref.get_parent(), c)
 				worst = maxi(worst, 2)
 		else:
-			crack(mi, near[0], clampf(0.16 + e * 0.07, 0.2, 0.7), seed + i * 13)
+			var at: Vector3 = near[0]
+			var size := clampf(0.16 + e * 0.07, 0.2, 0.7)
+			if float(near[1]) > 0.35:
+				# (nothing touched it: it gave where the twist was worst, somewhere on that side)
+				var luck := float(hash(seed + i * 7) % 1000) * 0.001
+				at = on_glass(mi, at.lerp(ab.get_center(), lerpf(0.2, 0.75, luck)))[0]
+				size = clampf(0.3 + e * 0.13, 0.35, 1.1)
+			crack(mi, at, size, seed + i * 13)
 			mi.set_meta("cracks", n + 1)
 			worst = maxi(worst, 1)
 	return worst

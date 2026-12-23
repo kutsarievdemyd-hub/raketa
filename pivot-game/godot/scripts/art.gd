@@ -41,7 +41,7 @@ const MERGED := {
 	"fountain": 1, "street_lamp": 1, "traffic_light": 1, "stroller": 1, "plant": 1, "flamingo": 1,
 	"oil_drum": 1, "tyre_stack": 1, "parcels": 1, "pizza_boxes": 1, "suitcase": 1, "umbrella_stand": 1,
 	"container_blue": 1, "container_green": 1, "container_orange": 1, "container_red": 1,
-	"cactus": 1, "vending_machine": 1, "school_bus": 1, "forklift": 1, "excavator": 1,
+	"cactus": 1, "vending_machine": 1, "forklift": 1, "excavator": 1,
 	"crane": 1, "piano": 1, "couch": 1, "lamp": 1, "drum": 1, "coffee_table": 1, "coat_rack": 1,
 	"cat_tree": 1, "box": 1,
 }

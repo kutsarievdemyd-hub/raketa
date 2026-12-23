@@ -10,6 +10,7 @@ extends RefCounted
 
 const Art = preload("res://scripts/art.gd")
 const City = preload("res://scripts/city.gd")
+const Solids = preload("res://scripts/solids.gd")
 const Smash = preload("res://scripts/smash.gd")
 const Cars = preload("res://scripts/cars.gd")
 
@@ -951,12 +952,14 @@ static func _hangar(c: Dictionary, r: Rect2) -> void:
 static func _tower(c: Dictionary, p: Vector3) -> void:
 	var root: Node3D = c["root"]
 	var conc := Art.surface("concrete", 3.0, Color(0.92, 0.92, 0.9))
+	var shaft := Art.solid(root, p + Vector3(0, 11.0, 0), Vector3(4.0, 22.0, 4.0), null, Basis(), false)
+	var from := root.get_child_count()
 	City._cyl(root, p + Vector3(0, 11.0, 0), 2.0, 2.4, 22.0, conc, Basis(), 16)
-	Art.solid(root, p + Vector3(0, 11.0, 0), Vector3(4.0, 22.0, 4.0), null, Basis(), false)
 	City._cyl(root, p + Vector3(0, 23.6, 0), 4.2, 3.2, 3.2, Art.flat(Color("#9FD3F0"), 0.1, 0.3), Basis(), 12)
 	City._cyl(root, p + Vector3(0, 25.5, 0), 4.6, 4.6, 0.6, Art.flat(Color("#F4F1EA"), 0.5), Basis(), 12)
 	Art.mesh_box(root, p + Vector3(0, 27.0, 0), Vector3(0.1, 2.4, 0.1), Art.flat(Color("#55585E"), 0.5))
 	Art.mesh_box(root, p + Vector3(0, 28.3, 0), Vector3(0.3, 0.3, 0.3), Art.glow(Color("#FF3B30"), 3.0))
+	Solids.drawn(shaft, root, from)
 
 
 # ------------------------------------------------------------------ towns on the islands
@@ -1129,12 +1132,13 @@ static func _lighthouse(c: Dictionary, p: Vector3) -> void:
 	var red := Art.flat(Color("#D62828"), 0.6)
 	var h := 22.0
 	var bands := 6
+	var tower := Art.solid(root, p + Vector3(0, h * 0.5, 0), Vector3(4.4, h, 4.4), null, Basis(), false)
+	var from := root.get_child_count()
 	for k in bands:
 		var t0 := float(k) / bands
 		var r0 := lerpf(3.0, 2.0, t0)
 		var r1 := lerpf(3.0, 2.0, t0 + 1.0 / bands)
 		City._cyl(root, p + Vector3(0, h * (t0 + 0.5 / bands), 0), r1, r0, h / bands, red if k % 2 == 1 else white, Basis(), 18)
-	Art.solid(root, p + Vector3(0, h * 0.5, 0), Vector3(4.4, h, 4.4), null, Basis(), false)
 	City._cyl(root, p + Vector3(0, h + 0.15, 0), 2.8, 2.8, 0.3, Art.flat(Color("#2B2F36"), 0.5), Basis(), 18)
 	City._cyl(root, p + Vector3(0, h + 1.4, 0), 1.5, 1.5, 2.2, Art.glow(Color("#FFF2B0"), 2.5), Basis(), 12)
 	City._cyl(root, p + Vector3(0, h + 2.9, 0), 0.4, 1.9, 1.2, red, Basis(), 12)
@@ -1147,6 +1151,7 @@ static func _lighthouse(c: Dictionary, p: Vector3) -> void:
 	lamp.distance_fade_begin = 300.0
 	lamp.distance_fade_length = 100.0
 	root.add_child(lamp)
+	Solids.drawn(tower, root, from)
 	Art.solid(root, p + Vector3(-7.0, 1.6, 0), Vector3(5.0, 3.2, 4.0), Art.holed(Art.surface("siding", 2.4, Color("#F4F1EA"))))
 	City._prism(root, p + Vector3(-7.0, 3.9, 0), Vector3(5.4, 1.4, 4.4), Art.flat(Color("#D62828"), 0.6))
 

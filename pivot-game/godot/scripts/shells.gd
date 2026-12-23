@@ -287,6 +287,8 @@ const GONE := Transform3D(Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO
 ## Takes building `b`'s ground floor out of the baked street, or puts it back.
 static func lift_out(b: Dictionary, out: bool) -> void:
 	for bit in b["bits"]:
+		if bit.has("lost"):
+			continue       # (a post of its porch that somebody drove into: solids.gd)
 		if bit.has("rid"):
 			var ix: PackedByteArray = bit["ix"]
 			if out:
@@ -602,6 +604,8 @@ func _something_in(sh: Shell, k: int, p: PackedVector2Array) -> bool:
 	return false
 
 
+var last := {}            # the last piece of wall to go: {"b" building, "k" wall, "at" where, "n" which way it faced}
+
 ## Every player: a piece of wall `k` of building `i` is gone. `late`: it happened before we came.
 func cut(i: int, k: int, poly: PackedVector2Array, vel: Vector3, seed: int, late := false) -> void:
 	if i < 0 or i >= bs.size() or not bs[i].has("F"):
@@ -613,6 +617,8 @@ func cut(i: int, k: int, poly: PackedVector2Array, vel: Vector3, seed: int, late
 	if not b["cuts"].has(k):
 		b["cuts"][k] = []
 	b["cuts"][k].append(poly)
+	var s = sh.slabs[k]
+	last = {"b": i, "k": k, "at": s.at(Slab.box_of(poly).get_center(), -s.thick * 0.5), "n": s.n}
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
 	var area: float = sh.slabs[k].solid_area(poly)
@@ -699,9 +705,30 @@ func _lump(s, p: Vector3, size: Vector3, skin: Material, core: Material, v: Vect
 			old.queue_free()
 
 
-## Host: a bang at `at` takes a round bite of `radius` metres out of every wall near it.
-func blast(at: Vector3, radius: float, vel_of: float = 9.0) -> void:
+## Host: a bang at `at` blows the panes out of building `i` up to `reach` metres away.
+func shatter(i: int, at: Vector3, reach: float) -> void:
+	var sh: Shell = open(i)
+	if sh == null:
+		return
+	for k in sh.fits.size():
+		var fit: Dictionary = sh.fits[k]
+		if fit.has("smashed") or fit.has("lost") or not is_instance_valid(fit.get("glass")):
+			continue
+		# (from the bit of it that's nearest: a shop's window is as wide as the shop)
+		var g: Transform3D = (fit["glass"] as Node3D).global_transform
+		var l := g.affine_inverse() * at
+		var half: Vector2 = (fit["size"] as Vector2) * 0.5
+		var c := g * Vector3(clampf(l.x, -half.x, half.x), clampf(l.y, -half.y, half.y), 0.0)
+		if c.distance_to(at) < reach:
+			world.break_glass(i, k, (c - at).normalized() * lerpf(9.0, 3.0, c.distance_to(at) / reach))
+
+
+## Host: a bang at `at` takes a round bite of `radius` metres out of every wall near it (or only of
+## building `only`).
+func blast(at: Vector3, radius: float, vel_of: float = 9.0, only := -1) -> void:
 	for e in near(Vector2(at.x, at.z), radius):
+		if only >= 0 and e[0] != only:
+			continue
 		var sh: Shell = open(e[0])
 		for k in sh.slabs.size():
 			var s = sh.slabs[k]

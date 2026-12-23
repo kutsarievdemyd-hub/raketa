@@ -11,6 +11,7 @@ const Art = preload("res://scripts/art.gd")
 const Fx = preload("res://scripts/fx.gd")
 const Crumple = preload("res://scripts/crumple.gd")
 const Breakage = preload("res://scripts/breakage.gd")
+const Solids = preload("res://scripts/solids.gd")
 
 const CELL := 8.0
 const MAX_FALLEN := 40
@@ -32,7 +33,6 @@ const KINDS := {
 	"ac_unit": ["shove", 2.0, 60.0],
 	"cement_mixer": ["shove", 5.0, 900.0],
 	"forklift": ["shove", 5.0, 3500.0],
-	"school_bus": ["shove", 7.0, 11000.0],
 	"excavator": ["shove", 9.0, 20000.0],
 	"soccer_goal": ["topple", 2.5, 70.0],
 }
@@ -114,6 +114,7 @@ const STOCK := {
 ## {"kind", "node", "cols" (its colliders), "box" (model space), "sc" (its scale), "pos", "r", "y0", "y1",
 ## "mm": [[MultiMeshInstance3D, index]...] (where its meshes went), "broken"}
 static var items: Array = []
+static var _solids := 0        # where solids.gd's begin
 static var _grid: Dictionary = {}
 static var _fallen: Array = []
 static var _cyl: CylinderMesh = null
@@ -152,14 +153,38 @@ static func add(kind: String, node: Node3D, col: Node3D, box_override := AABB())
 	_outline(idx, xf)
 
 
+## The town stands: whatever else is solid in it can be knocked down too (solids.gd).
+static func claim(root: Node3D, indoors: Callable) -> void:
+	var owned := {}
+	for e in items:
+		for col in e["cols"]:
+			if col != null:
+				owned[col] = true
+	_solids = items.size()
+	for s in Solids.find(root, owned, indoors):
+		var idx := items.size()
+		var xf: Transform3D = s["xf"]
+		var wb: AABB = s["wb"]
+		s.merge({"kind": "solid", "cols": [s["node"]] if s["node"] != null else [], "sc": Vector3.ONE, "pos": Vector3(wb.get_center().x, wb.position.y, wb.get_center().z),
+			"r": 0.0, "pts": [], "y0": wb.position.y, "y1": wb.end.y, "mm": [], "broken": false})
+		s["node"] = root
+		items.append(s)
+		_outline(idx, xf)
+
+
+## How item `e` gives way: [how, speed (m/s), mass (kg), pieces].
+static func spec_of(e: Dictionary) -> Array:
+	return e["spec"] if e.has("spec") else KINDS[e["kind"]]
+
+
 ## Where item `idx` is, for the sweep: its spot and how far round it reaches, or, for something
 ## long and thin (a fence, a bus shelter, a stretched awning), a row of spots along it, each as
 ## wide as it is thick, so it only gives way where something actually goes into it.
 static func _outline(idx: int, xf: Transform3D) -> void:
 	var e: Dictionary = items[idx]
-	var pts: Array = [xf.origin]
+	var pts: Array = [xf.origin if not e.has("bits") else Vector3(e["pos"].x, xf.origin.y, e["pos"].z)]
 	if not e["kind"] in ["tree", "palm", "street_lamp", "traffic_light"]:
-		var box: AABB = e["box"]
+		var box: AABB = e.get("slim", e["box"])
 		var sc: Vector3 = e["sc"]
 		var sx := box.size.x * sc.x
 		var sz := box.size.z * sc.z
@@ -239,6 +264,75 @@ static func unmerge(node: Node3D) -> void:
 		return
 
 
+## The numbers of everything standing within `r` metres of `at`.
+static func within(at: Vector3, r: float) -> Array:
+	var out: Array = []
+	for cx in range(floori((at.x - r) / CELL), floori((at.x + r) / CELL) + 1):
+		for cz in range(floori((at.z - r) / CELL), floori((at.z + r) / CELL) + 1):
+			for idx in _grid.get(Vector2i(cx, cz), []):
+				var e: Dictionary = items[idx]
+				if e["broken"] or out.has(idx) or float(e["y0"]) > at.y + r or float(e["y1"]) < at.y - r:
+					continue
+				for pt in e["pts"]:
+					if Vector2(pt.x - at.x, pt.z - at.z).length() < r:
+						out.append(idx)
+						break
+	return out
+
+
+## Which item a collider belongs to (-1: none).
+static func whose(col: Object) -> int:
+	if not (col is Node3D):
+		return -1
+	var p := (col as Node3D).global_position
+	for cx in range(-1, 2):
+		for cz in range(-1, 2):
+			for idx in _grid.get(Vector2i(floori(p.x / CELL) + cx, floori(p.z / CELL) + cz), []):
+				if (items[idx]["cols"] as Array).has(col) and not items[idx]["broken"]:
+					return idx
+	return -1
+
+
+## Every peer: something hit item `idx` too slowly to bring it down, along `dir`: a post leans, a
+## tree shakes its leaves off.
+static func lean(world: Node, idx: int, dir: Vector3, dv: float, seed: int) -> void:
+	if idx < 0 or idx >= items.size() or items[idx]["broken"]:
+		return
+	var e: Dictionary = items[idx]
+	var node: Node3D = e["node"]
+	if not is_instance_valid(node):
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var push := Vector3(dir.x, 0, dir.z).normalized()
+	if push == Vector3.ZERO:
+		return
+	var tree: bool = e["kind"] in ["tree", "palm"]
+	if not tree and not e["kind"] in ["street_lamp", "traffic_light"]:
+		return
+	unmerge(node)
+	var most := 0.09 if tree else 0.62
+	var had: float = node.get_meta("leaning", 0.0)
+	var by := minf(clampf(dv * 0.055, 0.04, 0.4) * rng.randf_range(0.7, 1.3) * (0.2 if tree else 1.0), most - had)
+	if by <= 0.005:
+		return
+	node.set_meta("leaning", had + by)
+	var from := node.basis
+	var to := Basis(Vector3.UP.cross(push).normalized(), by) * from
+	var tw := node.create_tween()
+	tw.tween_method(func(k: float) -> void: node.basis = from.slerp(to, k), 0.0, 1.0, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	var foot := node.global_position
+	if tree:
+		var h: float = float(e["y1"]) - float(e["y0"])
+		Fx.shards(node.get_parent(), foot + Vector3(0, h * 0.65, 0), [Color("#5DAA4A"), Color("#7CC35A")], 14, 0.1, 1.5, true)
+		_sfx(world, "rattle", foot + Vector3(0, 2, 0), -4.0, 0.8)
+	else:
+		Fx.shards(node.get_parent(), foot + Vector3(0, 0.7, 0), [Color("#FFD23F"), Color("#FFF2A8"), Color("#55585E")], 12, 0.035, 4.0)
+		_sfx(world, "clang", foot + Vector3(0, 1, 0), 3.0, rng.randf_range(0.55, 0.7))
+		if had == 0.0 and world != null and world.has_method("on_city_damage"):
+			world.on_city_damage("poles")
+
+
 ## Is item `idx` still standing?
 static func standing(idx: int) -> bool:
 	return idx >= 0 and idx < items.size() and not items[idx]["broken"]
@@ -246,11 +340,17 @@ static func standing(idx: int) -> bool:
 
 ## A vehicle with box `lo`..`hi` (in its own space, at `xf`) is moving at `vel`: whatever it's
 ## about to go through gives way, if it's going fast enough for that. Returns the speed the
-## vehicle loses doing so (the host takes it off; everyone else just sees it).
+## vehicle loses doing so (the host takes it off; everyone else just sees it). `hit_at` (and how
+## wide it was, `hit_r`): where on its box that cost it the most.
+static var hit_at := Vector3.INF
+static var hit_r := 0.0
+
 static func sweep(world: Node, xf: Transform3D, lo: Vector3, hi: Vector3, vel: Vector3, mass: float) -> float:
 	var speed := vel.length()
+	hit_at = Vector3.INF
 	if speed < 1.5 or items.is_empty():
 		return 0.0
+	var worst := 0.0
 	var inv := xf.affine_inverse()
 	var lv := inv.basis * vel
 	var l2 := lo + Vector3(minf(lv.x, 0.0), 0.0, minf(lv.z, 0.0)) * LOOK_AHEAD
@@ -270,18 +370,25 @@ static func sweep(world: Node, xf: Transform3D, lo: Vector3, hi: Vector3, vel: V
 					continue
 				var r: float = e["r"]
 				var touched := false
+				var where := Vector3.ZERO
 				for pt in e["pts"]:
 					var q: Vector3 = inv * (pt as Vector3)
 					if q.x >= l2.x - r and q.x <= h2.x + r and q.z >= l2.z - r and q.z <= h2.z + r:
 						touched = true
+						where = q
 						break
 				if not touched:
 					continue
-				var spec: Array = KINDS[e["kind"]]
+				var spec := spec_of(e)
 				if speed < float(spec[1]):
 					continue
 				var m: float = spec[2]
-				lost += speed * m / (mass + m) * 1.3
+				var cost := speed * m / (mass + m) * 1.3
+				lost += cost
+				if cost > worst:
+					worst = cost
+					hit_r = r
+					hit_at = xf * Vector3(clampf(where.x, lo.x, hi.x), minf(lo.y + 0.75, (lo.y + hi.y) * 0.5), clampf(where.z, lo.z, hi.z))
 				smash(world, idx, vel)
 	return minf(lost, speed * 0.6)
 
@@ -295,10 +402,13 @@ static func smash(world: Node, idx: int, vel: Vector3) -> void:
 	var node: Node3D = e["node"]
 	if not is_instance_valid(node) or not node.is_inside_tree():
 		return
-	node.set_meta("bent", true)  # (a pole that's gone can't be bent any more)
-	var parent := node.get_parent()
-	var xf := node.global_transform
-	var copy := _copy(e)
+	var solid := e.has("bits")
+	if not solid:
+		node.set_meta("bent", true)  # (a pole that's gone can't be bent any more)
+	var parent := node if solid else node.get_parent()
+	var xf := node.global_transform * (e["xf"] as Transform3D) if solid else node.global_transform
+	var dust := solid and e.has("walls") and Solids.busy((spec_of(e)[3] as Vector3i).x * (spec_of(e)[3] as Vector3i).z if spec_of(e).size() > 3 else 1)
+	var copy := Node3D.new() if dust else _copy(e)
 	_hide(e)
 	for col in e["cols"]:
 		if is_instance_valid(col):
@@ -306,10 +416,19 @@ static func smash(world: Node, idx: int, vel: Vector3) -> void:
 			(col as CollisionObject3D).collision_layer = 0
 			(col as CollisionObject3D).collision_mask = 0
 			(col as Node).queue_free()
-	var spec: Array = KINDS[e["kind"]]
-	match spec[0]:
+	var spec := spec_of(e)
+	match "dust" if dust else spec[0]:
+		"dust":
+			copy.free()
+			Fx.dust(parent, (e["wb"] as AABB).get_center(), clampf((e["wb"] as AABB).get_longest_axis_size() * 0.5, 0.6, 3.0), Color(0.8, 0.77, 0.7))
 		"topple":
 			_topple(world, parent, e, copy, xf, vel)
+		"fall":
+			_keep(Solids.fall(parent, e, copy, xf, vel))
+			_noise(world, parent, e, _colors(copy), xf * (e["box"] as AABB).get_center() * Vector3(1, 0, 1) + Vector3(0, float(e["y0"]) + 0.5, 0), vel)
+		"tower":
+			_noise(world, parent, e, _colors(copy), xf.origin * Vector3(1, 0, 1) + Vector3(0, float(e["y0"]) + 0.8, 0), vel)
+			Solids.tower(world, parent, e, copy, xf, vel)
 		"burst":
 			_burst(world, parent, e, copy, xf, vel)
 		_:
@@ -319,6 +438,13 @@ static func smash(world: Node, idx: int, vel: Vector3) -> void:
 	if world != null and world.has_method("on_city_damage"):
 		world.on_city_damage({"tree": "trees", "palm": "trees", "street_lamp": "poles", "traffic_light": "poles"}.get(e["kind"], "props"))
 	(parent as Node).get_tree().call_group("flocks", "scare_from", xf.origin)
+	# whatever it was holding up
+	for h in e.get("holds", []):
+		var o: Dictionary = items[_solids + int(h)]
+		if not o["broken"] and not Solids.hangs(o, items, _solids):
+			(parent as Node).get_tree().create_timer(randf_range(0.05, 0.35)).timeout.connect(func() -> void:
+				if not items.is_empty() and is_instance_valid(node) and node.is_inside_tree() and items.size() > _solids + int(h) and items[_solids + int(h)] == o:
+					smash(world, _solids + int(h), vel * 0.12 + Vector3(0, -0.5, 0)))
 
 
 ## Item `idx` came down before we joined: nothing to see, it just isn't there any more.
@@ -329,7 +455,8 @@ static func gone(idx: int) -> void:
 	e["broken"] = true
 	if not is_instance_valid(e["node"]):
 		return
-	(e["node"] as Node).set_meta("bent", true)
+	if not e.has("bits"):
+		(e["node"] as Node).set_meta("bent", true)
 	_hide(e)
 	for col in e["cols"]:
 		if is_instance_valid(col):
@@ -340,6 +467,8 @@ static func gone(idx: int) -> void:
 
 ## The thing's meshes (wherever they ended up), as a new model in its own space.
 static func _copy(e: Dictionary) -> Node3D:
+	if e.has("bits"):
+		return Solids.copy(e)
 	var node: Node3D = e["node"]
 	var inv := node.global_transform.affine_inverse()
 	var root := Node3D.new()
@@ -367,6 +496,9 @@ static func _copy(e: Dictionary) -> Node3D:
 
 
 static func _hide(e: Dictionary) -> void:
+	if e.has("bits"):
+		Solids.hide(e)
+		return
 	var node: Node3D = e["node"]
 	for g in node.find_children("*", "GeometryInstance3D", true, false):
 		(g as GeometryInstance3D).visible = false
@@ -518,10 +650,32 @@ static func _topple(world: Node, parent: Node, e: Dictionary, copy: Node3D, xf: 
 		_sfx(world, "crunch", base, 2.0, 0.9)
 
 
+## What you hear and see of a solid (solids.gd) that gives way, by what it's made of.
+static func _noise(world: Node, parent: Node, e: Dictionary, cols: Array, at: Vector3, vel: Vector3) -> void:
+	var big := clampf(float(spec_of(e)[2]) / 600.0, 0.0, 1.0)
+	match e["made"]:
+		"metal":
+			Fx.shards(parent, at, [Color("#FFD23F"), Color("#FFF2A8"), Color("#FFFFFF")], 8 + int(8.0 * big), 0.03, 4.5)
+			Fx.shards(parent, at, cols, 5, 0.06, 3.0)
+			_sfx(world, "clang", at, lerpf(0.0, 7.0, big), lerpf(1.15, 0.55, big) * randf_range(0.93, 1.07))
+			if big > 0.3:
+				_sfx(world, "crunch", at, 2.0, 0.8)
+		"wood":
+			Fx.splinters(parent, at, cols[0], 6 + int(8.0 * big), 0.3, 3.5)
+			_sfx(world, "crunch", at, lerpf(0.0, 5.0, big), lerpf(1.2, 0.7, big) * randf_range(0.93, 1.07))
+		"glass":
+			Fx.shards(parent, at, [Color("#DDF2FF"), Color("#FFFFFF"), Color("#BFE3F5")], 20, 0.06, 4.0, true)
+			_sfx(world, "shatter", at, 3.0, randf_range(0.85, 1.05))
+		_:
+			Fx.shards(parent, at, cols + [Color("#B8B2A6"), Color("#8D8980")], 10 + int(10.0 * big), lerpf(0.05, 0.12, big), 3.5)
+			_sfx(world, "crash", at, lerpf(0.0, 7.0, big), lerpf(1.1, 0.6, big) * randf_range(0.93, 1.07))
+	Fx.dust(parent, at, lerpf(0.7, 2.2, big), Color(0.85, 0.82, 0.76))
+
+
 ## Bursts into real pieces of itself.
 static func _burst(world: Node, parent: Node, e: Dictionary, copy: Node3D, xf: Transform3D, vel: Vector3) -> void:
 	var kind: String = e["kind"]
-	var spec: Array = KINDS[kind]
+	var spec := spec_of(e)
 	var sc: Vector3 = e["sc"]
 	var box: AABB = e["box"]
 	parent.add_child(copy)
@@ -532,6 +686,9 @@ static func _burst(world: Node, parent: Node, e: Dictionary, copy: Node3D, xf: T
 	Fx.fracture(parent, copy, xo, sbox, spec[3], vel * 0.55, 2.2)
 	copy.queue_free()
 	var mid := xo * sbox.get_center()
+	if kind == "solid":
+		_noise(world, parent, e, cols, mid, vel)
+		return
 	Fx.dust(parent, mid, 1.3, Color(0.85, 0.82, 0.76))
 	Fx.shards(parent, mid, cols, 10, 0.07, 3.5)
 	match kind:
@@ -554,7 +711,7 @@ static func _burst(world: Node, parent: Node, e: Dictionary, copy: Node3D, xf: T
 ## Shoved along, with a dent where it was hit.
 static func _shove(world: Node, parent: Node, e: Dictionary, copy: Node3D, xf: Transform3D, vel: Vector3) -> void:
 	var kind: String = e["kind"]
-	var spec: Array = KINDS[kind]
+	var spec := spec_of(e)
 	var box: AABB = e["box"]
 	var m: float = spec[2]
 	var b := RigidBody3D.new()
@@ -577,9 +734,13 @@ static func _shove(world: Node, parent: Node, e: Dictionary, copy: Node3D, xf: T
 	var k := 1800.0 * 1.25 / (1800.0 + m)
 	b.linear_velocity = vel * k + Vector3(0, 1.0 + vel.length() * 0.06, 0)
 	b.angular_velocity = Vector3(randf_range(-1, 1), randf_range(-2, 2), randf_range(-1, 1)) * (0.5 + vel.length() * 0.05)
-	_dent_from(copy, b, box, vel.normalized(), clampf(vel.length() * 0.025, 0.12, 0.4))
+	if kind != "solid" or box.get_volume() > 0.3 and e["made"] == "metal":
+		_dent_from(copy, b, box, vel.normalized(), clampf(vel.length() * 0.025, 0.12, 0.4))
 	Art.smooth(b)
 	_keep(b)
+	if kind == "solid":
+		_noise(world, parent, e, _colors(copy), xf * box.get_center(), vel)
+		return
 	var at := xf.origin + Vector3(0, box.size.y * 0.5, 0)
 	Fx.shards(parent, at, _colors(copy), 8, 0.06, 3.0)
 	Fx.dust(parent, xf.origin + Vector3(0, 0.2, 0), 1.0)
@@ -653,8 +814,14 @@ static func knocked(world: Node, b: RigidBody3D, kind: String, other: Node, v: f
 		"gas_pump":
 			Fx.shards(parent, at, [Color("#FFD23F"), Color("#FFF2A8")], 14, 0.035, 5.0)
 			var j := Fx.jet(parent, b.global_position + Vector3(0, 0.6, 0), Vector3.UP, 2.5, 40)
-			j.get_tree().create_timer(5.0).timeout.connect(j.queue_free)
+			j.get_tree().create_timer(1.2).timeout.connect(j.queue_free)
 			_sfx(world, "crash", at, 6.0, 0.7)
+			# (that's petrol)
+			if world != null and world.get("boom") != null and world.multiplayer.is_server():
+				var boom: Node = world.boom
+				boom.get_tree().create_timer(randf_range(0.5, 1.3)).timeout.connect(func() -> void:
+					if is_instance_valid(boom) and boom.is_inside_tree():
+						boom.set_off("", at, 1.15))
 		"gnome":
 			# glazed pottery: in a lot of little pieces
 			Fx.shards(parent, at, cols, 16, 0.045, 3.5)

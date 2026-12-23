@@ -12,6 +12,7 @@ uniform int hits = 0;
 uniform vec4 hit[8];          // where (in the mesh's own space); w = how far its cracks run
 uniform float seeds[8];
 uniform float crazed = 0.0;
+uniform vec3 face = vec3(0.0);   // which way the whole pane faces (zero: it has several sides)
 
 varying vec3 lp;
 varying vec3 ln;
@@ -100,7 +101,7 @@ vec3 star(vec2 p, float size, float seed, float px) {
 }
 
 void fragment() {
-	vec3 n = normalize(ln);
+	vec3 n = dot(face, face) > 0.5 ? face : normalize(ln);
 	vec3 u = normalize(cross(abs(n.y) > 0.95 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0), n));
 	vec3 v = cross(n, u);
 	vec2 flat_p = vec2(dot(lp, u), dot(lp, v));
@@ -120,7 +121,7 @@ void fragment() {
 	}
 	if (crazed > 0.0) {
 		// safety glass: crumbs that still hang together
-		vec2 q = flat_p * 26.0;
+		vec2 q = flat_p * 38.0;
 		vec2 cell = floor(q);
 		vec2 f = q - cell;
 		float d1 = 8.0;
@@ -139,8 +140,8 @@ void fragment() {
 				}
 			}
 		}
-		c = max(c, (1.0 - smoothstep(0.0, 0.09 + px * 26.0, d2 - d1)) * 0.8 * crazed);
-		haze = max(haze, (0.32 + 0.26 * id) * crazed);
+		c = max(c, (1.0 - smoothstep(0.0, 0.07 + px * 38.0, d2 - d1)) * 0.62 * crazed);
+		haze = max(haze, (0.14 + 0.3 * id * id) * crazed);
 	}
 	float k = clamp(max(c, white), 0.0, 1.0);
 	float a = near_fade > 0.0 ? tint.a * smoothstep(0.0, near_fade, length(VERTEX)) : tint.a;

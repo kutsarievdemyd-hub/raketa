@@ -438,13 +438,13 @@ func near_truck_prompt() -> String:
 	if seat >= 1:
 		return "passenger"
 	for v in world.vehicles:
-		if v != null and v.flipped and global_position.distance_to(v.global_position) < 6.0:
+		if v != null and v.flipped and not v.burnt and global_position.distance_to(v.global_position) < 6.0:
 			prompt_vehicle = v
 			return "flip"
 	var best_d := 2.6
 	var res := ""
 	for v in world.vehicles:
-		if v == null or not v.is_upright():
+		if v == null or v.burnt or not v.is_upright():
 			continue
 		for i in v.seats.size():
 			if int(v.seats[i]) != 0:
@@ -571,6 +571,21 @@ func slip() -> void:
 
 
 ## Hit by something heavy: knocked back, dizzy for a moment.
+var _soot_t := 0.0
+
+## Something went off in their face: black as a chimney sweep for a while.
+func sooty() -> void:
+	_soot_t = 30.0
+	_show_soot(0.9)
+
+
+func _show_soot(k: float) -> void:
+	for f in [model, own]:
+		if f != null and is_instance_valid(f):
+			for g in f.find_children("*", "GeometryInstance3D", true, false):
+				(g as GeometryInstance3D).set_instance_shader_parameter("soot", k)
+
+
 func bonk(push: Vector3, seconds: float) -> void:
 	release(false)
 	stun_left = maxf(stun_left, seconds)
@@ -608,6 +623,10 @@ func local_velocity() -> Vector3:
 
 func _process(delta: float) -> void:
 	shake = maxf(0.0, shake - delta * 1.2)
+	if _soot_t > 0.0:
+		_soot_t -= delta
+		if _soot_t < 6.0 and Engine.get_process_frames() % 8 == 0 or _soot_t <= 0.0:
+			_show_soot(maxf(0.0, _soot_t) * 0.15)
 	if is_local:
 		_update_camera(delta)
 	_update_model(delta)

@@ -7,6 +7,7 @@ same skin a little further in or out, so they follow its curves exactly.
 
 Model front is Blender +Y (Godot -Z), the ground is z = 0, the driver sits on the left (-x).
 """
+import json
 import math
 import os
 import sys
@@ -42,8 +43,17 @@ SEAT2 = mat("CarSeat2", "#A8927C", 0.9)
 MIRROR = mat("MirrorGlass", "#CFE6F2", 0.05, 0.9)
 IRON = mat("CarIron", "#565B63", 0.5, 0.7)
 BRAKE = mat("CarBrake", "#C8352B", 0.45)
+LAMPBACK = mat("LampBack", "#8A929B", 0.2, 0.75)          # the bowl behind a headlamp's glass
+TAILDARK = mat("TailDark", "#6A0F18", 0.12, 0.1)
 CUT = mat("CarCut", "#FF00FF", 0.9)                     # what a cutter leaves on what it's only used to shape
 BLACK = mat("CarDark", "#101114", 0.9)                  # the gaps between the panels
+
+
+def outward(bm):
+    """All faces looking out (Blender's own idea of it is sometimes inside out)."""
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    if bm.calc_volume(signed=True) < 0.0:
+        bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
 
 
 def set_mat(o, *mats):
@@ -54,6 +64,8 @@ def set_mat(o, *mats):
 
 def pchip(pts):
     """A smooth curve through [(y, value), ...] that never overshoots."""
+    if callable(pts):
+        return pts
     if not isinstance(pts, (list, tuple)):
         return lambda y: float(pts)
     pts = sorted(pts)
@@ -84,20 +96,27 @@ def pchip(pts):
 
 
 class Loft:
-    """A closed skin over cross-sections from y0 (the tail) to y1 (the nose)."""
+    """A closed skin over cross-sections from y0 (the tail) to y1 (the nose). Everything that
+    changes along the car is a number, a list of (y, value) or a function of y:
+    wid (half the width, at height mid), bot, top, low/high (how much of that width is left at the
+    bottom and at the shoulder), crown (how much the top bulges), r (the shoulder's rounding).
+    nose/tail: how round the ends are seen from above, nosev/tailv: seen from the side.
+    bow: how far the middle of both ends stands out. crease: (height, depth) of a line along the side."""
 
     def __init__(s, y0, y1, wid, bot, top, mid=0.58, low=0.93, high=0.96, crown=0.04, r=0.07, nose=0.12, tail=0.12,
-                 step=0.13, bow=0.0, keys=(), rb=0.05, deck=5):
+                 nosev=0.08, tailv=0.08, step=0.13, bow=0.0, keys=(), rb=0.05, deck=5, crease=None, bow_pow=2.2):
         s.y0, s.y1 = y0, y1
         s.wid, s.bot, s.top, s.mid = pchip(wid), pchip(bot), pchip(top), pchip(mid)
         s.low, s.high, s.crown, s.r = pchip(low), pchip(high), pchip(crown), pchip(r)
-        s.nose, s.tail, s.step, s.bow, s.keys, s.rb, s.deck = nose, tail, step, bow, list(keys), rb, deck
+        s.nose, s.tail, s.nosev, s.tailv = nose, tail, nosev, tailv
+        s.step, s.bow, s.bow_pow, s.keys, s.rb, s.deck = step, bow, bow_pow, list(keys), rb, deck
+        s.crz, s.crd = (pchip(crease[0]), pchip(crease[1])) if crease else (None, None)
         s._bvh = None
 
-    def _ends(s, y, d):
-        """How much the ends' rounding takes off all round at y."""
+    def _round(s, y, d, a, b):
+        """How much an end's rounding (radius a at the tail, b at the nose) takes off at y."""
         out = 0.0
-        for end, r in ((s.y1 - d, s.nose), (s.y0 + d, s.tail)):
+        for end, r in ((s.y1 - d, b), (s.y0 + d, a)):
             r = max(r - d * 0.6, 0.012)
             k = r - abs(end - y)
             if k > 0.0:
@@ -105,11 +124,11 @@ class Loft:
         return out
 
     def section(s, y, d=0.0, down=0.0):
-        e = s._ends(y, d)
+        e, ev = s._round(y, d, s.tail, s.nose), s._round(y, d, s.tailv, s.nosev)
         slope = (s.top(y + 0.02) - s.top(y - 0.02)) / 0.04
         w = max(s.wid(y) - d - e, 0.03)
-        zt = s.top(y) - d * math.sqrt(1.0 + slope * slope) - e
-        zb = s.bot(y) + d + e - down
+        zt = s.top(y) - d * math.sqrt(1.0 + slope * slope) - ev
+        zb = s.bot(y) + d + ev - down
         zt = max(zt, zb + 0.04)
         r = min(max(s.r(y) - d, 0.012), (zt - zb) * 0.45, w * 0.8)
         rb = min(max(s.rb - d, 0.01), (zt - zb) * 0.3)
@@ -120,8 +139,22 @@ class Loft:
         pts = [(0.0, zb), (wb * 0.5, zb), (wb - rb, zb), (wb - rb * 0.293, zb + rb * 0.293), (wb, zb + rb)]
         for t in (0.35, 0.7, 1.0):
             pts.append((wb + (w - wb) * math.sin(t * R90), zb + rb + (zs - zb - rb) * t))
-        for t in (0.35, 0.7, 1.0):
-            pts.append((w - (w - wt) * (1.0 - math.cos(t * R90)), zs + (zt - r - zs) * t))
+        # up the side, with the line along it (two rows close together) if there is one
+        room = zt - r - zs
+        if s.crz and room > 0.06:
+            zc = min(max(s.crz(y), zs + 0.016), zt - r - 0.016)
+            za, zb_ = zc - 0.011, zc + 0.011
+        else:
+            zc, za, zb_ = zs + room * 0.45, zs + room * 0.3, zs + room * 0.6
+        cd = min(max(s.crd(y) if s.crd else 0.0, 0.0), max(w - wt, 0.0)) if room > 0.06 else 0.0
+
+        def side(z):
+            t = 0.0 if zt - r - zs < 1e-6 else (z - zs) / (zt - r - zs)
+            return cd * (1.0 if z > zc else 0.0) + (w - wt - cd) * (1.0 - math.cos(min(max(t, 0.0), 1.0) * R90))
+        for z in (za, zb_):
+            pts.append((w - side(z), z))
+        z2 = zb_ + (zt - r - zb_) * 0.5
+        pts += [(w - side(z2), z2), (wt, zt - r)]
         for a in (22.5, 45.0, 67.5, 90.0):
             a = math.radians(a)
             pts.append((wt - r + r * math.cos(a), zt - r + r * math.sin(a)))
@@ -131,20 +164,29 @@ class Loft:
             pts.append((x, zt + cr * (1.0 - (x / max(wt - r, 1e-4)) ** 2)))
         return pts
 
+    TOP = 16   # the first of a section's points that's on the deck
+
     def stations(s, d=0.0):
         a, b = s.y0 + d, s.y1 - d
-        rt, rn = max(s.tail - d * 0.6, 0.012), max(s.nose - d * 0.6, 0.012)
+        rt, rn = max(max(s.tail, s.tailv) - d * 0.6, 0.012), max(max(s.nose, s.nosev) - d * 0.6, 0.012)
         ys = []
-        for i in range(5):
-            t = math.radians(i * 22.5)
-            ys.append(a + rt * (1.0 - math.cos(t)) if False else a + rt - rt * math.cos(t))
-            ys.append(b - rn + rn * math.cos(t))
-        n = max(2, int(round((b - rn - a - rt) / s.step)))
-        for i in range(1, n):
-            ys.append(a + rt + (b - rn - a - rt) * i / n)
+        for lo, r in ((True, s.tail), (True, s.tailv), (False, s.nose), (False, s.nosev)):
+            r = max(r - d * 0.6, 0.012)
+            for i in range(5):
+                off = r - r * math.cos(math.radians(i * 22.5))
+                ys.append(a + off if lo else b - off)
+        # in between: evenly along the line of the roof, so a steep window gets its share
+        n = 240
+        q = [a + rt + (b - rn - a - rt) * i / n for i in range(n + 1)]
+        acc = [0.0]
+        for i in range(n):
+            acc.append(acc[-1] + math.hypot(q[i + 1] - q[i], min(abs(s.top(q[i + 1]) - s.top(q[i])), 4.0 * (q[i + 1] - q[i]))))
+        m = max(2, int(round(acc[-1] / s.step)))
+        for i in range(1, m):
+            ys.append(float(np.interp(acc[-1] * i / m, acc, q)))
         for y in s.keys:
             if a + rt < y < b - rn:
-                ys = [q for q in ys if abs(q - y) > s.step * 0.35] + [y]
+                ys = [v for v in ys if abs(v - y) > s.step * 0.35] + [y]
         ys = sorted(ys)
         out = [ys[0]]
         for y in ys[1:]:
@@ -152,22 +194,48 @@ class Loft:
                 out.append(y)
         return out
 
-    def _shift(s, y, x):
+    def shift(s, y, x):
         """A windscreen bows forward in the middle, a rear window backward."""
         if not s.bow:
             return y
         mid, half = (s.y0 + s.y1) / 2, (s.y1 - s.y0) / 2
         f = max(-1.0, min(1.0, (y - mid) / half))
         k = 1.0 - min(1.0, abs(x) / max(s.wid(y), 0.01)) ** 2
-        return y + s.bow * math.copysign(abs(f) ** 1.6, f) * k
+        return y + s.bow * math.copysign(abs(f) ** s.bow_pow, f) * k
+
+    plain = False      # True: few corners
+
+    def coarse(s):
+        """The same skin with few corners, for cars a long way off."""
+        import copy as _c
+        c = _c.copy(s)
+        c.plain, c._bvh, c.step, c.deck = True, None, max(s.step * 3.0, (s.y1 - s.y0) / 11.0), 2
+        return c
+
+    def _few(s, d):
+        a, b = s.y0 + d, s.y1 - d
+        rt, rn = max(s.tail, s.tailv, 0.05), max(s.nose, s.nosev, 0.05)
+        ys = [a, a + rt * 0.3, a + rt] + [b, b - rn * 0.3, b - rn]
+        mid = [y for y in s.stations(d) if a + rt + 0.1 < y < b - rn - 0.1]
+        return sorted(ys + mid)
 
     def rings(s, d=0.0, down=0.0):
         out = []
-        for y in s.stations(d):
+        for y in (s._few(d) if s.plain else s.stations(d)):
             half = s.section(y, d, down)
+            if s.plain:
+                half = [half[i] for i in (0, 3, 7, 11, 13, 15, len(half) - 1)]
             ring = half + [(-x, z) for x, z in reversed(half[1:-1])]
-            out.append([Vector((x, s._shift(y, x), z)) for x, z in ring])
+            out.append([Vector((x, s.shift(y, x), z)) for x, z in ring])
         return out
+
+    def inner(s, d, material=INNER, name="Inner"):
+        """The skin's inside, d further in, with fewer corners."""
+        k = (s.step, s.deck)
+        s.step, s.deck = s.step * 2.2, 2
+        o = s.mesh(d, material, name=name)
+        s.step, s.deck = k
+        return o
 
     def mesh(s, d=0.0, material=PAINT, down=0.0, name="Loft"):
         rings = s.rings(d, down)
@@ -178,15 +246,21 @@ class Loft:
             for j in range(m):
                 k = (j + 1) % m
                 faces.append((i * m + j, i * m + k, (i + 1) * m + k, (i + 1) * m + j))
-        # the ends: rings drawn together towards the middle
+        # the ends: rings drawn together towards the middle, as bowed as the rest
+        ys = s._few(d) if s.plain else s.stations(d)
         for idx, flip in ((0, True), (len(rings) - 1, False)):
             ring = rings[idx]
             c = sum(ring, Vector()) / m
+            c.y = s.shift(ys[idx], c.x)
             prev = [idx * m + j for j in range(m)]
-            for k in (0.6, 0.25):
+            for k in ((0.5,) if s.plain else (0.8, 0.6, 0.4, 0.2)):
                 base = len(verts)
-                verts += [c + (v - c) * k for v in ring]
-                now = [base + j for j in range(m)]
+                now = []
+                for v in ring:
+                    p = c + (v - c) * k
+                    p.y = s.shift(ys[idx], p.x)
+                    verts.append(p)
+                    now.append(len(verts) - 1)
                 for j in range(m):
                     q = (j + 1) % m
                     f = (prev[j], prev[q], now[q], now[j])
@@ -203,8 +277,10 @@ class Loft:
         bpy.context.collection.objects.link(o)
         bm = bmesh.new()
         bm.from_mesh(me)
-        bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=0.0008)
-        bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+        outward(bm)
+        loose = sum(1 for e in bm.edges if len(e.link_faces) != 2)
+        if loose:
+            print("CAR a skin isn't closed: %d edges" % loose)
         bm.to_mesh(me)
         bm.free()
         for p in me.polygons:
@@ -225,41 +301,51 @@ class Loft:
             kill(o)
         return s._bvh
 
-    def side(s, y, z, d=0.0):
-        """x of the right side at height z."""
-        pts = s.section(y, d)
-        best = 0.0
-        for (x0, z0), (x1, z1) in zip(pts[2:], pts[3:]):
-            if min(z0, z1) - 1e-6 <= z <= max(z0, z1) + 1e-6:
-                t = 0.0 if abs(z1 - z0) < 1e-9 else (z - z0) / (z1 - z0)
-                best = max(best, x0 + (x1 - x0) * t)
-        return best if best > 0.0 else pts[8][0]
+    def ray(s, frm, d):
+        """Where a line from outside meets the skin: (point, normal)."""
+        h = s.bvh()[0].ray_cast(Vector(frm), Vector(d).normalized())
+        if h[0] is None:
+            h = s.bvh()[0].find_nearest(Vector(frm))
+        return h[0], h[1]
 
-    def deck_z(s, y, x=0.0, d=0.0):
+    def side(s, y, z, sx=1.0):
+        """x of the side (sx 1 right, -1 left) at height z."""
+        return s.ray((sx * 4.0, y, z), (-sx, 0, 0))[0].x
+
+    def over(s, x, y):
         """z of the top at (x, y)."""
-        pts = s.section(y, d)[11:]
-        x = abs(x)
-        for (x0, z0), (x1, z1) in zip(pts, pts[1:]):
-            if min(x0, x1) - 1e-6 <= x <= max(x0, x1) + 1e-6:
-                t = 0.0 if abs(x1 - x0) < 1e-9 else (x - x0) / (x1 - x0)
-                return z0 + (z1 - z0) * t
-        return pts[0][1]
+        return s.ray((x, y, 6.0), (0, 0, -1))[0].z
 
-    def plan(s, z, front=True, d=0.0, back=0.7, n=22):
-        """The outline seen from above at height z, round the nose (or the tail), from the right side to the left."""
-        end = s.y1 - d if front else s.y0 + d
-        r = s.nose if front else s.tail
+    def end(s, x, z, front=True):
+        """y of the nose (or the tail) at (x, z)."""
+        sg = 1.0 if front else -1.0
+        return s.ray((x, sg * 20.0, z), (0, -sg, 0))[0].y
+
+    def plan(s, z, front=True, d=0.0, back=0.7, x0=None):
+        """The outline seen from above at height z, round the nose (or the tail), from the right
+        side to the left. d: how far out. x0: only as far as this to either side."""
         sgn = 1.0 if front else -1.0
-        ys = [end - sgn * back + sgn * (back - r) * i / 8 for i in range(8)]
-        ys += [end - sgn * r + sgn * r * math.sin(math.radians(i * 10)) for i in range(10)]
-        right = []
-        for y in ys:
-            pts = s.section(y, d)
-            lo, hi = pts[4][1], pts[10][1]
-            right.append(Vector((s.side(y, min(max(z, lo), hi), d), y, z)))
-        x = right[-1].x
-        mid = [Vector((x * (1 - 2 * i / 7), right[-1].y, z)) for i in range(1, 7)]
-        return right + mid + [Vector((-v.x, v.y, v.z)) for v in reversed(right)]
+        yc = (s.y1 if front else s.y0) - sgn * back
+        pts = []
+        # fanned out from a point inside, so that corners and flats both get enough of them
+        n = 36
+        for i in range(n + 1):
+            a = math.pi * i / n
+            o = Vector((0, yc, z))
+            v = Vector((math.cos(a), sgn * math.sin(a), 0))
+            h = s.bvh()[0].ray_cast(o, v)
+            if h[0] is None:
+                continue
+            nn = Vector((h[1].x, h[1].y, 0))
+            if nn.length < 1e-5:
+                nn = v.copy()
+            nn.normalize()
+            if nn.dot(v) < 0:
+                nn = -nn
+            p = h[0] + nn * d
+            if x0 is None or abs(p.x) <= x0:
+                pts.append(p)
+        return pts
 
 
 # ---------------------------------------------------------------- solids
@@ -283,14 +369,74 @@ def copy(o, name=None):
     return c
 
 
-def boolean(a, b, op="DIFFERENCE"):
-    bpy.context.view_layer.objects.active = a
-    m = a.modifiers.new("Cut", "BOOLEAN")
+def volume(me):
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    v = bm.calc_volume(signed=True)
+    bm.free()
+    return v
+
+
+def _boolean(me, b, op, own=False, holes=False, shift=None):
+    """One go at it: what's left of mesh `me` (a new mesh)."""
+    o = bpy.data.objects.new("Op", me.copy())
+    bpy.context.collection.objects.link(o)
+    if shift is not None:
+        b.location = b.location + shift
+        bpy.context.view_layer.update()
+    bpy.context.view_layer.objects.active = o
+    m = o.modifiers.new("Cut", "BOOLEAN")
     m.object = b
     m.operation = op
     m.solver = "EXACT"
     m.material_mode = "TRANSFER"
-    bpy.ops.object.modifier_apply(modifier=m.name)
+    m.use_self = own
+    m.use_hole_tolerant = holes
+    dg = bpy.context.evaluated_depsgraph_get()
+    r = bpy.data.meshes.new_from_object(o.evaluated_get(dg), preserve_all_data_layers=True, depsgraph=dg)
+    if shift is not None:
+        b.location = b.location - shift
+    old = o.data
+    bpy.data.objects.remove(o, do_unlink=True)
+    bpy.data.meshes.remove(old)
+    r.validate()
+    return r
+
+
+BAD = []
+
+
+def boolean(a, b, op="DIFFERENCE"):
+    """Cuts b out of a (or keeps only what's in both). The exact solver loses its way now and then
+    (a roof gone, a cutter left lying there), so every cut is checked: what's taken away and what's
+    left must add up to what there was. If not, it's tried again a hair's breadth to the side."""
+    bpy.context.view_layer.update()
+    whole = volume(a.data)
+    other = "INTERSECT" if op == "DIFFERENCE" else "DIFFERENCE"
+    tries = [dict(), dict(shift=Vector((0.0003, 0.0002, -0.00025))), dict(shift=Vector((-0.0004, 0.00035, 0.0003))), dict(own=True),
+             dict(holes=True), dict(shift=Vector((0.0007, -0.0006, 0.0005)), own=True), dict(shift=Vector((-0.0008, 0.0009, -0.0007)), holes=True)]
+    best = None
+    for t in tries:
+        r = _boolean(a.data, b, op, **t)
+        c = _boolean(a.data, b, other, **t)
+        vr, vc = volume(r), volume(c)
+        bpy.data.meshes.remove(c)
+        off = abs(vr + vc - whole) + max(0.0, -vr) + max(0.0, -vc)
+        if best is None or off < best[0]:
+            if best is not None:
+                bpy.data.meshes.remove(best[1])
+            best = (off, r)
+        else:
+            bpy.data.meshes.remove(r)
+        if off < abs(whole) * 0.004 + 2e-6:
+            break
+    else:
+        BAD.append("%s %s %s: off by %.5f of %.5f" % (a.name, op, b.name, best[0], whole))
+        print("CAR cut went wrong:", BAD[-1])
+    old = a.data
+    a.data = best[1]
+    if old.users == 0:
+        bpy.data.meshes.remove(old)
     return a
 
 
@@ -377,7 +523,7 @@ def prism(pts, axis, lo, hi, material=CUT, name="Prism"):
     me.from_pydata(verts, [], faces)
     bm = bmesh.new()
     bm.from_mesh(me)
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    outward(bm)
     bm.to_mesh(me)
     bm.free()
     o = bpy.data.objects.new(name, me)
@@ -402,7 +548,7 @@ def slab(corners, thick, material=CUT, name="Slab"):
     me.from_pydata(verts, [], faces)
     bm = bmesh.new()
     bm.from_mesh(me)
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    outward(bm)
     bm.to_mesh(me)
     bm.free()
     o = bpy.data.objects.new(name, me)
@@ -507,6 +653,7 @@ def join(objs, name, origin=None):
     o = bpy.context.object
     o.name = name
     o.data.name = name
+    o.data.validate()
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
     if origin is not None:
         bpy.context.scene.cursor.location = origin
@@ -514,7 +661,7 @@ def join(objs, name, origin=None):
     return o
 
 
-def shade(o, lofts, near=0.009):
+def shade(o, lofts, loose=0.075):
     """What's left of a skin after all that cutting is lit as if nobody had cut it."""
     me = o.data
     me.use_auto_smooth = True
@@ -525,12 +672,12 @@ def shade(o, lofts, near=0.009):
     for p in me.polygons:
         c = m @ p.center
         for tree, v, n, tris in trees:
-            hit = tree.find_nearest(c, 0.12)
+            hit = tree.find_nearest(c, 0.12 + loose)
             if hit[0] is None:
                 continue
             # (thickness and offset pieces count too, as long as they lie along the skin)
             f = p.normal
-            if abs(f.dot(hit[1])) < 0.8 or hit[3] > 0.075:
+            if abs(f.dot(hit[1])) < 0.8 or hit[3] > loose:
                 continue
             sg = 1.0 if f.dot(hit[1]) > 0 else -1.0
             for li in p.loop_indices:
@@ -564,6 +711,8 @@ def shade(o, lofts, near=0.009):
 def sweep(path, w, h, material, name=None, closed=False, up=Vector((0, 0, 1)), bev=0.3, cap=True):
     """A bar w wide (sideways) and h high along a path."""
     path = [Vector(p) for p in path]
+    if bev <= 0.0:
+        return _along(path, [(-w / 2, -h / 2), (w / 2, -h / 2), (w / 2, h / 2), (-w / 2, h / 2)], material, name, closed, up, cap)
     b = min(w, h) * bev
     prof = [(-w / 2 + b, -h / 2), (w / 2 - b, -h / 2), (w / 2, -h / 2 + b), (w / 2, h / 2 - b),
             (w / 2 - b, h / 2), (-w / 2 + b, h / 2), (-w / 2, h / 2 - b), (-w / 2, -h / 2 + b)]
@@ -602,7 +751,7 @@ def _along(path, prof, material, name, closed, up, cap):
     me.from_pydata(verts, [], faces)
     bm = bmesh.new()
     bm.from_mesh(me)
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    outward(bm)
     bm.to_mesh(me)
     bm.free()
     o = bpy.data.objects.new(name or "Bar", me)
@@ -640,7 +789,7 @@ def spin(profile, material, name=None, axis="x", at=(0, 0, 0), steps=32, sx=1.0,
     bm.from_mesh(me)
     bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=0.0002)
     bmesh.ops.dissolve_degenerate(bm, edges=bm.edges[:], dist=0.0001)
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    outward(bm)
     bm.to_mesh(me)
     bm.free()
     o = bpy.data.objects.new(name or "Turned", me)
@@ -665,7 +814,7 @@ def wheel(r, x, y, name, style="five", wide=0.21, z=None, tyre=0.33, colour=HUB)
         prof += [(r, h * (k - 0.07)), (r - g, h * (k - 0.055)), (r - g, h * (k + 0.055)), (r, h * (k + 0.07))]
     prof += [(r, h * 0.62), (r * 0.965, h * 0.86), (ri + (r - ri) * 0.5, h * 1.02), (ri, h * 0.86)]
     at = (x, y, z)
-    parts = [spin(prof, RUBBER, at=at, sx=sx, steps=36, smooth=40)]
+    parts = [spin(prof, RUBBER, at=at, sx=sx, steps=30, smooth=40)]
     if style == "off":
         for i in range(18):   # knobbles
             a = 2 * math.pi * i / 18
@@ -705,7 +854,7 @@ def wheel(r, x, y, name, style="five", wide=0.21, z=None, tyre=0.33, colour=HUB)
             me.from_pydata(verts, [], [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (1, 5, 7, 3), (0, 2, 6, 4)])
             bm = bmesh.new()
             bm.from_mesh(me)
-            bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+            outward(bm)
             bm.to_mesh(me)
             bm.free()
             o = bpy.data.objects.new("Spoke", me)
@@ -734,13 +883,13 @@ def well(loft, y, r, zc, sx, deep=0.34, material=BLACK):
     """The dark inside of a wheel arch."""
     n = 18
     zb = loft.bot(y) + 0.01
-    x1 = sx * (loft.wid(y) - deep)
+    x1 = loft.side(y, max(zc, loft.bot(y) + 0.1), sx) - sx * deep
     a0 = math.asin(max(-1.0, min(1.0, (zb - zc) / r)))
     verts, faces = [], []
     for i in range(n + 1):
         a = a0 + (math.pi - 2 * a0) * i / n
         yy, zz = y + r * math.cos(a), zc + r * math.sin(a)
-        verts.append((sx * (loft.side(yy, max(zz, zb), 0.012)), yy, zz))
+        verts.append((loft.side(yy, max(zz, zb), sx) - sx * 0.012, yy, zz))
         verts.append((x1, yy, zz))
     for i in range(n):
         faces.append((2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2))
@@ -774,7 +923,7 @@ def lip(loft, y, r, zc, sx, material=TRIM, w=0.05, out=0.012, h=0.035, ends=0.02
         c, s = math.cos(a), math.sin(a)
         for rr, o_ in ((r - 0.004, -0.03), (r - 0.004, out), (r + w * 0.45, out + h * 0.35), (r + w, 0.002), (r + w, -0.02)):
             yy, zz = y + rr * c, zc + rr * s
-            verts.append((sx * (loft.side(yy, max(min(zz, loft.top(yy) - 0.02), loft.bot(yy) + 0.02)) + o_), yy, zz))
+            verts.append((loft.side(yy, max(min(zz, loft.top(yy) - 0.02), loft.bot(yy) + 0.02), sx) + sx * o_, yy, zz))
     for i in range(n):
         for j in range(4):
             faces.append((i * 5 + j, i * 5 + j + 1, (i + 1) * 5 + j + 1, (i + 1) * 5 + j))
@@ -822,8 +971,8 @@ def steering(x, y, z, r=0.175, tilt=62.0):
     for a in (0.0, math.pi, -R90):
         bits.append(sweep([(0.03 * math.cos(a), 0.03 * math.sin(a), 0.004), (r * math.cos(a), r * math.sin(a), 0.0)], 0.03, 0.014, TRIM))
     o = join(bits, "SteeringWheel")
-    # (drawn lying down, then tipped towards the driver)
-    o.data.transform(Matrix.Rotation(t, 4, "X"))
+    # (drawn lying down, then tipped towards the driver: it turns round its own upright)
+    o.rotation_euler = (t, 0, 0)
     o.location = (x, y, z)
     return o
 
@@ -836,59 +985,20 @@ def plate(s, x, y, z, front, w=0.5, h=0.12):
             text(s, (x, y + sg * 0.008, z), h * 0.62, INK, rot=(R90, 0, rz), extrude=0.002)]
 
 
-def far_copy(kind, tris=1500, drop=("Interior", "SteeringWheel", "Engine", "Junk", "Driver")):
-    """The same car for when it's a long way off: one plain mesh of about `tris` triangles."""
-    src = [o for o in bpy.context.scene.objects if o.type == "MESH" and not o.name.split(".")[0] in drop]
-    cps = []
-    for o in src:
-        c = copy(o)
-        c.matrix_world = o.matrix_world.copy()
-        me = c.data
-        names = [m.name for m in me.materials]
-        bad = [i for i, n in enumerate(names) if n in ("CarInner", "Ink", "CarBrake", "CarIron", "CarDark") and not o.name.startswith("Wheel")]
-        bm = bmesh.new()
-        bm.from_mesh(me)
-        bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.material_index in bad], context="FACES")
-        bm.to_mesh(me)
-        bm.free()
-        if len(me.polygons):
-            cps.append(c)
-        else:
-            kill(c)
-    o = join(cps, kind + "_far")
-    if o.data.has_custom_normals:
-        bpy.ops.mesh.customdata_custom_splitnormals_clear()
-    n = sum(len(p.vertices) - 2 for p in o.data.polygons)
-    bm = bmesh.new()
-    bm.from_mesh(o.data)
-    bmesh.ops.triangulate(bm, faces=bm.faces[:])
-    bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=0.004)
-    bm.to_mesh(o.data)
-    bm.free()
-    d = o.modifiers.new("Less", "DECIMATE")
-    d.ratio = min(1.0, tris / max(n, 1))
-    d.use_symmetry = False
-    bpy.ops.object.modifier_apply(modifier=d.name)
-    for p in o.data.polygons:
-        p.use_smooth = True
-    o.data.use_auto_smooth = True
-    o.data.auto_smooth_angle = math.radians(48)
-    return o
-
-
-def save(kind, tris=1500):
-    """Writes the car and its plain far-off double."""
+def save(kind, far, notes):
+    """Writes the car, what the game has to know about it (`notes`) and `far`, its plain double for a long way off (car_bake.gd makes what the
+    game loads out of them)."""
     n = 0
     for o in bpy.context.scene.objects:
-        if o.type == "MESH":
+        if o.type == "MESH" and o != far:
             n += sum(len(p.vertices) - 2 for p in o.data.polygons)
-    far = far_copy(kind, tris)
-    m = len(far.data.polygons)
+    m = sum(len(p.vertices) - 2 for p in far.data.polygons)
     hold = [o for o in bpy.context.scene.objects if o != far]
     for o in hold:
         o.hide_set(True)
         o.select_set(False)
-    out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "godot", "assets", "models")
+    out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "car_raw")
+    os.makedirs(out, exist_ok=True)
     bpy.ops.object.select_all(action="DESELECT")
     far.select_set(True)
     bpy.context.view_layer.objects.active = far
@@ -896,5 +1006,7 @@ def save(kind, tris=1500):
     kill(far)
     for o in hold:
         o.hide_set(False)
-    export(kind + ".glb")
+    export(os.path.join(out, kind + ".glb"))
+    with open(os.path.join(out, kind + ".json"), "w") as f:
+        json.dump(notes, f, indent=1)
     print("CAR %s: %d triangles, far %d" % (kind, n, m))

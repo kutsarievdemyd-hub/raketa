@@ -108,6 +108,8 @@ var _ploughed := 0.0             # host: speed left behind in walls since the la
 var seen_velocity := Vector3.ZERO   # guest: how fast the host's one is going, from where it was
 var dents := 0.0               # how bent the truck is (all the dents' depths added up)
 var limp := 0.0                # host: engine power lost to crashes (0 .. 0.35)
+var burnt := false             # blew up (boom.gd): it's a wreck, nobody drives it any more
+var hurt := 0.0                # host: how much it has taken (boom.gd: enough of it, and it burns)
 
 ## What this vehicle is and how big. These are the truck's; the ship, the train and the
 ## plane (scripts that extend this one) set their own in _build().
@@ -208,18 +210,7 @@ func _build() -> void:
 	pm.friction = 0.6
 	physics_material_override = pm
 
-	model = Art.model("truck")
-	add_child(model)
-	_plain_shadow()
-	for n in ["WheelF_L", "WheelF_R", "WheelM_L", "WheelM_R", "WheelR_L", "WheelR_R"]:
-		var wn: Node3D = model.find_child(n, true, false)
-		if wn != null:
-			_wheel_nodes.append([wn, wn.transform, n.begins_with("WheelF")])
-	_steering_wheel = model.find_child("SteeringWheel", true, false)
-	if _steering_wheel != null:
-		_steering_base = _steering_wheel.transform
-		grip_r = 0.2
-
+	_dress()
 	for body in [self, _proxy]:
 		Art.shape_box(body, Vector3(0, 0.75, 0), Vector3(W, 0.12, L))
 		Art.shape_box(body, Vector3(-W / 2, 1.95, 0), Vector3(0.1, 2.4, L))
@@ -232,7 +223,6 @@ func _build() -> void:
 	_tailgate = Art.shape_box(self, Vector3(0, FLOOR_Y + 1.2, L / 2 + 0.05), Vector3(W, 2.4, 0.08))
 	_tailgate_proxy = Art.shape_box(_proxy, Vector3(0, FLOOR_Y + 1.2, L / 2 + 0.05), Vector3(W, 2.4, 0.08))
 
-	_add_toys()
 	_add_exhaust()
 	# a dome light in the cargo box, so you can see what you're strapping down
 	var dome := OmniLight3D.new()
@@ -251,6 +241,118 @@ func _build() -> void:
 	_make_ramp(Art.flat(Color("#C9CED6"), 0.35, 0.7), 6, 0.38)
 
 
+## Its looks: the model with its wheels, and the toys in the cab.
+func _dress() -> void:
+	model = Art.model("truck")
+	add_child(model)
+	_plain_shadow()
+	_wheel_nodes.clear()
+	for n in ["WheelF_L", "WheelF_R", "WheelM_L", "WheelM_R", "WheelR_L", "WheelR_R"]:
+		var wn: Node3D = model.find_child(n, true, false)
+		if wn != null:
+			_wheel_nodes.append([wn, wn.transform, n.begins_with("WheelF")])
+	_steering_wheel = model.find_child("SteeringWheel", true, false)
+	if _steering_wheel != null:
+		_steering_base = _steering_wheel.transform
+		grip_r = 0.2
+	_panes.clear()
+	for n in ["Windshield", "SideWindow", "SideWindow_001"]:
+		var g := model.find_child(n, true, false) as MeshInstance3D
+		if g != null:
+			g.set_meta("far", 3.4 if n == "Windshield" else 5.8)
+			_panes.append(g)
+	_toys.clear()
+	_add_toys()
+
+
+var _panes: Array = []       # the windows of the cab
+
+## Nobody can drive behind a windscreen that's white all over: whoever's at the wheel knocks it out.
+func _knock_out(panes: Array, seed: int) -> void:
+	for g in panes:
+		if not is_instance_valid(g) or not g.has_meta("smashed") or g.has_meta("gone") or g.has_meta("going"):
+			continue
+		g.set_meta("going", true)
+		var pane: WeakRef = weakref(g)
+		var me: WeakRef = weakref(self)
+		get_tree().create_timer(0.9 + 0.1 * (absi(seed) % 13)).timeout.connect(func() -> void:
+			var it = pane.get_ref()
+			var v = me.get_ref()
+			if it != null and v != null and it.is_inside_tree():
+				Crumple.drop_glass(it, v.linear_velocity * 0.6, seed))
+
+
+## As good as new (the wreck's towed away, and there's another one).
+func mend() -> void:
+	if model != null:
+		remove_child(model)
+		model.queue_free()
+	burnt = false
+	dents = 0.0
+	hurt = 0.0
+	limp = 0.0
+	_steaming = 0
+	_damage_shown = crashes
+	_lights_out = [false, false]
+	_dress()
+	model.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	for t in _toys:
+		(t[0] as Node3D).physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON
+	_apply_lights()
+
+
+## It blew up: black, no glass, and a good deal of it lying about.
+func burn_out(late := false, seed := 0) -> void:
+	burnt = true
+	limp = 1.0
+	hurt = 0.0
+	throttle = 0.0
+	steer_input = 0.0
+	_lights_out = [true, true]
+	_apply_lights()
+	if kind != "truck":
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var parent := get_parent()
+	for nm in ["Windshield", "SideWindow", "SideWindow_001"]:
+		var g := model.find_child(nm, true, false) as MeshInstance3D
+		if g != null:
+			g.visible = false
+			g.set_meta("gone", true)
+	for g in [["Hood"], ["Door"], ["Door_001"], ["Bumper", "PlateF", "PlateText"], ["RearBumper"], ["Visor"], ["Step"], ["Step_001"], ["MudFlap"], ["MudFlap_001"], ["Ladder"],
+			["MirrorHead", "MirrorGlass", "MirrorArm", "Mirror"], ["MirrorHead_001", "MirrorGlass_001", "MirrorArm_001", "Mirror_001"], ["CargoRoof"]]:
+		var luck := rng.randf()
+		var up := rng.randf()
+		var parts: Array = []
+		for nm in g[0].split(",") if g.size() == 1 else g:
+			var n := model.find_child(nm, true, false) as Node3D
+			if n != null and not n.has_meta("detached"):
+				parts.append(n)
+		if parts.is_empty() or luck > 0.85:
+			continue
+		var c := _part_center(parts[0])
+		if late:
+			for n in parts:
+				n.visible = false
+				n.set_meta("detached", true)
+			continue
+		var piece: Node3D = parts[0] if parts.size() == 1 else _group(parts, c)
+		var out := Vector3(signf(c.x) * (1.0 if absf(c.x) > 0.4 else 0.2) + luck - 0.4, 1.1 + up * 1.4, signf(c.z + 1.0) * 0.8)
+		if parts.size() > 1:
+			piece.remove_meta("detached")
+		Crumple.detach(piece, parent, global_basis * out.normalized() * lerpf(6.0, 12.0, up), {"CargoRoof": 60.0, "Hood": 20.0, "Door": 25.0, "Door_001": 25.0}.get(String(g[0]), 6.0), 60.0)
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/burnt.gdshader")
+	for g in model.find_children("*", "MeshInstance3D", true, false):
+		(g as MeshInstance3D).material_override = m
+	if not late:
+		var tw := model.create_tween()
+		tw.tween_method(func(h: float) -> void: m.set_shader_parameter("glow", h), 0.85, 0.0, 22.0)
+	else:
+		m.set_shader_parameter("glow", 0.0)
+
+
 ## The parts that make the truck's shadow. The other eighty (lamps, handles, lettering, seals,
 ## slats) lie on these and only cost: every caster is drawn again for every shadow map it's in.
 const CASTS := ["ChassisRail", "CargoRoof", "CargoWallL", "CargoWallR", "CargoFloor", "CargoFront", "CabRoof", "CabFloor",
@@ -265,7 +367,7 @@ func _plain_shadow() -> void:
 
 
 ## A headlight (a spot that's dark by day) and its glowing lens.
-func _add_headlight(at: Vector3, shadow: bool, energy_range := 32.0) -> void:
+func _add_headlight(at: Vector3, shadow: bool, energy_range := 32.0, lens := true) -> void:
 	var hl := SpotLight3D.new()
 	hl.light_color = Color("#FFF1D6")
 	hl.light_energy = 0.0
@@ -277,6 +379,9 @@ func _add_headlight(at: Vector3, shadow: bool, energy_range := 32.0) -> void:
 	hl.rotation_degrees = Vector3(-6.0, 0.0, 0.0)
 	add_child(hl)
 	_headlights.append(hl)
+	if not lens:
+		_headlights.append(null)   # (the model's own lamps light up)
+		return
 	var bulb := Art.mesh_box(self, at + Vector3(0, 0, 0.05), Vector3(0.36, 0.2, 0.04), Art.glow(Color("#FFF4DC"), 3.0))
 	bulb.visible = false
 	_headlights.append(bulb)
@@ -621,6 +726,11 @@ func _contacts(state: PhysicsDirectBodyState3D) -> void:
 	_hit_frame = Engine.get_physics_frames()
 
 
+## How much of its engine it has lost by now.
+func wear() -> float:
+	return clampf((dents - 0.5) * 0.4, 0.0, 0.35)
+
+
 ## The point on the outside of the truck (local) in direction `d` from its middle.
 func hull_point(d: Vector3) -> Vector3:
 	var t := INF
@@ -852,10 +962,17 @@ func _skids(delta: float) -> void:
 func _smash_sweep() -> void:
 	if world == null or not smashes or not is_host:
 		return
+	var tr = world.anchors.get("traffic")
+	if tr != null and kind != "ship":
+		tr.ram(self, get_physics_process_delta_time())
 	var v := linear_velocity
 	var lost := Smash.sweep(world, global_transform, sweep_lo, sweep_hi, v, mass)
 	if lost > 0.0:
 		linear_velocity -= v.normalized() * lost
+		_prev_vel = linear_velocity
+		if lost > 0.5 and Smash.hit_at != Vector3.INF:
+			# (a post leaves a deep narrow dent, right where it went in)
+			world.on_ploughed(self, clampf(lost * 2.6 + 1.5, 3.0, 9.0), -v.normalized() * lost, Smash.hit_at, clampf(Smash.hit_r + 0.45, 0.55, 1.3))
 	# walls: they come apart where it goes through them, just before it does
 	if world.shells != null and kind != "ship":
 		v = linear_velocity
@@ -884,13 +1001,7 @@ func _process(delta: float) -> void:
 	if crashes > _damage_shown:
 		_damage_shown += 1
 		_show_damage(_damage_shown)
-		var tr = world.anchors.get("traffic") if world != null else null
-		if tr != null and smashes:
-			tr.on_truck_crash(global_transform * Vector3(0, 0, nose_point.z + 0.9), -global_basis.z * signf(speed if speed != 0.0 else 1.0) * maxf(absf(speed), 4.0), self)
 		get_tree().call_group("flocks", "scare_from", global_position)
-		if world != null and world.anchors.has("shops") and smashes:
-			City.smash_shop(world, world.anchors["shops"], global_transform * nose_point)
-			City.bend_pole(world, world.anchors["bendables"], global_transform * Vector3(0, 0, nose_point.z + 0.1), -global_basis.z)
 	_animate(delta)
 
 
@@ -1042,19 +1153,16 @@ func dent(p: Vector3, push: Vector3, radius: float, dv: float, seed: int) -> voi
 		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
-	var crack := kind == "truck" and p.z < -3.3 and p.y > 0.9 and dv > 6.0
-	var crack_seed := crashes + rng.randi() % 9 if crack else 0
-	Crumple.dent(model, self, p, push, radius, ["Wheel", "SteeringWheel", "Column", "Cup", "FuzzyDie", "Seat"])
+	Crumple.dent(model, self, p, push, radius, ["Wheel", "SteeringWheel", "Column", "Cup", "FuzzyDie", "Seat"], seed, hull_c)
 	dents += push.length()
-	if crack:
-		_crack_windshield(crack_seed)
-	if kind == "truck" and dv > 5.0 and p.z < -2.4 and p.y > 1.1 and absf(p.x) > 0.7:
-		for nm in ["SideWindow", "SideWindow_001"]:
-			var side := model.find_child(nm, true, false) as MeshInstance3D
-			if side != null and signf(_part_center(side).x) == signf(p.x):
-				Crumple.crack(side, _on_pane(side, Vector3(p.x, clampf(p.y, 1.55, 2.15), clampf(p.z, -3.85, -2.6))), 0.55, seed)
 	var parent := get_parent()
 	var at := global_transform * p
+	if not _panes.is_empty():
+		var worst: int = Crumple.knock_glass(_panes, self, p, dv, seed, linear_velocity)
+		var noise = get_tree().get_first_node_in_group("sfx")
+		if worst > 0 and noise != null:
+			noise.play_at("shatter", global_transform * Vector3(0, 1.8, -3.9), -8.0 + 4.0 * worst, 1.4 - 0.15 * worst)
+		_knock_out(_panes, seed)
 	Fx.shards(parent, at, [Color("#2E5AAC"), Color("#C9CED6"), Color("#FFF6D8")], 6 + mini(int(dv), 10), 0.07, 3.0)
 	Fx.dust(parent, at - Vector3(0, 0.3, 0), 0.8 + dv * 0.08)
 	var sfx = get_tree().get_first_node_in_group("sfx")
@@ -1090,7 +1198,9 @@ func dent(p: Vector3, push: Vector3, radius: float, dv: float, seed: int) -> voi
 			Crumple.detach(piece, parent, vel * 0.6 + away * rng.randf_range(2.0, 4.0), g[2], 60.0)
 			if sfx != null:
 				sfx.play_at("clang", global_transform * c, -3.0, rng.randf_range(0.9, 1.2))
-	# it's had enough: steam from the front
+	# it's had enough: steam from the front (what has a petrol tank does worse than that: boom.gd)
+	if kind == "truck" or kind == "car":
+		return
 	if dents > 0.45 and _steaming == 0:
 		_steaming = 1
 		Fx.steam(self, steam_spots[0])
@@ -1117,32 +1227,6 @@ func _group(parts: Array, centre: Vector3) -> Node3D:
 		(n as Node).reparent(g, true)
 		n.set_meta("detached", true)
 	return g
-
-
-## A big one cracks the windscreen: a star of cracks somewhere in the middle of the glass (every
-## peer gets the same one). The door glass near the hit cracks too.
-func _crack_windshield(level: int) -> void:
-	var pane := model.find_child("Windshield", true, false) as MeshInstance3D
-	if pane == null:
-		return
-	var rng := RandomNumberGenerator.new()
-	rng.seed = level * 7919
-	var hit := Vector3(rng.randf_range(-0.8, 0.8), rng.randf_range(1.62, 2.12), -4.08)
-	Crumple.crack(pane, _on_pane(pane, hit), rng.randf_range(0.4, 0.75), level * 31 + 7)
-	var sfx = get_tree().get_first_node_in_group("sfx")
-	if sfx != null:
-		sfx.play_at("shatter", global_transform * hit, -6.0, 1.4)
-
-
-## A point of the truck, on the pane (it may have been pushed in) and in the pane's own space.
-func _on_pane(pane: MeshInstance3D, p: Vector3) -> Vector3:
-	var q: Vector3 = pane.global_transform.affine_inverse() * (global_transform * p)
-	var at: Vector3 = Crumple.on_glass(pane, q)[0]
-	var ab := pane.get_aabb()
-	# (between two corners of the grid: only the depth of the nearest one matters)
-	if ab.size.z < ab.size.x:
-		return Vector3(q.x, q.y, at.z)
-	return Vector3(at.x, q.y, q.z)
 
 
 func _bend(node_prefix: String, rot: Vector3) -> void:
@@ -1225,6 +1309,8 @@ func _apply_lights() -> void:
 	for i in _headlights.size():
 		var lit: bool = _lights_on and not _lights_out[0 if i < 2 else 1]
 		var h = _headlights[i]
+		if h == null:
+			continue
 		if h is SpotLight3D:
 			h.light_energy = 5.0 if lit else 0.0
 		h.visible = lit

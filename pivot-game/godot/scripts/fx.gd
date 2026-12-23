@@ -669,9 +669,10 @@ static var _frag_shader: Shader = null
 ## Breaks a model into real pieces: the model is cut into `cells` boxes (with uneven cuts),
 ## and every piece is a little rigid body that draws just its part of the original model.
 ## `xf` is the item's transform, `box` its local bounding box, `vel` its velocity.
-static func fracture(parent: Node, model: Node3D, xf: Transform3D, box: AABB, cells: Vector3i, vel: Vector3, burst: float = 2.5) -> void:
+static func fracture(parent: Node, model: Node3D, xf: Transform3D, box: AABB, cells: Vector3i, vel: Vector3, burst: float = 2.5, secs := 0.0) -> Array:
+	var made: Array = []
 	if parent == null or not parent.is_inside_tree() or model == null:
-		return
+		return made
 	if _frag_shader == null:
 		_frag_shader = load("res://shaders/fragment.gdshader")
 	# the model's meshes, in item space
@@ -690,7 +691,7 @@ static func fracture(parent: Node, model: Node3D, xf: Transform3D, box: AABB, ce
 			mats.append(m)
 		parts.append([mi.mesh, inv * mi.global_transform, mats])
 	if parts.is_empty():
-		return
+		return made
 	# uneven cuts along each axis
 	var cuts: Array = []
 	for axis in 3:
@@ -707,7 +708,6 @@ static func fracture(parent: Node, model: Node3D, xf: Transform3D, box: AABB, ce
 				var lo := Vector3(cuts[0][ix], cuts[1][iy], cuts[2][iz])
 				var hi := Vector3(cuts[0][ix + 1], cuts[1][iy + 1], cuts[2][iz + 1])
 				var cc := (lo + hi) * 0.5
-				var half := (hi - lo) * 0.5
 				var b := RigidBody3D.new()
 				b.collision_layer = 0
 				b.collision_mask = 1
@@ -721,6 +721,9 @@ static func fracture(parent: Node, model: Node3D, xf: Transform3D, box: AABB, ce
 				var holder := MeshInstance3D.new()  # one node to shrink away later
 				b.add_child(holder)
 				var seed := Vector3(randf() * 10.0, randf() * 10.0, randf() * 10.0)
+				# (its outsides aren't cut: the wobble would eat holes in them)
+				var cut_lo := lo - cc - Vector3(0.1 if ix == 0 else 0.0, 0.1 if iy == 0 else 0.0, 0.1 if iz == 0 else 0.0)
+				var cut_hi := hi - cc + Vector3(0.1 if ix == cells.x - 1 else 0.0, 0.1 if iy == cells.y - 1 else 0.0, 0.1 if iz == cells.z - 1 else 0.0)
 				for part in parts:
 					var mi := MeshInstance3D.new()
 					mi.mesh = part[0]
@@ -743,7 +746,8 @@ static func fracture(parent: Node, model: Node3D, xf: Transform3D, box: AABB, ce
 						sm.set_shader_parameter("albedo", col)
 						sm.set_shader_parameter("inner", col.lightened(0.45))
 						sm.set_shader_parameter("to_body", Projection(rel))
-						sm.set_shader_parameter("half_size", half)
+						sm.set_shader_parameter("cut_lo", cut_lo)
+						sm.set_shader_parameter("cut_hi", cut_hi)
 						sm.set_shader_parameter("wobble_seed", seed)
 						mi.set_surface_override_material(s, sm)
 					holder.add_child(mi)
@@ -757,4 +761,7 @@ static func fracture(parent: Node, model: Node3D, xf: Transform3D, box: AABB, ce
 				var dir := (out.normalized() if out.length() > 0.01 else Vector3.UP) + Vector3(0, 0.6, 0)
 				b.linear_velocity = vel * 0.5 + dir.normalized() * burst * randf_range(0.6, 1.3)
 				b.angular_velocity = Vector3(randf_range(-9, 9), randf_range(-9, 9), randf_range(-9, 9))
-				_track(b, randf_range(12.0, 18.0))
+				b.set_meta("piece", true)
+				_track(b, secs * randf_range(0.8, 1.2) if secs > 0.0 else randf_range(12.0, 18.0))
+				made.append(b)
+	return made
