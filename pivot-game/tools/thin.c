@@ -124,10 +124,11 @@ static void facing(const float *n, const int *t, float w1, float w2, float *o) {
 
 // Two meshes with the same corners: a the real one, b the thin one. pa, pb: which piece each triangle
 // belongs to; col: a piece's colour. For each piece: how many pixels of it show in the real one, how
-// many of those look different in the thin one (by more than an edge that's a pixel out), and how many
-// pixels it covers in the thin one that something else ought to show in.
+// many of those look different in the thin one (by more than an edge that's a pixel out), how many
+// pixels it covers in the thin one that something else ought to show in, and how many have another
+// colour or nothing in them (however thin the strokes are: a letter that has gone).
 void compare(const float *v, const float *nr, int nv, const int *ia, const int *pa, int ma, const int *ib, const int *pb, int mb,
-		const float *col, int np, const float *dirs, int nd, float px, float tell, long *shown, long *lost, long *wrong) {
+		const float *col, int np, const float *dirs, int nd, float px, float tell, long *shown, long *lost, long *wrong, long *gone) {
 	float c[3];
 	float r = around(v, nv, c) + px * 2.f;
 	int size = (int)(2.f * r / px) + 2;
@@ -135,7 +136,7 @@ void compare(const float *v, const float *nr, int nv, const int *ia, const int *
 	{
 		Pic p = pic(size), q = pic(size);
 		char *bad = malloc(size * size);
-		long *s = calloc(np, sizeof(long)), *l = calloc(np, sizeof(long)), *w = calloc(np, sizeof(long));
+		long *s = calloc(np, sizeof(long)), *l = calloc(np, sizeof(long)), *w = calloc(np, sizeof(long)), *g = calloc(np, sizeof(long));
 #pragma omp for schedule(dynamic, 1)
 		for (int d = 0; d < nd; d++) {
 			draw(v, ia, ma, dirs + d * 3, px, r, c, size, &p, 0);
@@ -145,10 +146,10 @@ void compare(const float *v, const float *nr, int nv, const int *ia, const int *
 				bad[i] = 0;
 				if (a >= 0) s[pa[a]]++;
 				if (a < 0 && b < 0) continue;
-				if (a < 0 || b < 0) { bad[i] = 1; continue; }
+				if (a < 0 || b < 0) { bad[i] = 1; if (a >= 0) g[pa[a]]++; continue; }
 				const float *ca = col + pa[a] * 3, *cb = col + pb[b] * 3;
 				float dc = fabsf(ca[0] - cb[0]) + fabsf(ca[1] - cb[1]) + fabsf(ca[2] - cb[2]);
-				if (dc > .3f) { bad[i] = 1; continue; }
+				if (dc > .3f) { bad[i] = 1; g[pa[a]]++; continue; }
 				float na[3], nb[3];
 				facing(nr, ia + a * 3, p.w1[i], p.w2[i], na);
 				facing(nr, ib + b * 3, q.w1[i], q.w2[i], nb);
@@ -163,12 +164,13 @@ void compare(const float *v, const float *nr, int nv, const int *ia, const int *
 				}
 		}
 #pragma omp critical
-		for (int k = 0; k < np; k++) { shown[k] += s[k]; lost[k] += l[k]; wrong[k] += w[k]; }
+		for (int k = 0; k < np; k++) { shown[k] += s[k]; lost[k] += l[k]; wrong[k] += w[k]; gone[k] += g[k]; }
 		drop(p);
 		drop(q);
 		free(bad);
 		free(s);
 		free(l);
 		free(w);
+		free(g);
 	}
 }

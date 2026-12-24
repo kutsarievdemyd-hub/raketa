@@ -5,6 +5,7 @@
 extends "res://scripts/shell.gd"
 
 const Solids = preload("res://scripts/solids.gd")
+const Letters = preload("res://scripts/letters.gd")
 
 const LOW := 3.14        # downstairs ends here, in the thick of the floor between
 const F2 := 3.2          # the second floor
@@ -340,7 +341,7 @@ func _fling_bits(h: Dictionary, vel: Vector3, rng: RandomNumberGenerator) -> voi
 	Art.shape_box(body, Vector3.ZERO, size * 0.94)
 	for l in h["labels"]:
 		if is_instance_valid(l):
-			var c: Label3D = l.duplicate()
+			var c := Letters.loose(l)
 			model.add_child(c)
 			c.transform = (h["e"]["xf"] as Transform3D).affine_inverse() * (l as Label3D).global_transform
 	body.add_child(model)

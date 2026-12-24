@@ -49,20 +49,11 @@ static func bold() -> Font:
 static var _label_font: Font
 
 ## The same bold Fredoka for signs and name tags out in the world, drawn from a multi-channel
-## distance field: it stays crisp however close you walk up to it. (The wide pixel range leaves
-## room for the thick outlines the signs use.)
+## distance field (tools/letters_bake.gd): it stays crisp however close you walk up to it.
 static func label_font() -> Font:
 	if _label_font == null:
-		var base: FontFile = (load("res://assets/fonts/Fredoka-Variable.ttf") as FontFile).duplicate()
-		base.multichannel_signed_distance_field = true
-		base.msdf_pixel_range = 32
-		base.msdf_size = 64
-		base.generate_mipmaps = true
-		var fv := FontVariation.new()
-		fv.base_font = base
-		fv.fallbacks = [load("res://assets/fonts/DejaVuSans-Bold.ttf")]
-		fv.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): 650}
-		_label_font = fv
+		_label_font = load("res://assets/fonts/signs.res")
+		_label_font.fallbacks = [load("res://assets/fonts/DejaVuSans-Bold.ttf")]
 	return _label_font
 
 

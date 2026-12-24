@@ -5,6 +5,7 @@
 uniform sampler2DArray skins : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray reliefs : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D grunge : filter_linear_mipmap, repeat_enable;
+uniform float lamps = 1.0;   // how bright the street lamps are (by day they're off, or nearly)
 
 varying vec3 at;             // where (in the world; for what moves about: in its own space)
 varying vec3 facing;

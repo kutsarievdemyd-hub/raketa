@@ -60,9 +60,13 @@ void fragment() {
 		c *= mix(vec3(1.0), vec3(0.66, 0.6, 0.52), (foot * 0.65 + runs * 0.3) * dirt);
 	}
 	rough = clamp(rough + (near_g.b - 0.5) * 0.12 * min(dirt * 4.0, 1.0), 0.03, 1.0);
+	if (look.x > 253.5 && look.x < 254.5) {
+		// a lamp
+		EMISSION = paint.rgb * (look.z > 0.5 ? lamps : 1.0) / look.y;
+	}
 	ALBEDO = c;
 	ROUGHNESS = rough;
-	METALLIC = look.z;
+	METALLIC = look.x > 253.5 && look.x < 254.5 ? 0.0 : look.z;
 	SPECULAR = look.w;
 #ifdef MAY_RIDE
 	if (rides) {

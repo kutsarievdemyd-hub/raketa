@@ -25,6 +25,7 @@ const Rides = preload("res://scripts/rides.gd")
 const Interiors = preload("res://scripts/interiors.gd")
 const Skins = preload("res://scripts/skins.gd")
 const Tarmac = preload("res://scripts/tarmac.gd")
+const Letters = preload("res://scripts/letters.gd")
 
 const ROAD_X := [-166.0, -102.0, -38.0, 26.0, 90.0, 154.0, 218.0, 282.0]  # centres of the roads that run along z
 const ROAD_Z := [-118.7, -54.7, 9.3, 73.3, 137.3, 201.3, 265.3, 329.3]  # centres of the roads that run along x
@@ -201,7 +202,9 @@ static func build(root: Node3D) -> Dictionary:
 	_lod_pass(root)
 	Net.step(0.55, "lod pass")
 	_instance_pass(root)
-	Net.step(0.8, "instance pass")
+	Net.step(0.78, "instance pass")
+	Letters.gather(root, draw_k())
+	Net.step(0.8, "letters")
 	_occluders(c)
 	# traffic around most blocks (not the pickup's or the Higgins block: the truck parks there)
 	var tr := Traffic.new()
@@ -1445,17 +1448,8 @@ static func _window_mat(lit: float, curtain: float, frame: Color = Color(0.95, 0
 static func set_daylight(k: float) -> void:
 	for m in _win_mats.values():
 		(m as ShaderMaterial).set_shader_parameter("daylight", k)
-	var src := Art.model("street_lamp")
-	for mi in src.find_children("*", "MeshInstance3D", true, false):
-		var mesh: Mesh = mi.mesh
-		for s in mesh.get_surface_count():
-			var m := mesh.surface_get_material(s) as BaseMaterial3D
-			if m == null or m.resource_name != "LampGlow":
-				continue
-			if not m.has_meta("on"):
-				m.set_meta("on", m.emission_energy_multiplier)
-			m.emission_energy_multiplier = float(m.get_meta("on")) * lerpf(1.0, 0.06, k)
-	src.free()
+	for sides in [false, true]:
+		Skins.town(sides).set_shader_parameter("lamps", lerpf(1.0, 0.06, k))
 
 
 static func _mm(c: Dictionary, key: String, mesh: Mesh, m: Material, shadows: bool = false) -> void:

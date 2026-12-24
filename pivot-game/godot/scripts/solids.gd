@@ -461,7 +461,7 @@ static func copy(e: Dictionary) -> Node3D:
 		if bit.has("lost"):
 			continue
 		if bit.has("node") and is_instance_valid(bit["node"]) and bit["node"] is Label3D:
-			var l: Label3D = (bit["node"] as Label3D).duplicate()
+			var l: Label3D = load("res://scripts/letters.gd").loose(bit["node"])
 			l.transform = inv * (bit["xf"] as Transform3D)
 			out.add_child(l)
 			continue

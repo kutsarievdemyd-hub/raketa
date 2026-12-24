@@ -10,6 +10,7 @@ const Fx = preload("res://scripts/fx.gd")
 const Shells = preload("res://scripts/shells.gd")
 const Walkup = preload("res://scripts/walkup.gd")
 const Smash = preload("res://scripts/smash.gd")
+const Letters = preload("res://scripts/letters.gd")
 
 const FLOOR2 := 3.2
 const STEP_RISE := 0.16
@@ -91,6 +92,7 @@ static func build(root: Node3D) -> Dictionary:
 	City._lod_pass(lv, 0.2)
 	City._instance_pass(lv)
 	City._shadow_pass(lv, 12.0)
+	Letters.gather(lv, City.draw_k())
 	Art.indoors(lv)
 	Net.step(0.92, "walk-up done")
 	city["woods"].settle()

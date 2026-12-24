@@ -10,12 +10,17 @@ triangles point at the corners the mesh has already: for each corner the one who
 new triangle best.
 
   thin.py in.bin out.bin       (needs: pip install meshoptimizer numpy; a C compiler)
+  thin.py folder               (every x.in in there, on all cores; what's been worked out before is taken from __pycache__)
+
+A folder's meshes may get corners of their own: where a bevel has gone, what's left of the flat face it
+rounded off must be shaded as flat as before, and no corner that was there has the normal for that.
 
 in:  int32 how many levels; float32 metres off for each; float32 how big a pixel is to see what's hidden (0: nothing is)
      then a surface: int32 corners, int32 triangle corners, positions, normals (float32 x3), colour (float32 x3), int32 key a corner, int32 triangles
 out: for each level: int32 how many triangle corners, then them
+     of a folder's also: int32 how many corners more, then for each int32 which one it's like, float32 x3 its own normal
 """
-import ctypes, os, subprocess, sys
+import ctypes, hashlib, multiprocessing, os, shutil, subprocess, sys
 import numpy as np
 from meshoptimizer._loader import lib as mo
 
@@ -81,10 +86,10 @@ def seen(pos, tri, px):
 
 
 def compare(pos, nor, ta, pa, tb, pb, col, px, tell, n=64):
-	"""For each piece: pixels it shows in the real one, those that are lost, those it's in the way."""
+	"""For each piece: pixels it shows in the real one, those that are lost, those it's in the way, and those with nothing like it in them."""
 	d = ways(n)
 	k = len(col)
-	res = [np.zeros(k, np.int64) for _ in range(3)]
+	res = [np.zeros(k, np.int64) for _ in range(4)]
 	a = [np.ascontiguousarray(x, np.int32) for x in (ta, pa, tb, pb)]
 	p, nr, c = (np.ascontiguousarray(x, np.float32) for x in (pos, nor, col))
 	_lib().compare(_p(p, ctypes.c_float), _p(nr, ctypes.c_float), len(p), _p(a[0], ctypes.c_int), _p(a[1], ctypes.c_int), len(ta), _p(a[2], ctypes.c_int), _p(a[3], ctypes.c_int), len(tb),
@@ -117,10 +122,39 @@ def pieces(tri, n):
 	return np.unique(root[tri[:, 0]], return_inverse=True)[1].reshape(-1)
 
 
+class More:
+	"""Corners the mesh hasn't got itself."""
+
+	def __init__(self, n):
+		self.n, self.had, self.like, self.nor = n, {}, [], []
+
+	def corner(self, like, nor):
+		k = (int(like),) + tuple(np.round(nor, 2) + 0.0)
+		if k not in self.had:
+			self.had[k] = self.n + len(self.like)
+			self.like.append(int(like))
+			self.nor.append(nor)
+		return self.had[k]
+
+
 class Piece:
 	"""All of one colour that hangs together."""
 
-	def __init__(self, pos, nor, spot, first, t, part):
+	def __init__(self, pos, nor, spot, first, t, part, more=None):
+		self.more = more
+		self.flat = None
+		if more is not None:
+			a, b, c = pos[t[:, 0]], pos[t[:, 1]], pos[t[:, 2]]
+			f = np.cross(c - a, b - a)
+			big = np.linalg.norm(f, axis=1)
+			f /= np.maximum(big[:, None], 1e-12)
+			same = np.minimum.reduce([np.einsum("ij,ij->i", nor[t[:, j]], f) for j in range(3)]) > 0.9997
+			if same.any():      # (the ways its flat faces look)
+				w, to = np.unique(np.round(f[same], 2) + 0.0, axis=0, return_inverse=True)
+				area = np.bincount(to.reshape(-1), big[same])
+				w = w[area > 0.02 * big.sum()]
+				if len(w):
+					self.flat = w / np.linalg.norm(w, axis=1, keepdims=True)
 		self.t = t
 		self.part = part
 		self.nor = nor
@@ -169,10 +203,15 @@ class Piece:
 				best = np.where(better, cand, best)
 				score = np.where(better, sc, score)
 			ids[:, j] = best
+			if self.flat is not None:
+				way = f @ self.flat.T
+				w = way.argmax(1)
+				for i in np.nonzero((way[np.arange(len(f)), w] > 0.996) & (score < 0.996))[0]:
+					ids[i, j] = self.more.corner(self.order[self.start[u[i]]], self.flat[w[i]])
 		return ids if len(ids) < len(self.t) else self.t[self.part > 0.0]
 
 
-def levels(pos, nor, col, key, tri, errs, px=0.0, say=False):
+def levels(pos, nor, col, key, tri, errs, px=0.0, say=False, more=None):
 	"""A list of triangles (corner numbers of the mesh itself) for each of `errs` metres off."""
 	tri = tri.reshape(-1, 3).astype(np.int64)
 	fine = float(np.linalg.norm(pos.max(0) - pos.min(0))) / 1500.0     # (pictures no bigger than this many pixels: a liner is a lot of them)
@@ -185,7 +224,7 @@ def levels(pos, nor, col, key, tri, errs, px=0.0, say=False):
 	no = pieces(joined, int(joined.max()) + 1)
 	by = np.argsort(no, kind="stable")
 	cut = np.searchsorted(no[by], np.arange(int(no.max()) + 2))
-	all_ = [Piece(pos, nor, spot, first, tri[by[cut[i]:cut[i + 1]]], part[by[cut[i]:cut[i + 1]]]) for i in range(len(cut) - 1)]
+	all_ = [Piece(pos, nor, spot, first, tri[by[cut[i]:cut[i + 1]]], part[by[cut[i]:cut[i + 1]]], more) for i in range(len(cut) - 1)]
 	tone = np.array([col[p.t[0, 0]] for p in all_], np.float32)
 	real = np.concatenate([p.t for p in all_])
 	real_no = np.concatenate([np.full(len(p.t), i) for i, p in enumerate(all_)])
@@ -201,8 +240,13 @@ def levels(pos, nor, col, key, tri, errs, px=0.0, say=False):
 				break
 			dot = max(e * 0.8, 0.006, fine)
 			few = min((e * 0.8 / dot) ** 2, 1.0) * (6 if e < 0.03 else 4)      # (a few pixels of each picture never matter: as big as they'll be in the game)
-			shown, lost, wrong = compare(pos, nor, real, real_no, ids, ids_no, tone, dot, 0.55, 64 if e < 0.03 else 110)
+			vp, vn = pos, nor
+			if more is not None and more.like:
+				vp, vn = np.concatenate([pos, pos[more.like]]), np.concatenate([nor, np.array(more.nor, np.float32)])
+			shown, lost, wrong, gone = compare(vp, vn, real, real_no, ids, ids_no, tone, dot, 0.8 if more is not None and e < 0.01 else 0.55, 64 if e < 0.03 else 110)
 			bad = (lost + wrong > (0.03 if e < 0.03 else 0.012) * shown + few) & (off > 0.0)
+			if more is not None and e < 0.01:
+				bad |= (gone > 0.55 * shown) & (shown > 24) & (off > 0.0)      # (one letter of a word)
 			if say:
 				print("off %.3f turn %d: %d triangles, %d of %d pieces told apart, %.2f%% of the pixels" % (e, turn, len(ids), bad.sum(), len(all_), 100.0 * lost.sum() / max(shown.sum(), 1)))
 			if not bad.any():
@@ -212,8 +256,7 @@ def levels(pos, nor, col, key, tri, errs, px=0.0, say=False):
 	return out
 
 
-def main():
-	raw = open(sys.argv[1], "rb").read()
+def one(raw, extra=False):
 	at = 0
 
 	def take(kind, n):
@@ -230,10 +273,40 @@ def main():
 	col = take("<f4", nv * 3).reshape(-1, 3)
 	key = take("<i4", nv)
 	tri = take("<i4", ni)
-	with open(sys.argv[2], "wb") as f:
-		for ids in levels(pos, nor, col, key, tri, errs, px, "SAY" in os.environ):
-			f.write(np.int32(ids.size).tobytes())
-			f.write(ids.astype("<i4").reshape(-1).tobytes())
+	more = More(nv) if extra else None
+	out = [np.int32(ids.size).tobytes() + ids.astype("<i4").reshape(-1).tobytes() for ids in levels(pos, nor, col, key, tri, errs, px, "SAY" in os.environ, more)]
+	if extra:
+		out.append(np.int32(len(more.like)).tobytes())
+		out += [np.int32(a).tobytes() + np.asarray(b, "<f4").tobytes() for a, b in zip(more.like, more.nor)]
+	return b"".join(out)
+
+
+def cached(path):
+	raw = open(path, "rb").read()
+	h = hashlib.sha1(raw)
+	for tool in ("thin.py", "thin.c"):
+		h.update(open(os.path.join(HERE, tool), "rb").read())
+	keep = os.path.join(HERE, "__pycache__", "thin", h.hexdigest())
+	new = not os.path.exists(keep)
+	if new:
+		out = one(raw, True)
+		os.makedirs(os.path.dirname(keep), exist_ok=True)
+		open(keep + ".%d" % os.getpid(), "wb").write(out)
+		os.replace(keep + ".%d" % os.getpid(), keep)
+	shutil.copyfile(keep, path[:-3] + ".out")
+	return new
+
+
+def main():
+	if os.path.isdir(sys.argv[1]):
+		_lib()
+		os.environ["OMP_NUM_THREADS"] = "1"
+		all_ = sorted((os.path.join(sys.argv[1], f) for f in os.listdir(sys.argv[1]) if f.endswith(".in")), key=lambda f: -os.path.getsize(f))
+		with multiprocessing.Pool(os.cpu_count()) as pool:
+			new = sum(pool.imap_unordered(cached, all_, 1))
+		print("thinned %d meshes, %d of them new" % (len(all_), new))
+		return
+	open(sys.argv[2], "wb").write(one(open(sys.argv[1], "rb").read()))
 
 
 if __name__ == "__main__":

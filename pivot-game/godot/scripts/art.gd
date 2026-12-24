@@ -31,29 +31,13 @@ static func clear_near(m: BaseMaterial3D, dist: float = 4.5) -> void:
 	m.distance_fade_max_distance = dist
 
 
-## Street things whose parts never move on their own. The city puts thousands of them down,
-## and a bench from Blender is a dozen meshes: drawn as they come, that's a dozen draw calls
-## (and as many shadow ones) per bench. `prop()` gives the same look as one mesh with one
-## surface per material, plus levels of detail for the far ones.
-## NOT here: anything whose parts something looks up by name (cars, bicycles, the truck...).
-const MERGED := {
-	"tree": 1, "bench": 1, "shop_awning": 1, "mailbox_blue": 1, "trash_can": 1, "news_box": 1,
-	"pallet_boxes": 1, "picket_fence": 1, "trash_bags": 1, "hydrant": 1, "shopping_cart": 1,
-	"bus_stop": 1, "gnome": 1, "water_tank": 1, "barrier": 1, "dumpster": 1, "porta_potty": 1,
-	"ac_unit": 1, "cone": 1, "gas_pump": 1, "cement_mixer": 1, "soccer_goal": 1, "pigeon": 1,
-	"fountain": 1, "street_lamp": 1, "traffic_light": 1, "stroller": 1, "plant": 1, "flamingo": 1,
-	"oil_drum": 1, "tyre_stack": 1, "parcels": 1, "pizza_boxes": 1, "suitcase": 1, "umbrella_stand": 1,
-	"container_blue": 1, "container_green": 1, "container_orange": 1, "container_red": 1,
-	"cactus": 1, "vending_machine": 1, "forklift": 1, "excavator": 1,
-	"crane": 1, "piano": 1, "couch": 1, "lamp": 1, "drum": 1, "coffee_table": 1, "coat_rack": 1,
-	"cat_tree": 1, "box": 1,
-}
 static var _merged: Dictionary = {}
 
 
-## `name`'s model as one mesh (see MERGED); anything else comes back as the plain model.
+## `name`'s model as one mesh (a bench from Blender is a dozen of them), except where somebody looks
+## for its parts by name.
 static func prop(name: String) -> Node3D:
-	return folded(name) if MERGED.has(name) else model(name)
+	return model(name) if name == "truck" else folded(name)
 
 
 ## `name`'s model as one mesh, whatever it is: all its plain colours in one go (they're in the
@@ -82,6 +66,123 @@ static func folded(name: String) -> Node3D:
 	root.set_meta("cols", e[2])   # (what flies off it when it breaks)
 	add_merged(root, e[0], e[3])
 	return root
+
+
+## A small thing made of a few boxes right here in the code (`make` puts it together): one mesh like
+## the ones from Blender, however many of them there are. `key` is its name from now on.
+static func made(key: String, make: Callable) -> Node3D:
+	if not _merged.has(key):
+		var src: Node3D = make.call()
+		var mesh := merge_mesh(src, [], false)
+		src.free()
+		_merged[key] = [mesh, Transform3D.IDENTITY, [], null]
+		var p := plain(mesh)
+		if p[0] != null:
+			var a: Array = p[0]
+			_fars[key] = [a[Mesh.ARRAY_VERTEX], a[Mesh.ARRAY_NORMAL], a[Mesh.ARRAY_COLOR], (a[Mesh.ARRAY_CUSTOM0] as PackedByteArray).to_int32_array(), a[Mesh.ARRAY_INDEX], a[Mesh.ARRAY_INDEX]]
+			_shades[key] = [a[Mesh.ARRAY_VERTEX], a[Mesh.ARRAY_INDEX]]
+	return folded(key)
+
+
+static var _fars := {}
+static var _shades := {}
+
+## Thing `name` from afar: [corners, normals, colours, looks, triangles, those for further off still], or nothing.
+static func far_of(name: String) -> Array:
+	return _book.fars[_number[name]] if props().has(name) else _fars.get(name, [])
+
+
+## What thing `name` casts in its block's one shadow: [corners, triangles], or nothing.
+static func shade_of(name: String) -> Array:
+	return _book.shades[_number[name]] if props().has(name) else _shades.get(name, [])
+
+
+## All of `mesh` that isn't glass as one surface whose colours are in its vertices (a picture on it is
+## just a colour from afar): [its arrays, or null].
+static func plain(mesh: ArrayMesh) -> Array:
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var cols := PackedColorArray()
+	var looks := PackedInt32Array()
+	var idx := PackedInt32Array()
+	for s in mesh.get_surface_count():
+		var m := mesh.surface_get_material(s)
+		var bm := m as BaseMaterial3D
+		if bm != null and bm.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+			continue
+		var a := fetch(mesh, s)
+		var base := verts.size()
+		var pv: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+		verts.append_array(pv)
+		norms.append_array(a[Mesh.ARRAY_NORMAL])
+		if m != null and m.has_meta("town"):
+			cols.append_array(a[Mesh.ARRAY_COLOR])
+			looks.append_array((a[Mesh.ARRAY_CUSTOM0] as PackedByteArray).to_int32_array())
+		else:
+			var c := Color(0.6, 0.6, 0.6, 0.6)
+			if bm != null:
+				c = bm.albedo_color
+				c.a = bm.roughness
+			var pc := PackedColorArray()
+			pc.resize(pv.size())
+			pc.fill(c)
+			cols.append_array(pc)
+			var pl := PackedInt32Array()
+			pl.resize(pv.size())
+			pl.fill(Skins._pack(Skins.PLAIN, 1.0, bm.metallic if bm != null else 0.0, bm.metallic_specular if bm != null else 0.5, 0.0, false))
+			looks.append_array(pl)
+		var at := idx.size()
+		var ix: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+		idx.resize(at + ix.size())
+		for i in ix.size():
+			idx[at + i] = base + ix[i]
+	if idx.is_empty():
+		return [null]
+	var out := []
+	out.resize(Mesh.ARRAY_MAX)
+	out[Mesh.ARRAY_VERTEX] = verts
+	out[Mesh.ARRAY_NORMAL] = norms
+	out[Mesh.ARRAY_COLOR] = cols
+	out[Mesh.ARRAY_CUSTOM0] = looks.to_byte_array()
+	out[Mesh.ARRAY_INDEX] = idx
+	return [out]
+
+
+static var _dyed := {}
+
+## This copy of a small thing (`p`, from folded()) has colour `now` where the others have `was`: an
+## awning's stripes. All of one colour share their mesh.
+static func dye(p: Node3D, was: Color, now: Color) -> void:
+	var name: String = p.get_meta("prop")
+	var key := "%s %s" % [name, now.to_html()]
+	if not _dyed.has(key):
+		var mesh: ArrayMesh = _merged[name][0]
+		var levels: Array = _book.lods.get(name, []) if props().has(name) else []
+		var out := ArrayMesh.new()
+		var all: Array = []
+		for s in mesh.get_surface_count():
+			var a := fetch(mesh, s).duplicate()
+			if a[Mesh.ARRAY_COLOR] != null:
+				a[Mesh.ARRAY_COLOR] = dyed(a[Mesh.ARRAY_COLOR], [was, now])
+			out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], levels[s] if s < levels.size() else {},
+				Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT if a[Mesh.ARRAY_CUSTOM0] != null else 0)
+			out.surface_set_material(s, mesh.surface_get_material(s))
+			all.append(a)
+		_arrays[out.get_instance_id()] = all
+		_kept.append(out)
+		_dyed[key] = out
+	(p.get_node("Merged") as MeshInstance3D).mesh = _dyed[key]
+	p.set_meta("dye", [was, now])
+
+
+static func dyed(cols: PackedColorArray, dye_: Array) -> PackedColorArray:
+	var was := (dye_[0] as Color).to_rgba32() >> 8
+	var now: Color = dye_[1]
+	var out := cols.duplicate()
+	for i in out.size():
+		if out[i].to_rgba32() >> 8 == was:
+			out[i] = Color(now, out[i].a)
+	return out
 
 
 const PROPS := "res://assets/props.res"
@@ -318,13 +419,10 @@ static func fold_mesh(mesh: Mesh, over: Array = [], lods: bool = true) -> ArrayM
 		if over[s] != null:
 			mi.set_surface_override_material(s, over[s])
 	root.add_child(mi)
-	var out := merge_mesh(root, [], lods, true)
+	var out := merge_mesh(root, [], lods)
 	root.free()
 	return out
 
-
-## What comes in different colours, copy by copy (city.gd paints it): not to be merged with the rest.
-const DYED := ["Leaf", "Leaf2", "AwnA", "AwnB"]
 
 ## Models often carry the same material several times over (one per part they were built
 ## from): equal for equal looks.
@@ -345,7 +443,7 @@ static func _same_look(m: Material) -> Variant:
 ## Every visible mesh under `src` (which needn't be in the tree) as one mesh in `src`'s frame:
 ## one surface per material, with levels of detail. `fold`: material name -> [group, roughness,
 ## metallic (, alpha)], for the ones whose colours can go into the vertices of one shared surface.
-static func merge_mesh(src: Node3D, skip: Array = [], lods: bool = true, dyed_too: bool = false) -> ArrayMesh:
+static func merge_mesh(src: Node3D, skip: Array = [], lods: bool = true) -> ArrayMesh:
 	var groups := {}     # material id -> [material, [[arrays, transform, colour, look], ...]]
 	var order: Array = []
 	for node in src.find_children("*", "MeshInstance3D", true, false):
@@ -370,7 +468,7 @@ static func merge_mesh(src: Node3D, skip: Array = [], lods: bool = true, dyed_to
 				mat = mi.material_override
 			if mat == null:
 				mat = mi.mesh.surface_get_material(s)
-			_put_in(groups, order, mi.mesh, s, xf, mat, dyed_too)
+			_put_in(groups, order, mi.mesh, s, xf, mat)
 	return _merged_of(groups, order, lods)
 
 
@@ -379,15 +477,15 @@ static func merge_parts(list: Array, lods: bool = true) -> ArrayMesh:
 	var groups := {}
 	var order: Array = []
 	for e in list:
-		_put_in(groups, order, e[0], e[1], e[2], e[3], true)
+		_put_in(groups, order, e[0], e[1], e[2], e[3])
 	return _merged_of(groups, order, lods)
 
 
-static func _put_in(groups: Dictionary, order: Array, mesh: Mesh, s: int, xf: Transform3D, mat: Material, dyed_too: bool) -> void:
+static func _put_in(groups: Dictionary, order: Array, mesh: Mesh, s: int, xf: Transform3D, mat: Material) -> void:
 	var id: Variant = _same_look(mat)
 	var tint: Variant = null
 	var look := 0
-	var code: Array = Skins.code(mat) if mat is BaseMaterial3D and (dyed_too or not mat.resource_name in DYED) else []
+	var code: Array = Skins.code(mat) if mat is BaseMaterial3D else []
 	if not code.is_empty():
 		id = "town%s" % code[2]
 		tint = code[0]

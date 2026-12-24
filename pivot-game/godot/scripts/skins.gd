@@ -7,6 +7,8 @@ const LAYERS := ["asphalt", "brick", "cardboard", "carpet", "concrete", "fabric"
 	"plaster", "shingles", "siding", "stone", "stucco", "tiles", "wallpaper", "wood", "rug", "bathtile", "parquet",
 	"marble", "checker", "sand", "rock", "snow", "litter", "dirt", "gravel", "basalt", "cobble", "planks", "ice", "thatch", "bark"]
 const PLAIN := 255          # (no texture: just a colour)
+const GLOWS := 254          # (nor this: a lamp, of that colour)
+const LAMP := "LampGlow"    # (the ones that are on at night only)
 const DIR := "res://assets/textures/"
 
 static var _skins: Texture2DArray
@@ -80,6 +82,8 @@ static func code(m: Material) -> Array:
 	return _codes[id]
 
 
+static var with_lamps := false      # (tools/prop_bake.gd: what glows goes in with the rest)
+
 static func _code(m: Material) -> Array:
 	if m is ShaderMaterial:
 		if not m.has_meta("tex") or m.has_meta("rides"):
@@ -90,13 +94,16 @@ static func _code(m: Material) -> Array:
 			m.has_meta("thin"), m.has_meta("own_uv")]
 	var b := m as BaseMaterial3D
 	if b == null or b.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or b.shading_mode != BaseMaterial3D.SHADING_MODE_PER_PIXEL \
-			or b.emission_enabled or b.next_pass != null or b.billboard_mode != BaseMaterial3D.BILLBOARD_DISABLED \
+			or b.emission_enabled and not (with_lamps and b.emission_texture == null) or b.next_pass != null or b.billboard_mode != BaseMaterial3D.BILLBOARD_DISABLED \
 			or b.distance_fade_mode != BaseMaterial3D.DISTANCE_FADE_DISABLED or b.clearcoat_enabled or b.rim_enabled or b.vertex_color_use_as_albedo \
 			or b.albedo_texture != null or b.normal_texture != null or b.roughness_texture != null or b.metallic_texture != null \
 			or b.grow or b.no_depth_test or b.cull_mode == BaseMaterial3D.CULL_FRONT:
 		return []
-	var c := b.albedo_color
+	var c := b.emission if b.emission_enabled else b.albedo_color
 	c.a = b.roughness
+	if b.emission_enabled:
+		return [c, GLOWS | clampi(roundi(b.emission_energy_multiplier * 16.0), 1, 255) << 8 | (0xF0 if b.resource_name == LAMP else 0) << 16,
+			b.cull_mode == BaseMaterial3D.CULL_DISABLED, false]
 	return [c, _pack(PLAIN, 1.0, b.metallic, b.metallic_specular, 0.35, false), b.cull_mode == BaseMaterial3D.CULL_DISABLED, false]
 
 
