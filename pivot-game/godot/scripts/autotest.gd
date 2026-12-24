@@ -1312,8 +1312,9 @@ func _town_steal() -> void:
 	var bike = null
 	bd = INF
 	for b in get_tree().get_nodes_in_group("bicycles"):
+		# (one with some road ahead of it)
 		var d: float = (b as Node3D).global_position.distance_to(p.global_position)
-		if d < bd:
+		if d < bd and _clear((b as Node3D).global_position, -(b as Node3D).global_basis.z, 14.0, [b]):
 			bd = d
 			bike = b
 	if bike != null:
@@ -1329,7 +1330,7 @@ func _town_steal() -> void:
 			p.test_drive = Vector3(1, 0, 0)
 			await _rsecs(3.0)
 			p.test_drive = Vector3.ZERO
-			_check("guest: pedals off", bv.global_position.distance_to(b0) > 4.0, "%.1f m" % bv.global_position.distance_to(b0))
+			_check("guest: pedals off", bv.global_position.distance_to(b0) > 4.0, "%.1f m, from %s to %s" % [bv.global_position.distance_to(b0), str(b0), str(bv.global_position)])
 
 
 # ---------------------------------------------------------------- screenshots
