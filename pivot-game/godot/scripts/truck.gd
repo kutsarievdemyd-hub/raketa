@@ -375,7 +375,10 @@ func place(pos: Vector3, yaw: float) -> void:
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
 	_forget_speed()
-	_place_ramp_body()
+	if _proxy != null:
+		Art.put_down(_proxy, global_transform)
+	if _ramp_body != null:
+		Art.put_down(_ramp_body, _ramp_at())
 	if is_inside_tree():
 		reset_physics_interpolation()
 
@@ -575,7 +578,11 @@ func _place_ramp_body() -> void:
 	if _proxy != null:
 		_proxy.global_transform = global_transform
 	if _ramp_body != null:
-		_ramp_body.global_transform = global_transform * ramp_frame * Transform3D(Basis(Vector3.RIGHT, ramp_angle), Vector3.ZERO)
+		_ramp_body.global_transform = _ramp_at()
+
+
+func _ramp_at() -> Transform3D:
+	return global_transform * ramp_frame * Transform3D(Basis(Vector3.RIGHT, ramp_angle), Vector3.ZERO)
 
 
 func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:

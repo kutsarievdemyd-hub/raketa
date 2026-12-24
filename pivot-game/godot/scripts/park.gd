@@ -6,7 +6,6 @@
 extends "res://scripts/carrier.gd"
 
 const Arch = preload("res://scripts/arch.gd")
-const Art = preload("res://scripts/art.gd")
 const Folk = preload("res://scripts/folk.gd")
 const Isle = preload("res://scripts/isle.gd")
 const Seat = preload("res://scripts/ride_seat.gd")

@@ -68,10 +68,9 @@ func setup(w: Node, id: int, nm: String, model_name: String, kg: float, worth: f
 	pm.bounce = 0.05
 	physics_material_override = pm
 	kind = model_name
-	model = Art.model(model_name)
+	model = Art.folded(model_name)
 	add_child(model)
 	_colors = Fx.colors_of(model)
-	Art.one_shadow(model, model_name)
 	Art.indoors(model)
 	add_to_group("items")
 	if model_name == "flamingo":

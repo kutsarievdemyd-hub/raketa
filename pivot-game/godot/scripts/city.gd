@@ -5102,7 +5102,15 @@ static func _lake(c: Dictionary, r: Rect2) -> void:
 		var a := TAU * k / 7.0 + rng.randf_range(-0.2, 0.2)
 		var rr := rng.randf_range(4.0, 8.5)
 		var dk := _duck(ring, Vector3(cos(a) * rr, 0.06, sin(a) * rr), PI - a, k % 3 == 0)
-		rides.duck_list.append([dk, rng.randf() * TAU])
+		var like: Array = rides.duck_list.filter(func(d): return d[2] == (k % 3 == 0))
+		if like.is_empty():
+			Art.weld(dk)
+		else:
+			for part in dk.get_children():
+				part.free()
+			for part: Node in like[0][0].get_children():
+				dk.add_child(part.duplicate())      # (the same mesh: they're drawn together)
+		rides.duck_list.append([dk, rng.randf() * TAU, k % 3 == 0])
 	# lily pads
 	var pad := Art.flat(Color("#4E9A4A"), 0.7)
 	for k in 12:
@@ -5265,16 +5273,27 @@ static func _fair(c: Dictionary, r: Rect2) -> void:
 	bmi.material_override = bulb
 	bmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	wheel.add_child(bmi)
+	# (seen from across town, so the far-fade pass leaves these alone)
+	Art.weld(wheel).set_meta("landmark", true)
+	wheel.get_node("Shadow").set_meta("landmark", true)
 	var cab_cols := ["#E63946", "#2A9D8F", "#FFC93C", "#3D5A80", "#F26CA7", "#2DA44E"]
+	var cabs: Array = []
 	for k in 12:
 		var cab := Node3D.new()
 		hub.add_child(cab)
-		var col := Art.flat(Color(cab_cols[k % cab_cols.size()]), 0.5)
-		for part in [[Vector3(0, -0.45, 0), Vector3(0.08, 0.9, 0.08), steel], [Vector3(0, -0.95, 0), Vector3(1.6, 0.14, 1.1), col],
-				[Vector3(0, -1.75, 0), Vector3(1.3, 0.9, 0.95), col], [Vector3(0, -1.52, 0), Vector3(1.32, 0.4, 0.8), Art.flat(Color("#BFE3F2"), 0.15)],
-				[Vector3(0, -2.24, 0), Vector3(1.4, 0.1, 1.0), steel]]:
-			# seen from across town, so the far-fade pass leaves these alone
-			Art.mesh_box(cab, part[0], part[1], part[2]).set_meta("landmark", true)
+		if k >= cab_cols.size():
+			for part: Node in (cabs[k % cab_cols.size()] as Node3D).get_children():
+				cab.add_child(part.duplicate())      # (the same mesh: they're drawn together)
+		else:
+			var col := Art.flat(Color(cab_cols[k]), 0.5)
+			for part in [[Vector3(0, -0.45, 0), Vector3(0.08, 0.9, 0.08), steel], [Vector3(0, -0.95, 0), Vector3(1.6, 0.14, 1.1), col],
+					[Vector3(0, -1.75, 0), Vector3(1.3, 0.9, 0.95), col], [Vector3(0, -1.52, 0), Vector3(1.32, 0.4, 0.8), Art.flat(Color("#BFE3F2"), 0.15)],
+					[Vector3(0, -2.24, 0), Vector3(1.4, 0.1, 1.0), steel]]:
+				Art.mesh_box(cab, part[0], part[1], part[2])
+			Art.weld(cab)
+			for n in cab.get_children():
+				n.set_meta("landmark", true)
+			cabs.append(cab)
 		rides.cabins.append([cab, TAU * k / 12.0])
 		cab.position = Vector3(cos(TAU * k / 12.0) * 10.4, sin(TAU * k / 12.0) * 10.4, 0.0)
 	# the boarding deck under it
@@ -5358,6 +5377,7 @@ static func _fair(c: Dictionary, r: Rect2) -> void:
 	fin.position.y = 6.7
 	car.add_child(fin)
 	var horse_cols := ["#FFFFFF", "#F2C6A0", "#9FD8E8", "#F7B2C4"]
+	var herd: Array = []
 	for k in 8:
 		var a := TAU * k / 8.0
 		var hp := Vector3(cos(a) * 3.9, 0.0, sin(a) * 3.9)
@@ -5376,7 +5396,13 @@ static func _fair(c: Dictionary, r: Rect2) -> void:
 		horse.position = hp + Vector3(0, 1.4, 0)
 		horse.rotation.y = -a  # nose along the way round
 		car.add_child(horse)
-		var hc := Art.flat(Color(horse_cols[k % horse_cols.size()]), 0.5)
+		rides.horses.append([horse, k * 1.3, 1.4])
+		if k >= horse_cols.size():
+			for part: Node in (herd[k % horse_cols.size()] as Node3D).get_children():
+				horse.add_child(part.duplicate())
+			continue
+		herd.append(horse)
+		var hc := Art.flat(Color(horse_cols[k]), 0.5)
 		Art.mesh_box(horse, Vector3(0, 0, 0), Vector3(0.42, 0.5, 1.3), hc)
 		Art.mesh_box(horse, Vector3(0, 0.45, -0.62), Vector3(0.3, 0.55, 0.32), hc, Basis(Vector3.RIGHT, 0.35))
 		Art.mesh_box(horse, Vector3(0, 0.55, -0.86), Vector3(0.24, 0.24, 0.36), hc)
@@ -5384,7 +5410,8 @@ static func _fair(c: Dictionary, r: Rect2) -> void:
 		Art.mesh_box(horse, Vector3(0, 0.27, 0.05), Vector3(0.46, 0.08, 0.5), Art.flat(Color("#E63946"), 0.5))
 		for lz in [-0.45, 0.45]:
 			Art.mesh_box(horse, Vector3(0, -0.5, lz), Vector3(0.12, 0.6, 0.12), hc, Basis(Vector3.RIGHT, lz * 0.9))
-		rides.horses.append([horse, k * 1.3, 1.4])
+		Art.weld(horse)
+	Art.weld(car, rides.horses.map(func(h): return h[0]))
 	# --- snack stands down the east side of the south half
 	var stands := [["CORN DOGS", "#FFC93C"], ["COTTON CANDY", "#FF9EC4"], ["HOOK-A-DUCK", "#4FC3F7"], ["DEEP-FRIED BUTTER", "#FF7A1A"]]
 	var counter := Art.flat(Color("#F4F1EA"), 0.6)

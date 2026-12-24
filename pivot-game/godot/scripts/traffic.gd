@@ -87,7 +87,6 @@ func _send(ways: Array, count: int, rng: RandomNumberGenerator, room: float, far
 		var col := Color(Cars.COLORS[rng.randi() % Cars.COLORS.size()])
 		var m := Cars.proxy(kind, col, true)
 		body.add_child(m)
-		add_child(body)
 		var half: float = float(Cars.KINDS[kind]["l"]) * 0.5
 		var way: Array = ways[1 if Cars.KINDS[kind].has("big") else 0]
 		var total: float = way[1][way[1].size() - 1]
@@ -101,6 +100,7 @@ func _send(ways: Array, count: int, rng: RandomNumberGenerator, room: float, far
 		_by_id[_next_id] = cars[cars.size() - 1]
 		_next_id += 1
 		_place(cars[cars.size() - 1], 0.0)
+		add_child(body)      # (once it's where it belongs)
 
 
 # ---------------------------------------------------------------- who's at the wheel
@@ -313,7 +313,7 @@ func _place(car: Dictionary, t: float, roll: bool = false) -> void:
 		# (how fast it really goes, and uphill and down)
 		car["pace"] = nose.distance_to(tail) / maxf(fore + aft, 0.1)
 		p = tail + d * aft + Vector3(0, 0.02, 0)
-		body.global_transform = Transform3D(Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, asin(clampf(d.y, -0.5, 0.5))), p)
+		body.transform = Transform3D(Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, asin(clampf(d.y, -0.5, 0.5))), p)
 		if roll:
 			var to := _sample(car, s + fore + 0.7) - nose
 			car["model"].roll(s * 2.0 / float(car["wr"]), -d.signed_angle_to(to, Vector3.UP) if to.length_squared() > 0.01 else 0.0)
@@ -324,7 +324,7 @@ func _place(car: Dictionary, t: float, roll: bool = false) -> void:
 		var across := absf(p.z - bp.z) if b[1] else absf(p.x - bp.x)
 		if across < 6.0 and off < 2.2:
 			lift += 0.12 * (1.0 - off / 2.2)
-	body.global_transform = Transform3D(Basis(Vector3.UP, yaw), p + Vector3(0, lift, 0))
+	body.transform = Transform3D(Basis(Vector3.UP, yaw), p + Vector3(0, lift, 0))
 	if roll:
 		var on := _sample(car, s + fore + 0.7) - nose
 		car["model"].roll(s / float(car["wr"]), -d.signed_angle_to(on, Vector3.UP) if on.length_squared() > 0.01 else 0.0)

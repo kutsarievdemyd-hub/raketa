@@ -110,6 +110,14 @@ func _build() -> void:
 		if h is SpotLight3D:
 			(h as SpotLight3D).rotation_degrees = Vector3(-10.0, 0.0, 0.0)
 	_add_wake()
+	# (one mesh each, all of what moves as one)
+	var duck: Node3D = _toys[-1][0]
+	Art.weld(model, [_radar, _steering_wheel, duck])
+	for n in [_radar, _steering_wheel, duck, _ramp_pivot]:
+		Art.weld(n)
+	for n in [_steering_wheel, duck]:
+		Art.no_shadow(n.get_node("Shadow"))
+		n.get_node("Merged").visibility_range_end = 30.0
 	# where she can tie up: every quay berth in the anchors (they're down at the waterline)
 	if world != null and world.get("anchors") != null:
 		var tr: Dictionary = world.anchors.get("transport", {})

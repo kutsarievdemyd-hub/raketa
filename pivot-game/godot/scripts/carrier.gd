@@ -3,6 +3,8 @@
 ## it's got you, and how it moved in the last step.
 extends Node3D
 
+const Art = preload("res://scripts/art.gd")
+
 var world: Node = null
 var cars: Array = []              # [the body, the room in it (AABB), how it moved in the last step(, how far from its origin that room reaches, squared)]
 var reach := AABB()               # nobody who isn't in here can be in one of them
@@ -23,9 +25,10 @@ func shift(i: int, xf: Transform3D, jump := false) -> void:
 	var c: Array = cars[i]
 	var b: Node3D = c[0]
 	c[2] = Transform3D.IDENTITY if jump else xf * b.transform.affine_inverse()
-	b.transform = xf
 	if jump:
-		b.reset_physics_interpolation()
+		Art.put_down(b, xf)
+	else:
+		b.transform = xf
 
 
 ## Boxes ([where, how big] each) for the body of something that moves.

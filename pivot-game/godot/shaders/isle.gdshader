@@ -55,6 +55,7 @@ void fragment() {
 	dmx *= min(1.0, px / max(length(dmx), 1e-5));
 	dmy *= min(1.0, py / max(length(dmy), 1e-5));
 	float far_mix = smoothstep(18.0, 120.0, dist);
+	float close = 1.0 - smoothstep(170.0, 240.0, dist);       // (further off only the big pattern is looked up)
 	float patches[8] = {near_g.r, 1.0 - near_g.r, mid_g, near_g.b, 1.0 - mid_g, near_g.a, 1.0 - near_g.b, near_g.r};
 	float dry = clamp(ly.a + (mid_g - 0.5) * 0.5, 0.0, 1.0);
 	vec3 col = vec3(0.0);
@@ -67,14 +68,18 @@ void fragment() {
 		vec2 uv = m / tiles[i];
 		vec2 dx = dmx / tiles[i];
 		vec2 dy = dmy / tiles[i];
-		vec3 c = textureGrad(skins, vec3(uv, layers[i]), dx, dy).rgb;
 		// (far away it's the same thing five times the size, turned: no chequered fields)
 		vec2 uv2 = vec2(uv.x * 0.8 - uv.y * 0.6, uv.x * 0.6 + uv.y * 0.8) / 5.3;
-		vec3 c2 = textureGrad(skins, vec3(uv2, layers[i]), dx / 5.3, dy / 5.3).rgb;
-		c = mix(c, c2, 0.22 + 0.5 * far_mix);
-		vec3 f = textureGrad(reliefs, vec3(uv, layers[i]), dx, dy).rgb;
-		vec3 f2 = textureGrad(reliefs, vec3(uv2, layers[i]), dx / 5.3, dy / 5.3).rgb;
-		vec2 lean = (f.xy * 2.0 - 1.0) * mix(1.0, 0.5, far_mix) + mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * (f2.xy * 2.0 - 1.0) * (i == 3 || i == 7 ? 1.2 : 0.5);
+		vec3 c = textureGrad(skins, vec3(uv2, layers[i]), dx / 5.3, dy / 5.3).rgb;
+		vec3 f = textureGrad(reliefs, vec3(uv2, layers[i]), dx / 5.3, dy / 5.3).rgb;
+		vec2 lean = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * (f.xy * 2.0 - 1.0) * (i == 3 || i == 7 ? 1.2 : 0.5);
+		if (close > 0.0) {
+			vec3 c1 = textureGrad(skins, vec3(uv, layers[i]), dx, dy).rgb;
+			c = mix(c, c1, (0.78 - 0.5 * far_mix) * close);
+			vec3 f1 = textureGrad(reliefs, vec3(uv, layers[i]), dx, dy).rgb;
+			lean += (f1.xy * 2.0 - 1.0) * mix(1.0, 0.5, far_mix) * close;
+			f.z = mix(f.z, f1.z, close);
+		}
 		float high = dot(c, vec3(0.35, 0.5, 0.15));
 		float k = max(w[i] * (1.0 + 1.3 * (patches[i] - 0.5)) * (0.55 + high) - 0.22 * (1.0 - w[i]), 0.0);
 		k = k * k + 1e-4 * w[i];

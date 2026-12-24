@@ -1523,13 +1523,13 @@ func _look_where(p: Person, me: Node3D) -> void:
 # ------------------------------------------------------------------ you can't walk through them
 
 var _posts: Array = []
-var _post_of: Dictionary = {}
+var _post_of: Array = []      # whose each of them is (a Person, or null)
 
 ## The few nearest to the player are solid: capsules on the players' own layer.
 func _keep_off(me: Node3D) -> void:
 	if me == null or me.seat >= 0:
-		for b in _posts:
-			(b as Node3D).position.y = -50.0
+		for i in _posts.size():
+			_free_post(i)
 		return
 	if _posts.is_empty():
 		for i in 6:
@@ -1545,8 +1545,10 @@ func _keep_off(me: Node3D) -> void:
 			cs.position.y = 0.82
 			b.add_child(cs)
 			b.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+			b.position = Vector3(i, -50.0, 0.0)
 			add_child(b)
 			_posts.append(b)
+			_post_of.append(null)
 	var here := me.global_position
 	var close: Array = []
 	for p: Person in _near(here, 3.0):
@@ -1555,13 +1557,22 @@ func _keep_off(me: Node3D) -> void:
 	close.sort_custom(func(a, b): return a[0] < b[0])
 	var vel: Vector3 = me.velocity
 	vel.y = 0.0
+	close.resize(mini(close.size(), _posts.size()))
+	# (everybody keeps their own post: one that changed hands would shoot across, and whatever's lying
+	# between the two would be sent flying)
+	var with_: Array = close.map(func(e): return e[1])
 	for i in _posts.size():
-		var b: AnimatableBody3D = _posts[i]
-		if i >= close.size():
-			b.position.y = -50.0
-			continue
-		var p: Person = close[i][1]
-		b.global_position = p.at + Vector3(0, 0, 0)
+		if _post_of[i] != null and not with_.has(_post_of[i]):
+			_free_post(i)
+	for e in close:
+		var p: Person = e[1]
+		var k := _post_of.find(p)
+		if k < 0 or (_posts[k] as Node3D).position.distance_squared_to(p.at) > 1.0:
+			k = _post_of.find(null) if k < 0 else k
+			_post_of[k] = p
+			Art.put_down(_posts[k], Transform3D(Basis(), p.at))
+		else:
+			(_posts[k] as Node3D).position = p.at
 		var d := p.at - here
 		d.y = 0.0
 		var dist := d.length()
@@ -1577,6 +1588,13 @@ func _keep_off(me: Node3D) -> void:
 				if p.say_cd <= 0.0:
 					p.say_cd = 8.0
 					_say(p, "ped_bump")
+
+
+func _free_post(i: int) -> void:
+	if _post_of[i] == null and (_posts[i] as Node3D).position.y < -40.0:
+		return
+	_post_of[i] = null
+	Art.put_down(_posts[i], Transform3D(Basis(), Vector3(i, -50.0, 0.0)))
 
 
 # ------------------------------------------------------------------ fists

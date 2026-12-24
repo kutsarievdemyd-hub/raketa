@@ -2209,10 +2209,14 @@ func _look_perf() -> void:
 		vp.mesh_lod_threshold *= float(DisplayServer.window_get_size().y) / OS.get_environment("PIVOT_PERF_AS").to_float()
 	print("PERF gfx=%d  %s" % [Net.gfx, str(vp.get_visible_rect().size)])
 	print("PERF %-12s %7s %8s %9s | %7s %8s %9s | %6s %6s %6s %6s %5s" % ["spot", "obj", "draws", "prims", "sh_obj", "sh_draw", "sh_prims", "cpu_ms", "gpu_ms", "proc", "phys", "act"])
+	var warm := false
 	for s in spots:
 		if only != "" and not String(s[0]) in only:
 			continue
 		_shoot_cam(s[1], s[2], s[3])
+		if not warm:
+			await _frames(30)      # (the buildings round the first one open)
+			warm = true
 		# PIVOT_PERF_FRAMES=4: fewer frames each (the counts don't change; on a software renderer
 		# every frame takes seconds)
 		var n := 20
@@ -2681,8 +2685,11 @@ func _look_vis() -> void:
 			if not nd is GeometryInstance3D:
 				continue
 			var gi := nd as GeometryInstance3D
-			if not gi.is_visible_in_tree():
+			if not gi.is_visible_in_tree() or gi is Label3D and gi.text == "":
 				continue
+			var over = gi.get_meta("under") if gi.has_meta("under") else null
+			if over != null and is_instance_valid(over) and eye.distance_to((over as Node3D).global_transform * (over as MeshInstance3D).get_aabb().get_center()) >= (over as MeshInstance3D).visibility_range_begin:
+				continue      # (its tile stands in for it)
 			var ab: AABB = gi.global_transform * gi.get_aabb()
 			var d := eye.distance_to(ab.get_center())
 			if gi.visibility_range_end > 0.0 and d > gi.visibility_range_end + gi.visibility_range_end_margin:
@@ -2789,6 +2796,34 @@ func _look_vis() -> void:
 		print("VIS %s: %d instances, %d surfaces, %d casting shadows, %d k triangles" % [name, tot[0], tot[1], tot[2], tot[3] / 1000])
 		for k in keys.slice(0, 32 if OS.get_environment("PIVOT_N") == "" else int(OS.get_environment("PIVOT_N"))):
 			print("VIS   %-96s %6d inst %6d surf %6d shadow %6d ktri" % [str(k).left(96), by[k][0], by[k][1], by[k][2], by[k][3] / 1000])
+
+
+## PIVOT_LOOK=small (headless): meshes under PIVOT_UNDER (Walkup) that have no draw distance or aren't
+## in anybody's tiles, by what they hang on.
+func _look_small() -> void:
+	await _frames(3)
+	var under: Node = world.find_child(OS.get_environment("PIVOT_UNDER") if OS.has_environment("PIVOT_UNDER") else "Walkup", true, false)
+	var by := {}
+	for mi in under.find_children("*", "GeometryInstance3D", true, false):
+		if not mi.is_visible_in_tree() or mi.visibility_range_end > 0.0 or mi is Label3D and mi.text == "":
+			continue
+		var path := ""
+		var up: Node = mi
+		while up != under and up != null:
+			path = "%s%s/" % [String(up.name).rstrip("0123456789").left(24), ":" + up.get_class() if String(up.name).begins_with("@") == false else ""] + path
+			up = up.get_parent()
+		var m: Material = mi.material_override if mi.material_override != null else (mi.get_active_material(0) if mi is MeshInstance3D and mi.mesh != null and mi.mesh.get_surface_count() > 0 else null)
+		var key := "%s  %s %s %s" % [path, mi.get_class() if not mi is MeshInstance3D or mi.mesh == null else mi.mesh.get_class(), m.get_class() if m != null else "-", "casts" if mi.cast_shadow != 0 else ""]
+		if not by.has(key):
+			var body: Node = mi.get_parent()
+			while body != under and not body is CollisionObject3D:
+				body = body.get_parent()
+			by[key] = [0, mi.get_aabb().size, "%s %s %s" % [mi.global_position.snappedf(0.1), body.get_script().resource_path.get_file() if body.get_script() != null else "", body.get_meta_list()]]
+		by[key][0] += 1
+	var keys := by.keys()
+	keys.sort_custom(func(a, b): return by[a][0] > by[b][0])
+	for k in keys.slice(0, 60):
+		print("SMALL x%-4d %s  %s  %s" % [by[k][0], k, by[k][1].snappedf(0.01), by[k][2]])
 
 
 ## PIVOT_LOOK=cpu (headless, with --fixed-fps 60: then nothing waits for the clock): what a tick and

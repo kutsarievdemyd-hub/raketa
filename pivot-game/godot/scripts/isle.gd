@@ -57,6 +57,9 @@ static func way(kind: String, name: String) -> PackedVector3Array:
 	return PackedVector3Array()
 
 
+const FAR := 720.0      # (m)
+
+
 static func build(c: Dictionary, kind: String) -> void:
 	var b := book(kind)
 	var root := Node3D.new()
@@ -66,8 +69,18 @@ static func build(c: Dictionary, kind: String) -> void:
 		c["isles"] = {}
 	c["isles"][kind] = root
 	var m := ground(kind)
+	var near: Array = []
 	for k in b.chunks:
-		_mesh(root, k[0], k[1], m)
+		near.append(_mesh(root, k[0], k[1], m))
+	# (from FAR metres on sixteen of them are one: whoever's near its middle sees them, others see it)
+	for f in b.fars:
+		var one := _mesh(root, f[0], f[1], m)
+		one.name = "Far"
+		one.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		one.visibility_range_begin = FAR
+		one.visibility_range_begin_margin = 25.0
+		for i: int in f[2]:
+			RenderingServer.instance_set_visibility_parent((near[i] as MeshInstance3D).get_instance(), one.get_instance())
 	_floor(root, b)
 	_roads(root, b)
 	for s in b.spans:

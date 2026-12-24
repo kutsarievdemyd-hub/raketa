@@ -1,69 +1,85 @@
-extends Node3D
-## A few birds wheeling high over the city. Two flat wings each, flapping now and then and
-## gliding the rest of the time. Cosmetic and local.
+extends MultiMeshInstance3D
+## A few birds wheeling high over the city, flapping now and then and gliding the rest of the time.
+## All of a flock's in one drawing; the shader (birds.gdshader) moves them, so they cost next to
+## nothing. Cosmetic and local.
 
-var birds: Array = []  # {wings:[Node3D, Node3D], node, center, radius, height, speed, phase}
-var _t := 0.0
+static var _bird: ArrayMesh = null
 
 
 func setup(centers: Array, rng: RandomNumberGenerator) -> void:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = Color("#3A3F4B")
-	m.roughness = 0.9
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var wing_mesh := BoxMesh.new()
-	wing_mesh.size = Vector3(0.8, 0.03, 0.28)
-	var body_mesh := CapsuleMesh.new()
-	body_mesh.radial_segments = 8
-	body_mesh.rings = 2
-	body_mesh.radius = 0.09
-	body_mesh.height = 0.55
-	for c in centers:
+	var list: Array = []
+	var box := AABB(centers[0], Vector3.ZERO)
+	for c: Vector3 in centers:
 		var n := rng.randi_range(3, 6)
 		for k in n:
-			var node := Node3D.new()
-			add_child(node)
-			var body := MeshInstance3D.new()
-			body.mesh = body_mesh
-			body.material_override = m
-			body.rotation.x = PI / 2
-			body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			node.add_child(body)
-			var wings: Array = []
-			for side in [-1.0, 1.0]:
-				var pivot := Node3D.new()
-				node.add_child(pivot)
-				var w := MeshInstance3D.new()
-				w.mesh = wing_mesh
-				w.material_override = m
-				w.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				w.position = Vector3(side * 0.42, 0, 0.04)
-				w.rotation.y = side * 0.35  # swept back
-				pivot.add_child(w)
-				wings.append(pivot)
-			birds.append({
-				"node": node, "wings": wings, "center": c,
-				"radius": rng.randf_range(14.0, 30.0), "height": rng.randf_range(32.0, 48.0),
-				"speed": rng.randf_range(0.18, 0.3) * (1.0 if rng.randf() < 0.7 else -1.0),
-				"phase": rng.randf() * TAU, "flap": rng.randf() * 10.0,
-			})
+			var r := rng.randf_range(14.0, 30.0)
+			var h := rng.randf_range(32.0, 48.0)
+			var sp := rng.randf_range(0.18, 0.3) * (1.0 if rng.randf() < 0.7 else -1.0)
+			var ph := rng.randf() * TAU
+			var _flap := rng.randf() * 10.0      # (the town's stream of numbers stays as it was)
+			list.append([c, Color(ph, sp, r, h)])
+			box = box.merge(AABB(c + Vector3(-r - 1.0, h - 4.0, -r - 1.0), Vector3(r * 2.0 + 2.0, 8.0, r * 2.0 + 2.0)))
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = _shape()
+	mm.instance_count = list.size()
+	for i in list.size():
+		mm.set_instance_transform(i, Transform3D(Basis(), list[i][0]))
+		mm.set_instance_custom_data(i, list[i][1])
+	mm.custom_aabb = box
+	multimesh = mm
+	custom_aabb = box
+	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	set_meta("keep", true)
+	set_meta("landmark", true)
 
 
-func _process(delta: float) -> void:
-	_t += delta
-	for b in birds:
-		var a: float = b["phase"] + _t * b["speed"]
-		var r: float = b["radius"]
-		var c: Vector3 = b["center"]
-		var h: float = b["height"] + sin(_t * 0.4 + b["phase"]) * 2.0
-		var pos := c + Vector3(cos(a) * r, h, sin(a) * r)
-		var node: Node3D = b["node"]
-		var fwd := Vector3(-sin(a), 0, cos(a)) * signf(b["speed"])
-		node.global_position = pos
-		node.look_at(pos + fwd, Vector3.UP)
-		node.rotation.z = -0.35 * signf(b["speed"])  # banking into the circle
-		# flap for a bit, then glide
-		var cyc := fmod(_t + b["flap"], 6.0)
-		var ang := sin(_t * 11.0) * 0.6 if cyc < 1.6 else 0.12
-		b["wings"][0].rotation.z = ang
-		b["wings"][1].rotation.z = -ang
+## A gull: body, tail, and two wings of two halves each. UV.x says how far out along a wing a corner
+## is (0 at the shoulder), UV.y on which side.
+static func _shape() -> ArrayMesh:
+	if _bird != null:
+		return _bird
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var dark := Color("#3A3F4B")
+	var pale := Color("#C9CDD3")
+	# the body: rings of six from beak to tail, going along +z (it flies towards -z)
+	var rings := [[-0.34, 0.012, 0.0], [-0.27, 0.05, 0.005], [-0.12, 0.085, 0.0], [0.08, 0.08, 0.0], [0.24, 0.035, 0.01]]
+	for i in rings.size() - 1:
+		for k in 6:
+			var q: Array = []
+			for e in [[i, k], [i + 1, k], [i + 1, k + 1], [i, k + 1]]:
+				var rr: Array = rings[e[0]]
+				var a: float = TAU * float(e[1]) / 6.0
+				q.append(Vector3(cos(a) * rr[1], sin(a) * rr[1] * 0.9 + rr[2], rr[0]))
+			for j in [0, 1, 2, 0, 2, 3]:
+				st.set_color(pale if q[j].y < 0.0 else dark)
+				st.set_uv(Vector2.ZERO)
+				st.set_normal(Vector3(q[j].x, q[j].y, 0.0).normalized())
+				st.add_vertex(q[j])
+	# the tail
+	for tri in [[Vector3(-0.02, 0.01, 0.2), Vector3(0.02, 0.01, 0.2), Vector3(0.1, 0.0, 0.42)], [Vector3(-0.02, 0.01, 0.2), Vector3(0.1, 0.0, 0.42), Vector3(-0.1, 0.0, 0.42)]]:
+		for p in tri:
+			st.set_color(dark)
+			st.set_uv(Vector2.ZERO)
+			st.set_normal(Vector3.UP)
+			st.add_vertex(p)
+	# the wings: narrower outwards, swept back
+	var ribs := [[0.05, -0.13, 0.14], [0.36, -0.17, 0.09], [0.62, -0.09, 0.11], [0.88, 0.1, 0.16]]    # how far out, front edge, back edge
+	for side: float in [-1.0, 1.0]:
+		for i in ribs.size() - 1:
+			var a: Array = ribs[i]
+			var b: Array = ribs[i + 1]
+			var q := [Vector3(a[0] * side, 0.03, a[1]), Vector3(b[0] * side, 0.03, b[1]), Vector3(b[0] * side, 0.03, b[2]), Vector3(a[0] * side, 0.03, a[2])]
+			for j in [0, 1, 2, 0, 2, 3]:
+				st.set_color(dark if i < 2 else Color("#1F232B"))
+				st.set_uv(Vector2(absf(q[j].x), side))
+				st.set_normal(Vector3.UP)
+				st.add_vertex(q[j])
+	st.index()
+	_bird = st.commit()
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/birds.gdshader")
+	_bird.surface_set_material(0, m)
+	return _bird

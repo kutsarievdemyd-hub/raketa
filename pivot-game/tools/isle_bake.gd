@@ -4,6 +4,9 @@ extends SceneTree
 
 const Book = preload("res://scripts/isle_book.gd")
 const CELLS := 64            # a chunk of ground is so many squares across
+const GROUP := 4             # from afar so many chunks by so many are one
+const FAR_OFF := 0.9         # (m) how far off its shape one of those may be
+const FAR_MOST := 9000       # (triangles)
 const ROAD_BIT := 32         # a piece of road is so many of its line's points long
 
 
@@ -56,10 +59,32 @@ func _bake(base: String) -> void:
 		made[k] = _chunk(b, jobs[k].x * CELLS, jobs[k].y * CELLS)
 	WorkerThreadPool.wait_for_group_task_completion(WorkerThreadPool.add_group_task(work, jobs.size(), -1, true))
 	var tris := 0
-	for m in made:
+	var number := {}
+	for k in made.size():
+		var m = made[k]
 		if m != null:
+			number[jobs[k]] = b.chunks.size()
 			b.chunks.append(_mesh(m))
 			tris += (m[0][Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3
+	# and from afar: sixteen chunks at a time
+	var blocks := {}
+	for q: Vector2i in number:
+		var g := q / GROUP
+		if not blocks.has(g):
+			blocks[g] = []
+		blocks[g].append(q)
+	var gs := blocks.keys()
+	var fars: Array = []
+	fars.resize(gs.size())
+	var join := func(k: int) -> void:
+		fars[k] = _group(b, blocks[gs[k]])
+	WorkerThreadPool.wait_for_group_task_completion(WorkerThreadPool.add_group_task(join, gs.size(), -1, true))
+	var few := 0
+	for k in gs.size():
+		var e := _mesh(fars[k])
+		e.append(PackedInt32Array((blocks[gs[k]] as Array).map(func(q): return number[q])))
+		b.fars.append(e)
+		few += (fars[k][0][Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3
 	for r in info["roads"]:
 		_road(b, r)
 	b.rows = FileAccess.get_file_as_bytes(base + "_p.bin").to_float32_array()
@@ -75,7 +100,7 @@ func _bake(base: String) -> void:
 		b.things = info["things"]
 	var path := "res://assets/isles/%s.res" % b.kind
 	var err := ResourceSaver.save(b, path, ResourceSaver.FLAG_COMPRESS)
-	print("BAKED %s: %d chunks, %d triangles, %d bits of road, %d spans, %.1f MB, %d ms, %s" % [b.kind, b.chunks.size(), tris, b.roads.size(), b.spans.size(),
+	print("BAKED %s: %d chunks, %d triangles, from afar %d with %d, %d bits of road, %d spans, %.1f MB, %d ms, %s" % [b.kind, b.chunks.size(), tris, gs.size(), few, b.roads.size(), b.spans.size(),
 		FileAccess.open(path, FileAccess.READ).get_length() / 1048576.0, Time.get_ticks_msec() - t, error_string(err)])
 
 
@@ -99,16 +124,10 @@ func _chunk(b: Book, i0: int, j0: int):
 		return null         # (nothing but sea floor)
 	var mid := Vector3(b.x0 + (i0 + CELLS * 0.5) * b.step, (top + low) * 0.5, b.z0 + (j0 + CELLS * 0.5) * b.step)
 	var v := PackedVector3Array()
-	var nr := PackedVector3Array()
 	v.resize(n * n)
-	nr.resize(n * n)
 	for j in n:
 		for i in n:
-			var k := (j0 + j) * b.nx + i0 + i
-			v[j * n + i] = Vector3((i - CELLS * 0.5) * b.step, b.heights[k] - mid.y, (j - CELLS * 0.5) * b.step)
-			var gx := b.heights[k + (1 if i0 + i < b.nx - 1 else 0)] - b.heights[k - (1 if i0 + i > 0 else 0)]
-			var gz := b.heights[k + (b.nx if j0 + j < b.nz - 1 else 0)] - b.heights[k - (b.nx if j0 + j > 0 else 0)]
-			nr[j * n + i] = Vector3(-gx, 2.0 * b.step, -gz).normalized()
+			v[j * n + i] = Vector3((i - CELLS * 0.5) * b.step, b.heights[(j0 + j) * b.nx + i0 + i] - mid.y, (j - CELLS * 0.5) * b.step)
 	var ix := PackedInt32Array()
 	for j in CELLS:
 		for i in CELLS:
@@ -118,17 +137,94 @@ func _chunk(b: Book, i0: int, j0: int):
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = v
-	arr[Mesh.ARRAY_NORMAL] = nr
 	arr[Mesh.ARRAY_INDEX] = ix
+	return _levels(arr, mid, 0)
+
+
+## [arrays, smaller and smaller sets of triangles, its middle]. Which way the ground faces is in a
+## picture, so it's only the shape that has to stay: with all of them facing up, nothing else counts.
+## `most`: no more triangles than that to begin with (as long as it's no further off than FAR_OFF).
+func _levels(arr: Array, mid: Vector3, most: int) -> Array:
+	var up := PackedVector3Array()
+	up.resize((arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).size())
+	up.fill(Vector3.UP)
+	arr[Mesh.ARRAY_NORMAL] = up
 	var im := ImporterMesh.new()
 	im.add_surface(Mesh.PRIMITIVE_TRIANGLES, arr)
 	im.generate_lods(80.0, 80.0, [])
-	var lods := {}
-	for k in im.get_surface_lod_count(0):
-		lods[im.get_surface_lod_size(0, k)] = im.get_surface_lod_indices(0, k)
 	var out := im.get_surface_arrays(0)
 	out[Mesh.ARRAY_NORMAL] = null
+	var lods := {}
+	var base := true
+	for k in im.get_surface_lod_count(0):
+		var ix := im.get_surface_lod_indices(0, k)
+		var off := im.get_surface_lod_size(0, k)
+		if most > 0 and base and (out[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3 > most and (off < FAR_OFF or lods.is_empty() and off < FAR_OFF * 2.0):
+			out[Mesh.ARRAY_INDEX] = ix
+			continue
+		base = false
+		if ix.size() < (out[Mesh.ARRAY_INDEX] as PackedInt32Array).size():
+			lods[off] = ix
+	if most > 0:
+		_tidy(out, lods)
 	return [out, lods, mid]
+
+
+## Only the corners that are still used.
+func _tidy(a: Array, lods: Dictionary) -> void:
+	var was: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var to := PackedInt32Array()
+	to.resize(was.size())
+	to.fill(-1)
+	var v := PackedVector3Array()
+	var ix: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+	for i in ix.size():
+		if to[ix[i]] < 0:
+			to[ix[i]] = v.size()
+			v.append(was[ix[i]])
+		ix[i] = to[ix[i]]
+	a[Mesh.ARRAY_VERTEX] = v
+	a[Mesh.ARRAY_INDEX] = ix
+	for k in lods:
+		var l: PackedInt32Array = lods[k]
+		for i in l.size():
+			l[i] = to[l[i]]
+		lods[k] = l
+
+
+## A square of GROUP by GROUP chunks (those there are: `list`) as they look from afar.
+func _group(b: Book, list: Array) -> Array:
+	var lo: Vector2i = list[0]
+	var hi: Vector2i = list[0]
+	for q: Vector2i in list:
+		lo = lo.min(q)
+		hi = hi.max(q)
+	var nw := (hi.x - lo.x + 1) * CELLS + 1
+	var nh := (hi.y - lo.y + 1) * CELLS + 1
+	var i0 := lo.x * CELLS
+	var j0 := lo.y * CELLS
+	var top := -INF
+	var low := INF
+	var ix := PackedInt32Array()
+	for q: Vector2i in list:
+		for j in range((q.y - lo.y) * CELLS, (q.y - lo.y + 1) * CELLS):
+			for i in range((q.x - lo.x) * CELLS, (q.x - lo.x + 1) * CELLS):
+				var a := j * nw + i
+				ix.append_array([a, a + 1, a + nw, a + 1, a + nw + 1, a + nw])
+				var h := b.heights[(j0 + j) * b.nx + i0 + i]
+				top = maxf(top, h)
+				low = minf(low, h)
+	var mid := Vector3(b.x0 + (i0 + (nw - 1) * 0.5) * b.step, (top + low) * 0.5, b.z0 + (j0 + (nh - 1) * 0.5) * b.step)
+	var v := PackedVector3Array()
+	v.resize(nw * nh)
+	for j in nh:
+		for i in nw:
+			v[j * nw + i] = Vector3((i - (nw - 1) * 0.5) * b.step, b.heights[(j0 + j) * b.nx + i0 + i] - mid.y, (j - (nh - 1) * 0.5) * b.step)
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = v
+	arr[Mesh.ARRAY_INDEX] = ix
+	return _levels(arr, mid, FAR_MOST)
 
 
 func _mesh(m: Array) -> Array:

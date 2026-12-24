@@ -14,6 +14,7 @@ extends Resource
 @export var sorts_a: Image                    # how much of each sort of ground: the first four …
 @export var sorts_b: Image                    # … and the other four
 @export var chunks: Array = []                # [mesh, its middle]
+@export var fars: Array = []                  # several of them in one, for further off: [mesh, its middle, which ones]
 @export var roads: Array = []                 # [mesh, its middle, 0 tarmac / 1 dirt, half its width]
 @export var road_faces := PackedVector3Array()       # what the wheels run on
 @export var lines: Array = []                 # {name, sort, wide, closed, line}

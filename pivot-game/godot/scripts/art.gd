@@ -309,6 +309,50 @@ static func add_merged(root: Node3D, mesh: Mesh, shadow: Mesh = null) -> MeshIns
 	return mi
 
 
+## Puts `b` where `xf` says at once. (A body that's moved about by us is otherwise pushed there through
+## everything on the way, faster than any bullet: new ones used to come flying from the middle of the
+## map and knocked over whatever stood there.)
+static func put_down(b: Node3D, xf: Transform3D) -> void:
+	var room := RID()
+	if b is PhysicsBody3D and b.is_inside_tree():
+		room = PhysicsServer3D.body_get_space(b.get_rid())
+		PhysicsServer3D.body_set_space(b.get_rid(), RID())
+	b.transform = xf
+	if b.is_inside_tree():
+		b.force_update_transform()
+	if room.is_valid():
+		PhysicsServer3D.body_set_space(b.get_rid(), room)
+	b.reset_physics_interpolation()
+
+
+## Whatever is under `root` in one mesh from now on, with one shadow: for things put together in the
+## code that move as one. `but`: nodes that stay as they are (they turn by themselves).
+static func weld(root: Node3D, but: Array = []) -> MeshInstance3D:
+	var seen: Array = []
+	for n: Node3D in but:
+		seen.append(n.visible)
+		n.visible = false
+	var mesh := merge_mesh(root)
+	var old: Array = []
+	for mi: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+		var on := mi.mesh != null
+		var n: Node = mi
+		while on and n != root:
+			on = not n is Node3D or (n as Node3D).visible
+			n = n.get_parent()
+		if on:
+			old.append(mi)
+	for mi in old:
+		if is_instance_valid(mi):
+			mi.free()
+	for i in but.size():
+		but[i].visible = seen[i]
+	var out := add_merged(root, mesh)
+	out.set_meta("keep", true)
+	root.get_node("Shadow").set_meta("keep", true)
+	return out
+
+
 ## What the lamps indoors cast shadows of: the walk-up, and whatever goes in and out of it.
 ## (They'd draw half the town otherwise: all its balconies are one multimesh.)
 const INDOORS := 1 << 2

@@ -30,8 +30,9 @@ const WIDE := 96.0            # (a piece longer than this has a tile of a coarse
 const WIDE_TILE := 512.0
 
 ## Small things: the size of the tiles, and from where on they take over (up to where, the far ones).
-const MID := [32.0, 22.0, 14.0]
-const FAR := [64.0, 45.0, 42.0, 45.0, 165.0]
+## (Half a pixel or so: up close they're off by 3 cm, the far ones by 10.)
+const MID := [32.0, 14.0, 8.0]
+const FAR := [64.0, 30.0, 26.0, 45.0, 165.0]
 const FAR_LEAST := 0.7        # what's smaller than this isn't in the far tiles
 
 const SHADE := [128.0, 64.0, 32.0, 40.0]     # big shadows' tiles; small ones', and how far those are drawn
@@ -145,10 +146,15 @@ static func lay(root: Node3D, k: float, batches: Dictionary) -> void:
 		var by: Vector4i = _far_of(q)
 		if far_at.has(by):
 			RenderingServer.instance_set_visibility_parent((mid_at[q] as MeshInstance3D).get_instance(), (far_at[by] as MeshInstance3D).get_instance())
+			if Net.automated():
+				(mid_at[q] as MeshInstance3D).set_meta("under", far_at[by])      # (for the looks that count)
 		else:
 			reach(mid_at[q], MID[1], MID[2], FAR[1] + MID[1], FAR[2], k)
 		for e in mids[q]:
-			RenderingServer.instance_set_visibility_parent(((e[2] as Node3D).get_node("Merged") as MeshInstance3D).get_instance(), (mid_at[q] as MeshInstance3D).get_instance())
+			var one := (e[2] as Node3D).get_node("Merged") as MeshInstance3D
+			RenderingServer.instance_set_visibility_parent(one.get_instance(), (mid_at[q] as MeshInstance3D).get_instance())
+			if Net.automated():
+				one.set_meta("under", mid_at[q])
 
 
 ## (with PIVOT_STEPS: what there is of each sort)
