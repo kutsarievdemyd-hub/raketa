@@ -971,6 +971,16 @@ func _smash_sweep() -> void:
 		if lost > 0.5 and Smash.hit_at != Vector3.INF:
 			# (a post leaves a deep narrow dent, right where it went in)
 			world.on_ploughed(self, clampf(lost * 2.6 + 1.5, 3.0, 9.0), -v.normalized() * lost, Smash.hit_at, clampf(Smash.hit_r + 0.45, 0.55, 1.3))
+	# trees: the same, if it's fast enough
+	var woods = world.anchors.get("woods")
+	if woods != null and kind != "ship":
+		v = linear_velocity
+		var cost: float = woods.ram(self, get_physics_process_delta_time())
+		if cost > 0.0:
+			linear_velocity -= v.normalized() * cost
+			_prev_vel = linear_velocity
+			if cost > 0.4:
+				world.on_ploughed(self, clampf(cost * 2.4 + 2.0, 3.0, 9.0), -v.normalized() * cost, woods.hit_at, clampf(woods.hit_r + 0.4, 0.5, 1.2))
 	# walls: they come apart where it goes through them, just before it does
 	if world.shells != null and kind != "ship":
 		v = linear_velocity

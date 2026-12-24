@@ -8,7 +8,7 @@ render_mode specular_schlick_ggx, cull_back;
 
 uniform sampler2D waves : hint_default_black, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D foam : hint_default_black, repeat_enable, filter_linear_mipmap_anisotropic;
-uniform sampler2D coast : repeat_disable, filter_linear;   // metres to the waterline, is it a beach (0..1), metres of water (sea.gd)
+uniform sampler2D coast : repeat_disable, filter_linear;   // metres to the waterline, is it a beach (0..1), metres of water, is it a lake (sea.gd)
 uniform vec4 coast_box = vec4(-1000.0, -1500.0, 2500.0, 3000.0);               // where that map lies: x, z, how wide, how long
 uniform vec3 deep : source_color = vec3(0.012, 0.13, 0.19);
 uniform vec3 lagoon : source_color = vec3(0.10, 0.52, 0.55);
@@ -39,14 +39,14 @@ vec3 heave(vec2 p, float t, out vec2 slope) {
 
 void vertex() {
 	vec2 at = VERTEX.xz + CAMERA_POSITION_WORLD.xz;
-	vec3 shore = textureLod(coast, (at - coast_box.xy) / coast_box.zw, 0.0).rgb;
+	vec4 shore = textureLod(coast, (at - coast_box.xy) / coast_box.zw, 0.0);
 	float d = length(VERTEX.xz);
-	float calm = (1.0 - smoothstep(NEAR * 0.45, NEAR, d)) * mix(0.35, 1.0, smoothstep(0.0, 40.0, shore.x)) * swell;
+	float calm = (1.0 - smoothstep(NEAR * 0.45, NEAR, d)) * mix(0.35, 1.0, smoothstep(0.0, 40.0, shore.x)) * swell * (1.0 - 0.85 * shore.a);
 	vec2 sl;
 	vec3 o = heave(at, TIME, sl) * calm;
 	lift = o.y * 4.0;
 	// up the sand and back
-	o.y += shore.y * exp(-abs(shore.x) / 7.0) * 0.10 * sin(TIME * 0.71 + at.x * 0.043 + at.y * 0.031);
+	o.y += (1.0 - shore.a) * shore.y * exp(-abs(shore.x) / 7.0) * 0.10 * sin(TIME * 0.71 + at.x * 0.043 + at.y * 0.031);
 	w = vec3(at.x + o.x, (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).y + o.y, at.y + o.z);
 	VERTEX = (inverse(MODEL_MATRIX) * vec4(w, 1.0)).xyz;
 	NORMAL = vec3(0.0, 1.0, 0.0);
@@ -64,8 +64,8 @@ void fragment() {
 	vec2 p = w.xz;
 	float t = TIME;
 	float dist = length(w - CAMERA_POSITION_WORLD);
-	vec3 shore = textureLod(coast, (p - coast_box.xy) / coast_box.zw, 0.0).rgb;
-	float open = smoothstep(4.0, 70.0, shore.x);                 // sheltered by the coast, or out at sea
+	vec4 shore = textureLod(coast, (p - coast_box.xy) / coast_box.zw, 0.0);
+	float open = smoothstep(4.0, 70.0, shore.x) * (1.0 - shore.a);                 // sheltered by the coast, or out at sea
 
 	// the wind's not the same everywhere: smooth patches and ruffled ones, hundreds of metres wide
 	float wind = texture(waves, p / 1730.0 + vec2(t * 0.0011, 0.0)).b * 0.6 + texture(waves, p.yx / 517.0 - vec2(0.0, t * 0.0017)).b * 0.4;
@@ -96,7 +96,7 @@ void fragment() {
 	float path = metres / max(0.35 + 0.65 * V.y, 0.3);
 	vec3 clear = exp(-path * vec3(0.95, 0.24, 0.20));
 	float height = lift * 0.4 + (a1.a + a2.a) * 0.35;
-	vec3 body = mix(deep, lagoon, exp(-metres * 0.30) * 0.95);
+	vec3 body = mix(mix(deep, vec3(0.02, 0.10, 0.10), shore.a), mix(lagoon, vec3(0.09, 0.27, 0.22), shore.a), exp(-metres * 0.30) * 0.95);     // (a lake's browner)
 	body = mix(body, lagoon * 0.8, clamp(height * 0.28 + 0.05, 0.0, 0.4) * (1.0 - smoothstep(60.0, 500.0, dist)));   // light through the crests
 	vec3 col = body * (1.0 - clear) + sand * clear * 0.85;
 	col *= mix(0.92, 1.12, wind);
@@ -116,10 +116,10 @@ void fragment() {
 	float roll = fract(x / 11.0 + t * 0.085);
 	float breaker = smoothstep(0.80, 0.97, roll) * (1.0 - smoothstep(0.985, 1.0, roll));
 	float wash = smoothstep(0.0, 0.8, roll) * 0.42;
-	float zone = (1.0 - smoothstep(10.0, 27.0, x)) * shore.y;
+	float zone = (1.0 - smoothstep(10.0, 27.0, x)) * shore.y * (1.0 - shore.a);
 	float surf = zone * clamp(breaker * (0.55 + lace) + wash * smoothstep(0.25, 0.9, lace), 0.0, 1.0);
-	surf += shore.y * (1.0 - smoothstep(0.0, 2.2, shore.x + sin(t * 0.71 + along * 0.4) * 0.6)) * smoothstep(0.12, 0.7, lace + 0.25) * 0.8;
-	float wall = (1.0 - shore.y) * (1.0 - smoothstep(0.15, 1.7 + f1.b * 1.6 + lift * 0.4, shore.x)) * smoothstep(0.25, 0.85, lace + 0.1);
+	surf += (1.0 - shore.a) * shore.y * (1.0 - smoothstep(0.0, 2.2, shore.x + sin(t * 0.71 + along * 0.4) * 0.6)) * smoothstep(0.12, 0.7, lace + 0.25) * 0.8;
+	float wall = (1.0 - shore.a) * (1.0 - shore.y) * (1.0 - smoothstep(0.15, 1.7 + f1.b * 1.6 + lift * 0.4, shore.x)) * smoothstep(0.25, 0.85, lace + 0.1);
 	white = clamp(white + surf + wall * 0.75, 0.0, 1.0);
 
 	ALBEDO = mix(col, vec3(0.90, 0.94, 0.95), white * 0.92);

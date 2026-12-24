@@ -16,6 +16,7 @@ const Smash = preload("res://scripts/smash.gd")
 const Cars = preload("res://scripts/cars.gd")
 const Sea = preload("res://scripts/sea.gd")
 const Skins = preload("res://scripts/skins.gd")
+const Isle = preload("res://scripts/isle.gd")
 
 const SEA_Y := -1.2        # the water's surface (quays and streets are at 0)
 const FLOOR_Y := -9.0      # the sea floor (whatever sinks ends up here)
@@ -90,6 +91,8 @@ static func build(c: Dictionary) -> void:
 	_palm_isle(c)
 	Net.step(0.342)
 	_greens(c)
+	for k in Isle.KINDS:
+		Isle.build(c, k)
 	for k in keep:
 		if keep[k] == null:
 			c.erase(k)
@@ -99,41 +102,6 @@ static func build(c: Dictionary) -> void:
 
 
 # ------------------------------------------------------------------ the coast
-
-## All the land there is (for the sea's chart: run tools/coast_bake.gd after changing any of it).
-static func lands() -> Array:
-	return [_main(), AIRPORT, CRATE, COVE, PALM]
-
-
-static func _main() -> Rect2:
-	var a := Vector2(City.ROAD_X[0] - 60.0, City.ROAD_Z[0] - 60.0)
-	return Rect2(a, Vector2(City.ROAD_X[City.ROAD_X.size() - 1] + 60.0, City.ROAD_Z[City.ROAD_Z.size() - 1] + 60.0) - a)
-
-
-## The edges that are beaches: [from, to].
-static func beaches() -> Array:
-	var out: Array = []
-	var m := _main()
-	out.append([m.position, Vector2(m.end.x, m.position.y)])
-	out.append([Vector2(COVE.position.x, COVE.end.y), COVE.position])
-	out.append([COVE.end, Vector2(COVE.position.x, COVE.end.y)])
-	out.append([Vector2(COVE.end.x, COVE.position.y), COVE.end])
-	out.append([PALM.position, Vector2(PALM.end.x, PALM.position.y)])
-	out.append([Vector2(PALM.end.x, PALM.position.y), PALM.end])
-	out.append([PALM.end, Vector2(PALM.position.x, PALM.end.y)])
-	out.append([Vector2(PALM.position.x, PALM.end.y), PALM.position])
-	return out
-
-
-## Shallow turquoise water with sandbars and coral: [round what, how far out, its noise].
-static func lagoons() -> Array:
-	var n := FastNoiseLite.new()
-	n.seed = 5
-	n.frequency = 0.009
-	return [[PALM, 130.0, n]]
-
-
-# ------------------------------------------------------------------ helpers
 
 ## Land: a slab from below the waterline up to the street, `m` on top.
 static func _land(c: Dictionary, r: Rect2, m: Material) -> void:
@@ -249,11 +217,9 @@ static func _beach_quad(st: SurfaceTool, q00: Vector3, q10: Vector3, q01: Vector
 			st.add_vertex(tri[k])
 
 
-## A sandy shore along an edge: from the street down under the water, wet where the waves
-## reach. `ext_a` / `ext_b`: it goes on round the corner at that end to the next shore.
-static func _shore(c: Dictionary, a: Vector3, b: Vector3, n: Vector3, ext_a: bool, ext_b: bool) -> void:
+## A sandy shore along an edge: from the street down under the water, wet where the waves reach.
+static func _shore(c: Dictionary, a: Vector3, b: Vector3, n: Vector3) -> void:
 	var root: Node3D = c["root"]
-	var w := SHORE_W
 	var along := b - a
 	var length := along.length()
 	var t := along / length
@@ -268,17 +234,6 @@ static func _shore(c: Dictionary, a: Vector3, b: Vector3, n: Vector3, ext_a: boo
 			var h0 := n * float(prof[j][0]) + Vector3(0, float(prof[j][1]), 0)
 			var h1 := n * float(prof[j + 1][0]) + Vector3(0, float(prof[j + 1][1]), 0)
 			_beach_quad(st, a + t * sa + h0, a + t * sb + h0, a + t * sa + h1, a + t * sb + h1)
-	if ext_b:
-		# round the corner: the same slope in a quarter circle
-		for i in 10:
-			var d0 := n * cos(PI * 0.05 * i) + t * sin(PI * 0.05 * i)
-			var d1 := n * cos(PI * 0.05 * (i + 1)) + t * sin(PI * 0.05 * (i + 1))
-			for j in prof.size() - 1:
-				var r0 := maxf(0.0, float(prof[j][0]))
-				var r1 := float(prof[j + 1][0])
-				var y0 := Vector3(0, float(prof[j][1]), 0)
-				var y1 := Vector3(0, float(prof[j + 1][1]), 0)
-				_beach_quad(st, b + d0 * r0 + y0, b + d1 * r0 + y0, b + d0 * r1 + y1, b + d1 * r1 + y1)
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
 	mi.material_override = _sand()
@@ -290,13 +245,6 @@ static func _shore(c: Dictionary, a: Vector3, b: Vector3, n: Vector3, ext_a: boo
 	cs.shape = mi.mesh.create_trimesh_shape()
 	body.add_child(cs)
 	root.add_child(body)
-	# a low invisible wall in the shallows, and round the ends that don't go on
-	var f := w * 0.42
-	_fence(c, a + n * f - t * (f if ext_a else 0.0), b + n * f + t * (f if ext_b else 0.0), 5.0)
-	if not ext_a:
-		_fence(c, a - n * 0.5, a + n * f, 5.0)
-	if not ext_b:
-		_fence(c, b - n * 0.5, b + n * f, 5.0)
 
 
 ## A palm tree: a leaning, ringed trunk and a crown of drooping fronds. It snaps like a tree.
@@ -453,7 +401,7 @@ static func _hall(c: Dictionary, r: Rect2, h: float, wall: Material, n: Vector3,
 
 static func _water() -> ShaderMaterial:
 	if _water_mat == null:
-		_water_mat = Sea.material(ImageTexture.create_from_image(load(Sea.COAST)), Sea.chart_box(lands(), lagoons()))
+		_water_mat = Sea.material(load(Sea.COAST))
 	return _water_mat
 
 
@@ -482,18 +430,14 @@ static func _main_coast(c: Dictionary) -> void:
 	var x1: float = City.ROAD_X[City.ROAD_X.size() - 1] + 60.0
 	var z0: float = City.ROAD_Z[0] - 60.0
 	var z1: float = City.ROAD_Z[City.ROAD_Z.size() - 1] + 60.0
-	# quays: north (the port), east (the station), and the west corners beside the airport
+	# quays: south (the port), east (the station). In the west the country begins (isle.gd)
 	_quay(c, Vector3(x0, 0, z1), Vector3(x1, 0, z1), Vector3(0, 0, 1), true, BERTH_X)
 	_quay(c, Vector3(x1, 0, z0), Vector3(x1, 0, z1), Vector3(1, 0, 0))
-	_quay(c, Vector3(x0, 0, z0), Vector3(x0, 0, AIRPORT.position.y), Vector3(-1, 0, 0), false)
-	_quay(c, Vector3(x0, 0, AIRPORT.end.y), Vector3(x0, 0, z1), Vector3(-1, 0, 0), false)
 	# the walls along the water (gaps: the ferry berth, the rail bridge)
 	_fence(c, Vector3(x0, 0, z1), Vector3(BERTH_X - 15.0, 0, z1))
 	_fence(c, Vector3(BERTH_X + 15.0, 0, z1), Vector3(x1, 0, z1))
 	_fence(c, Vector3(x1, 0, z0), Vector3(x1, 0, RAIL_Z - 3.2))
 	_fence(c, Vector3(x1, 0, RAIL_Z + 3.2), Vector3(x1, 0, z1))
-	_fence(c, Vector3(x0, 0, z1), Vector3(x0, 0, AIRPORT.end.y))
-	_fence(c, Vector3(x0, 0, z0), Vector3(x0, 0, AIRPORT.position.y))
 	# railings along the east quay (round the station)
 	_railing(c, Vector3(x1 - 0.5, 0, z0 + 2.0), Vector3(x1 - 0.5, 0, RAIL_Z - 4.0))
 	_railing(c, Vector3(x1 - 0.5, 0, RAIL_Z + 9.0), Vector3(x1 - 0.5, 0, z1 - 2.0))
@@ -701,7 +645,7 @@ static func _beach(c: Dictionary) -> void:
 	var boards := Art.surface("wood", 1.6, Color(0.86, 0.72, 0.55), {"rough": 1.9})   # (weathered: varnished ones threw the sun back like a mirror)
 	City._flat(c, Rect2(x0, ez0 - 9.0, x1 - x0, 9.0), 0.02, boards)
 	City._flat(c, Rect2(x0, z0, x1 - x0, ez0 - 9.0 - z0), 0.025, _sand())
-	_shore(c, Vector3(x1, 0, z0), Vector3(x0, 0, z0), Vector3(0, 0, -1), false, false)
+	_shore(c, Vector3(x1, 0, z0), Vector3(x0, 0, z0), Vector3(0, 0, -1))
 	_railing(c, Vector3(x0 + 1.0, 0.02, ez0 - 9.0), Vector3(x1 - 1.0, 0.02, ez0 - 9.0), Color("#FFFFFF"))
 	# palms along the promenade, umbrellas and towels on the sand, a lifeguard
 	var x := x0 + 8.0
@@ -888,12 +832,6 @@ static func _airport(c: Dictionary) -> void:
 	var x0: float = City.ROAD_X[0] - 60.0
 	var r := AIRPORT
 	_land(c, r, Art.surface("grass", 4.0, Color(0.8, 0.9, 0.7)))
-	_quay(c, Vector3(r.position.x, 0, r.position.y), Vector3(r.position.x, 0, r.end.y), Vector3(-1, 0, 0), false)
-	_quay(c, Vector3(r.position.x, 0, r.position.y), Vector3(x0, 0, r.position.y), Vector3(0, 0, -1), false)
-	_quay(c, Vector3(r.position.x, 0, r.end.y), Vector3(x0, 0, r.end.y), Vector3(0, 0, 1), false)
-	_fence(c, Vector3(r.position.x, 0, r.position.y), Vector3(r.position.x, 0, r.end.y), 3.0)
-	_fence(c, Vector3(r.position.x, 0, r.position.y), Vector3(x0, 0, r.position.y), 3.0)
-	_fence(c, Vector3(r.position.x, 0, r.end.y), Vector3(x0, 0, r.end.y), 3.0)
 	c["transport"]["airport"] = {"pos": Vector3(-268.0, 0.0, 100.0), "yaw": PI / 2, "cargo": Vector3(-250.0, 0.0, 100.0), "away": Vector3(1, 0, 0),
 		"name": "Pivot International, Gate 1", "spawn": Vector3(-238.0, 0.0, 100.0), "face": Vector3(-1, 0, 0), "lay": [-7.0, 7.0, -4.0, 5.0]}
 	Airport.build(c)
@@ -1055,13 +993,10 @@ static func _cove(c: Dictionary) -> void:
 	var root: Node3D = c["root"]
 	var r := COVE
 	_land(c, r, Art.surface("grass", 3.0, Color(0.86, 0.95, 0.8)))
-	# the harbour quay faces the city; sand round the rest
+	# the harbour quay faces the city; round the rest there's a proper coast (isle.gd)
 	_quay(c, Vector3(r.position.x, 0, r.position.y), Vector3(r.end.x, 0, r.position.y), Vector3(0, 0, -1), true, BERTH_X)
 	_fence(c, Vector3(r.position.x, 0, r.position.y), Vector3(BERTH_X - 15.0, 0, r.position.y))
 	_fence(c, Vector3(BERTH_X + 15.0, 0, r.position.y), Vector3(r.end.x, 0, r.position.y))
-	_shore(c, Vector3(r.position.x, 0, r.end.y), Vector3(r.position.x, 0, r.position.y), Vector3(-1, 0, 0), true, false)
-	_shore(c, Vector3(r.end.x, 0, r.end.y), Vector3(r.position.x, 0, r.end.y), Vector3(0, 0, 1), true, true)
-	_shore(c, Vector3(r.end.x, 0, r.position.y), Vector3(r.end.x, 0, r.end.y), Vector3(1, 0, 0), false, true)
 	# the harbour front: cobbles, crates of fish, lobster pots
 	City._flat(c, Rect2(r.position.x, r.position.y, r.size.x, 10.0), 0.012, Art.surface("stone", 1.8, Color(0.82, 0.8, 0.76)))
 	var rng := RandomNumberGenerator.new()
@@ -1141,15 +1076,6 @@ static func _palm_isle(c: Dictionary) -> void:
 	var root: Node3D = c["root"]
 	var r := PALM
 	_land(c, r, Art.surface("grass", 3.0, Color(0.82, 0.96, 0.72)))
-	# sand all round (the airstrip runs nearly to the water at both ends)
-	var nw := Vector3(r.position.x, 0, r.position.y)
-	var ne := Vector3(r.end.x, 0, r.position.y)
-	var se := Vector3(r.end.x, 0, r.end.y)
-	var sw := Vector3(r.position.x, 0, r.end.y)
-	_shore(c, nw, ne, Vector3(0, 0, -1), true, true)
-	_shore(c, ne, se, Vector3(1, 0, 0), true, true)
-	_shore(c, se, sw, Vector3(0, 0, 1), true, true)
-	_shore(c, sw, nw, Vector3(-1, 0, 0), true, true)
 	# the airstrip, lined up with the city's runway (fly straight south to land)
 	_runway(c, RUNWAY_X, r.position.y + 14.0, r.end.y - 6.0)
 	City._flat(c, Rect2(RUNWAY_X + 15.0, -706.0, 40.0, 52.0), 0.025, Art.surface("concrete", 6.0, Color(0.88, 0.86, 0.8), {"slabs": true}))

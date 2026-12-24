@@ -4022,7 +4022,12 @@ func _look_at() -> void:
 				sh.furnish()
 				while not sh.furnish_some():
 					pass
-		var v := nums.split_floats(",")
+		var v := nums.trim_prefix("~").split_floats(",")
+		if spec.begins_with("~"):
+			# (both heights are above the ground there)
+			for i in [0, 3]:
+				var h: float = load("res://scripts/isle.gd").height(v[i], v[i + 2])
+				v[i + 1] += h if h > -8.9 else 0.0
 		_shoot_cam(F * Vector3(v[0], v[1], v[2]), F * Vector3(v[3], v[4], v[5]), v[6] if v.size() > 6 else 65.0)
 		await _frames(5)
 		await _shot("at_%02d.png" % k)

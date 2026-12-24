@@ -319,7 +319,7 @@ func _build_level() -> void:
 	shells.world = self
 	level_root.add_child(shells)
 	shells.adopt(anchors["walkup"])
-	for k in ["traffic", "air"]:
+	for k in ["traffic", "air", "woods"]:
 		if anchors.has(k):
 			anchors[k].world = self
 	if anchors.has("people"):
@@ -1902,6 +1902,9 @@ func _s_event(ev: String, args: Array) -> void:
 		"air":
 			if anchors.has("air"):
 				anchors["air"].told(int(args[0]), args[1], args[2])
+		"timber":
+			if anchors.has("woods"):
+				anchors["woods"].timber(int(args[0]), int(args[1]), args[2], args[3], args.size() < 5)
 		"wreck":
 			# (from a number on they're flyers)
 			var up := int(args[0]) >= AirTraffic.FROM

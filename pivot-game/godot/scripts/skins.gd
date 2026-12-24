@@ -5,7 +5,7 @@ extends RefCounted
 
 const LAYERS := ["asphalt", "brick", "cardboard", "carpet", "concrete", "fabric", "glass", "grass", "metal", "paving",
 	"plaster", "shingles", "siding", "stone", "stucco", "tiles", "wallpaper", "wood", "rug", "bathtile", "parquet",
-	"marble", "checker"]
+	"marble", "checker", "sand", "rock", "snow", "litter", "dirt", "gravel", "basalt", "cobble", "planks", "ice", "thatch", "bark"]
 const PLAIN := 255          # (no texture: just a colour)
 const DIR := "res://assets/textures/"
 

@@ -1,0 +1,670 @@
+## What grows outside the towns. From far away every tree is one small picture; round the camera, in
+## squares of 64 metres made as you get there, they're real: leaves in the wind, trunks you bump into,
+## that come down when something heavy enough hits them. Crops lie down where somebody has been through.
+## Where everything stands was worked out beforehand (tools/make_isles.py): the same for every player.
+extends Node3D
+
+const Isle = preload("res://scripts/isle.gd")
+const PlantBook = preload("res://scripts/plant_book.gd")
+const Skins = preload("res://scripts/skins.gd")
+const Meadow = preload("res://scripts/meadow.gd")
+const Fx = preload("res://scripts/fx.gd")
+const TILE := 64.0
+const PER := 16                       # numbers to a plant
+const LOOK := [0.6, 0.8, 1.0, 1.35]   # how far it all goes on being real (Low … Ultra)
+const REAL := 122.0                   # from here on a tree is a picture
+const SOLID := 26.0                   # trunks are solid this near to anybody
+## kind: [the full one until, the simple one until, how it bends (over 5: it makes room for people), casts a shadow]
+const REACH := {
+	&"": [44.0, REAL, 1.0, true],
+	&"bush": [30.0, 125.0, 2.5, true], &"bloom": [30.0, 125.0, 2.5, true], &"berry": [30.0, 125.0, 2.5, true], &"jungle_c": [30.0, 125.0, 2.5, true], &"banana": [34.0, 130.0, 1.5, true],
+	&"fern": [20.0, 58.0, 6.0, false], &"daisy": [24.0, 60.0, 9.0, false], &"poppy": [24.0, 60.0, 9.0, false], &"straw": [24.0, 72.0, 7.0, false], &"reed": [30.0, 120.0, 6.0, false],
+	&"corn": [28.0, 118.0, 6.0, true], &"sunflower": [28.0, 118.0, 6.0, true], &"wheat": [24.0, 92.0, 9.0, false], &"cabbage": [22.0, 80.0, 0.0, false],
+	&"rock": [42.0, 140.0, 0.0, true], &"rock_d": [24.0, 90.0, 0.0, false], &"log": [36.0, 130.0, 0.0, true], &"stump": [24.0, 90.0, 0.0, false],
+}
+const CROPS := [&"corn_a", &"sunflower_a", &"wheat_a", &"cabbage_a", &"daisy_a", &"poppy_a", &"straw_a", &"reed_a", &"fern_a"]
+
+class Grove:                    # 256 metres of it
+	var isle := 0
+	var mid := Vector3.ZERO
+	var first := 0
+	var trees := 0
+	var tiles: Array = []
+	var mm := RID()
+	var inst := RID()
+
+class Tile:                     # 64 metres
+	var grove: Grove
+	var at := Vector2.ZERO      # its corner
+	var groups: Array = []      # [kind, first row, how many]
+	var live: Array = []        # what's drawn: [the two multimeshes, the two instances] for each of them
+	var body: StaticBody3D = null
+	var stems: Array = []       # [row, foot, radius, height, shape owner]: what's solid and can fall
+	var cells := {}             # Vector2i (2 m) -> rows of the crops there
+	var dirty := {}             # which groups have to be sent to the card again
+	var asked := -100.0
+
+static var _plants: PlantBook = null
+static var _near_mats := {}
+static var _far_mat: ShaderMaterial = null
+
+var world = null
+var gone := {}                        # Vector2i(isle, row) -> [which way it fell, how fast]
+var hit_at := Vector3.INF             # where the last tree that fell was hit
+var hit_r := 0.3
+var _isles: Array = []                # [its book, its rows (our own copy, once something's changed), its material]
+var _groves: Array = []
+var _grid := {}                       # Vector2i -> tiles
+var _live: Array = []
+var _solid: Array = []
+var _queue: Array = []
+var _seen_from := Vector3.INF
+var _k := 1.0
+var _gfx := -1
+var _falling: Array = []              # [node, foot, axis, angle, speed, end, height, seconds since it lies]
+var _meadow: Node3D = null
+var _tick := 0
+var _t := 0.0
+
+
+static func plants() -> PlantBook:
+	if _plants == null:
+		_plants = load("res://assets/isles/plants.res")
+	return _plants
+
+
+static func reach_of(kind: StringName) -> Array:
+	if REACH.has(kind):
+		return REACH[kind]
+	return REACH.get(StringName(String(kind).get_slice("_", 0)), REACH[&""])
+
+
+## What the plants of an island are drawn with.
+static func near_mat(kind: String) -> ShaderMaterial:
+	if _near_mats.has(kind):
+		return _near_mats[kind]
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/plant.gdshader")
+	Skins.outfit(m)
+	m.set_shader_parameter("sheet", _sheet())
+	m.set_shader_parameter("bark", float(Skins.layer("bark")))
+	m.set_shader_parameter("stone", float(Skins.layer("basalt" if kind == "volcano" else "rock")))
+	var rock: Array = (Isle.LOOKS[kind] as Dictionary).get(7 if kind == "volcano" else 3, Isle.SORTS[7 if kind == "volcano" else 3])
+	m.set_shader_parameter("stone_tint", rock[2])
+	m.set_shader_parameter("cap", {"snow": Color(0.90, 0.94, 1.0, 1.0), "country": Color("#5D7038", 0.7), "cove": Color("#6B7747", 0.6), "volcano": Color("#4D6A2E", 0.35)}.get(kind, Color("#5D7038", 0.0)))
+	_near_mats[kind] = m
+	return m
+
+
+static var _sheet_tex: ImageTexture = null
+
+
+static func _sheet() -> ImageTexture:
+	if _sheet_tex == null:
+		_sheet_tex = ImageTexture.create_from_image(plants().sheet)
+	return _sheet_tex
+
+
+static func far_mat() -> ShaderMaterial:
+	if _far_mat != null:
+		return _far_mat
+	var b := plants()
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/far_tree.gdshader")
+	m.set_shader_parameter("pictures", ImageTexture.create_from_image(b.far))
+	m.set_shader_parameter("ways", ImageTexture.create_from_image(b.far_way))
+	var bodies := PackedVector4Array()
+	bodies.resize(25)
+	for k in b.info:
+		if b.info[k].has("far"):
+			var f: Array = b.info[k]["far"]
+			bodies[int(f[0])] = Vector4(f[1], f[2], 0, 0)
+	m.set_shader_parameter("body", bodies)
+	_far_mat = m
+	return m
+
+
+func _init() -> void:
+	name = "Woods"
+	for i in Isle.KINDS.size():
+		var b := Isle.book(Isle.KINDS[i])
+		_isles.append([b, b.rows, null])
+		for g in b.groves:
+			var o := Grove.new()
+			o.isle = i
+			o.mid = g[0]
+			o.first = g[1]
+			o.trees = g[2]
+			for q in g[3]:
+				var t := Tile.new()
+				t.grove = o
+				t.at = q[0]
+				t.groups = q[1]
+				o.tiles.append(t)
+				var key := _key(t.at.x + 32.0, t.at.y + 32.0)
+				if not _grid.has(key):
+					_grid[key] = []
+				_grid[key].append(t)
+			_groves.append(o)
+
+
+static func _key(x: float, z: float) -> Vector2i:
+	return Vector2i(floori(x / TILE), floori(z / TILE))
+
+
+func _enter_tree() -> void:
+	var quad := QuadMesh.new()
+	quad.size = Vector2(2, 2)
+	far_mat()
+	for g: Grove in _groves:
+		_isles[g.isle][2] = near_mat(Isle.KINDS[g.isle])
+		if g.trees == 0:
+			continue
+		g.mm = _multimesh(quad.get_rid(), g.isle, g.first, g.trees)
+		g.inst = RenderingServer.instance_create2(g.mm, get_world_3d().scenario)
+		RenderingServer.instance_set_transform(g.inst, Transform3D(Basis(), g.mid))
+		RenderingServer.instance_geometry_set_material_override(g.inst, _far_mat.get_rid())
+		RenderingServer.instance_geometry_set_cast_shadows_setting(g.inst, RenderingServer.SHADOW_CASTING_SETTING_OFF)
+		RenderingServer.instance_set_extra_visibility_margin(g.inst, 14.0)      # (the pictures are bigger than the quad)
+	_quad = quad
+	if _meadow == null:
+		_meadow = Meadow.new()
+		add_child(_meadow)
+	set_process(DisplayServer.get_name() != "headless" or OS.has_environment("PIVOT_WOODS"))
+
+
+var _quad: QuadMesh = null
+
+
+func _exit_tree() -> void:
+	for t: Tile in _live:
+		_drop(t)
+	_live.clear()
+	_queue.clear()
+	_seen_from = Vector3.INF
+	for g: Grove in _groves:
+		if g.inst.is_valid():
+			RenderingServer.free_rid(g.inst)
+			RenderingServer.free_rid(g.mm)
+			g.inst = RID()
+			g.mm = RID()
+
+
+func _multimesh(mesh: RID, isle: int, first: int, n: int) -> RID:
+	var mm := RenderingServer.multimesh_create()
+	RenderingServer.multimesh_allocate_data(mm, n, RenderingServer.MULTIMESH_TRANSFORM_3D, false, true)
+	RenderingServer.multimesh_set_mesh(mm, mesh)
+	RenderingServer.multimesh_set_buffer(mm, (_isles[isle][1] as PackedFloat32Array).slice(first * PER, (first + n) * PER))
+	return mm
+
+
+## The square's plants, drawn for real.
+func _raise(t: Tile) -> void:
+	var g := t.grove
+	var mat: ShaderMaterial = _isles[g.isle][2]
+	var b := plants()
+	for q in t.groups:
+		var r := reach_of(q[0])
+		var two: Array = []
+		for l in 2:
+			var mm := _multimesh((b.meshes[q[0]][l] as Mesh).get_rid(), g.isle, q[1], q[2])
+			var inst := RenderingServer.instance_create2(mm, get_world_3d().scenario)
+			RenderingServer.instance_set_transform(inst, Transform3D(Basis(), g.mid))
+			RenderingServer.instance_geometry_set_material_override(inst, mat.get_rid())
+			var from: float = -10.0 if l == 0 else float(r[0]) * _k
+			var to: float = float(r[l]) * _k if r[l] != REAL else REAL * _k
+			RenderingServer.instance_geometry_set_shader_parameter(inst, "reach", Vector4(from, to, 4.0 if l == 0 else 3.0, r[2]))
+			# (the square's middle is what's measured: it's seen while any corner of it could be)
+			RenderingServer.instance_geometry_set_visibility_range(inst, maxf(from - 52.0, 0.0), to + 50.0, 0.0, 0.0, RenderingServer.VISIBILITY_RANGE_FADE_DISABLED)
+			RenderingServer.instance_geometry_set_cast_shadows_setting(inst, RenderingServer.SHADOW_CASTING_SETTING_ON if r[3] else RenderingServer.SHADOW_CASTING_SETTING_OFF)
+			two.append(mm)
+			two.append(inst)
+		t.live.append(two)
+
+
+func _drop(t: Tile) -> void:
+	for two in t.live:
+		RenderingServer.free_rid(two[1])
+		RenderingServer.free_rid(two[0])
+		RenderingServer.free_rid(two[3])
+		RenderingServer.free_rid(two[2])
+	t.live.clear()
+	t.dirty.clear()
+
+
+func _process(delta: float) -> void:
+	var t0 := Time.get_ticks_usec()
+	_t += delta
+	if _gfx != Net.gfx:
+		_gfx = Net.gfx
+		_k = LOOK[clampi(_gfx, 0, 3)]
+		_far_mat.set_shader_parameter("from", REAL * _k)
+		for t: Tile in _live:
+			_drop(t)
+		_live.clear()
+		_seen_from = Vector3.INF
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var eye := cam.global_position
+	var busy := 2200
+	if _seen_from.distance_to(eye) > 8.0:
+		if _seen_from.distance_to(eye) > 120.0:
+			busy = 1000000               # (somewhere else altogether: everything there at once)
+		_seen_from = eye
+		_look_round(eye)
+	while not _queue.is_empty() and Time.get_ticks_usec() - t0 < busy:
+		var t: Tile = _queue.pop_front()
+		if t.live.is_empty():
+			_raise(t)
+			_live.append(t)
+	_fall(delta)
+	_make_room(eye)
+	for t: Tile in _live:
+		if not t.dirty.is_empty() and _t - t.asked > 0.07:
+			t.asked = _t
+			for i in t.dirty:
+				var q: Array = t.groups[i]
+				var part := (_isles[t.grove.isle][1] as PackedFloat32Array).slice(q[1] * PER, (q[1] + q[2]) * PER)
+				RenderingServer.multimesh_set_buffer(t.live[i][0], part)
+				RenderingServer.multimesh_set_buffer(t.live[i][2], part)
+			t.dirty.clear()
+	_meadow.follow(eye, _k)
+	Net.slow(t0, "woods frame", 6.0)
+
+
+## Which squares ought to be there.
+func _look_round(eye: Vector3) -> void:
+	var far := 140.0 * _k + 46.0
+	for i in range(_live.size() - 1, -1, -1):
+		var t: Tile = _live[i]
+		if Vector2(t.at.x + 32.0 - eye.x, t.at.y + 32.0 - eye.z).length() > far + 40.0:
+			_drop(t)
+			_live.remove_at(i)
+	_queue.clear()
+	if absf(eye.y) > 400.0:
+		return
+	var n := ceili(far / TILE)
+	var c := _key(eye.x, eye.z)
+	for i in range(c.x - n, c.x + n + 1):
+		for j in range(c.y - n, c.y + n + 1):
+			for t: Tile in _grid.get(Vector2i(i, j), []):
+				if t.live.is_empty() and Vector2(t.at.x + 32.0 - eye.x, t.at.y + 32.0 - eye.z).length() < far:
+					_queue.append(t)
+	_queue.sort_custom(func(a: Tile, b: Tile) -> bool:
+		return Vector2(a.at.x + 32.0 - eye.x, a.at.y + 32.0 - eye.z).length_squared() < Vector2(b.at.x + 32.0 - eye.x, b.at.y + 32.0 - eye.z).length_squared())
+
+
+## The grass and the crops lean away from people and cars.
+func _make_room(eye: Vector3) -> void:
+	var who: Array = []
+	if world != null:
+		for p in world.players.values():
+			if is_instance_valid(p) and p.global_position.distance_to(eye) < 60.0 and p.vehicle == null:
+				who.append(Vector4(p.global_position.x, p.global_position.y, p.global_position.z, 0.75))
+		for v in world.vehicles:
+			if v != null and is_instance_valid(v) and v.global_position.distance_to(eye) < 70.0:
+				who.append(Vector4(v.global_position.x, v.global_position.y, v.global_position.z, 1.9))
+	if who.size() == 0 and _nobody:
+		return
+	_nobody = who.is_empty()
+	who.sort_custom(func(a: Vector4, b: Vector4) -> bool:
+		return Vector3(a.x, a.y, a.z).distance_squared_to(eye) < Vector3(b.x, b.y, b.z).distance_squared_to(eye))
+	who.resize(8)
+	var arr := PackedVector4Array()
+	for q in who:
+		arr.append(q if q != null else Vector4.ZERO)
+	for s in _isles:
+		if s[2] != null:
+			(s[2] as ShaderMaterial).set_shader_parameter("bent", arr)
+	_meadow.bend(arr)
+
+
+var _nobody := true
+
+
+# ------------------------------------------------------------------ what's solid, and what happens to it
+
+func _physics_process(delta: float) -> void:
+	if world == null:
+		return
+	_tick += 1
+	var t0 := Time.get_ticks_usec()
+	if _tick % 12 == 3:
+		_harden()
+	if _tick % 2 == 0:
+		for v in world.vehicles:
+			if v != null and is_instance_valid(v) and v.linear_velocity.length_squared() > 1.5 and v.kind != "ship":
+				_trample(v)
+	Net.slow(t0, "woods tick", 5.0)
+
+
+## Trunks and boulders become solid where somebody's about.
+func _harden() -> void:
+	var need := {}
+	var at: Array = []
+	for p in world.players.values():
+		if is_instance_valid(p):
+			at.append([p.global_position, SOLID])
+	for v in world.vehicles:
+		if v != null and is_instance_valid(v):
+			at.append([v.global_position + v.linear_velocity * 0.4, SOLID + v.linear_velocity.length() * 0.5])
+	for q in at:
+		var p: Vector3 = q[0]
+		var r: float = q[1]
+		for i in range(floori((p.x - r - 32.0) / TILE), floori((p.x + r + 32.0) / TILE) + 1):
+			for j in range(floori((p.z - r - 32.0) / TILE), floori((p.z + r + 32.0) / TILE) + 1):
+				for t: Tile in _grid.get(Vector2i(i, j), []):
+					if p.x > t.at.x - r and p.x < t.at.x + TILE + r and p.z > t.at.y - r and p.z < t.at.y + TILE + r:
+						need[t] = true
+	for i in range(_solid.size() - 1, -1, -1):
+		var t: Tile = _solid[i]
+		if not need.has(t):
+			if t.body != null:
+				t.body.queue_free()
+				t.body = null
+			t.stems.clear()
+			t.cells.clear()
+			_solid.remove_at(i)
+	for t: Tile in need:
+		if t.body == null and not _solid.has(t):
+			_make_solid(t)
+			_solid.append(t)
+
+
+func _xf(isle: int, row: int, mid: Vector3) -> Transform3D:
+	var r: PackedFloat32Array = _isles[isle][1]
+	var o := row * PER
+	return Transform3D(Basis(Vector3(r[o], r[o + 4], r[o + 8]), Vector3(r[o + 1], r[o + 5], r[o + 9]), Vector3(r[o + 2], r[o + 6], r[o + 10])),
+		Vector3(r[o + 3], r[o + 7], r[o + 11]) + mid)
+
+
+func _make_solid(t: Tile) -> void:
+	var b := plants()
+	var g := t.grove
+	var body: StaticBody3D = null
+	for q in t.groups:
+		var its: Dictionary = b.info[q[0]]
+		var rock: bool = its.has("stone") and q[0] != &"rock_d"
+		if not rock and not (its.has("stem") and float(its["h"]) > 3.0):
+			continue
+		if body == null:
+			body = StaticBody3D.new()
+			body.name = "Trunks"
+			body.set_meta("fixed", true)
+			body.collision_layer = 1
+			body.collision_mask = 0
+		var pts := PackedVector3Array()
+		if rock:
+			pts = _hull_of(q[0])
+		for row in range(int(q[1]), int(q[1]) + int(q[2])):
+			var xf := _xf(g.isle, row, g.mid)
+			var s := xf.basis.y.length()
+			if s < 0.05:
+				continue
+			var own := body.create_shape_owner(body)
+			if rock:
+				var sh := ConvexPolygonShape3D.new()
+				var p2 := PackedVector3Array()
+				for p in pts:
+					p2.append(p * s)
+				sh.points = p2
+				body.shape_owner_add_shape(own, sh)
+				body.shape_owner_set_transform(own, Transform3D(xf.basis.orthonormalized(), xf.origin))
+			else:
+				var sh := CylinderShape3D.new()
+				sh.radius = float(its["stem"]) * s
+				sh.height = 5.0
+				body.shape_owner_add_shape(own, sh)
+				body.shape_owner_set_transform(own, Transform3D(Basis(), xf.origin + Vector3(0, 2.0, 0)))
+				t.stems.append([row, xf.origin, sh.radius, float(its["h"]) * s, own, q[0]])
+	if body != null:
+		t.body = body
+		add_child(body)
+
+
+static var _hulls := {}
+
+
+static func _hull_of(kind: StringName) -> PackedVector3Array:
+	if not _hulls.has(kind):
+		var seen := {}
+		for p in (plants().meshes[kind][1] as Mesh).surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+			seen[(p as Vector3).snapped(Vector3.ONE * 0.05)] = true
+		_hulls[kind] = PackedVector3Array(seen.keys())
+	return _hulls[kind]
+
+
+## Host: vehicle `v` on its way through the trees: what it's fast and heavy enough for comes down.
+## Gives how many m/s that costs it.
+func ram(v, dt: float) -> float:
+	var vel: Vector3 = v.linear_velocity
+	var speed := vel.length()
+	hit_at = Vector3.INF
+	if speed < 2.5 or _solid.is_empty():
+		return 0.0
+	var xf: Transform3D = v.global_transform
+	var inv := xf.affine_inverse()
+	var lv: Vector3 = inv.basis * vel * maxf(dt * 2.0, 0.034)
+	var lo: Vector3 = v.sweep_lo + Vector3(minf(lv.x, 0.0), 0.0, minf(lv.z, 0.0))
+	var hi: Vector3 = v.sweep_hi + Vector3(maxf(lv.x, 0.0), 0.0, maxf(lv.z, 0.0))
+	var reach := (hi - lo).length() * 0.5 + 1.0
+	var c := xf * ((lo + hi) * 0.5)
+	var lost := 0.0
+	for t: Tile in _solid:
+		if c.x < t.at.x - reach or c.x > t.at.x + TILE + reach or c.z < t.at.y - reach or c.z > t.at.y + TILE + reach:
+			continue
+		for s in t.stems:
+			var foot: Vector3 = s[1]
+			var r: float = s[2]
+			if absf(foot.x - c.x) > reach + r or absf(foot.z - c.z) > reach + r or c.y - foot.y > float(s[3]) or c.y < foot.y - 3.0:
+				continue
+			var q := inv * Vector3(foot.x, clampf(c.y, foot.y, foot.y + float(s[3])), foot.z)
+			# (up in the crown it's branches, a good way out from the trunk)
+			var wide := r + clampf((c.y - foot.y - 4.0) * 0.25, 0.0, 1.6)
+			if q.x < lo.x - wide or q.x > hi.x + wide or q.z < lo.z - wide or q.z > hi.z + wide:
+				continue
+			# what it takes to snap it
+			var work := 2.2e6 * r * r * r / (1.0 + maxf(c.y - foot.y, 0.0) * 0.35)
+			var left := speed * speed - 2.0 * work / float(v.mass)
+			if left <= 0.0:
+				continue
+			var cost := speed - sqrt(left)
+			lost += cost
+			hit_at = xf * Vector3(clampf(q.x, v.sweep_lo.x, v.sweep_hi.x), 0.6, clampf(q.z, v.sweep_lo.z, v.sweep_hi.z))
+			hit_r = r
+			world._event_all("timber", [t.grove.isle, s[0], vel.normalized(), speed])
+	return minf(lost, speed * 0.75)
+
+
+## Host: an explosion.
+func blast(at: Vector3, r: float) -> void:
+	for t: Tile in _solid:
+		for s in t.stems.duplicate():
+			var foot: Vector3 = s[1]
+			var d := Vector2(foot.x - at.x, foot.z - at.z).length()
+			if d < r * 0.75 and absf(at.y - foot.y) < 8.0 and float(s[2]) < 0.5:
+				world._event_all("timber", [t.grove.isle, s[0], Vector3(foot.x - at.x, 0, foot.z - at.z).normalized(), 7.0 * (1.2 - d / r)])
+
+
+## Everybody: that one comes down.
+func timber(isle: int, row: int, dir: Vector3, speed: float, now := true) -> void:
+	var id := Vector2i(isle, row)
+	if gone.has(id):
+		return
+	gone[id] = [dir, speed]
+	var g: Grove = null
+	for o: Grove in _groves:
+		if o.isle == isle and row >= o.first and (g == null or o.first > g.first):
+			g = o
+	if g == null:
+		return
+	var kind := &""
+	var home: Tile = null
+	for t: Tile in g.tiles:
+		for i in t.groups.size():
+			var q: Array = t.groups[i]
+			if row >= q[1] and row < q[1] + q[2]:
+				kind = q[0]
+				home = t
+				if not t.live.is_empty():
+					t.dirty[i] = true
+	if home == null:
+		return
+	var xf := _xf(isle, row, g.mid)
+	var rows: PackedFloat32Array = _isles[isle][1]
+	var own := Color(rows[row * PER + 13], rows[row * PER + 14], rows[row * PER + 15], rows[row * PER + 12])
+	for k in 12:
+		if k % 4 != 3:
+			rows[row * PER + k] = 0.0
+	_isles[isle][1] = rows
+	for i in range(home.stems.size() - 1, -1, -1):
+		if home.stems[i][0] == row:
+			if home.body != null:
+				home.body.shape_owner_set_disabled(home.stems[i][4], true)
+			home.stems.remove_at(i)
+	if g.inst.is_valid() and row < g.first + g.trees:
+		RenderingServer.multimesh_set_buffer(g.mm, rows.slice(g.first * PER, (g.first + g.trees) * PER))
+	if not now or not is_inside_tree():
+		return
+	_topple(isle, kind, xf, own, dir, speed)
+
+
+## The tree itself, on its way down, and what's left of it in the ground.
+func _topple(isle: int, kind: StringName, xf: Transform3D, own: Color, dir: Vector3, speed: float) -> void:
+	var its: Dictionary = plants().info[kind]
+	var s := xf.basis.y.length()
+	var cam := get_viewport().get_camera_3d()
+	if cam != null and cam.global_position.distance_to(xf.origin) > 420.0:
+		return
+	var mat := near_mat(Isle.KINDS[isle])
+	var make := func(k: StringName, scale_to: float) -> MultiMeshInstance3D:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_custom_data = true
+		mm.mesh = plants().meshes[k][0]
+		mm.instance_count = 1
+		mm.set_instance_transform(0, Transform3D(Basis.from_scale(Vector3.ONE * scale_to), Vector3.ZERO))
+		mm.set_instance_custom_data(0, Color(fposmod(own.a, 1.0), own.r, own.g, own.b))
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		mi.material_override = mat
+		mi.set_instance_shader_parameter("reach", Vector4(-10.0, 400.0, 4.0, 0.6))
+		mi.visibility_range_end = 420.0
+		add_child(mi)
+		return mi
+	var stub: MultiMeshInstance3D = make.call(&"stump_a", float(its["stem"]) * s / 0.31)
+	stub.global_position = xf.origin
+	var tree: MultiMeshInstance3D = make.call(kind, s)
+	var flat := Vector3(dir.x, 0, dir.z)
+	flat = flat.normalized() if flat.length() > 0.01 else Vector3.RIGHT
+	var foot := xf.origin + Vector3(0, float(its["stem"]) * s * 1.2, 0)
+	tree.global_transform = Transform3D(xf.basis.orthonormalized(), foot)
+	var high := float(its["h"]) * s
+	# how far over it can go: till the crown lies on the ground there
+	var tip := foot + flat * high * 0.8
+	var ground := Isle.height(tip.x, tip.z)
+	var end := PI * 0.5 - atan2(float(its["r"]) * s * 0.42, high * 0.8) + clampf(atan2(foot.y - ground, high * 0.8), -0.5, 0.5)
+	_falling.append([tree, foot, flat.cross(Vector3.UP) * -1.0, 0.05, clampf(speed * 0.09, 0.25, 1.2), end, high, 0.0, xf.basis.orthonormalized(), stub])
+	world.sfx.play_at("crunch", foot + Vector3(0, 1, 0), 2.0, 0.75)
+	Fx.splinters(self, foot + Vector3(0, 0.6, 0), Color("#C49A62"), 14, 0.4, 3.5)
+	Fx.dust(self, foot + Vector3(0, 0.4, 0), 0.8, Color("#8A7048"))
+	while _falling.size() > 40:
+		var old: Array = _falling.pop_front()
+		old[0].queue_free()
+		old[9].queue_free()
+
+
+func _fall(delta: float) -> void:
+	for f in _falling:
+		if f[7] > 0.0:
+			continue
+		var n: Node3D = f[0]
+		f[4] += 1.5 * 9.8 / float(f[6]) * sin(f[3]) * delta
+		f[3] += f[4] * delta
+		if f[3] > f[5]:
+			f[3] = f[5]
+			if f[4] > 0.35:
+				if not f.has("thud"):
+					f.append("thud")
+					var mid: Vector3 = f[1] + (Basis(f[2], f[3]) * Vector3.UP) * float(f[6]) * 0.6
+					world.sfx.play_at("thud", mid, clampf(-2.0 + float(f[6]) * 0.6, -2.0, 6.0), 0.6)
+					world.sfx.play_at("crunch", mid, 0.0, 0.9)
+					for k in 3:
+						Fx.dust(self, f[1] + (Basis(f[2], f[3]) * Vector3.UP) * float(f[6]) * (0.45 + 0.2 * k) + Vector3(0, 0.4, 0), 1.2, Color("#8E9A5C") if k else Color("#A08A62"))
+				f[4] = -f[4] * 0.16
+			else:
+				f[7] = 1.0
+		n.global_transform = Transform3D(Basis(f[2], f[3]) * (f[8] as Basis), f[1])
+
+
+## The crops and flowers under a vehicle lie down, the way it went.
+func _trample(v) -> void:
+	var p: Vector3 = v.global_position
+	var t: Tile = null
+	for o: Tile in _solid:
+		if p.x >= o.at.x and p.x < o.at.x + TILE and p.z >= o.at.y and p.z < o.at.y + TILE:
+			t = o
+			break
+	if t == null:
+		return
+	if not t.cells.has("read"):
+		t.cells["read"] = true
+		for i in t.groups.size():
+			var q: Array = t.groups[i]
+			if not CROPS.has(q[0]):
+				continue
+			var rows: PackedFloat32Array = _isles[t.grove.isle][1]
+			for row in range(int(q[1]), int(q[1]) + int(q[2])):
+				var c := Vector2i(floori((rows[row * PER + 3] + t.grove.mid.x) * 0.5), floori((rows[row * PER + 11] + t.grove.mid.z) * 0.5))
+				if not t.cells.has(c):
+					t.cells[c] = [i, PackedInt32Array()]
+				(t.cells[c][1] as PackedInt32Array).append(row)
+	var xf: Transform3D = v.global_transform
+	var inv := xf.affine_inverse()
+	var lo: Vector3 = v.sweep_lo
+	var hi: Vector3 = v.sweep_hi
+	var reach := maxf(absf(lo.z), absf(hi.z)) + 0.5
+	var ahead: Vector3 = v.linear_velocity.normalized()
+	var flat := Vector3(ahead.x, 0, ahead.z).normalized()
+	if flat == Vector3.ZERO:
+		return
+	var isle: Array = _isles[t.grove.isle]
+	var some := {}
+	for i in range(floori((p.x - reach) * 0.5), floori((p.x + reach) * 0.5) + 1):
+		for j in range(floori((p.z - reach) * 0.5), floori((p.z + reach) * 0.5) + 1):
+			var c = t.cells.get(Vector2i(i, j))
+			if c == null:
+				continue
+			var rows: PackedInt32Array = c[1]
+			var left := PackedInt32Array()
+			for row in rows:
+				var at := _xf(t.grove.isle, row, t.grove.mid)
+				var q := inv * at.origin
+				if q.x < lo.x or q.x > hi.x or q.z < lo.z or q.z > hi.z or q.y > hi.y or q.y < lo.y - 1.2:
+					left.append(row)
+					continue
+				# (lying down, each a bit differently)
+				var turn := Basis(flat.cross(Vector3.UP).normalized() * -1.0, 1.42 - 0.12 * float(row % 3)) * Basis(Vector3.UP, 0.25 * float(row % 5 - 2))
+				var b := turn * at.basis
+				var data: PackedFloat32Array = isle[1]
+				var o := row * PER
+				for k in 3:
+					data[o + k] = b[k].x
+					data[o + 4 + k] = b[k].y
+					data[o + 8 + k] = b[k].z
+				data[o + 7] += 0.05
+				isle[1] = data
+				some[c[0]] = true
+			c[1] = left
+	if not t.live.is_empty():
+		for i in some:
+			t.dirty[i] = true
+
+
+## For somebody who comes later: every tree that's down.
+func news() -> Array:
+	var out: Array = []
+	for id: Vector2i in gone:
+		out.append([id.x, id.y, gone[id][0], gone[id][1]])
+	return out

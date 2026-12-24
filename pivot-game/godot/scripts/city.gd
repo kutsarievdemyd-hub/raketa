@@ -9,6 +9,7 @@ const Art = preload("res://scripts/art.gd")
 const Folk = preload("res://scripts/folk.gd")
 const Traffic = preload("res://scripts/traffic.gd")
 const AirTraffic = preload("res://scripts/air_traffic.gd")
+const Woods = preload("res://scripts/woods.gd")
 const People = preload("res://scripts/people.gd")
 const Fx = preload("res://scripts/fx.gd")
 const Birds = preload("res://scripts/birds.gd")
@@ -225,6 +226,9 @@ static func build(root: Node3D) -> Dictionary:
 	root.add_child(air)
 	air.build()
 	Net.step(0.84, "air traffic")
+	var woods := Woods.new()
+	root.add_child(woods)
+	Net.step(0.845, "woods")
 	# newspapers blowing down the sidewalks
 	var lit := Litter.new()
 	lit.name = "Litter"
@@ -291,7 +295,7 @@ static func build(root: Node3D) -> Dictionary:
 	Airport.people(c, ppl)
 	ppl.settle(c["seats"])
 	Net.step(0.86, "people")
-	return {"markers": c["markers"], "houses": c["houses"], "traffic": tr, "air": air, "people": ppl, "shops": c["shop_windows"], "bendables": c["bendables"],
+	return {"markers": c["markers"], "houses": c["houses"], "traffic": tr, "air": air, "woods": woods, "people": ppl, "shops": c["shop_windows"], "bendables": c["bendables"],
 		"buildings": c["buildings"], "landmarks": c["landmark_spots"], "transport": c["transport"], "isle_houses": c["isle_houses"], "main_houses": c["main_houses"]}
 
 
@@ -3859,8 +3863,8 @@ static func _outskirts(c: Dictionary) -> void:
 	var spots: Array = []
 	for k in 22:
 		var ang := k / 22.0 * TAU + rng.randf_range(-0.05, 0.05)
-		var dist := rng.randf_range(340.0, 400.0) * grow * 3.4
-		spots.append([ang, dist, rng.randf_range(90.0, 130.0) * grow * 1.6, Vector3(cos(ang) * dist + ctr.x, Islands.SEA_Y, sin(ang) * dist + ctr.y)])
+		var dist := rng.randf_range(340.0, 400.0) * grow * 5.6         # (past the end of the country in the west)
+		spots.append([ang, dist, rng.randf_range(90.0, 130.0) * grow * 2.6, Vector3(cos(ang) * dist + ctr.x, Islands.SEA_Y, sin(ang) * dist + ctr.y)])
 	_far_islands(root, spots)
 
 

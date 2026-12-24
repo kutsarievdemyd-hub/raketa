@@ -7,3 +7,5 @@ tools/car_raw/
 tools/tex_raw/
 godot/assets/textures/town_*.res
 tools/arch_raw/
+tools/isle_raw/
+tools/plant_raw/

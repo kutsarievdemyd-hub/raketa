@@ -201,6 +201,8 @@ func set_off(key: String, at: Vector3, size: float) -> void:
 		hurt("v%d" % i, v.hurt)
 	if world.anchors.has("air"):
 		world.anchors["air"].blast(at, r)
+	if world.anchors.has("woods"):
+		world.anchors["woods"].blast(at, r)
 	var tr = world.anchors.get("traffic")
 	if tr != null:
 		for car in tr.cars.duplicate():
