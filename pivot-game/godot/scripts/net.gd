@@ -682,12 +682,15 @@ func fit_window() -> void:
 	var want := Vector2(1600, 900)
 	var k := minf(1.0, minf(room.x / want.x, room.y / want.y))
 	var sz := Vector2i(int(want.x * k), int(want.y * k))
-	DisplayServer.window_set_size(sz)
+	# (told to the window, not to the system behind its back: on Linux it never found out, went on
+	# drawing for the old size, and the bottom of every picture was cut off)
+	var win := get_window()
+	win.size = sz
 	# centre the whole window, title bar included, in the part of the screen the taskbar leaves
 	var outer: Vector2i = sz + deco
 	var top_left: Vector2i = usable.position + (usable.size - outer) / 2
 	var inset: Vector2i = DisplayServer.window_get_position() - DisplayServer.window_get_position_with_decorations()
-	DisplayServer.window_set_position(top_left + inset)
+	win.position = top_left + inset
 
 
 func save_settings() -> void:

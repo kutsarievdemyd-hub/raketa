@@ -248,9 +248,7 @@ func _paint() -> void:
 	var c := _words
 	# dark towards the words, at the top and at the bottom
 	if _pic.texture != null:
-		_shade(Rect2(0, 0, sz.x, 230), Color(BACK, 0.72), Color(BACK, 0.0))
-		_shade(Rect2(0, sz.y * 0.36, sz.x, sz.y * 0.4), Color(BACK, 0.0), Color(BACK, 0.9))
-		c.draw_rect(Rect2(0, sz.y * 0.76, sz.x, sz.y * 0.24), Color(BACK, 0.9))
+		_veil(sz)
 	else:
 		_tape(Vector2(sz.x * 0.5, sz.y * 0.42), -0.055, "FRAGILE", 52.0)
 	if _logo == null:
@@ -278,9 +276,24 @@ func _paint() -> void:
 		x += 88.0
 
 
-func _shade(r: Rect2, a: Color, b: Color) -> void:
-	_words.draw_polygon(PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]),
-		PackedColorArray([a, a, b, b]))
+## Dark behind the logo and the words, and down towards the road; the rest of the picture stays as
+## it is. (In a fine mesh: a soft edge in both directions.)
+func _veil(sz: Vector2) -> void:
+	var nx := 24
+	var ny := 24
+	var dark := func(ix: int, iy: int) -> Color:
+		var x := float(ix) / nx
+		var y := float(iy) / ny
+		var words := (1.0 - smoothstep(0.16, 0.60, x)) * smoothstep(0.40, 0.60, y) * 0.86
+		var logo := (1.0 - smoothstep(0.05, 0.34, x)) * (1.0 - smoothstep(0.10, 0.34, y)) * 0.6
+		var road := smoothstep(0.70, 0.96, y) * 0.8
+		return Color(BACK, maxf(words, maxf(logo, road)))
+	for iy in ny:
+		for ix in nx:
+			var a := Vector2(sz.x * ix / nx, sz.y * iy / ny)
+			var b := Vector2(sz.x * (ix + 1) / nx, sz.y * (iy + 1) / ny)
+			_words.draw_polygon(PackedVector2Array([a, Vector2(b.x, a.y), b, Vector2(a.x, b.y)]),
+				PackedColorArray([dark.call(ix, iy), dark.call(ix + 1, iy), dark.call(ix + 1, iy + 1), dark.call(ix, iy + 1)]))
 
 
 ## A strip of printed parcel tape right across the screen.
