@@ -639,8 +639,26 @@ def bake(o):
     return bpy.context.object
 
 
+def sharpen(o):
+    """Marks the edges a thing's own angle makes sharp: joined to something with normals of its own
+    (whatever had a bevel), that angle would be forgotten and every corner rounded off."""
+    me = o.data
+    if me.has_custom_normals or not me.use_auto_smooth or len(o.modifiers):
+        return
+    a = me.auto_smooth_angle
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    for e in bm.edges:
+        if len(e.link_faces) != 2 or e.calc_face_angle(0.0) > a:
+            e.smooth = False
+    bm.to_mesh(me)
+    bm.free()
+
+
 def join(objs, name, origin=None):
     objs = [o for o in objs if o is not None]
+    for o in objs:
+        sharpen(o)
     bpy.ops.object.select_all(action="DESELECT")
     for o in objs:
         o.select_set(True)
