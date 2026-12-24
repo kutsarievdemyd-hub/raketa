@@ -18,6 +18,7 @@ const Planes = preload("res://scripts/planes.gd")
 const Arch = preload("res://scripts/arch.gd")
 
 ## What the streets and the walk-up are made of: wanted straight away, for the town behind the menu.
+const RAIL := ["rail_engine", "rail_boxcar", "rail_caboose", "rail_railcar", "rail_tank", "rail_hopper", "rail_flat", "rail_steam"]
 const TOWN := ["traffic_light", "pigeon", "tree", "bench", "trash_can", "street_lamp", "hydrant", "bicycle", "mailbox_blue", "trash_bags",
 	"shop_awning", "water_tank", "ac_unit", "news_box", "dumpster", "bus_stop", "picket_fence", "fountain", "sign_park", "crane",
 	"excavator", "porta_potty", "container_blue", "cement_mixer", "pallet_boxes", "cone", "barrier", "shopping_cart", "wall_clock",
@@ -67,6 +68,8 @@ func gather() -> void:
 		_ask("res://assets/cars/%s.res" % k)
 	for k in Cars.KINDS:
 		_ask("res://assets/cars/%s.res" % k)
+	for k in RAIL:
+		_ask("res://assets/cars/%s.res" % k)
 	for n in ROOMS:
 		ResourceLoader.load_threaded_request("res://assets/models/%s.glb" % n)
 	for f in ResourceLoader.list_directory("res://assets/folk"):
@@ -79,6 +82,8 @@ func gather() -> void:
 	for k in Planes.KINDS:
 		_todo.append(CarModel.book_of.bind(k))
 	for k in Cars.KINDS:
+		_todo.append(CarModel.book_of.bind(k))
+	for k in RAIL:
 		_todo.append(CarModel.book_of.bind(k))
 	for n in ROOMS:
 		_todo.append(_furniture.bind(n))

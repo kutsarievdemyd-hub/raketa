@@ -493,6 +493,11 @@ func is_upright() -> bool:
 	return global_basis.y.dot(Vector3.UP) > 0.5
 
 
+## Is somebody standing at `p` standing on it (so that it takes them along)?
+func carries(p: Vector3) -> bool:
+	return local_cargo_point(p)
+
+
 func local_cargo_point(p: Vector3) -> bool:
 	return in_cargo(global_transform, p)
 
@@ -839,49 +844,15 @@ func _add_toys() -> void:
 	_toys.append([neck, Vector2.ZERO, Vector2.ZERO, 140.0, 0.25, -0.08])
 
 
-var _exhaust: CPUParticles3D
+var _exhaust: GPUParticles3D
 
-func _add_exhaust(at := Vector3(-0.85, 0.42, L / 2 + 0.22), dir := Vector3(0, 0.4, 1), big := 1.0) -> void:
+func _add_exhaust(at := Vector3(-0.85, 0.42, L / 2 + 0.22), _dir := Vector3(0, 0.4, 1), big := 1.0) -> void:
 	if kind == "truck":
 		var pipe := Art.mesh_box(self, Vector3(-0.85, 0.42, L / 2 + 0.05), Vector3(0.09, 0.09, 0.3), Art.flat(Color("#55585E"), 0.4, 0.6))
 		pipe.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var p := CPUParticles3D.new()
-	p.amount = 24
-	p.lifetime = 1.2
-	p.local_coords = false
-	p.direction = dir
-	p.spread = 18.0
-	p.initial_velocity_min = 0.6
-	p.initial_velocity_max = 1.4
-	p.gravity = Vector3(0, 0.5, 0)
-	p.damping_min = 0.5
-	p.damping_max = 1.0
-	p.scale_amount_min = 0.5
-	p.scale_amount_max = 1.2
-	var curve := Curve.new()
-	curve.add_point(Vector2(0, 0.3))
-	curve.add_point(Vector2(1, 1.6))
-	p.scale_amount_curve = curve
-	var sm := SphereMesh.new()
-	sm.radius = 0.12 * big
-	sm.height = 0.24 * big
-	sm.radial_segments = 8
-	sm.rings = 4
-	p.mesh = sm
-	var m := StandardMaterial3D.new()
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.vertex_color_use_as_albedo = true
-	p.material_override = m
-	var g := Gradient.new()
-	g.set_color(0, Color(0.55, 0.55, 0.58, 0.45))
-	g.set_color(1, Color(0.8, 0.8, 0.82, 0.0))
-	p.color_ramp = g
-	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	p.position = at
-	p.emitting = false
-	add_child(p)
-	_exhaust = p
+	if world == null or world.get("boom") == null:
+		return
+	_exhaust = world.boom.plume("fumes", self, at, int(20 + big * 6.0), 1.4 + big * 0.4, big)
 
 
 func _swing_toys(delta: float) -> void:
@@ -1058,8 +1029,8 @@ func _animate(delta: float) -> void:
 	var driving := driver() != 0
 	if _exhaust != null:
 		_exhaust.emitting = driving and is_upright()
-		_exhaust.speed_scale = 1.0 + absf(throttle) * 1.5
-		_exhaust.initial_velocity_max = 1.4 + absf(throttle) * 1.6
+		_exhaust.speed_scale = 1.0 + absf(throttle) * 0.9
+		_exhaust.amount_ratio = 0.4 + absf(throttle) * 0.6
 	_sound_engine(delta, driving)
 
 

@@ -7,7 +7,7 @@ var Shade = load(ProjectSettings.globalize_path("res://").path_join("../tools/sh
 ## What a material is to shaders/car.gdshader, in tenths.
 const CODE := {"CarPaint": 0, "TaxiPaint": 0, "PolicePaint": 0, "SchoolPaint": 0, "FirePaint": 0, "TrashPaint": 0, "AmbulancePaint": 0, "IcePaint": 0, "CarPaint2": 1, "Headlight": 2, "TailLight": 3, "CarAmber": 4,
 	"TaxiSign": 5, "SirenRed": 6, "SirenBlue": 7,
-	"NavRed": 5, "NavGreen": 5, "NavWhite": 5, "AirScreen": 5, "ScreenSky": 5, "ScreenGround": 5}
+	"RailFire": 5, "NavRed": 5, "NavGreen": 5, "NavWhite": 5, "AirScreen": 5, "ScreenSky": 5, "ScreenGround": 5}
 const APART := ["WheelFL", "WheelFR", "WheelRL", "WheelRR", "SteeringWheel"]
 const HIDDEN := ["Engine"]
 const SHADES := ["CarPaint", "TaxiPaint", "PolicePaint", "SchoolPaint", "FirePaint", "TrashPaint", "AmbulancePaint", "IcePaint", "CarPaint2", "BigWhite", "Rubber",
@@ -15,6 +15,13 @@ const SHADES := ["CarPaint", "TaxiPaint", "PolicePaint", "SchoolPaint", "FirePai
 ## Of what flies or runs on rails, everything does but what's inside it.
 const INSIDE := ["CarGlass", "AirCabin", "AirCabin2", "AirSeal", "AirPort", "AirFloor", "AirCarpet", "AirWalnut", "AirCream", "AirGold", "AirNet", "AirScreen", "ScreenSky", "ScreenGround", "AirLime",
 	"CarSeat", "CarSeat2", "CarTrim", "AirCardboard", "AirCanvas", "NavRed", "NavGreen", "NavWhite", "SirenRed", "SirenBlue", "CarInner", "CarDark"]
+
+
+const INSIDE_RAIL := ["RailMint", "RailPanel", "RailFloor", "RailPlank", "RailBlanket", "RailPillow", "RailPaper", "RailFire", "RailLeather", "RailSeat", "RailLino", "RailSpring", "RailRock", "TaxiSign"]
+
+
+func _lies_inside(n: String) -> bool:
+	return n in INSIDE or INSIDE_RAIL.any(func(p: String) -> bool: return n.begins_with(p))
 
 
 func _init() -> void:
@@ -64,7 +71,7 @@ func _bake(raw: String, n: String) -> void:
 		for s in mesh.get_surface_count():
 			var m := mesh.surface_get_material(s) as BaseMaterial3D
 			_pour(glass if m.resource_name == "CarGlass" else solid, mesh.surface_get_arrays(s), m, String(node.name), place.origin.y, b)
-			if m.resource_name in SHADES or (machine and not m.resource_name in INSIDE):
+			if m.resource_name in SHADES or (machine and not _lies_inside(m.resource_name)):
 				var bit := _none()
 				_pour(bit, mesh.surface_get_arrays(s), m, "", 0.0, b)
 				if String(node.name).begins_with("Door") or String(node.name) in ["Hood", "Trunk"]:

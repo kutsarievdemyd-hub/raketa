@@ -301,7 +301,7 @@ func _local_physics(delta: float) -> void:
 	# standing in the back of a moving truck (on a boat's deck, in a plane's hold): ride along
 	_carried = 0.0
 	for v in world.vehicles:
-		if v != null and v.local_cargo_point(global_position + Vector3(0, 0.3, 0)):
+		if v != null and v.carries(global_position + Vector3(0, 0.3, 0)):
 			global_position = v.frame_delta * global_position
 			_carried = _yaw_of(v.frame_delta.basis)
 			yaw += _carried

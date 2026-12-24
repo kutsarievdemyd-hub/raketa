@@ -140,7 +140,6 @@ func _build_car() -> void:
 		_add_headlight(Vector3(sx * (w * 0.5 - 0.3), 0.92 if big else 0.66, -l * 0.5 - 0.03), false, 26.0, false)
 	var pipe: Array = model.book.notes["pipes"][0] if big and not (model.book.notes["pipes"] as Array).is_empty() else [-w * 0.5 + 0.35, 0.26, l * 0.5 + 0.08]
 	_add_exhaust(Vector3(pipe[0], pipe[1], pipe[2]), Vector3(0, 1, 0.1) if float(pipe[1]) > 1.5 else Vector3(0, 0.2, 1), 1.0 if big else 0.6)
-	_exhaust.amount = 12
 
 
 ## A bicycle: four narrow raycast wheels hold it up (nobody wants to balance in a game);
@@ -346,7 +345,8 @@ func _animate(delta: float) -> void:
 		_pedal += absf(throttle) * delta * 7.0
 	if _exhaust != null:
 		_exhaust.emitting = driving and is_upright()
-		_exhaust.speed_scale = 1.0 + absf(throttle) * 1.5
+		_exhaust.speed_scale = 1.0 + absf(throttle) * 0.9
+		_exhaust.amount_ratio = 0.3 + absf(throttle) * 0.7
 	_sound_engine(delta, driving)
 
 

@@ -509,6 +509,9 @@ const PUFFS := {
 	"pillar": [1.1, 9.0, 0.9, 0.85, Color(0.085, 0.08, 0.077), Color(0.36, 0.35, 0.34), 0.03, [2.2, 6.0], 16.0, 1.4, 0.9, [1.5, 2.6], [0.6, 3.0]],
 	"ring": [0.0, 1.0, 0.5, 0.85, Color(0.56, 0.5, 0.43), Color(0.7, 0.66, 0.6), 0.02, [8.0, 15.0], 90.0, 0.3, 6.5, [1.0, 1.7], [0.45, 2.3]],
 	"trail": [0.0, 1.0, 0.9, 0.9, Color(0.96, 0.97, 1.0), Color(1, 1, 1), 0.01, [0.05, 0.5], 180.0, 0.12, 0.2, [1.0, 1.5], [0.55, 3.4]],
+	"fumes": [0.0, 1.0, 0.34, 0.9, Color(0.34, 0.33, 0.33), Color(0.66, 0.66, 0.67), 0.05, [0.7, 1.7], 13.0, 0.55, 1.1, [0.34, 0.6], [0.4, 2.6]],
+	"stove": [0.0, 1.0, 0.42, 0.95, Color(0.62, 0.62, 0.64), Color(0.86, 0.87, 0.9), 0.06, [0.4, 0.8], 8.0, 0.42, 0.3, [0.42, 0.7], [0.4, 2.8]],
+	"chuff": [0.0, 1.0, 0.8, 0.9, Color(0.86, 0.87, 0.89), Color(1, 1, 1), 0.04, [2.4, 4.6], 9.0, 0.8, 1.2, [0.7, 1.2], [0.45, 3.2]],
 	"wash": [0.0, 1.0, 0.4, 0.9, Color(0.72, 0.67, 0.58), Color(0.8, 0.77, 0.7), 0.12, [7.0, 13.0], 90.0, 0.5, 5.0, [1.1, 1.9], [0.4, 2.2]],
 }
 
@@ -520,6 +523,19 @@ func trail(on: Node3D, at: Vector3, n := 110, life := 5.5, size := 1.0) -> GPUPa
 	p.position = at
 	p.interpolate = true
 	p.visibility_aabb = AABB(Vector3(-60, -60, -60), Vector3(120, 120, 420))
+	p.emitting = false
+	on.add_child(p)
+	return p
+
+
+## What comes out of a pipe or a chimney of something that moves: "fumes", "stove" or "chuff".
+func plume(kind: String, on: Node3D, at: Vector3, n := 24, life := 1.7, size := 1.0) -> GPUParticles3D:
+	var few: float = [0.5, 0.75, 1.0, 1.0][Net.gfx]
+	var p := _puffs(kind, int(n * few), life, size, 0.05 * size)
+	p.position = at
+	p.interpolate = true
+	p.visibility_aabb = AABB(Vector3(-24, -6, -24), Vector3(48, 40, 60))
+	p.visibility_range_end = 60.0 + 90.0 * size
 	p.emitting = false
 	on.add_child(p)
 	return p

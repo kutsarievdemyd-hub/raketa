@@ -1,46 +1,64 @@
-## The Fragile Express: a little diesel engine and one boxcar, on the line from Pivot Central
-## over the bridge to Crate Island. It runs on rails, so it only goes forwards and backwards
-## (W and S), and it stops where the line does, at the buffers. Hard, if you let it.
-## The boxcar's sliding door opens onto the platform when nobody's driving; a little plate
-## folds down over the gap.
+## Everything on rails that you can drive. The Fragile Express: a diesel engine, a boxcar and a
+## caboose, on the line from Pivot Central over the bridge to Crate Island; the Island Line's
+## railcar; and Old Pivoter, who came out of the museum for this.
+## They run on rails, so they only go forwards and backwards (W and S), and they stop where the
+## line does, at the buffers. Hard, if you let them.
+## The boxcar's sliding door opens onto the platform when nobody's driving; a little plate folds
+## down over the gap. Walk about in it (or on it) while it goes: it takes you along.
 extends "res://scripts/truck.gd"
 
-const T_FRONT := -13.8      # the engine's nose (local z)
-const T_BACK := 5.15        # the back of the boxcar
+const CarModel = preload("res://scripts/car_model.gd")
+
+## What's coupled to what, front to back: [kind, where its middle is, which way round it is (1, -1; 0: whichever puts its door on the platform's side)]
+const CONSISTS := {
+	"express": [["rail_engine", -11.02, 1], ["rail_boxcar", 0.0, 0], ["rail_caboose", 9.78, 1]],
+	"railcar": [["rail_railcar", 0.0, 1]],
+	"steam": [["rail_steam", 0.0, 1]],
+}
+const ENDS := {"rail_engine": [5.76, 5.76], "rail_boxcar": [5.26, 5.26], "rail_caboose": [4.52, 4.52], "rail_railcar": [8.12, 8.12], "rail_steam": [3.6, 3.8]}
+## How they go: [weight, m/s², braking, top speed]
+const GOES := {"express": [62000.0, 1.5, 3.0, 18.0], "railcar": [38000.0, 1.7, 3.4, 24.0], "steam": [24000.0, 1.1, 2.4, 13.0]}
+const RIDER := 0.94
 const CAR_HW := 1.45        # the boxcar's half width, outside
 const CAR_FLOOR := 1.12     # its floor (a platform's height)
 const CAR_TOP := 3.75
-const CAR_Z0 := -5.0
-const CAR_Z1 := 5.0
-const CAB_Z0 := -8.7        # the driver's cab, from here...
-const CAB_Z1 := -5.6        # ...to here
-const HOOD_TOP := 2.75
 const DOOR_W := 3.6
-const T_ACCEL := 1.5
-const T_BRAKE := 3.0
-const T_TOP := 18.0
 
+var consist := "express"
 var x_min := -INF           # where the buffers are, at each end of the line (world x)
 var x_max := INF
+var side := 1.0             # which side the boxcar's door (and the way into the cab) is on: +1 right, -1 left
+var front := -16.8          # its nose and its tail (local z)
+var back := 14.3
+var cars: Array = []        # [the model, its z, which way round it is, its kind, its boxes' AABB]
+var hulls: Array = []
+var given: Node3D = null    # the model of one that somebody took as it stood there
 var _line_y := 0.0
 var _line_z := 0.0
 var _basis0 := Basis()
 var _dirx := 1.0            # +1 if "forward" is +x
-var _door: Node3D
-var _clack := 0.0
-var side := 1.0             # which side the boxcar's door (and the way into the cab) is on: +1 right, -1 left
+var _joint := 0.0
+var _open := -1.0
+var _spun := 0.0
+var _blade := 0.0
+var _stove: GPUParticles3D
+var _was_lamps := -1
+var _notch := 0.0
 
 
-func _obj(m: Material) -> Material:
-	return Art.riding(m)
+## Another train than the movers' own: "railcar" or "steam".
+func configure(c: String, model_of_it: Node3D = null) -> void:
+	consist = c
+	given = model_of_it
 
 
 func _build() -> void:
 	kind = "train"
-	mass = 30000.0
+	var goes: Array = GOES[consist]
+	mass = goes[0]
 	gravity_scale = 0.0
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
-	center_of_mass = Vector3(0, 1.2, -4.0)
+	center_of_mass = Vector3(0, 1.2, -2.0 if consist == "express" else 0.0)
 	collision_mask = 0          # it follows the rails, through everything (the rail gate included)
 	axis_lock_angular_x = true
 	axis_lock_angular_y = true
@@ -48,268 +66,150 @@ func _build() -> void:
 	axis_lock_linear_y = true
 	linear_damp = 0.0
 	angular_damp = 0.0
+	top_speed = goes[3]
 	var pm := PhysicsMaterial.new()
 	pm.friction = 0.6
 	physics_material_override = pm
-	_comp = [0.15, 0.15, 0.15, 0.15]   # the wheels sit where they're modelled
 
-	cargo_lo = Vector3(-CAR_HW + 0.05, CAR_FLOOR - 0.3, CAR_Z0 + 0.1)
-	cargo_hi = Vector3(CAR_HW - 0.05, CAR_TOP, CAR_Z1 - 0.1)
-	seat_spots = [Vector3(-0.62, 3.3, -7.85), Vector3(0.62, 3.3, -7.85)]
-	door_spots = [Vector3(2.3 * side, 1.14, -7.6), Vector3(2.3 * side, 1.14, -6.4)]
-	seats = [0, 0]
-	hull_c = Vector3(0, 2.45, (T_FRONT + T_BACK) * 0.5)
-	hull_e = Vector3(CAR_HW, 1.4, (T_BACK - T_FRONT) * 0.5)
-	sweep_lo = Vector3(-1.6, 0.3, T_FRONT - 0.2)
-	sweep_hi = Vector3(1.6, 4.0, T_BACK + 0.2)
+	front = INF
+	back = -INF
+	for e: Array in CONSISTS[consist]:
+		var way := float(e[2]) if int(e[2]) != 0 else side
+		var ends: Array = ENDS[e[0]]
+		front = minf(front, float(e[1]) - float(ends[0]))
+		back = maxf(back, float(e[1]) + float(ends[1]))
+		cars.append([null, float(e[1]), way, String(e[0]), AABB()])
+	_couple()
+	for c in cars:
+		var at := Transform3D(Basis(Vector3.UP, 0.0 if float(c[2]) > 0.0 else PI), Vector3(0, 0, c[1]))
+		var all := AABB()
+		for s: Array in CarModel.book_of(c[3]).notes["shapes"]:
+			var p := at * Vector3(s[0], s[1], s[2])
+			var size := Vector3(s[3], s[4], s[5])
+			Art.shape_box(self, p, size)
+			Art.shape_box(_proxy, p, size)
+			var box := AABB(p - size * 0.5, size)
+			hulls.append(box)
+			all = box if all.size == Vector3.ZERO else all.merge(box)
+		c[4] = all
+	hull_c = Vector3(0, 2.45, (front + back) * 0.5)
+	hull_e = Vector3(CAR_HW, 1.4, (back - front) * 0.5)
+	sweep_lo = Vector3(-1.6, 0.3, front - 0.2)
+	sweep_hi = Vector3(1.6, 4.0, back + 0.2)
+	nose_point = Vector3(0, 1.6, front)
+	engine_kind = "train"
+	horn_pitch = 1.33
+	cargo_lo = Vector3(0, -100, 0)
+	cargo_hi = Vector3(0, -100, 0)
+	rider_scale = RIDER
+	chase_back = 17.0 if consist == "express" else 14.0
+	chase_high = 1.6
+	match consist:
+		"express":
+			_build_express()
+		"railcar":
+			_build_railcar()
+		"steam":
+			_build_steam()
+	seats = []
+	for s in seat_spots:
+		seats.append(0)
+
+
+## The models, on their places (again after they've been mended).
+func _couple() -> void:
+	model = Node3D.new()
+	model.name = "TrainModel"
+	add_child(model)
+	for c in cars:
+		var m: Node3D = given if given != null and cars.size() == 1 else CarModel.make(c[3], null, true)
+		if m == given:
+			given = null
+			if m.get_parent() != null:
+				m.get_parent().remove_child(m)
+		m.transform = Transform3D(Basis(Vector3.UP, 0.0 if float(c[2]) > 0.0 else PI), Vector3(0, 0, c[1]))
+		model.add_child(m)
+		m.set_range(4000.0)
+		c[0] = m
+	_open = -1.0
+	_was_lamps = -1
+
+
+func _eyes(car: int, i: int) -> Vector3:
+	var s: Array = CarModel.book_of(cars[car][3]).notes["seats"][i]
+	return Vector3(s[0], float(s[1]) + 0.76 * RIDER, float(s[2]) - 0.03 + float(cars[car][1]))
+
+
+func _build_express() -> void:
+	cargo_lo = Vector3(-CAR_HW + 0.05, CAR_FLOOR - 0.3, -4.9)
+	cargo_hi = Vector3(CAR_HW - 0.05, CAR_TOP, 4.9)
+	# two in the cab, two up in the lookout on the caboose's roof
+	seat_spots = [_eyes(0, 0), _eyes(0, 1), _eyes(2, 2), _eyes(2, 3)]
+	door_spots = [Vector3(2.3 * side, 1.14, -8.3), Vector3(2.3 * side, 1.14, -6.9), Vector3(2.3 * side, 1.14, 6.0), Vector3(2.3 * side, 1.14, 13.4)]
 	ramp_frame = Transform3D(Basis(Vector3.UP, side * PI / 2), Vector3(CAR_HW * side, CAR_FLOOR, 0.0))
 	ramp_size = Vector2(DOOR_W - 0.2, 0.75)
 	ramp_open_angle = deg_to_rad(1.0)
 	ramp_closed_angle = deg_to_rad(-90.0)
 	ramp_angle = ramp_open_angle
 	ramp_fits_ground = true
-	engine_kind = "train"
-	engine_pos = Vector3(0, 2.0, -11.0)
-	horn_pitch = 1.33
-	nose_point = Vector3(0, 1.6, T_FRONT)
-	steam_spots = [Vector3(0, HOOD_TOP + 0.2, -11.5), Vector3(0.8, 2.0, T_FRONT + 0.2), Vector3(-0.8, HOOD_TOP + 0.1, -9.5)]
-
-	model = Node3D.new()
-	model.name = "TrainModel"
-	add_child(model)
-	_frame_and_bogies()
-	_engine_body()
-	_boxcar()
-	_shapes()
-	_make_ramp(Art.flat(Color("#9AA3AD"), 0.4, 0.7), 2, 0.3)
-	_add_exhaust(Vector3(0.0, HOOD_TOP + 0.55, -11.6), Vector3(0, 1, 0.2), 1.8)
-	for sx in [-0.72, 0.72]:
-		_add_headlight(Vector3(sx, 2.15, T_FRONT - 0.02), sx < 0.0, 60.0)
-
-
-# ---------------------------------------------------------------- the model
-
-func _frame_and_bogies() -> void:
-	var dark := Art.flat(Color("#2B2F36"), 0.55, 0.4)
-	var steel := Art.flat(Color("#8A8F96"), 0.35, 0.8)
-	# the underframe, end to end, and the couplers between engine and car
-	Art.mesh_box(model, Vector3(0, 0.95, (T_FRONT + T_BACK) * 0.5), Vector3(2.5, 0.22, T_BACK - T_FRONT - 0.2), dark)
-	Art.mesh_box(model, Vector3(0, 0.95, (CAB_Z1 + CAR_Z0) * 0.5), Vector3(0.3, 0.25, CAR_Z0 - CAB_Z1 + 0.4), steel)
-	# a red buffer beam with buffers on the nose, and at the back of the car
-	var red := Art.flat(Color("#C0392B"), 0.5)
-	for e in [[T_FRONT + 0.1, -1.0], [T_BACK - 0.1, 1.0]]:
-		var z: float = e[0]
-		Art.mesh_box(model, Vector3(0, 1.05, z), Vector3(2.7, 0.42, 0.18), red)
-		for sx in [-0.85, 0.85]:
-			City._cyl(model, Vector3(sx, 1.05, z + float(e[1]) * 0.3), 0.17, 0.17, 0.4, steel, Basis(Vector3.RIGHT, PI / 2), 12)
-			City._cyl(model, Vector3(sx, 1.05, z + float(e[1]) * 0.52), 0.24, 0.24, 0.05, dark, Basis(Vector3.RIGHT, PI / 2), 14)
-	# a cowcatcher (well, a cone-catcher) under the nose
-	for k in 5:
-		var x := -1.0 + k * 0.5
-		Art.mesh_box(model, Vector3(x, 0.55, T_FRONT - 0.15), Vector3(0.08, 0.6, 0.5), red, Basis(Vector3.RIGHT, -0.5))
-	# bogies: two under the engine, two under the car, each with two axles that spin
-	var wheel_m := Art.flat(Color("#3A3D44"), 0.4, 0.8)
-	for bz in [-12.0, -7.4, -3.2, 3.2]:
-		Art.mesh_box(model, Vector3(0, 0.62, bz), Vector3(2.0, 0.3, 2.6), dark)
-		for sx in [-1.0, 1.0]:
-			Art.mesh_box(model, Vector3(sx * 1.0, 0.55, bz), Vector3(0.12, 0.42, 2.8), dark)
-			City._cyl(model, Vector3(sx * 1.08, 0.5, bz), 0.16, 0.16, 0.1, Art.flat(Color("#FFC93C"), 0.5), Basis(Vector3.BACK, PI / 2), 10)
-		for az in [-0.85, 0.85]:
-			var axle := Node3D.new()
-			axle.name = "Axle"
-			axle.position = Vector3(0, 0.45, bz + az)
-			model.add_child(axle)
-			for sx in [-0.72, 0.72]:
-				City._cyl(axle, Vector3(sx, 0, 0), 0.45, 0.45, 0.14, wheel_m, Basis(Vector3.BACK, PI / 2), 18)
-				Art.mesh_box(axle, Vector3(sx * 0.98, 0, 0), Vector3(0.04, 0.5, 0.1), steel)
-			Art.mesh_box(axle, Vector3(0, 0, 0), Vector3(1.4, 0.1, 0.1), steel)
-			_wheel_nodes.append([axle, axle.transform, false])
-	# the fuel tank under the engine
-	Art.mesh_box(model, Vector3(0, 0.72, -9.7), Vector3(2.0, 0.5, 2.6), Art.flat(Color("#1E2024"), 0.6))
-
-
-func _engine_body() -> void:
-	var blue := _obj(Art.surface("metal", 2.0, Color("#3A68C0")))
-	var yellow := Art.flat(Color("#FFC93C"), 0.5)
-	var white := Art.flat(Color("#F4F3EE"), 0.5)
-	var dark := Art.flat(Color("#2B2F36"), 0.55)
-	var glass := Art.flat(Color("#2C3E55"), 0.08, 0.5)
-	# the long hood: engine, radiator grilles, handrails along the walkway
-	var hz0 := T_FRONT + 0.3
-	var hz1 := CAB_Z0
-	var hm := (hz0 + hz1) * 0.5
-	Art.mesh_box(model, Vector3(0, (1.08 + HOOD_TOP) * 0.5, hm), Vector3(2.0, HOOD_TOP - 1.08, hz1 - hz0), blue)
-	Art.mesh_box(model, Vector3(0, HOOD_TOP + 0.04, hm), Vector3(1.8, 0.08, hz1 - hz0 - 0.2), dark)
-	Art.mesh_box(model, Vector3(0, 1.15, hm), Vector3(2.9, 0.1, hz1 - hz0 + 0.3), dark)   # the walkway
-	for sx in [-1.0, 1.0]:
-		# grilles on both sides of the hood
-		for k in 3:
-			Art.mesh_box(model, Vector3(sx * 1.01, 2.1, hz0 + 0.9 + k * 1.3), Vector3(0.02, 0.8, 0.9), dark)
-			for g in 4:
-				Art.mesh_box(model, Vector3(sx * 1.025, 1.8 + g * 0.2, hz0 + 0.9 + k * 1.3), Vector3(0.02, 0.04, 0.86), Art.flat(Color("#55585E"), 0.5))
-		# a yellow stripe and the handrail
-		Art.mesh_box(model, Vector3(sx * 1.005, 1.55, hm), Vector3(0.02, 0.18, hz1 - hz0), yellow)
-		Art.mesh_box(model, Vector3(sx * 1.38, 1.95, hm), Vector3(0.04, 0.04, hz1 - hz0), Art.flat(Color("#E8EEF4"), 0.4, 0.5))
-		for k in 4:
-			Art.mesh_box(model, Vector3(sx * 1.38, 1.55, hz0 + 0.4 + k * 1.5), Vector3(0.04, 0.8, 0.04), Art.flat(Color("#E8EEF4"), 0.4, 0.5))
-	# the nose: yellow and black chevrons (be seen), the number, the horn
-	Art.mesh_box(model, Vector3(0, (1.08 + HOOD_TOP) * 0.5, hz0 - 0.02), Vector3(2.02, HOOD_TOP - 1.08, 0.04), yellow)
-	for k in 4:
-		var x := -0.75 + k * 0.5
-		Art.mesh_box(model, Vector3(x, 1.5, hz0 - 0.05), Vector3(0.18, 0.7, 0.02), Art.flat(Color("#1E2024"), 0.6), Basis(Vector3.BACK, 0.6))
-	var num := Art.label(model, Vector3(0, 2.4, hz0 - 0.06), "FM 01", 90, Color("#1E2024"), false)
-	num.rotation.y = PI
-	num.outline_size = 0
-	City._cyl(model, Vector3(0.4, HOOD_TOP + 0.3, hz0 + 0.6), 0.07, 0.1, 0.4, Art.flat(Color("#C9CED6"), 0.3, 0.8), Basis(Vector3.RIGHT, PI / 2), 10)
-	City._cyl(model, Vector3(0.0, HOOD_TOP + 0.3, -11.6), 0.14, 0.14, 0.55, dark, Basis(), 12)
-	# the cab: walls round big windows, a roof, and a desk with the controls inside
-	var cz := (CAB_Z0 + CAB_Z1) * 0.5
-	var cl := CAB_Z1 - CAB_Z0
-	var cy0 := 1.08
-	var sill := 2.55
-	var head := 3.82
-	var top := 3.95
-	# (the window frames are smooth paint, the ribbed panels are only below the windows, and
-	# inside it's all plain light panelling: from the driver's seat it looks like a cab)
-	var frame := Art.flat(Color("#3A68C0"), 0.45)
-	var lining := Art.flat(Color("#D9E0E8"), 0.75)
-	Art.mesh_box(model, Vector3(0, (cy0 + sill) * 0.5, CAB_Z0), Vector3(2.8, sill - cy0, 0.1), blue)
-	Art.mesh_box(model, Vector3(0, (head + top) * 0.5, CAB_Z0), Vector3(2.8, top - head, 0.1), frame)
-	for x in [-1.35, 0.0, 1.35]:
-		Art.mesh_box(model, Vector3(x, (sill + head) * 0.5, CAB_Z0), Vector3(0.08, head - sill, 0.1), frame)
-	Art.mesh_box(model, Vector3(0, (sill + head) * 0.5, CAB_Z0 + 0.01), Vector3(2.6, head - sill, 0.02), _see_through())
-	Art.mesh_box(model, Vector3(0, sill - 0.04, CAB_Z0 + 0.09), Vector3(2.62, 0.06, 0.1), frame)   # the sill, inside
-	for sx in [-1.0, 1.0]:
-		var x: float = sx * 1.37
-		Art.mesh_box(model, Vector3(x, (cy0 + sill) * 0.5, cz), Vector3(0.1, sill - cy0, cl), blue)
-		Art.mesh_box(model, Vector3(x, (head + top) * 0.5, cz), Vector3(0.1, top - head, cl), frame)
-		Art.mesh_box(model, Vector3(x, (sill + head) * 0.5, CAB_Z1 - 0.5), Vector3(0.1, head - sill, 1.0), frame)
-		Art.mesh_box(model, Vector3(x, (sill + head) * 0.5, CAB_Z0 + 0.12), Vector3(0.1, head - sill, 0.24), frame)
-		Art.mesh_box(model, Vector3(x, (sill + head) * 0.5, (CAB_Z0 + 0.24 + CAB_Z1 - 1.0) * 0.5), Vector3(0.02, head - sill, CAB_Z1 - 1.0 - CAB_Z0 - 0.24), _see_through())
-		Art.mesh_box(model, Vector3(x - sx * 0.06, (cy0 + sill) * 0.5 + 0.05, cz), Vector3(0.02, sill - cy0 - 0.1, cl - 0.12), lining)
-		Art.mesh_box(model, Vector3(x - sx * 0.06, sill - 0.03, cz), Vector3(0.12, 0.05, cl - 0.12), frame)   # (window ledge)
-		Art.mesh_box(model, Vector3(sx * 1.43, 1.85, cz), Vector3(0.02, 0.18, cl), yellow)
-		# the cab door and a ladder up to it
-		Art.mesh_box(model, Vector3(sx * 1.43, 1.8, CAB_Z1 - 0.55), Vector3(0.03, 1.45, 0.7), Art.flat(Color("#244A8F"), 0.5))
-		for r in 3:
-			Art.mesh_box(model, Vector3(sx * 1.5, 0.75 + r * 0.25, CAB_Z1 - 0.55), Vector3(0.05, 0.04, 0.6), Art.flat(Color("#E8EEF4"), 0.4, 0.5))
-	Art.mesh_box(model, Vector3(0, (cy0 + top) * 0.5, CAB_Z1), Vector3(2.8, top - cy0, 0.1), blue)
-	Art.mesh_box(model, Vector3(0, (cy0 + top) * 0.5, CAB_Z1 - 0.06), Vector3(2.62, top - cy0 - 0.1, 0.02), lining)
-	Art.mesh_box(model, Vector3(0, top + 0.08, cz), Vector3(3.0, 0.16, cl + 0.3), white)
-	Art.mesh_box(model, Vector3(0, top - 0.03, cz), Vector3(2.62, 0.02, cl - 0.12), lining)   # the ceiling
-	Art.mesh_box(model, Vector3(0, top + 0.22, cz - 0.3), Vector3(0.5, 0.14, 0.4), Art.glow(Color("#FFC93C"), 1.5))  # a beacon
-	# inside: the desk, a big brake handle, gauges, the "throttle"
-	Art.mesh_box(model, Vector3(0, 2.0, CAB_Z0 + 0.4), Vector3(2.5, 0.9, 0.6), dark)
-	Art.mesh_box(model, Vector3(-0.62, 2.48, CAB_Z0 + 0.5), Vector3(0.7, 0.05, 0.5), Art.flat(Color("#55585E"), 0.5), Basis(Vector3.RIGHT, -0.35))
-	for k in 3:
-		City._cyl(model, Vector3(-0.85 + k * 0.25, 2.55, CAB_Z0 + 0.45), 0.08, 0.08, 0.03, Art.glow(Color("#F4F1EA"), 0.8), Basis(Vector3.RIGHT, PI / 2 - 0.35), 14)
-	_steering_wheel = Node3D.new()   # the throttle lever (it leans with the "steering": none, so it's a lever)
-	_steering_wheel.name = "SteeringWheel"
-	_steering_wheel.position = Vector3(-0.3, 2.5, CAB_Z0 + 0.55)
-	model.add_child(_steering_wheel)
-	_steering_base = _steering_wheel.transform
-	Art.mesh_box(_steering_wheel, Vector3(0, 0.15, 0), Vector3(0.05, 0.3, 0.05), Art.flat(Color("#E63946"), 0.5))
-	for sx in [-0.62, 0.62]:
-		Art.mesh_box(model, Vector3(sx, 1.85, -7.6), Vector3(0.55, 0.1, 0.5), Art.flat(Color("#3E7D5A"), 0.7))
-		Art.mesh_box(model, Vector3(sx, 1.45, -7.6), Vector3(0.08, 0.75, 0.08), dark)
-	Art.mesh_box(model, Vector3(0, 1.1, cz), Vector3(2.7, 0.06, cl), Art.flat(Color("#55585E"), 0.6))
-
-
-func _see_through() -> StandardMaterial3D:
-	var g := Art.flat(Color("#9CC4E4"), 0.05, 0.3).duplicate()
-	g.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	g.albedo_color = Color(0.62, 0.78, 0.9, 0.25)
-	Art.clear_near(g)
-	return g
-
-
-func _boxcar() -> void:
-	var wood := _obj(Art.surface("metal", 1.6, Color(0.66, 0.25, 0.18)))   # boxcar red, painted steel
-	var dark := Art.flat(Color("#2B2F36"), 0.55)
-	var floor := _obj(Art.surface("wood", 1.4, Color(0.82, 0.7, 0.55)))
-	var zm := (CAR_Z0 + CAR_Z1) * 0.5
-	var zl := CAR_Z1 - CAR_Z0
+	engine_pos = Vector3(0, 2.0, -12.5)
+	steam_spots = [Vector3(0, 3.1, -12.2), Vector3(0.8, 2.2, front + 1.2), Vector3(-0.8, 2.9, -10.5)]
+	# the shut door
 	var wy := (CAR_FLOOR + CAR_TOP) * 0.5
 	var wh := CAR_TOP - CAR_FLOOR
-	Art.mesh_box(model, Vector3(0, CAR_FLOOR - 0.06, zm), Vector3(CAR_HW * 2.0, 0.12, zl), dark)
-	Art.mesh_box(model, Vector3(0, CAR_FLOOR + 0.005, zm), Vector3(CAR_HW * 2.0 - 0.2, 0.01, zl - 0.2), floor)
-	Art.mesh_box(model, Vector3(-side * (CAR_HW - 0.05), wy, zm), Vector3(0.1, wh, zl), wood)
-	var g0 := -DOOR_W * 0.5
-	var g1 := DOOR_W * 0.5
-	for seg in [[CAR_Z0, g0], [g1, CAR_Z1]]:
-		var a: float = seg[0]
-		var b: float = seg[1]
-		Art.mesh_box(model, Vector3(side * (CAR_HW - 0.05), wy, (a + b) * 0.5), Vector3(0.1, wh, b - a), wood)
-	Art.mesh_box(model, Vector3(side * (CAR_HW - 0.05), CAR_TOP - 0.12, 0.0), Vector3(0.1, 0.24, DOOR_W), wood)
-	for z in [CAR_Z0, CAR_Z1]:
-		Art.mesh_box(model, Vector3(0, wy, z), Vector3(CAR_HW * 2.0, wh, 0.1), wood)
-	Art.mesh_box(model, Vector3(0, CAR_TOP + 0.06, zm), Vector3(CAR_HW * 2.0 + 0.1, 0.12, zl + 0.1), Art.flat(Color("#55585E"), 0.6, 0.3))
-	# ribs outside, a catwalk on the roof, ladders at the corners
-	for sx in [-1.0, 1.0]:
-		for z in [-4.4, -3.5, -2.6, 2.6, 3.5, 4.4]:
-			Art.mesh_box(model, Vector3(sx * (CAR_HW + 0.02), wy, z), Vector3(0.05, wh, 0.12), dark)
-		for r in 6:
-			Art.mesh_box(model, Vector3(sx * (CAR_HW + 0.08), CAR_FLOOR + 0.3 + r * 0.42, CAR_Z1 - 0.35), Vector3(0.04, 0.04, 0.45), Art.flat(Color("#E8EEF4"), 0.4, 0.5))
-	Art.mesh_box(model, Vector3(0, CAR_TOP + 0.16, zm), Vector3(0.6, 0.06, zl - 0.4), dark)
-	# the sliding door (it rolls back along a rail when the door is open)
-	Art.mesh_box(model, Vector3(side * (CAR_HW + 0.1), CAR_TOP - 0.05, 1.8), Vector3(0.06, 0.08, DOOR_W * 2.0 + 0.4), dark)
-	_door = Node3D.new()
-	_door.position = Vector3(side * (CAR_HW + 0.1), 0, 0)
-	model.add_child(_door)
-	Art.mesh_box(_door, Vector3(0, wy, 0), Vector3(0.08, wh - 0.1, DOOR_W + 0.1), Art.flat(Color("#A6402E"), 0.65))
-	for k in 3:
-		Art.mesh_box(_door, Vector3(0.05 * side, CAR_FLOOR + 0.5 + k * 0.9, 0), Vector3(0.03, 0.06, DOOR_W), dark)
-	Art.mesh_box(_door, Vector3(0.06 * side, wy, -DOOR_W * 0.5 + 0.3), Vector3(0.04, 0.5, 0.06), Art.flat(Color("#E8EEF4"), 0.4, 0.5))
-	# who it belongs to
-	# (on a board of its own that's proud of the ribs: they used to run right through the letters)
-	for sx in [-1.0, 1.0]:
-		var lz: float = -3.42 if sx == side else 0.0
-		Art.mesh_box(model, Vector3(sx * (CAR_HW + 0.06), CAR_TOP - 0.55, lz), Vector3(0.05, 0.56, 2.96), Art.flat(Color("#F4F1EA"), 0.5))
-		Art.mesh_box(model, Vector3(sx * (CAR_HW + 0.075), CAR_TOP - 0.55, lz), Vector3(0.05, 0.48, 2.88), Art.flat(Color("#A33B2B"), 0.55))
-		var l := Art.label(model, Vector3(sx * (CAR_HW + 0.105), CAR_TOP - 0.55, lz), "FRAGILE MOVERS", 110, Color("#F4F1EA"), false)
-		l.rotation.y = sx * PI / 2
-		l.outline_size = 0
-		l.pixel_size = 0.0032
-	var up := Art.label(model, Vector3(-side * (CAR_HW + 0.03), CAR_FLOOR + 0.9, 0.0), "THIS SIDE UP", 80, Color("#FFC93C"), false)
-	up.rotation.y = -side * PI / 2
-	up.outline_size = 0
-	up.pixel_size = 0.004
-	# inside: tie-down rails and a dome light
-	var track := Art.flat(Color("#5B6169"), 0.4, 0.7)
-	for sx in [-1.0, 1.0]:
-		Art.mesh_box(model, Vector3(sx * (CAR_HW - 0.12), CAR_FLOOR + 1.6, zm), Vector3(0.025, 0.1, zl - 0.4), track)
-	var dome := OmniLight3D.new()
-	dome.light_color = Color("#FFE9C7")
-	dome.light_energy = 0.8
-	dome.omni_range = 6.0
-	dome.shadow_enabled = false
-	dome.position = Vector3(0, CAR_TOP - 0.2, 0)
-	add_child(dome)
-	Art.mesh_box(self, Vector3(0, CAR_TOP - 0.03, 0), Vector3(0.5, 0.04, 0.25), Art.glow(Color("#FFF4DC"), 1.2))
-
-
-## Collision: the boxcar (floor, walls, roof), the engine; the same shapes on the proxy.
-func _shapes() -> void:
-	var zm := (CAR_Z0 + CAR_Z1) * 0.5
-	var zl := CAR_Z1 - CAR_Z0
-	var wy := (CAR_FLOOR + CAR_TOP) * 0.5
-	var wh := CAR_TOP - CAR_FLOOR
-	var g0 := -DOOR_W * 0.5
-	var g1 := DOOR_W * 0.5
-	for b in [self, _proxy]:
-		Art.shape_box(b, Vector3(0, CAR_FLOOR - 0.15, zm), Vector3(CAR_HW * 2.0, 0.3, zl))
-		Art.shape_box(b, Vector3(-side * (CAR_HW - 0.06), wy, zm), Vector3(0.12, wh, zl))
-		Art.shape_box(b, Vector3(side * (CAR_HW - 0.06), wy, (CAR_Z0 + g0) * 0.5), Vector3(0.12, wh, g0 - CAR_Z0))
-		Art.shape_box(b, Vector3(side * (CAR_HW - 0.06), wy, (g1 + CAR_Z1) * 0.5), Vector3(0.12, wh, CAR_Z1 - g1))
-		Art.shape_box(b, Vector3(0, wy, CAR_Z0 + 0.06), Vector3(CAR_HW * 2.0, wh, 0.12))
-		Art.shape_box(b, Vector3(0, wy, CAR_Z1 - 0.06), Vector3(CAR_HW * 2.0, wh, 0.12))
-		Art.shape_box(b, Vector3(0, CAR_TOP + 0.06, zm), Vector3(CAR_HW * 2.0, 0.12, zl))
-		Art.shape_box(b, Vector3(0, (1.0 + HOOD_TOP) * 0.5, (T_FRONT + CAB_Z0) * 0.5), Vector3(2.0, HOOD_TOP - 1.0, CAB_Z0 - T_FRONT))
-		Art.shape_box(b, Vector3(0, 2.5, (CAB_Z0 + CAB_Z1) * 0.5), Vector3(2.8, 3.0, CAB_Z1 - CAB_Z0))
-		Art.shape_box(b, Vector3(0, 0.9, (T_FRONT + T_BACK) * 0.5), Vector3(2.6, 0.3, T_BACK - T_FRONT))
-	# the closed door
 	_tailgate = Art.shape_box(self, Vector3(side * (CAR_HW - 0.06), wy, 0.0), Vector3(0.12, wh, DOOR_W))
 	_tailgate_proxy = Art.shape_box(_proxy, Vector3(side * (CAR_HW - 0.06), wy, 0.0), Vector3(0.12, wh, DOOR_W))
+	_make_ramp(Art.flat(Color("#9AA3AD"), 0.4, 0.7), 2, 0.3)
+	_add_exhaust(Vector3(0.0, 3.4, -12.57), Vector3(0, 1, 0.2), 1.8)
+	for sx in [-0.17, 0.17]:
+		_add_headlight(Vector3(sx, 2.7, -15.9), sx < 0.0, 80.0, false)
+	if world != null and world.get("boom") != null:
+		# (the caboose's stove is always on: somebody's making soup)
+		_stove = world.boom.plume("stove", self, Vector3(0.98, 4.95, 9.78 - 1.95), 22, 3.6, 1.0)
+		_stove.emitting = true
+	for l in [[Vector3(0, 3.5, 0.0), 0.9, 6.5], [Vector3(0, 3.2, 9.6), 0.8, 5.0], [Vector3(0, 3.7, -7.6), 0.25, 2.6]]:
+		_lamp(l[0], l[1], l[2])
+
+
+func _build_railcar() -> void:
+	var n: Dictionary = CarModel.book_of("rail_railcar").notes
+	var d: Array = n["drivers"][0]
+	seat_spots = [Vector3(d[0], float(d[1]) + 0.76 * RIDER, d[2]), _eyes(0, 8), _eyes(0, 12), _eyes(0, 0)]
+	door_spots = [Vector3(2.2 * side, 1.14, -4.6), Vector3(2.2 * side, 1.14, -3.3), Vector3(2.2 * side, 1.14, 3.3), Vector3(2.2 * side, 1.14, 4.6)]
+	engine_pos = Vector3(0, 1.0, 0.0)
+	horn_pitch = 1.6
+	steam_spots = [Vector3(0, 4.0, -1.6), Vector3(0.8, 1.6, front + 0.6), Vector3(0, 4.0, 1.6)]
+	for sx in [-0.72, 0.72]:
+		_add_headlight(Vector3(sx, 1.47, front - 0.1), sx < 0.0, 70.0, false)
+	for z in [-4.5, 0.0, 4.5]:
+		_lamp(Vector3(0, 3.4, z), 0.8, 5.5)
+
+
+func _build_steam() -> void:
+	seat_spots = [_eyes(0, 0), _eyes(0, 1)]
+	door_spots = [Vector3(2.0 * side, 0.1, 2.9), Vector3(-2.0 * side, 0.1, 2.9)]
+	engine_pos = Vector3(0, 1.6, -1.0)
+	horn_sound = "airhorn"
+	horn_pitch = 2.1
+	steam_spots = [Vector3(0, 3.5, -2.55), Vector3(0.9, 0.8, -2.6), Vector3(-0.9, 0.8, -2.6)]
+	if world != null and world.get("boom") != null:
+		_exhaust = world.boom.plume("chuff", self, Vector3(0.0, 3.5, -2.55), 40, 2.6, 1.5)
+	_add_headlight(Vector3(0, 2.86, -3.15), true, 60.0, false)
+	_headlights.append(null)
+	_headlights.append(null)
+
+
+func _lamp(at: Vector3, energy: float, reach: float) -> void:
+	var o := OmniLight3D.new()
+	o.light_color = Color("#FFE2B4")
+	o.light_energy = energy
+	o.omni_range = reach
+	o.shadow_enabled = false
+	o.distance_fade_enabled = true
+	o.distance_fade_begin = 45.0
+	o.distance_fade_length = 15.0
+	o.position = at
+	add_child(o)
 
 
 func place(pos: Vector3, yaw: float) -> void:
@@ -322,25 +222,34 @@ func place(pos: Vector3, yaw: float) -> void:
 	super(pos, yaw)
 
 
+## Anywhere aboard: in the boxcar, the caboose, on the walkways, on the roof.
+func carries(p: Vector3) -> bool:
+	var l := global_transform.affine_inverse() * p
+	return absf(l.x) < 1.56 and l.y > 0.9 and l.y < 6.4 and l.z > front - 0.1 and l.z < back + 0.1
+
+
 ## Host: the rails decide where it goes; W and S speed it up or slow it down (and back it up).
 func _drive(state: PhysicsDirectBodyState3D) -> void:
 	var dt := state.step
+	var goes: Array = GOES[consist]
+	var pulls: float = goes[1]
+	var brakes: float = goes[2]
 	var pilot := driver() != 0
 	var th := throttle if pilot else 0.0
 	var v := speed
 	if not pilot or handbrake:
-		v = move_toward(v, 0.0, T_BRAKE * dt * (1.4 if handbrake else 0.5))
+		v = move_toward(v, 0.0, brakes * dt * (1.4 if handbrake else 0.5))
 	elif th > 0.0:
-		v = v + T_ACCEL * th * (1.0 - limp) * dt if v >= -0.2 else move_toward(v, 0.0, T_BRAKE * th * dt)
+		v = v + pulls * th * (1.0 - limp) * dt if v >= -0.2 else move_toward(v, 0.0, brakes * th * dt)
 	elif th < 0.0:
-		v = v + T_ACCEL * th * (1.0 - limp) * dt if v <= 0.2 else move_toward(v, 0.0, T_BRAKE * -th * dt)
+		v = v + pulls * th * (1.0 - limp) * dt if v <= 0.2 else move_toward(v, 0.0, brakes * -th * dt)
 	else:
 		v = move_toward(v, 0.0, 0.1 * dt)
-	v = clampf(v, -T_TOP, T_TOP)
+	v = clampf(v, -top_speed, top_speed)
 	# the buffers at the ends of the line: the front can't pass one, nor can the back
 	var x := state.transform.origin.x
-	var lo := x_min + T_BACK if _dirx > 0.0 else x_min - T_FRONT
-	var hi := x_max + T_FRONT if _dirx > 0.0 else x_max - T_BACK
+	var lo := x_min + back if _dirx > 0.0 else x_min - front
+	var hi := x_max + front if _dirx > 0.0 else x_max - back
 	var vx := v * _dirx
 	if x <= lo and vx < 0.0:
 		x = lo
@@ -359,26 +268,147 @@ func _drive(state: PhysicsDirectBodyState3D) -> void:
 
 func _physics_process(delta: float) -> void:
 	super(delta)
-	# the door slides back along its rail as it opens
-	if _door != null:
+	if consist == "express":
+		# the door slides back along its rail as it opens
 		var open := clampf((ramp_angle - ramp_closed_angle) / (ramp_open_angle - ramp_closed_angle + 0.0001), 0.0, 1.0)
-		_door.position.z = open * (DOOR_W + 0.15)
+		if not is_equal_approx(open, _open):
+			_open = open
+			cars[1][0].turn("Door", Basis(), Vector3(0, 0, open * (DOOR_W + 0.13)))
 
 
-func _process(delta: float) -> void:
-	super(delta)
-	if _steering_wheel != null:
-		_steering_wheel.transform = _steering_base * Transform3D(Basis(Vector3.RIGHT, -throttle * 0.6), Vector3.ZERO)
+## What moves on it: the wheels, the driver's lever, the fan, the lamps, the smoke; and the noise.
+func _animate(delta: float) -> void:
+	_spun += speed * delta
+	for c in cars:
+		if speed != 0.0 or _spun == 0.0:
+			var r: float = CarModel.book_of(c[3]).notes["wr"]
+			c[0].roll(fposmod(_spun / r, TAU) * float(c[2]))
+	var driving := driver() != 0
+	var lead: Node3D = cars[0][0]
+	if consist == "express":
+		_notch = move_toward(_notch, throttle, delta * 3.0)
+		lead.turn("Lever", Basis(Vector3.RIGHT, -_notch * 0.55))
+		_blade += delta * (0.6 + (6.0 if driving else 0.0) + absf(throttle) * 14.0)
+		lead.turn("Fan", Basis(Vector3.UP, fposmod(_blade, TAU)))
+	elif consist == "steam":
+		# the rods go round with their pins, one side a quarter turn ahead of the other
+		var a := _spun / 0.55
+		for sx in [1.0, -1.0]:
+			var pin := Vector3(0, 0, -0.24) if sx > 0.0 else Vector3(0, 0.24, 0)
+			lead.turn("RodR" if sx > 0.0 else "RodL", Basis(), Basis(Vector3.RIGHT, -a) * pin - pin)
+	var braking := driving and (handbrake or throttle * speed < -0.05)
+	var lamps := (1 if braking else 0) + (2 if speed < -0.3 else 0) + (4 if driving and consist == "express" else 0)
+	if lamps != _was_lamps:
+		_was_lamps = lamps
+		for c in cars:
+			c[0].lights(braking, speed < -0.3, 3 if lamps & 4 != 0 else 0)
+	if _exhaust != null:
+		_exhaust.emitting = driving and not burnt
+		_exhaust.speed_scale = 1.0 + absf(throttle) * 0.9
+		_exhaust.amount_ratio = 0.4 + absf(throttle) * 0.6
+	_sound_engine(delta, driving)
 	# clickety-clack over the rail joints
-	_clack += absf(speed) * delta
-	if _clack > 9.0:
-		_clack = 0.0
+	_joint += absf(speed) * delta
+	if _joint > 9.0:
+		_joint = 0.0
 		var sfx = get_tree().get_first_node_in_group("sfx")
 		if sfx != null:
-			sfx.play_at("thud", global_transform * Vector3(0, 0.5, -3.0), -14.0, randf_range(1.5, 1.8))
+			sfx.play_at("thud", global_transform * Vector3(0, 0.5, front * 0.5), -14.0, randf_range(1.5, 1.8))
+
+
+# ---------------------------------------------------------------- broken
+
+## A knock lands on whatever of it is nearest.
+func into_hull(p: Vector3) -> Vector3:
+	var best := hull_c
+	var d := INF
+	for box: AABB in hulls:
+		var q := p.clamp(box.position, box.end)
+		if q.distance_squared_to(p) < d:
+			d = q.distance_squared_to(p)
+			best = q
+	return best
+
+
+func hull_point(d: Vector3) -> Vector3:
+	return into_hull(super(d))
+
+
+func wear() -> float:
+	return clampf((dents - 0.8) * 0.3, 0.0, 0.35)
+
+
+## A knock (every peer, from the same seed): on the wagon it happened to.
+func dent(p: Vector3, push: Vector3, radius: float, dv: float, seed: int) -> void:
+	if model == null:
+		return
+	var c: Array = cars[0]
+	var d := INF
+	for e in cars:
+		var box: AABB = e[4]
+		var q := p.clamp(box.position, box.end).distance_squared_to(p)
+		if q < d:
+			d = q
+			c = e
+	var m: Node3D = c[0]
+	var parent := get_parent()
+	var at := global_transform * p
+	var there := m.transform.affine_inverse()
+	var did: Dictionary = m.knock(m, there * p, there.basis * push * 1.4, dv, seed, linear_velocity if is_host else seen_velocity)
+	dents += push.length()
+	if c == cars[0] and ((did["dark"] as Array).has(true) or m.bit("Headlamp") == null and m.pieces):
+		_lights_out = [true, true]
+		_apply_lights()
+	if c[3] == "rail_boxcar":
+		_open = -1.0
+	Fx.dust(parent, at - Vector3(0, 0.2, 0), 0.8 + dv * 0.1)
+	Fx.shards(parent, at, [Color("#A33B2B"), Color("#C9CED6"), Color("#2A2D33")], 6 + mini(int(dv), 14), 0.07, 4.0)
+	var sfx = get_tree().get_first_node_in_group("sfx")
+	if sfx != null:
+		if int(did["glass"]) >= 2:
+			sfx.play_at("shatter", at, 0.0, randf_range(0.95, 1.15))
+		for g: String in did["gone"]:
+			sfx.play_at("clang", at, 3.0, randf_range(0.6, 0.85))
+	_was_lamps = -1
+
+
+func burn_out(late := false, seed := 0) -> void:
+	burnt = true
+	limp = 1.0
+	hurt = 0.0
+	throttle = 0.0
+	steer_input = 0.0
+	for c in cars:
+		c[0].burn_out(c[0], late, seed)
+	_lights_out = [true, true]
+	_apply_lights()
+	if _stove != null:
+		_stove.emitting = false
+
+
+func mend() -> void:
+	remove_child(model)
+	model.queue_free()
+	burnt = false
+	dents = 0.0
+	hurt = 0.0
+	limp = 0.0
+	_steaming = 0
+	_damage_shown = crashes
+	_lights_out = [false, false]
+	_couple()
+	model.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	if _stove != null:
+		_stove.emitting = true
+	_apply_lights()
+
+
+func _show_damage(_level: int) -> void:
+	pass
 
 
 func hud_info() -> Dictionary:
 	var mph := absf(speed) * 2.237
-	return {"enter": "drive the train", "keys": [["W/S", "faster / slower"], ["SPACE", "brake"], ["E", "get out"]],
-		"horn": "horn", "value": mph, "unit": "mph", "max": 45.0, "danger": mph > 32.0, "extra": ""}
+	return {"enter": {"express": "drive the train", "railcar": "drive the railcar", "steam": "fire her up"}[consist],
+		"keys": [["W/S", "faster / slower"], ["SPACE", "brake"], ["E", "get out"]],
+		"horn": "whistle" if consist == "steam" else "horn", "value": mph, "unit": "mph", "max": 60.0 if consist == "railcar" else 45.0, "danger": mph > 32.0, "extra": ""}
