@@ -151,9 +151,9 @@ static func rug(root: Node3D, x: float, z: float, wide: float, long: float, c: C
 		z = (z0 + z1) * 0.5
 		wide = x1 - x0
 		long = z1 - z0
-	I._flat(root, Vector3(x, 0.04, z), Vector3(wide, 0.012, long), Art.surface("rug", 1.2, c))
+	I._flat(root, Vector3(x, 0.04, z), Vector3(wide, 0.012, long), Art.inside("rug", 1.2, c))
 	if edge.a > 0.0:
-		I._flat(root, Vector3(x, 0.038, z), Vector3(wide + 0.14, 0.01, long + 0.14), Art.surface("rug", 1.2, edge))
+		I._flat(root, Vector3(x, 0.038, z), Vector3(wide + 0.14, 0.01, long + 0.14), Art.inside("rug", 1.2, edge))
 
 
 ## Where on wall `which` (0 the back, -1 the left, 1 the right, 2 the front) `at` along it is, `out`
@@ -941,7 +941,7 @@ static func _library(root: Node3D, w: float, d: float, H: float, rng: RandomNumb
 
 ## A reading table: a green lamp, open books, chairs round it.
 static func _dine_books(root: Node3D, x: float, z: float, rng: RandomNumberGenerator) -> void:
-	var t := I.block(root, Vector3(1.7, 0.75, 0.8), x, z, 0.0, Art.surface("wood", 1.4, Color(0.62, 0.44, 0.32)), 40.0)
+	var t := I.block(root, Vector3(1.7, 0.75, 0.8), x, z, 0.0, Art.inside("wood", 1.4, Color(0.62, 0.44, 0.32)), 40.0)
 	if t == null:
 		return
 	I.on_top(t, "lamp", Vector3(0, 0.75, 0), 0.0).scale = Vector3.ONE * 0.34
@@ -1018,7 +1018,7 @@ static func pairs(root: Node3D, model: String, mass: float, w: float, z: float, 
 static func _pillar(root: Node3D, x: float, z: float, H: float) -> void:
 	if I._claim(root, x, z, Vector2(0.3, 0.3)) == null:
 		return
-	var m := Art.surface("marble", 2.4, Color("#FFFFFF"))
+	var m := Art.inside("marble", 2.4, Color("#FFFFFF"))
 	var gold := Art.flat(Color("#D9B44A"), 0.35, 0.8)
 	for e in [[0.2, 0.2, H * 0.5, H, m], [0.27, 0.27, 0.12, 0.22, m], [0.27, 0.27, H - 0.11, 0.22, m], [0.225, 0.225, 0.27, 0.05, gold], [0.225, 0.225, H - 0.27, 0.05, gold]]:
 		var c := MeshInstance3D.new()

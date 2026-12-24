@@ -202,8 +202,7 @@ static func _door(sh: Node3D, fit: Dictionary, node: Node3D, size: Vector2, thic
 	var own: Color = Color("#7A4A32")
 	if g.get("m") != null:
 		var gm: Material = g["m"]
-		if gm is StandardMaterial3D:
-			own = gm.albedo_color
+		own = Art.colour(gm)
 	if style == "flat" and inside:
 		own = [Color("#7A4A32"), Color("#5E6B4E"), Color("#3D5A80"), Color("#8C2F39"), Color("#C9A57A")][absi(hash(fit["i"] * 13 + sh.idx)) % 5]
 	var leaf_c: Color = Color(L[0]) if L[0] != null else own
@@ -308,8 +307,7 @@ static func _gate(sh: Node3D, fit: Dictionary, node: Node3D, size: Vector2, thic
 	var c := Color("#9AA3AD")
 	if g.get("m") != null:
 		var gm: Material = g["m"]
-		if gm is StandardMaterial3D:
-			c = gm.albedo_color
+		c = Art.colour(gm)
 	var fm := Art.flat(Color("#4A4F57"), 0.5, 0.4)
 	node.add_child(_casing(w, h, thick, 0.06, fm, Color("#4A4F57")))
 	var piv := Node3D.new()

@@ -2174,6 +2174,9 @@ func _look_perf() -> void:
 		["islands", Vector3(1350.0, 760.0, -980.0), Vector3(180.0, 0.0, 40.0), 50.0],
 	]
 	var only := OS.get_environment("PIVOT_PERF_ONLY")
+	if OS.get_environment("PIVOT_PERF_AS") != "":
+		# (a small picture, but as detailed in its meshes as one this many lines high)
+		vp.mesh_lod_threshold *= float(DisplayServer.window_get_size().y) / OS.get_environment("PIVOT_PERF_AS").to_float()
 	print("PERF gfx=%d  %s" % [Net.gfx, str(vp.get_visible_rect().size)])
 	print("PERF %-12s %7s %8s %9s | %7s %8s %9s | %6s %6s %6s %6s %5s" % ["spot", "obj", "draws", "prims", "sh_obj", "sh_draw", "sh_prims", "cpu_ms", "gpu_ms", "proc", "phys", "act"])
 	for s in spots:
@@ -2207,6 +2210,113 @@ func _look_perf() -> void:
 		print("PERF %-12s %7d %8d %9d | %7d %8d %9d | %6.1f %6.1f %6.2f %6.2f %5d" % [s[0], acc.obj, acc.draws, acc.prims, acc.sh_obj, acc.sh_draw, acc.sh_prims, acc.cpu, acc.gpu, acc.proc, acc.phys, acc.act])
 		await _shot("look_perf_%s.png" % s[0])
 	print("PERF nodes %d  static mem %.0f MB  video mem %.0f MB" % [Performance.get_monitor(Performance.OBJECT_NODE_COUNT), Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0, Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0])
+
+
+## PIVOT_LOOK=tris: what the triangles of a view belong to. Hides one sort of thing after another
+## and reads the card's counters. PIVOT_AT="x,y,z,tx,ty,tz" (or the spots' names of `perf`).
+func _look_tris() -> void:
+	world.hud.visible = false
+	var vp := get_viewport()
+	var tb: Transform3D = world.truck.global_transform
+	if OS.get_environment("PIVOT_PERF_AS") != "":
+		vp.mesh_lod_threshold *= float(DisplayServer.window_get_size().y) / OS.get_environment("PIVOT_PERF_AS").to_float()
+	var spots := {
+		"cab": [tb * Vector3(-0.5, 1.75, -2.95), tb * Vector3(-0.5, 1.6, -40.0), 75.0],
+		"flat": [Vector3(-11.6, 5.1, -9.6), Vector3(-6.0, 3.8, -2.5), 75.0],
+		"port": [Vector3(-12.0, 6.0, 372.0), Vector3(80.0, 7.0, 394.0), 70.0],
+	}
+	var groups := {}
+	var full := {}
+	var stack: Array = [world]
+	while not stack.is_empty():
+		var nd: Node = stack.pop_back()
+		for ch in nd.get_children():
+			stack.append(ch)
+		if not nd is GeometryInstance3D or not (nd as GeometryInstance3D).is_visible_in_tree():
+			continue
+		var mesh: Mesh = null
+		var times := 1
+		if nd is MeshInstance3D:
+			mesh = nd.mesh
+		elif nd is MultiMeshInstance3D and nd.multimesh != null:
+			mesh = nd.multimesh.mesh
+			times = nd.multimesh.instance_count
+		var key := nd.get_class()
+		if mesh != null:
+			key = mesh.resource_path.get_file()
+			if key == "":
+				key = mesh.resource_name
+			if key == "":
+				var up: Node = nd
+				var path := ""
+				while up != null and up != world:
+					if not String(up.name).begins_with("@"):
+						path = String(up.name) + "/" + path
+					elif up.get_script() != null:
+						path = (up.get_script() as Script).resource_path.get_file() + "/" + path
+					up = up.get_parent()
+				key = mesh.get_class() + " " + path.left(46)
+				if key == "ArrayMesh Level/":
+					# (nameless ones: by what they're made of)
+					var mat: Material = nd.material_override if nd.material_override != null else mesh.surface_get_material(0)
+					var mk := "?"
+					if mat != null:
+						mk = mat.resource_name if mat.resource_name != "" else String(mat.get_meta("tex")) if mat.has_meta("tex") else mat.get_class()
+						if mat is ShaderMaterial and mat.shader != null:
+							mk = mat.shader.resource_path.get_file()
+					var tn: int = 0
+					for s in mesh.get_surface_count():
+						tn += mesh.surface_get_array_index_len(s) / 3
+					key = "%s %s r%d %s" % ["mm" if nd is MultiMeshInstance3D else "one", mk, int(nd.visibility_range_end), str(tn) if nd is MultiMeshInstance3D else ""]
+					if nd is MeshInstance3D and nd.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON:
+						key += " casts"
+			else:
+				key = key.get_slice("::", 0)
+			if (nd as GeometryInstance3D).cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
+				key = "(shadow) " + key
+		if not groups.has(key):
+			groups[key] = []
+			full[key] = 0
+		groups[key].append(nd)
+		if mesh is ArrayMesh:
+			for s in mesh.get_surface_count():
+				var ln: int = mesh.surface_get_array_index_len(s)
+				full[key] += (ln if ln > 0 else mesh.surface_get_array_len(s)) / 3 * times
+		elif mesh != null:
+			full[key] += 100 * times
+	var only := OS.get_environment("PIVOT_PERF_ONLY")
+	if only == "":
+		only = "cab"
+	for name in only.split(","):
+		var s: Array = spots[name]
+		_shoot_cam(s[0], s[1], s[2])
+		world.process_mode = Node.PROCESS_MODE_DISABLED
+		await _frames(12)
+		var read := func() -> Array:
+			await RenderingServer.frame_post_draw
+			var V := Viewport.RENDER_INFO_TYPE_VISIBLE
+			var H := Viewport.RENDER_INFO_TYPE_SHADOW
+			return [vp.get_render_info(V, Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME), vp.get_render_info(V, Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME),
+				vp.get_render_info(H, Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME), vp.get_render_info(H, Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME)]
+		# (what's lit by nothing but its own first frame, and labels: out of the count)
+		for g in get_tree().root.find_children("*", "Label3D", true, false):
+			g.visible = false
+		await _frames(6)
+		var base: Array = await read.call()
+		print("TRIS %s: draws %d prims %d, shadow draws %d prims %d" % [name, base[0], base[1], base[2], base[3]])
+		var keys: Array = groups.keys()
+		keys.sort_custom(func(a, b): return groups[a].size() > groups[b].size())
+		for key in keys.slice(0, int(OS.get_environment("PIVOT_N")) if OS.has_environment("PIVOT_N") else 140):
+			var on: Array = []
+			for g in groups[key]:
+				if is_instance_valid(g) and g.visible:
+					on.append(g)
+					g.visible = false
+			var now: Array = await read.call()
+			for g in on:
+				g.visible = true
+			print("TRIS %-60s x%-5d %9d | %5d %8d | %5d %8d" % [key, on.size(), full[key], base[0] - now[0], base[1] - now[1], base[2] - now[2], base[3] - now[3]])
+		world.process_mode = Node.PROCESS_MODE_INHERIT
 
 
 ## How many of each heavy kind of node the world holds (meshes, lights, labels, bodies...).

@@ -1238,23 +1238,10 @@ func _bend(node_prefix: String, rot: Vector3) -> void:
 ## The inside of the cargo box: plywood floor, wooden rub rails, tie-down tracks and
 ## a stack of moving blankets in the front corner (it's a movers' truck, after all).
 func _line_cargo_box() -> void:
-	var ply := StandardMaterial3D.new()
-	ply.albedo_color = Color("#D9BD93")
-	ply.normal_enabled = true
-	ply.normal_texture = load(Art.tex_path("wood", "normal"))
-	ply.normal_scale = 0.5
-	ply.roughness = 0.8
-	ply.uv1_triplanar = true  # object space: the grain rides along with the truck
-	ply.uv1_scale = Vector3.ONE / 1.6
+	var ply := Art.surface("wood", 1.6, Color(0.98, 0.9, 0.78), {"rides": true, "grime": 0.2, "rough": 1.6})
 	var inner := W / 2 - 0.06
 	Art.mesh_box(self, Vector3(0, FLOOR_Y + 0.006, -0.02), Vector3(W - 0.14, 0.012, L - 0.16), ply)
-	var slat := StandardMaterial3D.new()
-	slat.albedo_color = Color("#A9825A")
-	slat.normal_enabled = true
-	slat.normal_texture = ply.normal_texture
-	slat.roughness = 0.75
-	slat.uv1_triplanar = true
-	slat.uv1_scale = Vector3.ONE / 1.2
+	var slat := Art.surface("wood", 1.2, Color(0.76, 0.6, 0.46), {"rides": true, "grime": 0.2, "rough": 1.5})
 	var track := Art.flat(Color("#5B6169"), 0.4, 0.7)
 	for side in [-1.0, 1.0]:
 		var x: float = side * inner
@@ -1276,9 +1263,7 @@ func _line_cargo_box() -> void:
 		smi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(smi)
 	# folded blue moving blankets, slightly messy
-	var blanket := Art.surface("fabric", 0.6, Color("#4A6FA5"))
-	blanket = blanket.duplicate()
-	blanket.uv1_world_triplanar = false
+	var blanket := Art.riding(Art.surface("fabric", 0.6, Color("#4A6FA5")))
 	for b in 4:
 		var bb := Basis(Vector3.UP, randf_range(-0.12, 0.12))
 		Art.mesh_box(self, Vector3(-inner + 0.42 + randf_range(-0.03, 0.03), FLOOR_Y + 0.05 + b * 0.09, -L / 2 + 0.4), Vector3(0.75, 0.085, 0.55), blanket, bb)

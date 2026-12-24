@@ -10,6 +10,7 @@ const Slab = preload("res://scripts/slab.gd")
 const Shell = preload("res://scripts/shell.gd")
 const Fittings = preload("res://scripts/fittings.gd")
 const Burst = preload("res://scripts/burst.gd")
+const Solids = preload("res://scripts/solids.gd")
 const Fx = preload("res://scripts/fx.gd")
 
 const CELL := 8.0
@@ -289,18 +290,7 @@ static func lift_out(b: Dictionary, out: bool) -> void:
 	for bit in b["bits"]:
 		if bit.has("lost"):
 			continue       # (a post of its porch that somebody drove into: solids.gd)
-		if bit.has("rid"):
-			var ix: PackedByteArray = bit["ix"]
-			if out:
-				var none := PackedByteArray()
-				none.resize(ix.size())
-				RenderingServer.mesh_surface_update_index_region(bit["rid"], 0, bit["off"], none)
-			else:
-				RenderingServer.mesh_surface_update_index_region(bit["rid"], 0, bit["off"], ix)
-		elif bit.has("mm"):
-			(bit["mm"] as MultiMesh).set_instance_transform(bit["i"], GONE if out else bit["x"])
-		elif bit.has("node") and is_instance_valid(bit["node"]):
-			(bit["node"] as Node3D).visible = not out
+		Solids.show_bit(bit, not out)
 	for e in b["mm"]:
 		var src: Array = batches.get(e[0], [])
 		if not src.is_empty():

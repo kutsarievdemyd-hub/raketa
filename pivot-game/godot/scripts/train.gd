@@ -31,11 +31,8 @@ var _clack := 0.0
 var side := 1.0             # which side the boxcar's door (and the way into the cab) is on: +1 right, -1 left
 
 
-func _obj(m: StandardMaterial3D) -> StandardMaterial3D:
-	var d: StandardMaterial3D = m.duplicate()
-	d.uv1_world_triplanar = false
-	d.uv1_triplanar = true
-	return d
+func _obj(m: Material) -> Material:
+	return Art.riding(m)
 
 
 func _build() -> void:

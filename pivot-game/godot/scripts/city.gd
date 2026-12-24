@@ -17,6 +17,7 @@ const Islands = preload("res://scripts/islands.gd")
 const Cars = preload("res://scripts/cars.gd")
 const Rides = preload("res://scripts/rides.gd")
 const Interiors = preload("res://scripts/interiors.gd")
+const Skins = preload("res://scripts/skins.gd")
 
 const ROAD_X := [-166.0, -102.0, -38.0, 26.0, 90.0, 154.0, 218.0, 282.0]  # centres of the roads that run along z
 const ROAD_Z := [-118.7, -54.7, 9.3, 73.3, 137.3, 201.3, 265.3, 329.3]  # centres of the roads that run along x
@@ -414,6 +415,7 @@ static func _instance_pass(root: Node) -> void:
 		groups[key].append([mi, xf])
 	var merged := 0
 	var leftovers: Array = []
+	_fuse(root, groups)
 	for key in groups:
 		var list: Array = groups[key]
 		if list.size() < 3 and (list.size() < 2 or (list[0][0] as MeshInstance3D).mesh.get_surface_count() < 2):
@@ -517,6 +519,126 @@ static func _instance_pass(root: Node) -> void:
 		print("instance pass: %d meshes -> multimeshes, %d baked into %d" % [merged, baked, bakes.size()])
 
 
+const FUSE_TRIS := 700     # a piece with more than this that comes in numbers stays a multimesh
+
+## Everything that's just a shape with a surface or a colour on it (walls, kerbs, sills, railings,
+## roads) becomes a part of one big mesh for its bit of town: what it's made of goes along in its
+## vertices (skins.gd, shaders/town.gdshader). Each used to be a draw call per material. Takes what
+## it uses out of `groups`.
+static func _fuse(root: Node, groups: Dictionary) -> void:
+	var cells := {}       # bit of town, shadow or not, how far off it's drawn, sides, uv -> its pieces
+	for key in groups.keys():
+		var list: Array = groups[key]
+		var mi: MeshInstance3D = list[0][0]
+		if mi.has_meta("smash") or list.any(func(e): return (e[0] as Node).has_meta("smash")):
+			continue
+		var mesh := mi.mesh
+		var codes: Array = []
+		var tris := 0
+		for s in mesh.get_surface_count():
+			var code := Skins.code(mi.material_override if mi.material_override != null else mesh.surface_get_material(s))
+			if code.is_empty() or not mesh is PrimitiveMesh and (mesh as ArrayMesh).surface_get_primitive_type(s) != Mesh.PRIMITIVE_TRIANGLES:
+				codes.clear()
+				break
+			codes.append(code)
+			var a := Art.arrays_of(mesh, s)
+			tris += (a[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3 if a[Mesh.ARRAY_INDEX] != null else (a[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() / 3
+		if codes.is_empty() or tris > FUSE_TRIS and list.size() > 2:
+			continue
+		var far := 0
+		if mi.visibility_range_end > 0.0:
+			far = ceili(mi.visibility_range_end / 20.0) * 20
+		var size := 48.0 if far == 0 else clampf(far * 0.35, 16.0, 48.0)
+		for e in list:
+			var o: Vector3 = (e[1] as Transform3D) * mesh.get_aabb().get_center()
+			for s in codes.size():
+				var q := "%d|%d|%d|%d|%d|%d" % [floori(o.x / size), floori(o.z / size), mi.cast_shadow, far, int(codes[s][2]), int(codes[s][3])]
+				if not cells.has(q):
+					cells[q] = []
+				cells[q].append([mesh, s, e[1], codes[s], (e[0] as Node).get_meta("bit") if (e[0] as Node).has_meta("bit") else null])
+		groups.erase(key)
+		for e in list:
+			(e[0] as Node).free()
+	for q: String in cells:
+		var k := q.split("|")
+		var mi := _one_mesh(cells[q], k[4] == "1", k[5] == "1")
+		mi.cast_shadow = int(k[2]) as GeometryInstance3D.ShadowCastingSetting
+		if int(k[3]) > 0:
+			mi.visibility_range_end = float(k[3])
+			mi.visibility_range_end_margin = 4.0
+		root.add_child(mi)
+
+
+## Pieces [mesh, surface, where, code, bit] welded into one.
+static func _one_mesh(list: Array, two_sided: bool, own_uv: bool) -> MeshInstance3D:
+	var box := AABB()
+	for i in list.size():
+		var ab: AABB = (list[i][2] as Transform3D) * (list[i][0] as Mesh).get_aabb()
+		box = ab if i == 0 else box.merge(ab)
+	var center := box.get_center()
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var cols := PackedColorArray()
+	var looks := PackedInt32Array()
+	var uvs := PackedVector2Array()
+	var idx := PackedInt32Array()
+	var bits: Array = []
+	var off := Transform3D(Basis(), -center)
+	for e in list:
+		var a := Art.arrays_of(e[0], e[1])
+		var xf: Transform3D = off * (e[2] as Transform3D)
+		var pv: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+		var n := pv.size()
+		var base := verts.size()
+		verts.append_array(xf * pv)
+		var pn: PackedVector3Array = Transform3D(xf.basis.inverse().transposed(), Vector3.ZERO) * (a[Mesh.ARRAY_NORMAL] as PackedVector3Array)
+		if not xf.basis.get_scale().is_equal_approx(Vector3.ONE):
+			for i in n:
+				pn[i] = pn[i].normalized()
+		norms.append_array(pn)
+		cols.resize(base + n)
+		looks.resize(base + n)
+		var c: Color = e[3][0]
+		var l: int = e[3][1]
+		for i in range(base, base + n):
+			cols[i] = c
+			looks[i] = l
+		if own_uv:
+			uvs.append_array(a[Mesh.ARRAY_TEX_UV])
+		var pi: PackedInt32Array = a[Mesh.ARRAY_INDEX] if a[Mesh.ARRAY_INDEX] != null else PackedInt32Array(range(n))
+		var from := idx.size()
+		var m := pi.size()
+		idx.resize(from + m)
+		if xf.basis.determinant() < 0.0:
+			for i in range(0, m - 2, 3):
+				idx[from + i] = base + pi[i]
+				idx[from + i + 1] = base + pi[i + 2]
+				idx[from + i + 2] = base + pi[i + 1]
+		else:
+			for i in m:
+				idx[from + i] = base + pi[i]
+		if e[4] != null:
+			bits.append([e[4], from, m])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_COLOR] = cols
+	arrays[Mesh.ARRAY_CUSTOM0] = looks.to_byte_array()
+	if own_uv:
+		arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = idx
+	var am := ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+	_note_bits(am, arrays, bits, idx.size())
+	var mi := MeshInstance3D.new()
+	mi.name = "Town"
+	mi.mesh = am
+	mi.material_override = Skins.town(two_sided)
+	mi.position = center
+	return mi
+
+
 ## Which bit of a baked mesh's indices belongs to which piece of a building's ground floor, so
 ## that Shells can take it out of the street and put it back.
 static func _note_bits(am: ArrayMesh, arrays: Array, bits: Array, total: int) -> void:
@@ -526,23 +648,23 @@ static func _note_bits(am: ArrayMesh, arrays: Array, bits: Array, total: int) ->
 	if ix.size() != total:
 		push_warning("a baked mesh's indices don't add up: %d, not %d" % [ix.size(), total])
 		return
-	var verts := (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
-	var wide := verts > 65536
+	var wide := (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() > 65536
 	for e in bits:
 		var bit: Dictionary = e[0]
-		var bytes := PackedByteArray()
-		var step := 4 if wide else 2
-		bytes.resize(int(e[2]) * step)
-		for k in int(e[2]):
-			if wide:
-				bytes.encode_u32(k * 4, ix[int(e[1]) + k])
-			else:
-				bytes.encode_u16(k * 2, ix[int(e[1]) + k])
+		if bit.has("rid"):
+			# (a piece of several surfaces: the others go and come with the first)
+			var twin := {}
+			if not bit.has("more"):
+				bit["more"] = []
+			(bit["more"] as Array).append(twin)
+			bit = twin
 		bit.erase("node")
 		bit["rid"] = am.get_rid()
 		bit["keep"] = am
-		bit["off"] = int(e[1]) * step
-		bit["ix"] = bytes
+		bit["ix"] = ix          # (shared: nobody writes to it)
+		bit["from"] = int(e[1])
+		bit["n"] = int(e[2])
+		bit["wide"] = wide
 
 
 ## One shadow for whatever stays put. The walk-up is a few hundred meshes (one per material: the
@@ -584,7 +706,7 @@ static func _shadow_pass(root: Node3D, cell: float) -> void:
 				mat = (gi as MeshInstance3D).get_surface_override_material(s)
 			if mat == null:
 				mat = mesh.surface_get_material(s)
-			if mat is ShaderMaterial or (mat is BaseMaterial3D and (mat as BaseMaterial3D).transparency != BaseMaterial3D.TRANSPARENCY_DISABLED):
+			if mat != Skins.town(false) and mat != Skins.town(true) and not Art.opaque(mat):
 				ok = false
 		if not ok:
 			continue
@@ -3177,26 +3299,9 @@ const ROOF_TINTS := [Color(0.42, 0.42, 0.46), Color(0.6, 0.4, 0.32), Color(0.4, 
 const SHUTTER_COLS := ["#2E5AAC", "#2B2F36", "#3E7D5A", "#B23A48", "#F4F1EA", "#6B4E2E", "#2A9D8F"]
 const DOOR_COLS := ["#B23A48", "#2E5AAC", "#2A9D8F", "#FFC93C", "#3E7D5A", "#6B4E2E", "#1B1F3B", "#F26CA7"]
 
-static var _roof_mats := {}
-
-
 ## Shingles laid along the eaves (the roof mesh has its own UVs, no world projection).
-static func _shingle_mat(tint: Color) -> StandardMaterial3D:
-	var key := tint.to_html()
-	if _roof_mats.has(key):
-		return _roof_mats[key]
-	var m := StandardMaterial3D.new()
-	m.set_meta("tex", "shingles")
-	Art._load_maps(m)
-	m.albedo_color = tint
-	m.metallic_specular = Art.MATTE
-	m.normal_enabled = true
-	m.normal_scale = 1.0
-	m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
-	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	_roof_mats[key] = m
-	Art._mats["roof_uv_" + key] = m  # so the graphics setting swaps its maps too
-	return m
+static func _shingle_mat(tint: Color) -> Material:
+	return Art.surface("shingles", 1.0, tint, {"own_uv": true, "grime": 0.5})
 
 
 ## One face of a roof: a polygon (any winding) with its eave from e0 to e1. UVs run along the

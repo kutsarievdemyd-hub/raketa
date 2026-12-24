@@ -22,8 +22,8 @@ static func colors_of(model: Node) -> Array:
 			var m = mi.get_surface_override_material(s)
 			if m == null:
 				m = mesh.surface_get_material(s)
-			if m is StandardMaterial3D and not out.has(m.albedo_color):
-				out.append(m.albedo_color)
+			if (m is StandardMaterial3D or m != null and m.has_meta("tex")) and not out.has(Art.tone(m)):
+				out.append(Art.tone(m))
 	if out.is_empty():
 		out.append(Color(0.8, 0.8, 0.8))
 	return out
@@ -743,6 +743,8 @@ static func fracture(parent: Node, model: Node3D, xf: Transform3D, box: AABB, ce
 								sm.set_shader_parameter("use_tex", true)
 							sm.set_shader_parameter("roughness", src.roughness)
 							sm.set_shader_parameter("in_verts", src.vertex_color_use_as_albedo)
+						elif src != null and src.has_meta("tex"):
+							col = Art.tone(src)
 						sm.set_shader_parameter("albedo", col)
 						sm.set_shader_parameter("inner", col.lightened(0.45))
 						sm.set_shader_parameter("to_body", Projection(rel))

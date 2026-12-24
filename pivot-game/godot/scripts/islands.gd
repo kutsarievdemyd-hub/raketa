@@ -51,7 +51,6 @@ const STREETS_PALM := ["Coconut Dr", "Flip-Flop Ln", "Sunburn Blvd", "Hammock Wa
 const CONTAINER_COLS := ["#C0392B", "#2E5AAC", "#2A9D8F", "#E9C46A", "#3E7D5A", "#E76F51", "#8D99AE", "#B5651D"]
 
 static var _water_mat: ShaderMaterial = null
-static var _sand_mat: StandardMaterial3D = null
 static var _box_mesh: Mesh = null
 static var _coconut: SphereMesh = null
 
@@ -158,11 +157,8 @@ static func _railing(c: Dictionary, a: Vector3, b: Vector3, col: Color = Color("
 		k += 2.5
 
 
-static func _sand() -> StandardMaterial3D:
-	if _sand_mat == null:
-		_sand_mat = Art.surface("stucco", 3.5, Color(0.97, 0.88, 0.66)).duplicate()
-		_sand_mat.vertex_color_use_as_albedo = true
-	return _sand_mat
+static func _sand() -> Material:
+	return Art.surface("stucco", 3.5, Color(0.97, 0.88, 0.66), {"dyed": true})
 
 
 ## The slope of a beach: [out from the land's edge, height, how wet]. It starts a bit inland, on
@@ -652,9 +648,7 @@ static func _beach(c: Dictionary) -> void:
 	var z0: float = City.ROAD_Z[0] - 60.0
 	var ez0: float = City.ROAD_Z[0] - City.HW - City.SW
 	# the promenade (boards), then the sand to the water
-	var boards: StandardMaterial3D = Art.surface("wood", 1.6, Color(0.86, 0.72, 0.55)).duplicate()
-	boards.roughness_texture = null   # (weathered: varnished ones threw the sun back like a mirror)
-	boards.roughness = 0.82
+	var boards := Art.surface("wood", 1.6, Color(0.86, 0.72, 0.55), {"rough": 1.9})   # (weathered: varnished ones threw the sun back like a mirror)
 	City._flat(c, Rect2(x0, ez0 - 9.0, x1 - x0, 9.0), 0.02, boards)
 	City._flat(c, Rect2(x0, z0, x1 - x0, ez0 - 9.0 - z0), 0.025, Art.surface("stucco", 3.5, Color(0.97, 0.88, 0.66)))
 	_shore(c, Vector3(x1, 0, z0), Vector3(x0, 0, z0), Vector3(0, 0, -1), false, false)

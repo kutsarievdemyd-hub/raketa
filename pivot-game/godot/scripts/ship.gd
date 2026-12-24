@@ -36,12 +36,9 @@ var _radar: Node3D
 var _inertia := Vector3.ONE
 
 
-func _obj(m: StandardMaterial3D) -> StandardMaterial3D:
-	# textures that ride along with the boat (not the world's triplanar UVs)
-	var d: StandardMaterial3D = m.duplicate()
-	d.uv1_world_triplanar = false
-	d.uv1_triplanar = true
-	return d
+func _obj(m: Material) -> Material:
+	# textures that ride along with the boat
+	return Art.riding(m)
 
 
 func _build() -> void:

@@ -166,8 +166,7 @@ static var _cores := {}
 
 ## The inside of a broken wall: bricks for brick, blocks or board for the rest.
 static func _core(m: Material) -> Material:
-	var sm := m as StandardMaterial3D
-	var tex := String(sm.get_meta("tex", "")) if sm != null else ""
+	var tex := String(m.get_meta("tex", "")) if m != null else ""
 	if not _cores.has(tex):
 		match tex:
 			"brick":
@@ -180,7 +179,7 @@ static func _core(m: Material) -> Material:
 
 
 static func _is_brick(m: Material) -> bool:
-	return m is StandardMaterial3D and String(m.get_meta("tex", "")) == "brick"
+	return m != null and String(m.get_meta("tex", "")) == "brick"
 
 
 ## Wall `k`, made (again): what it's drawn with and its collider.

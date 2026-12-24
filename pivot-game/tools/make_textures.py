@@ -1061,6 +1061,24 @@ def marble():
     save("marble", alb, h, rough, T, 1.0)
 
 
+def grunge():
+    """Not a surface: what the shader breaks all of them up with (shaders/town_body.gdshaderinc).
+    Red: broad blotches, green: runs of dirty water down a wall, blue: smaller patches, alpha:
+    slow changes from one stretch to the next."""
+    s = 9000
+    unit = lambda a, k: np.clip(0.5 + a * k, 0, 1)
+    blot = fbm(4, 5, s, 0.62)
+    run = noise(60, s + 20, 14.0, np.pi / 2) + 0.7 * noise(130, s + 21, 18.0, np.pi / 2)
+    where = sstep(-0.2, 1.4, noise(5, s + 22, 2.5, np.pi / 2))
+    runs = sstep(0.6, 2.6, run) * where
+    patch = fbm(17, 4, s + 30, 0.6)
+    slow = fbm(3, 3, s + 40, 0.5)
+    img = np.stack([unit(blot, 0.17), runs, unit(patch, 0.17), unit(slow, 0.2)], axis=-1)
+    small = _u8(img.reshape(1024, 2, 1024, 2, 4).mean(axis=(1, 3)))
+    Image.fromarray(small, "RGBA").save(os.path.join(OUT, "grunge.png"), optimize=True)
+    print("wrote grunge", flush=True)
+
+
 def checker():
     """A diner's floor: black and white linoleum squares, marbled, waxed and walked on. Tile 1.2 m."""
     s = 2200
@@ -1099,7 +1117,7 @@ ALL = {
     "plaster": plaster, "stucco": stucco, "brick": brick, "stone": stone, "siding": siding,
     "glass": glass, "metal": metal, "shingles": shingles, "concrete": concrete, "paving": paving,
     "asphalt": asphalt, "grass": grass, "wood": wood_floor, "tiles": tiles, "wallpaper": wallpaper,
-    "carpet": carpet, "fabric": fabric, "cardboard": cardboard,
+    "carpet": carpet, "fabric": fabric, "cardboard": cardboard, "grunge": grunge,
 }
 
 if __name__ == "__main__":

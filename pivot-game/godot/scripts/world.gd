@@ -273,8 +273,6 @@ func apply_gfx() -> void:
 		if vp != null:
 			vp.msaa_3d = Viewport.MSAA_DISABLED
 			vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
-	# the big texture set on Medium and High, the small one on Low
-	Art.set_texture_quality(q == 0)
 	# draw distance: everything already in the level stretches to the new setting
 	var k := City.draw_k()
 	if level_root != null and not is_equal_approx(k, _draw_k):

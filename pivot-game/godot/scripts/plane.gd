@@ -41,11 +41,8 @@ var _alt_tick := 0
 var _was_wet := false
 
 
-func _obj(m: StandardMaterial3D) -> StandardMaterial3D:
-	var d: StandardMaterial3D = m.duplicate()
-	d.uv1_world_triplanar = false
-	d.uv1_triplanar = true
-	return d
+func _obj(m: Material) -> Material:
+	return Art.riding(m)
 
 
 func _build() -> void:
@@ -280,9 +277,7 @@ func _pane(pts: Array, m: Material) -> MeshInstance3D:
 			st.add_vertex(q)
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
-	var mm: BaseMaterial3D = m.duplicate()
-	mm.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mi.material_override = mm
+	mi.material_override = Art.both_sides(m)
 	model.add_child(mi)
 	return mi
 

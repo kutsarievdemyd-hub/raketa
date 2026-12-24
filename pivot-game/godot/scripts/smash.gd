@@ -542,8 +542,8 @@ static func _colors(model: Node) -> Array:
 			if m == null:
 				m = mesh.surface_get_material(s)
 			var col = null
-			if m is BaseMaterial3D:
-				col = (m as BaseMaterial3D).albedo_color
+			if m is BaseMaterial3D or m != null and m.has_meta("tex"):
+				col = Art.tone(m)
 			elif m is ShaderMaterial and (m as ShaderMaterial).get_shader_parameter("albedo") is Color:
 				col = (m as ShaderMaterial).get_shader_parameter("albedo")
 			if col != null and not out.has(col):

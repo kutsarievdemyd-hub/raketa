@@ -2,6 +2,7 @@
 extends RefCounted
 
 const Tones = preload("res://scripts/tones.gd")
+const Skins = preload("res://scripts/skins.gd")
 
 static var _mats: Dictionary = {}
 static var _scenes: Dictionary = {}
@@ -421,71 +422,94 @@ static func merge_mesh(src: Node3D, skip: Array = [], fold: Dictionary = {}, lod
 	return im.get_mesh()
 
 
-## Textured material with world-space triplanar mapping, so boxes of any size tile nicely.
-## `tile` = how many meters one texture repeat covers.
-static func surface(tex: String, tile: float = 2.0, tint: Color = Color.WHITE) -> StandardMaterial3D:
-	var key := "%s_%s_%s" % [tex, tile, tint.to_html()]
+## A textured surface, laid on in the world's own directions, so that boxes of any size tile nicely
+## and one wall goes on where another ends (shaders/town_body.gdshaderinc).
+## `tile`: how many metres one repeat of the texture covers. `more`: "grime" (how much weather and
+## street it has seen: 0 indoors), "rough" (times the texture's own), "thin" (seen from both sides),
+## "rides" (it's on something that moves), "own_uv" (the mesh says how it's laid on), "dyed" (the
+## mesh's vertices are coloured).
+static func surface(tex: String, tile: float = 2.0, tint: Color = Color.WHITE, more: Dictionary = {}) -> ShaderMaterial:
+	var key := "%s_%s_%s_%s" % [tex, tile, tint.to_html(), "" if more.is_empty() else str(more)]
 	if _mats.has(key):
 		return _mats[key]
-	var m := StandardMaterial3D.new()
-	m.set_meta("tex", tex)
-	_load_maps(m)
-	m.albedo_color = tint * TONE.get(tex, Color.WHITE)
-	m.normal_enabled = true
-	m.normal_scale = 0.8
-	m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
-	m.uv1_triplanar = true
-	m.uv1_world_triplanar = true
-	m.uv1_triplanar_sharpness = 4.0  # no smeared mix of two projections on slanted faces
-	m.uv1_scale = Vector3.ONE / tile
-	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	m.metallic = METALLIC.get(tex, 0.0)
-	m.metallic_specular = SHINE.get(tex, MATTE)
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/surface_thin.gdshader" if more.has("thin") else "res://shaders/surface.gdshader")
+	Skins.outfit(m)
+	var sixteenths := clampf(roundf(tile * 16.0), 1.0, 255.0)     # (as finely as the merged town knows it)
+	var look := {"tex": tex, "tile": sixteenths / 16.0, "tint": tint, "metal": METALLIC.get(tex, 0.0),
+		"shine": SHINE.get(tex, MATTE), "rough": more.get("rough", 1.0), "grime": more.get("grime", 0.8)}
+	for k in look:
+		m.set_meta(k, look[k])
+	m.set_shader_parameter("layer", float(Skins.layer(tex)))
+	m.set_shader_parameter("repeats", 16.0 / sixteenths)
+	m.set_shader_parameter("tint", tint)
+	m.set_shader_parameter("metal", look["metal"])
+	m.set_shader_parameter("shine", look["shine"])
+	m.set_shader_parameter("roughness", look["rough"])
+	m.set_shader_parameter("grime", look["grime"])
+	for k in ["thin", "rides", "own_uv", "dyed"]:
+		if more.has(k):
+			m.set_meta(k, true)
+			if k != "thin":
+				m.set_shader_parameter(k, true)
 	_mats[key] = m
 	return m
 
 
+## The same surface indoors: no rain, no street.
+static func inside(tex: String, tile: float = 2.0, tint: Color = Color.WHITE) -> ShaderMaterial:
+	return surface(tex, tile, tint, {"grime": 0.0})
+
+
+## `m` (from surface()) for something that moves about: the texture goes along with it.
+static func riding(m: Material) -> Material:
+	if not m is ShaderMaterial or not m.has_meta("tex"):
+		return m
+	return surface(m.get_meta("tex"), m.get_meta("tile"), m.get_meta("tint"), {"rides": true, "grime": 0.15, "rough": m.get_meta("rough")})
+
+
+## `m` as it's seen from both sides.
+static func both_sides(m: Material) -> Material:
+	if m is ShaderMaterial and m.has_meta("tex"):
+		var more := {"thin": true, "grime": m.get_meta("grime"), "rough": m.get_meta("rough")}
+		for k in ["rides", "own_uv", "dyed"]:
+			if m.has_meta(k):
+				more[k] = true
+		return surface(m.get_meta("tex"), m.get_meta("tile"), m.get_meta("tint"), more)
+	var b: BaseMaterial3D = m.duplicate()
+	b.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return b
+
+
 const METALLIC := {"metal": 0.55, "glass": 0.35}
-# The tarmac's stones are warm and so is the sun: together a road looked like a dirt track, and in
-# the shade it was all but black.
-const TONE := {"asphalt": Color(1.43, 1.5, 1.6)}
 # How much sky the textured surfaces give back at a glance along them. Brick, tarmac, render and
 # shingles hardly any: with the usual 0.5 every roof and road went pale in the distance.
 const MATTE := 0.18
 const SHINE := {"metal": 0.5, "glass": 0.5, "tiles": 0.5, "wood": 0.35, "bathtile": 0.5, "parquet": 0.4, "marble": 0.5, "checker": 0.45}
 
-## The 2048 maps, or the 1024 ones in textures/lo (Settings > Graphics > Low).
-static var _lo_tex := false
 
-
-static func tex_path(tex: String, kind: String) -> String:
-	return "res://assets/textures/%s%s_%s.jpg" % ["lo/" if _lo_tex else "", tex, kind]
+## What `m` is painted with (never mind the texture).
+static func colour(m: Material) -> Color:
+	if m is BaseMaterial3D:
+		return (m as BaseMaterial3D).albedo_color
+	if m != null and m.has_meta("tint"):
+		return m.get_meta("tint")
+	return Color(0.8, 0.78, 0.74)
 
 
 ## The colour `m` is on the whole (its texture's average, or just its colour).
 static func tone(m: Material) -> Color:
-	var sm := m as StandardMaterial3D
-	if sm == null:
-		return Color(0.8, 0.78, 0.74)
-	var c := sm.albedo_color * (Tones.OF.get(sm.get_meta("tex", ""), Color.WHITE) as Color)
+	var c := colour(m)
+	if m != null and m.has_meta("tex"):
+		c *= Tones.OF.get(m.get_meta("tex"), Color.WHITE) as Color
 	return Color(minf(c.r, 1.0), minf(c.g, 1.0), minf(c.b, 1.0))
 
 
-static func _load_maps(m: StandardMaterial3D) -> void:
-	var tex: String = m.get_meta("tex")
-	m.albedo_texture = load(tex_path(tex, "albedo"))
-	m.normal_texture = load(tex_path(tex, "normal"))
-	m.roughness_texture = load(tex_path(tex, "rough"))
-
-
-## Switches every textured material to the small or the big maps. Called when the graphics setting changes.
-static func set_texture_quality(lo: bool) -> void:
-	if lo == _lo_tex:
-		return
-	_lo_tex = lo
-	for m in _mats.values():
-		if m is StandardMaterial3D and m.has_meta("tex"):
-			_load_maps(m)
+## Does `m` keep light out all over, and stay where it is? (Then something plain can cast its shadow.)
+static func opaque(m: Material) -> bool:
+	if m is ShaderMaterial:
+		return m.has_meta("tex")
+	return m == null or m is BaseMaterial3D and (m as BaseMaterial3D).transparency == BaseMaterial3D.TRANSPARENCY_DISABLED
 
 
 static func flat(c: Color, rough: float = 0.7, metal: float = 0.0) -> StandardMaterial3D:
@@ -548,13 +572,121 @@ static func _switch(m: StandardMaterial3D) -> void:
 static var _round_cache: Dictionary = {}
 
 
+## What a mesh's surface is made of. Asking the mesh itself means fetching it back from the card,
+## which has to stop for that: so whoever makes a mesh here notes it down (see note_arrays).
+static var _arrays: Dictionary = {}     # mesh id -> [its surfaces' arrays]
+static var _kept: Array = []            # (those meshes: an id must not come round again)
+
+static func arrays_of(mesh: Mesh, s: int) -> Array:
+	var id := mesh.get_instance_id()
+	if not _arrays.has(id):
+		var all: Array = []
+		if mesh is BoxMesh:
+			all.append(_sharp_box((mesh as BoxMesh).size))
+		else:
+			for k in mesh.get_surface_count():
+				all.append(mesh.surface_get_arrays(k))
+		_arrays[id] = all
+		_kept.append(mesh)
+	return _arrays[id][s]
+
+
+static func note_arrays(mesh: Mesh, arrays: Array) -> void:
+	_arrays[mesh.get_instance_id()] = [arrays]
+	_kept.append(mesh)
+
+
+static func _sharp_box(size: Vector3) -> Array:
+	return _bevelled(size * 0.5, 0.0)
+
+
+## A box of half size `h` whose edges and corners are cut off at `r`. The normals stay the faces',
+## so across a cut edge the light turns the corner softly: it looks rounded, with 44 triangles
+## (12 if there's nothing to cut off).
+static func _bevelled(h: Vector3, r: float) -> Array:
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var idx := PackedInt32Array()
+	# four corners a face: which = face * 4 + (u > 0) + 2 * (v > 0)
+	for n in 3:
+		var ua := (n + 1) % 3
+		var va := (n + 2) % 3
+		for sgn: float in [-1.0, 1.0]:
+			var fn := Vector3.ZERO
+			fn[n] = sgn
+			var base := verts.size()
+			for k in 4:
+				var v := Vector3.ZERO
+				v[n] = sgn * h[n]
+				v[ua] = (h[ua] - r) * (1.0 if k & 1 else -1.0)
+				v[va] = (h[va] - r) * (1.0 if k & 2 else -1.0)
+				verts.append(v)
+				norms.append(fn)
+				uvs.append(Vector2(v[ua], v[va]))
+			_quad(idx, verts, base, base + 1, base + 3, base + 2)
+	if r > 0.0:
+		var face := func(n: int, s: Vector3) -> int:
+			var ua := (n + 1) % 3
+			var va := (n + 2) % 3
+			return (n * 2 + (1 if s[n] > 0.0 else 0)) * 4 + (1 if s[ua] > 0.0 else 0) + (2 if s[va] > 0.0 else 0)
+		# the twelve edges: along `e`, between the faces of the other two axes
+		for e in 3:
+			var p := (e + 1) % 3
+			var q := (e + 2) % 3
+			for k in 4:
+				var s := Vector3.ONE
+				s[p] = 1.0 if k & 1 else -1.0
+				s[q] = 1.0 if k & 2 else -1.0
+				var a := s
+				a[e] = -1.0
+				var b := s
+				b[e] = 1.0
+				_quad(idx, verts, face.call(p, a), face.call(p, b), face.call(q, b), face.call(q, a))
+		for k in 8:
+			var s := Vector3(1.0 if k & 1 else -1.0, 1.0 if k & 2 else -1.0, 1.0 if k & 4 else -1.0)
+			_tri(idx, verts, face.call(0, s), face.call(1, s), face.call(2, s))
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = idx
+	return arrays
+
+
+## (whichever way round has it facing out: the middle of these boxes is the middle of the world)
+static func _tri(idx: PackedInt32Array, v: PackedVector3Array, a: int, b: int, c: int) -> void:
+	if (v[b] - v[a]).cross(v[c] - v[a]).dot(v[a] + v[b] + v[c]) > 0.0:
+		var t := b
+		b = c
+		c = t
+	idx.append(a)
+	idx.append(b)
+	idx.append(c)
+
+
+static func _quad(idx: PackedInt32Array, v: PackedVector3Array, a: int, b: int, c: int, d: int) -> void:
+	_tri(idx, v, a, b, c)
+	_tri(idx, v, a, c, d)
+
+
 ## A box with softly rounded edges and corners (radius `r`), so nothing looks like a raw cube.
-static func rounded_box(size: Vector3, r: float, seg: int = 3) -> Mesh:
+## `seg` 1: the edges are just cut off, which looks nearly the same for a tenth of the triangles.
+static func rounded_box(size: Vector3, r: float, seg: int = 1) -> Mesh:
 	var key := "%.3f_%.3f_%.3f_%.3f_%d" % [size.x, size.y, size.z, r, seg]
 	if _round_cache.has(key):
 		return _round_cache[key]
 	var h := size * 0.5
 	r = minf(r, minf(h.x, minf(h.y, h.z)) * 0.95)
+	if seg <= 1:
+		var arr := _bevelled(h, r)
+		var out := ArrayMesh.new()
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		out.set_meta("box", [size, r])
+		note_arrays(out, arr)
+		_round_cache[key] = out
+		return out
 	var lists: Array = []
 	for a in 3:
 		var l: Array = [-h[a]]

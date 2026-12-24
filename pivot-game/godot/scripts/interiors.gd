@@ -112,196 +112,196 @@ static func theme_for(b: Dictionary, rng: RandomNumberGenerator) -> String:
 
 ## How the room looks: its walls, floor and ceiling, its light and the lamps that give it.
 static func look(theme: String, rng: RandomNumberGenerator) -> Dictionary:
-	var L := {"wall": null, "floor": null, "ceil": Art.surface("plaster", 3.0, Color(0.97, 0.96, 0.93)),
+	var L := {"wall": null, "floor": null, "ceil": Art.inside("plaster", 3.0, Color(0.97, 0.96, 0.93)),
 		"light": Color("#FFE2B8"), "energy": 1.1, "fixture": "lamp", "skirt": Color("#F7F3EA")}
 	var pick := func(cols: Array) -> Color: return Color(cols[rng.randi() % cols.size()])
 	match theme:
 		"office":
-			L["wall"] = Art.surface("plaster", 3.0, Color("#EEF0F2"))
-			L["floor"] = Art.surface("rug", 1.2, pick.call(["#8AA0BA", "#93AB9A", "#B7A592"]))
+			L["wall"] = Art.inside("plaster", 3.0, Color("#EEF0F2"))
+			L["floor"] = Art.inside("rug", 1.2, pick.call(["#8AA0BA", "#93AB9A", "#B7A592"]))
 			L["fixture"] = "panels"
 			L["light"] = Color("#F2F6FF")
 			L["energy"] = 1.25
 			L["skirt"] = Color("#5E646E")
 		"bakery", "cafe", "restaurant":
-			L["wall"] = Art.surface("plaster", 3.0, pick.call(["#F6E3C8", "#E8F1E4", "#F8DDE2", "#FFF1C9", "#F3D9C2"]))
-			L["floor"] = Art.surface("wood", 1.4, Color(0.86, 0.72, 0.58)) if theme == "cafe" \
-				else Art.surface("tiles", 1.2, pick.call(["#F2E2C8", "#E6D3BC", "#DDE3E8"]))
+			L["wall"] = Art.inside("plaster", 3.0, pick.call(["#F6E3C8", "#E8F1E4", "#F8DDE2", "#FFF1C9", "#F3D9C2"]))
+			L["floor"] = Art.inside("wood", 1.4, Color(0.86, 0.72, 0.58)) if theme == "cafe" \
+				else Art.inside("tiles", 1.2, pick.call(["#F2E2C8", "#E6D3BC", "#DDE3E8"]))
 			L["fixture"] = "pendants"
 			L["light"] = Color("#FFE6C4")
 			L["energy"] = 1.25
 		"salon":
-			L["wall"] = Art.surface("plaster", 3.0, pick.call(["#F8DDE2", "#D7EEF2", "#E4D2F0", "#F4F1EA"]))
-			L["floor"] = Art.surface("tiles", 1.2, Color("#EDEDED"))
+			L["wall"] = Art.inside("plaster", 3.0, pick.call(["#F8DDE2", "#D7EEF2", "#E4D2F0", "#F4F1EA"]))
+			L["floor"] = Art.inside("tiles", 1.2, Color("#EDEDED"))
 			L["fixture"] = "panels"
 			L["light"] = Color("#FFF4E8")
 			L["energy"] = 1.2
 		"laundry":
-			L["wall"] = Art.surface("plaster", 3.0, Color("#D7EEF2"))
-			L["floor"] = Art.surface("tiles", 1.2, Color("#DDE8EE"))
+			L["wall"] = Art.inside("plaster", 3.0, Color("#D7EEF2"))
+			L["floor"] = Art.inside("tiles", 1.2, Color("#DDE8EE"))
 			L["fixture"] = "panels"
 			L["light"] = Color("#F2F6FF")
 			L["energy"] = 1.2
 		"boutique", "furniture", "books":
-			L["wall"] = Art.surface("plaster", 3.0, Color("#CFE6D8") if theme == "books" else pick.call(["#F7F3EA", "#F6E3C8", "#EDE7F3"]))
-			L["floor"] = Art.surface("carpet", 1.0, Color("#C9B9A6")) if theme == "furniture" else Art.surface("wood", 1.4, Color(0.9, 0.8, 0.68))
+			L["wall"] = Art.inside("plaster", 3.0, Color("#CFE6D8") if theme == "books" else pick.call(["#F7F3EA", "#F6E3C8", "#EDE7F3"]))
+			L["floor"] = Art.inside("carpet", 1.0, Color("#C9B9A6")) if theme == "furniture" else Art.inside("wood", 1.4, Color(0.9, 0.8, 0.68))
 			L["fixture"] = "pendants"
 			L["light"] = Color("#FFEBD0")
 			L["energy"] = 1.2
 		"store", "supermarket", "convenience":
-			L["wall"] = Art.surface("plaster", 3.0, pick.call(["#F4F4F0", "#EEF3F7", "#F7F1E6"]))
-			L["floor"] = Art.surface("tiles", 1.2, Color("#E6E6E2"))
+			L["wall"] = Art.inside("plaster", 3.0, pick.call(["#F4F4F0", "#EEF3F7", "#F7F1E6"]))
+			L["floor"] = Art.inside("tiles", 1.2, Color("#E6E6E2"))
 			L["fixture"] = "panels"
 			L["light"] = Color("#F4F8FF")
 			L["energy"] = 1.3
 		"gym", "dance":
-			L["wall"] = Art.surface("plaster", 3.0, Color("#E8EEF2") if theme == "gym" else Color("#F7F3EA"))
-			L["floor"] = Art.flat(Color("#3A3D44"), 0.9) if theme == "gym" else Art.surface("wood", 1.4, Color(1.0, 0.9, 0.78))
+			L["wall"] = Art.inside("plaster", 3.0, Color("#E8EEF2") if theme == "gym" else Color("#F7F3EA"))
+			L["floor"] = Art.flat(Color("#3A3D44"), 0.9) if theme == "gym" else Art.inside("wood", 1.4, Color(1.0, 0.9, 0.78))
 			L["fixture"] = "panels"
 			L["light"] = Color("#F4F8FF") if theme == "gym" else Color("#FFE2C8")
 			L["energy"] = 1.25
 		"warehouse", "hangar", "storage", "garage", "parking":
-			L["wall"] = Art.surface("brick", 2.0, Color(0.86, 0.78, 0.72)) if theme == "garage" \
-				else Art.surface("concrete", 3.0, Color("#D6D3CC"))
-			L["floor"] = Art.surface("concrete", 3.0, Color("#B9B8B2"))
-			L["ceil"] = Art.surface("concrete", 3.0, Color("#C9C7C0"))
+			L["wall"] = Art.inside("brick", 2.0, Color(0.86, 0.78, 0.72)) if theme == "garage" \
+				else Art.inside("concrete", 3.0, Color("#D6D3CC"))
+			L["floor"] = Art.inside("concrete", 3.0, Color("#B9B8B2"))
+			L["ceil"] = Art.inside("concrete", 3.0, Color("#C9C7C0"))
 			L["fixture"] = "highbay"
 			L["light"] = Color("#EEF4FF")
 			L["energy"] = 1.3
 			L["skirt"] = null
 		"cinema":
 			L["wall"] = Art.flat(Color("#2B2D42"), 0.9)
-			L["floor"] = Art.surface("carpet", 1.0, Color("#6B1F2A"))
+			L["floor"] = Art.inside("carpet", 1.0, Color("#6B1F2A"))
 			L["ceil"] = Art.flat(Color("#1E2030"), 0.9)
 			L["fixture"] = "none"
 			L["light"] = Color("#FFD9B0")
 			L["energy"] = 0.6
 			L["skirt"] = Color("#1E2030")
 		"church":
-			L["wall"] = Art.surface("plaster", 3.0, Color("#F3E9D6"))
-			L["floor"] = Art.surface("stone", 2.4, Color("#CFC8BC"))
+			L["wall"] = Art.inside("plaster", 3.0, Color("#F3E9D6"))
+			L["floor"] = Art.inside("stone", 2.4, Color("#CFC8BC"))
 			L["fixture"] = "chandelier"
 			L["energy"] = 1.15
 			L["skirt"] = Color("#6B4A2F")
 		"school":
-			L["wall"] = Art.surface("plaster", 3.0, Color("#EAF0D8"))
-			L["floor"] = Art.surface("tiles", 1.2, Color("#D8CBB0"))
+			L["wall"] = Art.inside("plaster", 3.0, Color("#EAF0D8"))
+			L["floor"] = Art.inside("tiles", 1.2, Color("#D8CBB0"))
 			L["fixture"] = "panels"
 			L["light"] = Color("#F6F8FF")
 			L["energy"] = 1.2
 		"terminal":
-			L["wall"] = Art.surface("plaster", 3.0, Color("#F4F7FA"))
-			L["floor"] = Art.surface("tiles", 1.2, Color("#D9DDE2"))
+			L["wall"] = Art.inside("plaster", 3.0, Color("#F4F7FA"))
+			L["floor"] = Art.inside("tiles", 1.2, Color("#D9DDE2"))
 			L["fixture"] = "panels"
 			L["light"] = Color("#F2F6FF")
 			L["energy"] = 1.3
 			L["skirt"] = Color("#8E98A3")
 		"drill":
-			L["wall"] = Art.surface("plaster", 3.0, Color("#F1E3C6"))
-			L["floor"] = Art.surface("wood", 1.4, Color(0.82, 0.7, 0.6))
+			L["wall"] = Art.inside("plaster", 3.0, Color("#F1E3C6"))
+			L["floor"] = Art.inside("wood", 1.4, Color(0.82, 0.7, 0.6))
 			L["energy"] = 1.2
 		"kitchen_pro":
-			L["wall"] = Art.surface("bathtile", 1.2, Color("#F6F8F6"))
-			L["floor"] = Art.surface("bathtile", 1.6, Color("#A9B0B6"))
+			L["wall"] = Art.inside("bathtile", 1.2, Color("#F6F8F6"))
+			L["floor"] = Art.inside("bathtile", 1.6, Color("#A9B0B6"))
 			L["fixture"] = "panels"
 			L["light"] = Color("#F6F9FF")
 			L["energy"] = 1.3
 			L["skirt"] = Color("#8E98A3")
 		"wc", "bath":
-			L["wall"] = Art.surface("bathtile", 1.2, pick.call(["#CFE8EE", "#F6D9DE", "#D8EBD6", "#FFFFFF", "#F6E8C6"]))
-			L["floor"] = Art.surface("bathtile", 0.8, pick.call(["#7F9EA8", "#B79E88", "#8FA384", "#6E7A86"]))
+			L["wall"] = Art.inside("bathtile", 1.2, pick.call(["#CFE8EE", "#F6D9DE", "#D8EBD6", "#FFFFFF", "#F6E8C6"]))
+			L["floor"] = Art.inside("bathtile", 0.8, pick.call(["#7F9EA8", "#B79E88", "#8FA384", "#6E7A86"]))
 			L["light"] = Color("#FFF4E4")
 			L["skirt"] = Color("#FFFFFF")
 		"stock":
-			L["wall"] = Art.surface("plaster", 3.0, Color("#DAD7CF"))
-			L["floor"] = Art.surface("concrete", 2.0, Color("#B4B2AB"))
+			L["wall"] = Art.inside("plaster", 3.0, Color("#DAD7CF"))
+			L["floor"] = Art.inside("concrete", 2.0, Color("#B4B2AB"))
 			L["light"] = Color("#FFF1DC")
 			L["skirt"] = null
 		"staff", "crew":
-			L["wall"] = Art.surface("plaster", 3.0, pick.call(["#E9EFE4", "#F4EBDD", "#E4ECF2"]))
-			L["floor"] = Art.surface("tiles", 1.2, pick.call(["#C9BBA4", "#AEB8BE"]))
+			L["wall"] = Art.inside("plaster", 3.0, pick.call(["#E9EFE4", "#F4EBDD", "#E4ECF2"]))
+			L["floor"] = Art.inside("tiles", 1.2, pick.call(["#C9BBA4", "#AEB8BE"]))
 			L["light"] = Color("#FFF1DC")
 		"hall":
-			L["wall"] = Art.surface("wallpaper", 1.8, pick.call(["#EFE0BF", "#D9E6DC", "#E9D9D2"]))
-			L["floor"] = Art.surface("tiles", 0.9, pick.call(["#C7B79C", "#A9A79F", "#B98F72"]))
+			L["wall"] = Art.inside("wallpaper", 1.8, pick.call(["#EFE0BF", "#D9E6DC", "#E9D9D2"]))
+			L["floor"] = Art.inside("tiles", 0.9, pick.call(["#C7B79C", "#A9A79F", "#B98F72"]))
 			L["light"] = Color("#FFDCA8")
 			L["skirt"] = Color("#6B4A2F")
 		"reception", "meeting":
-			L["wall"] = Art.surface("plaster", 3.0, pick.call(["#E8EDF2", "#F1EDE4", "#E3ECE8"]))
-			L["floor"] = Art.surface("parquet", 1.44, Color(0.92, 0.84, 0.74)) if theme == "reception" else Art.surface("rug", 1.2, Color("#7F9BB8"))
+			L["wall"] = Art.inside("plaster", 3.0, pick.call(["#E8EDF2", "#F1EDE4", "#E3ECE8"]))
+			L["floor"] = Art.inside("parquet", 1.44, Color(0.92, 0.84, 0.74)) if theme == "reception" else Art.inside("rug", 1.2, Color("#7F9BB8"))
 			L["fixture"] = "panels"
 			L["light"] = Color("#FFF6EA")
 			L["energy"] = 1.25
 			L["skirt"] = Color("#5E646E")
 		"foyer":
-			L["wall"] = Art.surface("plaster", 3.0, Color("#8E2F3A"))
-			L["floor"] = Art.surface("rug", 1.6, Color("#8E2F3A"))
+			L["wall"] = Art.inside("plaster", 3.0, Color("#8E2F3A"))
+			L["floor"] = Art.inside("rug", 1.6, Color("#8E2F3A"))
 			L["fixture"] = "chandelier"
 			L["light"] = Color("#FFD9A0")
 			L["energy"] = 1.35
 			L["skirt"] = Color("#D9B44A")
 		"corridor", "canteen":
-			L["wall"] = Art.surface("plaster", 3.0, Color("#EAF0D8") if theme == "corridor" else Color("#FBE9C6"))
-			L["floor"] = Art.surface("tiles", 1.1, Color("#CFC7B2") if theme == "corridor" else Color("#D9B08C"))
+			L["wall"] = Art.inside("plaster", 3.0, Color("#EAF0D8") if theme == "corridor" else Color("#FBE9C6"))
+			L["floor"] = Art.inside("tiles", 1.1, Color("#CFC7B2") if theme == "corridor" else Color("#D9B08C"))
 			L["fixture"] = "panels"
 			L["light"] = Color("#F8F8F4")
 			L["energy"] = 1.25
 			L["skirt"] = Color("#4F8A6B")
 		"firebay":
-			L["wall"] = Art.surface("brick", 2.0, Color(0.95, 0.9, 0.86))
-			L["floor"] = Art.surface("concrete", 3.0, Color("#AEB2B5"))
-			L["ceil"] = Art.surface("concrete", 3.0, Color("#D3D3CE"))
+			L["wall"] = Art.inside("brick", 2.0, Color(0.95, 0.9, 0.86))
+			L["floor"] = Art.inside("concrete", 3.0, Color("#AEB2B5"))
+			L["ceil"] = Art.inside("concrete", 3.0, Color("#D3D3CE"))
 			L["fixture"] = "highbay"
 			L["light"] = Color("#F4F7FF")
 			L["energy"] = 1.4
 			L["skirt"] = Color("#C0392B")
 		"porch":
-			L["wall"] = Art.surface("plaster", 3.0, Color("#F3E9D6"))
-			L["floor"] = Art.surface("stone", 2.4, Color("#CFC8BC"))
+			L["wall"] = Art.inside("plaster", 3.0, Color("#F3E9D6"))
+			L["floor"] = Art.inside("stone", 2.4, Color("#CFC8BC"))
 			L["skirt"] = Color("#6B4A2F")
 		"clockroom":
-			L["wall"] = Art.surface("brick", 2.0, Color(0.92, 0.72, 0.62))
-			L["floor"] = Art.surface("wood", 1.4, Color(0.7, 0.55, 0.42))
+			L["wall"] = Art.inside("brick", 2.0, Color(0.92, 0.72, 0.62))
+			L["floor"] = Art.inside("wood", 1.4, Color(0.7, 0.55, 0.42))
 			L["light"] = Color("#FFD9A0")
 			L["skirt"] = Color("#5B3A26")
 		"museum", "bank", "cityhall":
-			L["wall"] = Art.surface("plaster", 3.0, Color({"museum": "#5C7F78", "bank": "#EDE3CC", "cityhall": "#DCE3EA"}[theme]))
-			L["floor"] = Art.surface("marble", 2.4, Color({"museum": "#E9DEC8", "bank": "#FFFFFF", "cityhall": "#E4E8EA"}[theme]))
+			L["wall"] = Art.inside("plaster", 3.0, Color({"museum": "#5C7F78", "bank": "#EDE3CC", "cityhall": "#DCE3EA"}[theme]))
+			L["floor"] = Art.inside("marble", 2.4, Color({"museum": "#E9DEC8", "bank": "#FFFFFF", "cityhall": "#E4E8EA"}[theme]))
 			L["fixture"] = "chandelier"
 			L["light"] = Color("#FFE9C8")
 			L["energy"] = 1.4
 			L["skirt"] = Color("#6B4A2F")
 		"library":
-			L["wall"] = Art.surface("plaster", 3.0, Color("#D9C7A0"))
-			L["floor"] = Art.surface("parquet", 1.44, Color(0.86, 0.72, 0.6))
+			L["wall"] = Art.inside("plaster", 3.0, Color("#D9C7A0"))
+			L["floor"] = Art.inside("parquet", 1.44, Color(0.86, 0.72, 0.6))
 			L["fixture"] = "chandelier"
 			L["light"] = Color("#FFE0B0")
 			L["energy"] = 1.35
 			L["skirt"] = Color("#5B3A26")
 		"diner":
-			L["wall"] = Art.surface("bathtile", 1.2, Color("#CDEBE4"))
-			L["floor"] = Art.surface("checker", 1.2, Color("#FFFFFF"))
+			L["wall"] = Art.inside("bathtile", 1.2, Color("#CDEBE4"))
+			L["floor"] = Art.inside("checker", 1.2, Color("#FFFFFF"))
 			L["fixture"] = "pendants"
 			L["light"] = Color("#FFEBD0")
 			L["energy"] = 1.35
 			L["skirt"] = Color("#D8453F")
 		"kitchen":
-			L["wall"] = Art.surface("plaster", 3.0, pick.call(["#FFF1C9", "#D7EEF2", "#F4E1D2", "#DDEBD6"]))
-			L["floor"] = Art.surface("tiles", 0.9, pick.call(["#D9C4A6", "#C3CDD2", "#CDB6A4"]))
+			L["wall"] = Art.inside("plaster", 3.0, pick.call(["#FFF1C9", "#D7EEF2", "#F4E1D2", "#DDEBD6"]))
+			L["floor"] = Art.inside("tiles", 0.9, pick.call(["#D9C4A6", "#C3CDD2", "#CDB6A4"]))
 		"bedroom":
-			L["wall"] = Art.surface("wallpaper", 1.6, pick.call(["#D8DDF3", "#F6D3D8", "#D7EEF2", "#F2DCC2", "#DCEBD8"]))
-			L["floor"] = Art.surface("parquet", 1.44, Color(1.0, 0.94, 0.86)) if rng.randf() < 0.5 else Art.surface("wood", 1.4, Color(0.96, 0.84, 0.7))
+			L["wall"] = Art.inside("wallpaper", 1.6, pick.call(["#D8DDF3", "#F6D3D8", "#D7EEF2", "#F2DCC2", "#DCEBD8"]))
+			L["floor"] = Art.inside("parquet", 1.44, Color(1.0, 0.94, 0.86)) if rng.randf() < 0.5 else Art.inside("wood", 1.4, Color(0.96, 0.84, 0.7))
 			L["light"] = Color("#FFDDB0")
 		"hotel":
-			L["wall"] = Art.surface("wallpaper", 1.6, Color("#F2DCC2"))
-			L["floor"] = Art.surface("marble", 2.4, Color("#FFF6E8"))
+			L["wall"] = Art.inside("wallpaper", 1.6, Color("#F2DCC2"))
+			L["floor"] = Art.inside("marble", 2.4, Color("#FFF6E8"))
 			L["fixture"] = "chandelier"
 			L["energy"] = 1.2
 		_:
-			L["wall"] = Art.surface("wallpaper", 1.6, Color(WALLPAPERS[rng.randi() % WALLPAPERS.size()]))
-			L["floor"] = Art.surface("wood", 1.4, Color(1.0, 0.92, 0.82) if rng.randf() < 0.5 else Color(0.82, 0.7, 0.6))
+			L["wall"] = Art.inside("wallpaper", 1.6, Color(WALLPAPERS[rng.randi() % WALLPAPERS.size()]))
+			L["floor"] = Art.inside("wood", 1.4, Color(1.0, 0.92, 0.82) if rng.randf() < 0.5 else Color(0.82, 0.7, 0.6))
 			if rng.randf() < 0.4:
-				L["floor"] = Art.surface("parquet", 1.44, Color(1.0, 0.93, 0.84))
+				L["floor"] = Art.inside("parquet", 1.44, Color(1.0, 0.93, 0.84))
 	return L
 
 
@@ -952,7 +952,7 @@ static func _furniture_shop(root: Node3D, w: float, d: float, H: float, rng: Ran
 			var rug := [Color("#B5443B"), Color("#2E5A8C"), Color("#D9A21B"), Color("#3E7D5A"), Color("#8C2F39")]
 			for k in 5:
 				block(root, Vector3(1.9, 0.035, 1.3), rng.randf_range(-0.15, 0.15) - 0.8, -d + 0.9 + rng.randf_range(-0.1, 0.1),
-					rng.randf_range(-0.25, 0.25), Art.surface("carpet", 1.0, rug[k]), 12.0, k * 0.04)
+					rng.randf_range(-0.25, 0.25), Art.inside("carpet", 1.0, rug[k]), 12.0, k * 0.04)
 			at_back(root, "shop_counter", w * 0.5 - SIDE - 0.95, d, 80.0)
 		_:
 			var row := back_row(root, [["couch", 45.0], ["bookshelf", 30.0]], w, d, 0.4)
@@ -1240,7 +1240,7 @@ static func _church(root: Node3D, w: float, d: float, H: float, rng: RandomNumbe
 	var first: bool = not root.get_meta("again", false)
 	var z := -d + 1.9
 	if first:
-		_flat(root, Vector3(0, 0.05, -d + 1.0), Vector3(3.4, 0.03, 2.0), Art.surface("rug", 1.2, Color("#A3303A")))
+		_flat(root, Vector3(0, 0.05, -d + 1.0), Vector3(3.4, 0.03, 2.0), Art.inside("rug", 1.2, Color("#A3303A")))
 		put(root, "altar", 0.0, -d + BACK + 0.85, PI, 80.0, true, Vector2.RIGHT, 1.0)
 		for sx in [-1.0, 1.0]:
 			put(root, "plant", sx * 1.5, -d + 0.4, 0.0, 7.0, true)
@@ -1248,7 +1248,7 @@ static func _church(root: Node3D, w: float, d: float, H: float, rng: RandomNumbe
 		z = -d + 2.9
 	at_side(root, "organ", 1.0, -d + 1.9, w, 400.0, 1.5, true)
 	# the carpet down the middle
-	_flat(root, Vector3(0, 0.042, (FRONT - d) * 0.5), Vector3(1.0, 0.012, d + FRONT), Art.surface("rug", 1.2, Color("#A3303A")))
+	_flat(root, Vector3(0, 0.042, (FRONT - d) * 0.5), Vector3(1.0, 0.012, d + FRONT), Art.inside("rug", 1.2, Color("#A3303A")))
 	while z < FRONT - 0.3:
 		if w >= 5.4:
 			_rooms.pairs(root, "pew", 70.0, w, z, 0.66, 0.08)
@@ -1321,7 +1321,7 @@ static func _drill(root: Node3D, w: float, d: float, H: float, rng: RandomNumber
 	at_back(root, "tool_chest", -w * 0.5 + 0.75, d, 60.0)
 	at_back(root, "couch", w * 0.5 - 1.35, d, 45.0)
 	at_side(root, "bookshelf", 1.0, -d * 0.38, w, 30.0)
-	var bench := block(root, Vector3(1.3, 0.85, 0.6), -w * 0.5 + 0.55, -d * 0.45, PI / 2, Art.surface("wood", 1.4, Color(0.75, 0.6, 0.45)), 40.0)
+	var bench := block(root, Vector3(1.3, 0.85, 0.6), -w * 0.5 + 0.55, -d * 0.45, PI / 2, Art.inside("wood", 1.4, Color(0.75, 0.6, 0.45)), 40.0)
 	on_top(bench, "lamp", Vector3(0.45, 0.85, 0.0), 0.4)
 	put(root, "box", 0.2, -d * 0.45, 0.5, 6.0, true)
 	corner(root, "plant", 7.0, rng, false)
@@ -1408,5 +1408,5 @@ static func _home(root: Node3D, theme: String, w: float, d: float, H: float, rng
 	if rng.randf() < 0.5:
 		on_wall(root, "wall_clock", 0.0, w * 0.3, 2.2, w, d)
 	if theme in ["living", "bedroom", "music"] and d > 2.6:
-		var rug := Art.surface("carpet", 1.0, Color(WALLPAPERS[rng.randi() % WALLPAPERS.size()]).darkened(0.25))
+		var rug := Art.inside("carpet", 1.0, Color(WALLPAPERS[rng.randi() % WALLPAPERS.size()]).darkened(0.25))
 		_flat(root, Vector3(0, 0.036, -d * 0.6), Vector3(minf(w - 1.2, 2.4), 0.008, minf(d - 1.2, 1.7)), rug)

@@ -380,18 +380,17 @@ static func _made_of(bits: Array) -> String:
 			continue
 		most = size
 		said = "stone"
-		if m is BaseMaterial3D:
-			var b := m as BaseMaterial3D
-			match String(m.get_meta("tex", "")):
-				"wood", "siding":
-					said = "wood"
-				"metal":
+		match String(m.get_meta("tex", "")) if m != null else "":
+			"wood", "siding":
+				said = "wood"
+			"metal":
+				said = "metal"
+			"":
+				var b := m as BaseMaterial3D
+				if b != null and b.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+					said = "glass"
+				elif b != null and (b.metallic > 0.2 or b.vertex_color_use_as_albedo):
 					said = "metal"
-				"":
-					if b.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
-						said = "glass"
-					elif b.metallic > 0.2 or b.vertex_color_use_as_albedo:
-						said = "metal"
 	return said if said != "" else "metal"
 
 
@@ -418,20 +417,38 @@ static func _how(s: Vector3, made: String) -> Array:
 
 # ------------------------------------------------------------------ out of the street with it
 
+## Takes a piece out of whatever it ended up in when the town was baked, or puts it back.
+static func show_bit(bit: Dictionary, on: bool) -> void:
+	if bit.has("rid"):
+		var n: int = bit["n"]
+		var step := 4 if bit["wide"] else 2
+		var bytes := PackedByteArray()
+		if not on:
+			bytes.resize(n * step)
+		else:
+			var part := (bit["ix"] as PackedInt32Array).slice(bit["from"], int(bit["from"]) + n)
+			if bit["wide"]:
+				bytes = part.to_byte_array()
+			else:
+				bytes.resize(n * 2)
+				for k in n:
+					bytes.encode_u16(k * 2, part[k])
+		RenderingServer.mesh_surface_update_index_region(bit["rid"], 0, int(bit["from"]) * step, bytes)
+		for twin in bit.get("more", []):
+			show_bit(twin, on)
+	elif bit.has("mm"):
+		(bit["mm"] as MultiMesh).set_instance_transform(bit["i"], bit["x"] if on else GONE)
+	elif bit.has("node") and is_instance_valid(bit["node"]):
+		(bit["node"] as Node3D).visible = on
+
+
 ## Takes solid `e` out of whatever it ended up in when the town was baked.
 static func hide(e: Dictionary) -> void:
 	for bit in e["bits"]:
 		if bit.has("lost"):
 			continue
 		bit["lost"] = true
-		if bit.has("rid"):
-			var none := PackedByteArray()
-			none.resize((bit["ix"] as PackedByteArray).size())
-			RenderingServer.mesh_surface_update_index_region(bit["rid"], 0, bit["off"], none)
-		elif bit.has("mm"):
-			(bit["mm"] as MultiMesh).set_instance_transform(bit["i"], GONE)
-		elif bit.has("node") and is_instance_valid(bit["node"]):
-			(bit["node"] as Node3D).visible = false
+		show_bit(bit, false)
 
 
 ## What it looks like, as a model in the space of its body.
