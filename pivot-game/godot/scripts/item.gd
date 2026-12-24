@@ -234,12 +234,17 @@ func _physics_process(_delta: float) -> void:
 			world.on_item_hit(self, dmg, dv)
 
 
-func _fell() -> void:
+## Host: back to where it was picked up, whatever has become of it.
+func bring_back() -> void:
 	global_transform = spawn
 	reset_physics_interpolation()
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
 	_prev_vel = Vector3.ZERO
+
+
+func _fell() -> void:
+	bring_back()
 	if junk:
 		return
 	condition = maxf(0.0, condition - 30.0)

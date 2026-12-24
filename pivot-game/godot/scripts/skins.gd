@@ -86,7 +86,7 @@ static func _code(m: Material) -> Array:
 			return []
 		var t: Color = m.get_meta("tint")
 		t.a = float(m.get_meta("rough", 1.0))
-		return [t, _pack(layer(m.get_meta("tex")), m.get_meta("tile"), m.get_meta("metal"), m.get_meta("shine"), m.get_meta("grime"), m.has_meta("own_uv")),
+		return [t, _pack(layer(m.get_meta("tex")) + (64 if m.has_meta("slabs") else 0), m.get_meta("tile"), m.get_meta("metal"), m.get_meta("shine"), m.get_meta("grime"), m.has_meta("own_uv")),
 			m.has_meta("thin"), m.has_meta("own_uv")]
 	var b := m as BaseMaterial3D
 	if b == null or b.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or b.shading_mode != BaseMaterial3D.SHADING_MODE_PER_PIXEL \

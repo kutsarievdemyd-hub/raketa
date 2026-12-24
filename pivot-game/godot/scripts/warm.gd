@@ -14,6 +14,8 @@ const CarModel = preload("res://scripts/car_model.gd")
 const Interiors = preload("res://scripts/interiors.gd")
 const Fx = preload("res://scripts/fx.gd")
 const Burst = preload("res://scripts/burst.gd")
+const Planes = preload("res://scripts/planes.gd")
+const Arch = preload("res://scripts/arch.gd")
 
 ## What the streets and the walk-up are made of: wanted straight away, for the town behind the menu.
 const TOWN := ["traffic_light", "pigeon", "tree", "bench", "trash_can", "street_lamp", "hydrant", "bicycle", "mailbox_blue", "trash_bags",
@@ -25,7 +27,7 @@ const TOWN := ["traffic_light", "pigeon", "tree", "bench", "trash_can", "street_
 	"doormat_karen", "doormat_higgins", "extinguisher", "armchair", "bookshelf", "grandfather_clock", "coffee_table", "coat_rack",
 	"cat_tree", "curtains", "concierge_desk", "stroller", "exit_sign", "intercom", "wall_sconce", "fuse_box", "door_leaf",
 	"door_sign_sleep", "security_cam", "umbrella_stand", "kitchenette", "cuckoo_clock", "embroidery", "cat_shelf", "mirror_oval",
-	"wall_calendar", "cat_bed", "truck"]
+	"wall_calendar", "cat_bed", "truck", "manhole", "manhole_round", "valve_lid", "drain"]
 ## What's behind the other doors, and what a job may bring.
 const ROOMS := ["banana", "fireplace", "nightstand", "dining_table", "dining_chair", "sideboard", "bookshelf", "aquarium", "embroidery",
 	"photo_frames", "painting", "wall_clock", "light_switch", "curtains", "radiator", "ceiling_lamp", "sink_unit", "stove", "washing_machine",
@@ -57,6 +59,12 @@ func _ready() -> void:
 func gather() -> void:
 	for n in TOWN:
 		ResourceLoader.load_threaded_request("res://assets/models/%s.glb" % n)
+	var arch := ResourceLoader.list_directory("res://assets/arch")
+	for f in arch:
+		if f.ends_with(".res"):
+			_ask("res://assets/arch/" + f)
+	for k in Planes.KINDS:
+		_ask("res://assets/cars/%s.res" % k)
 	for k in Cars.KINDS:
 		_ask("res://assets/cars/%s.res" % k)
 	for n in ROOMS:
@@ -65,6 +73,11 @@ func gather() -> void:
 		if f.ends_with(".res"):
 			_ask("res://assets/folk/" + f)
 			_todo.append(_person.bind(f.get_basename()))
+	for f in arch:
+		if f.ends_with(".res"):
+			_todo.append(Arch.book.bind(f.get_basename()))
+	for k in Planes.KINDS:
+		_todo.append(CarModel.book_of.bind(k))
 	for k in Cars.KINDS:
 		_todo.append(CarModel.book_of.bind(k))
 	for n in ROOMS:

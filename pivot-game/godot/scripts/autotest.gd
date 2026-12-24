@@ -2908,6 +2908,96 @@ func _look_lamps() -> void:
 
 ## PIVOT_LOOK=census: what the 60 000 meshes are. Groups every mesh instance by the model (or
 ## builder) it belongs to, with how many cast shadows and how many sit in smashable props.
+## Vehicles run into each other, and one stands on another: a van into the truck's side; a car on
+## the ship's deck while it sails.
+func _look_bump() -> void:
+	var p = world.local_player()
+	var tr = world.truck
+	tr.place(Vector3(100, 0.3, 73.3), PI / 2)
+	var made: Array = []
+	for k in ["car_van", "car"]:
+		var c = load("res://scripts/car_vehicle.gd").new()
+		c.configure(k, Color("#E8C547"))
+		c.setup(world, true)
+		world.level_root.add_child(c)
+		world.vehicles.append(c)
+		made.append(c)
+	var van = made[0]
+	van.place(Vector3(100, 0.3, 90.0), 0.0)
+	made[1].place(Vector3(140, 0.3, 90.0), 0.0)
+	_put(p, Vector3(110, 0.1, 80), null)
+	await _secs(1.5)
+	_check("they stand still beside each other", van.linear_velocity.length() < 0.2 and tr.linear_velocity.length() < 0.2, "%s %s" % [van.linear_velocity, tr.linear_velocity])
+	var was: Vector3 = tr.global_position
+	van.linear_velocity = Vector3(0, 0, -15.0)
+	var most := 0.0
+	for i in 90:
+		await get_tree().physics_frame
+		most = maxf(most, tr.linear_velocity.length())
+	_check("a van runs into the truck's side", van.global_position.z > 74.0 and most > 0.7 and van.crashes > 0 and tr.crashes > 0,
+			"van at %s, the truck got %.1f m/s and moved %.2f m, crashes %d / %d" % [van.global_position, most, was.distance_to(tr.global_position), van.crashes, tr.crashes])
+	var ship = null
+	for v in world.vehicles:
+		if v != null and v.kind == "ship":
+			ship = v
+	if ship != null:
+		var car = made[1]
+		var deck: Vector3 = ship.global_transform * Vector3(0, 4.0, 0)
+		var q := PhysicsRayQueryParameters3D.create(deck + Vector3(0, 3, 0), deck - Vector3(0, 8, 0), 2)
+		var hit: Dictionary = world.get_world_3d().direct_space_state.intersect_ray(q)
+		print("BUMP deck at ", hit.get("position", "nowhere"), " ship at ", ship.global_position)
+		if not hit.is_empty():
+			car.place((hit["position"] as Vector3) + Vector3(0, 0.25, 0), ship.global_rotation.y)
+			await _secs(2.0)
+			var rel0: Vector3 = ship.to_local(car.global_position)
+			var from: Vector3 = ship.global_position
+			for i in 420:
+				var fw: Vector3 = -ship.global_basis.z
+				ship.linear_velocity = Vector3(fw.x, 0, fw.z).normalized() * minf(6.0, i * 0.03) + Vector3(0, ship.linear_velocity.y, 0)
+				await get_tree().physics_frame
+			var rel1: Vector3 = ship.to_local(car.global_position)
+			_check("a car rides along on the ship's deck", rel0.distance_to(rel1) < 1.5 and ship.global_position.distance_to(from) > 8.0,
+					"the ship went %.1f m, the car slid %.2f m; now at %s" % [ship.global_position.distance_to(from), rel0.distance_to(rel1), rel1])
+	print("BUMP DONE")
+
+
+## The job's own plane blows up far from home: a spare one, the crew and the cargo at the pickup again.
+## (a look for a plane's job: PIVOT_JOB_IDS)
+func _look_spare() -> void:
+	for id in range(1, world.Jobs.count()):
+		if world.Jobs.get_job(id).get("transport", "") == "plane":
+			world.load_job(id)
+			break
+	await _frames(30)
+	world.time = maxf(world.time, 3.0)
+	var v = world.truck
+	print("SPARE the job's %s, home %s, %d things, drop %s" % [v.kind, v.home.origin, world.items.size(), world.anchors["dropoff"]])
+	var p = world.local_player()
+	var far := Vector3(-330, 60, -400)
+	v.place(far, 0.0)
+	for it in world.items:
+		it.global_position = Vector3(-300 + randf() * 6.0, 1.0, -760)
+	p.global_position = Vector3(-300, 0.5, -755)
+	await _secs(1.0)
+	world.boom.hurt("v0", 90.0)
+	var t0: float = world.time
+	while not v.burnt and world.time - t0 < 14.0:
+		await _secs(0.25)
+	_check("it blows up", v.burnt, "after %.1f s, hurt %.0f" % [world.time - t0, v.hurt])
+	await _secs(10.5)
+	_check("there's a new one at home", not v.burnt and v.global_position.distance_to(v.home.origin) < 2.0, "at %s" % v.global_position)
+	_check("the crew is back", p.global_position.distance_to(v.home.origin) < 70.0, "at %s" % p.global_position)
+	var n := 0
+	var all := 0
+	for it in world.items:
+		if not it.junk:
+			all += 1
+			if it.global_position.distance_to(it.spawn.origin) < 6.0:
+				n += 1
+	_check("so is the cargo", n >= all - 1, "%d of %d" % [n, all])
+	print("SPARE DONE")
+
+
 ## Somebody takes the airliner that waits at the end of the runway; one plane flies into another; an
 ## explosion under a helicopter.
 func _look_airhit() -> void:

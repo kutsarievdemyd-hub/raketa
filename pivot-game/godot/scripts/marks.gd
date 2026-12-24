@@ -9,6 +9,12 @@ const ASPHALT := 1.0
 const CONCRETE := 0.75
 const RUBBER := 0.5
 const OIL := 0.25
+# (on asphalt; for the last three the colour's red says how dark)
+const PATCH := 0.875
+const TAR := 0.625
+const TRACK := 0.375
+const STAIN := 0.125
+const CRACK := 0.0
 const WHITE := Color("#F2F2EC")
 const YELLOW := Color("#F4B81C")
 const RED := Color("#C8342C")
@@ -32,7 +38,7 @@ const GLYPHS := {
 	"T": [[0, 6, 4, 6], [2, 6, 2, 0]], "U": [[0, 6, 0, 1, 1, 0, 3, 0, 4, 1, 4, 6]], "V": [[0, 6, 2, 0, 4, 6]], "W": [[0, 6, 1, 0, 2, 4, 3, 0, 4, 6]],
 	"X": [[0, 0, 4, 6], [0, 6, 4, 0]], "Y": [[0, 6, 2, 3, 4, 6], [2, 3, 2, 0]], "Z": [[0, 6, 4, 6, 0, 0, 4, 0]], "-": [[0.6, 3, 3.4, 3]], ">": [[0.5, 5, 3.5, 3, 0.5, 1]], "!": [[2, 6, 2, 1.9], [2, 0.6, 2, 0]]}
 
-static var _mat: ShaderMaterial = null
+static var _mats: Dictionary = {}
 
 var _v := PackedVector3Array()
 var _c := PackedColorArray()
@@ -41,14 +47,19 @@ var _i := PackedInt32Array()
 var y := 0.045
 
 
-static func material() -> ShaderMaterial:
-	if _mat == null:
-		_mat = ShaderMaterial.new()
-		_mat.shader = load("res://shaders/paint.gdshader")
-		Skins.outfit(_mat)
-		_mat.set_shader_parameter("asphalt", float(Skins.layer("asphalt")))
-		_mat.set_shader_parameter("concrete", float(Skins.layer("concrete")))
-	return _mat
+## `tint`: that of the asphalt it lies on, `grime`: of that too.
+static func material(tint := Color(0.62, 0.62, 0.64), grime := 0.8) -> ShaderMaterial:
+	var key := "%s %s" % [tint.to_html(), grime]
+	if not _mats.has(key):
+		var m := ShaderMaterial.new()
+		m.shader = load("res://shaders/paint.gdshader")
+		Skins.outfit(m)
+		m.set_shader_parameter("asphalt", float(Skins.layer("asphalt")))
+		m.set_shader_parameter("concrete", float(Skins.layer("concrete")))
+		m.set_shader_parameter("asphalt_tint", tint)
+		m.set_shader_parameter("grime", 0.25 + 0.75 * grime)
+		_mats[key] = m
+	return _mats[key]
 
 
 func quad(a: Vector2, b: Vector2, c: Vector2, d: Vector2, col: Color, on: float) -> void:
@@ -179,12 +190,54 @@ func text(s: String, at: Vector2, up: Vector2, h: float, col: Color, on := ASPHA
 			path(pts, h * stroke, col, on, closed)
 
 
+## A ribbon through `pts` that knows how far along it is, so it can fade out at its two ends: cracks,
+## tar, tyre marks. `k`: how dark.
+func trail(pts: Array, w: float, on: float, k := 1.0) -> void:
+	var n := pts.size()
+	var total := 0.0
+	for i in n - 1:
+		total += (pts[i] as Vector2).distance_to(pts[i + 1])
+	if total < 0.01:
+		return
+	var q := Color(k, 0.0, 0.0, on)
+	var from := _v.size()
+	var s := 0.0
+	for i in n:
+		var p: Vector2 = pts[i]
+		var d0: Vector2 = (p - pts[i - 1]).normalized() if i > 0 else (pts[1] - p).normalized()
+		var d1: Vector2 = (pts[i + 1] - p).normalized() if i < n - 1 else d0
+		var m := (d0 + d1).normalized() if (d0 + d1).length() > 0.05 else d1
+		var side := m.orthogonal() * w * 0.5 / maxf(m.dot(d1), 0.5)
+		if i > 0:
+			s += p.distance_to(pts[i - 1])
+		for e in [1.0, -1.0]:
+			var c: Vector2 = p + side * e
+			_v.append(Vector3(c.x, y, c.y))
+			_c.append(q)
+			_uv.append(Vector2(-e, s / total * 2.0 - 1.0))
+	for i in n - 1:
+		var a := from + i * 2
+		var up := (Vector2(_v[a + 1].x, _v[a + 1].z) - Vector2(_v[a].x, _v[a].z)).cross(Vector2(_v[a + 2].x, _v[a + 2].z) - Vector2(_v[a].x, _v[a].z)) > 0.0
+		_i.append_array([a, a + 1, a + 2, a + 1, a + 3, a + 2] if up else [a, a + 2, a + 1, a + 1, a + 2, a + 3])
+
+
+## Something spilt, `r` across.
+func stain(p: Vector2, r: float, k: float, a := 0.0) -> void:
+	var u := Vector2.from_angle(a) * r
+	var v := u.orthogonal()
+	quad(p - u - v, p + u - v, p + u + v, p - u + v, Color(k, 0, 0), STAIN)
+
+
+func empty() -> bool:
+	return _i.is_empty()
+
+
 ## Black rubber where wheels touch down, or what drips from an engine: fades out at its edges.
 func smear(a: Vector2, b: Vector2, w: float, on := RUBBER) -> void:
 	line(a, b, w, BLACK, on)
 
 
-func commit(root: Node3D, far := 0.0) -> MeshInstance3D:
+func commit(root: Node3D, far := 0.0, mat: Material = null) -> MeshInstance3D:
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)
 	var n := PackedVector3Array()
@@ -197,7 +250,7 @@ func commit(root: Node3D, far := 0.0) -> MeshInstance3D:
 	arr[Mesh.ARRAY_INDEX] = _i
 	var m := ArrayMesh.new()
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	m.surface_set_material(0, material())
+	m.surface_set_material(0, mat if mat != null else material())
 	var mi := MeshInstance3D.new()
 	mi.name = "Marks"
 	mi.mesh = m

@@ -21,8 +21,8 @@ RAW = os.path.join(HERE, "tex_raw")
 N = 2048
 f32 = np.float32
 # The tarmac's stones are warm and so is the sun: together a road looked like a dirt track, and in
-# the shade it was all but black.
-LIFT = {"asphalt": (1.43, 1.5, 1.6)}
+# the shade it was all but black. (Concrete in the sun looked like clay.)
+LIFT = {"asphalt": (1.43, 1.5, 1.6), "concrete": (1.0, 1.035, 1.1)}
 
 
 def names():

@@ -528,25 +528,26 @@ def shingles():
 
 # ------------------------------------------------------------------ ground
 def concrete():
-    """Cast concrete: cloudy, with bug holes and fine aggregate. Tile 3 m."""
+    """Cast concrete: pale, a little cloudy, with bug holes and fine aggregate. Tile 3 m."""
     s = 800
-    macro = fbm(2, 5, s)
-    mid = noise(40, s + 6)
+    macro = fbm(5, 5, s, 0.62)
+    mid = noise(46, s + 6)
     sand = noise(900, s + 7)
-    f1, _, idx = worley(480, s + 8)
-    rad = 0.08 + 0.16 * hash01(idx, 2)
-    pit = (1 - sstep(rad * 0.6, rad, f1)) * (hash01(idx, 1) < 0.22)
-    speck = noise(700, s + 9)
-    light = sstep(2.0, 2.5, speck)
-    dark = sstep(2.0, 2.5, -speck)
-    cr = noise(6, s + 10)
-    crack = (1 - sstep(0.0, 0.014, np.abs(cr))) * sstep(1.7, 2.0, noise(3, s + 11))
+    f1, _, idx = worley(420, s + 8)
+    rad = 0.08 + 0.18 * hash01(idx, 2)
+    pit = (1 - sstep(rad * 0.6, rad, f1)) * (hash01(idx, 1) < 0.2)
+    f2, _, gid = worley(620, s + 9)
+    grain = (1 - sstep(0.2, 0.34, f2)) * (hash01(gid, 3) < 0.5)
+    gcol = np.array([(196, 194, 188), (138, 137, 134), (176, 166, 150)], f32) / 255
+    gc = gcol[np.searchsorted(np.array([0.45, 0.8], f32), hash01(gid, 1))]
     streak = noise(30, s + 12, 10.0, np.pi / 2)
-    h = macro * 0.6 + mid * 0.2 + sand * 0.04 - pit * 1.0 - crack * 0.4
-    t = 0.5 + macro * 0.13 + mid * 0.04 + sand * 0.02 + streak * 0.02
-    alb = ramp(t, (0.0, (130, 128, 122)), (0.5, (164, 162, 156)), (1.0, (192, 190, 184)))
-    alb *= (1 - pit * 0.3 - crack * 0.14 - dark * 0.12 + light * 0.1)[..., None]
-    rough = 0.88 + sand * 0.02 + pit * 0.05
+    trowel = noise(26, s + 13, 6.0, 0.5)
+    h = macro * 0.35 + mid * 0.16 + sand * 0.05 + trowel * 0.12 - pit * 1.1 + grain * 0.12
+    t = 0.5 + macro * 0.075 + mid * 0.03 + sand * 0.028 + streak * 0.014 + trowel * 0.03
+    alb = ramp(t, (0.0, (139, 139, 137)), (0.5, (170, 169, 166)), (1.0, (197, 196, 192)))
+    alb = mix(alb, gc, grain * 0.34)
+    alb *= (1 - pit * 0.36)[..., None]
+    rough = 0.88 + sand * 0.02 + pit * 0.05 - trowel * 0.02
     save("concrete", alb, h, rough, 3.0, 1.0)
 
 
@@ -598,42 +599,28 @@ def paving():
 
 
 def asphalt():
-    """Road asphalt: stone grit in dark binder, tar-sealed cracks, a patch, oil. Tile 6 m."""
+    """Road asphalt: grit of all sizes in a dark binder, the same all over. What the wheels, the frost
+    and the road crew have done to a street gets laid on it one by one (scripts/tarmac.gd): in here
+    it would come back every six metres. Tile 6 m."""
     s = 1000
     T = 6.0
-    mm = T * 1000
-    r = np.random.default_rng(s)
-    macro = fbm(3, 4, s + 1)
-    wear = sstep(0.2, 1.4, noise(5, s + 2))
+    macro = fbm(9, 4, s + 1, 0.6)
     f1, _, sid = worley(430, s + 3)
-    stone = (1 - sstep(0.24, 0.36, f1))
-    scol = np.array([(150, 150, 150), (186, 184, 180), (120, 116, 112), (168, 150, 134)], f32) / 255
-    sc = scol[np.searchsorted(np.array([0.45, 0.72, 0.9], f32), hash01(sid, 1))]
-    g1, _, _ = worley(1000, s + 4)
-    grit = (1 - sstep(0.18, 0.3, g1))
+    size = 0.2 + 0.16 * hash01(sid, 3)
+    stone = (1 - sstep(size * 0.7, size * 1.12, f1)) * (hash01(sid, 4) < 0.78)
+    scol = np.array([(142, 143, 146), (176, 175, 172), (112, 111, 112), (158, 148, 138), (128, 134, 146)], f32) / 255
+    sc = scol[np.searchsorted(np.array([0.4, 0.62, 0.8, 0.92], f32), hash01(sid, 1))]
+    f2, _, gid = worley(900, s + 4)
+    grit = (1 - sstep(0.2, 0.36, f2)) * (hash01(gid, 2) < 0.7)
     fine = noise(1000, s + 5)
-    show = 0.45 + 0.55 * wear  # worn areas show more stone
-    base = rgb(52, 53, 56) * (1 + macro * 0.06 + fine * 0.04)[..., None]
-    alb = mix(base, sc, stone * show * 0.8)
-    alb = mix(alb, rgb(120, 118, 114), grit * 0.35)
-    h = stone * (1 - f1 / 0.36) * 1.6 + grit * 0.4 + fine * 0.15 - (1 - stone) * 0.3
-    # a repair patch: smoother and darker, sealed edges
-    pu, pv, pw, ph = 0.18, 0.62, 0.22, 0.13
-    pd = rounded_rect((U - pu - pw / 2) * mm, (V - pv - ph / 2) * mm, pw * mm / 2, ph * mm / 2, 30.0)
-    patch = sstep(2.0, -2.0, pd)
-    alb = mix(alb, alb * 0.82, patch)
-    h = h * (1 - patch * 0.3)
-    edge = 1 - sstep(4.0, 9.0, np.abs(pd))
-    # tar snakes: sealed cracks, a bit shiny
-    paths = [(walk(r, (r.uniform(), r.uniform()), int(r.uniform(60, 160)), 0.004, 0.25), r.uniform(4, 7)) for _ in range(10)]
-    tar = np.maximum(strokes(paths), edge)
-    alb = mix(alb, rgb(22, 22, 24), tar * 0.92)
-    h = h * (1 - tar) + tar * 0.6
-    # oil drips
-    oil = sstep(1.7, 2.4, noise(14, s + 6)) * sstep(0.5, 1.0, noise(4, s + 7))
-    alb *= (1 - oil * 0.35)[..., None]
-    alb *= rgb(266, 255, 243)  # a touch warm, the blue sky light evens it out
-    rough = 0.9 - stone * 0.12 - tar * 0.45 - oil * 0.35 - patch * 0.04
+    lump = noise(190, s + 8)
+    base = rgb(56, 57, 61) * (1 + macro * 0.035 + fine * 0.05 + lump * 0.025)[..., None]
+    alb = mix(base, sc, stone * (0.5 + 0.12 * lump.clip(-1, 1)) * 0.92)
+    alb = mix(alb, rgb(118, 117, 115), grit * 0.34)
+    pit = sstep(1.5, 2.3, noise(330, s + 9))
+    alb = mix(alb, rgb(26, 26, 28), pit * 0.7)
+    h = stone * (1 - f1 / size.clip(0.05)).clip(0, 1) * 1.5 + grit * 0.45 + fine * 0.16 + lump * 0.16 - pit * 0.9
+    rough = 0.9 - stone * 0.13 + pit * 0.05
     save("asphalt", alb, h, rough, T, 1.0)
 
 

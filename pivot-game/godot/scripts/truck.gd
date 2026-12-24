@@ -172,7 +172,7 @@ func setup(w: Node, host: bool) -> void:
 	# Players never touch the dynamic truck body (a character would shove 1.8 tonnes around);
 	# they walk on a kinematic proxy with the same shapes that follows the truck exactly.
 	collision_layer = 2
-	collision_mask = 1 | 32  # 32: walls only trucks run into (the rail gate)
+	collision_mask = 1 | 2 | 32  # 2: each other, 32: walls only trucks run into (the rail gate)
 	_proxy = AnimatableBody3D.new()
 	_proxy.sync_to_physics = false
 	_proxy.top_level = true
@@ -620,6 +620,24 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	_drive(state)
 
 
+## What a wheel stands on, if that's something that may move itself: the deck of a ship, the floor
+## of a big plane, somebody else's roof.
+func _carrier(on: Object) -> RigidBody3D:
+	var b := on as RigidBody3D
+	return b if b != null and not b.freeze else null
+
+
+## How fast the ground under a wheel is going.
+static func _carried(b: RigidBody3D, p: Vector3) -> Vector3:
+	return b.linear_velocity + b.angular_velocity.cross(p - b.global_transform * b.center_of_mass) if b != null else Vector3.ZERO
+
+
+## It feels our weight.
+static func _press(b: RigidBody3D, f: Vector3, p: Vector3) -> void:
+	if b != null and b.mass > 400.0:
+		b.apply_force(-f, p - b.global_position)
+
+
 ## The truck's driving: springs and tyres on six raycast wheels, engine, brakes, steering.
 func _drive(state: PhysicsDirectBodyState3D) -> void:
 	var dt := state.step
@@ -646,7 +664,7 @@ func _drive(state: PhysicsDirectBodyState3D) -> void:
 	for i in WHEELS.size():
 		var wl: Vector3 = WHEELS[i]
 		var mount := xf * (wl + Vector3(0, SUSP_MAX - 0.15, 0))
-		var q := PhysicsRayQueryParameters3D.create(mount, mount - up * (SUSP_MAX + WHEEL_R), 1)
+		var q := PhysicsRayQueryParameters3D.create(mount, mount - up * (SUSP_MAX + WHEEL_R), 1 | 2)
 		q.exclude = _ray_exclude
 		var hit := space.intersect_ray(q)
 		if hit.is_empty():
@@ -655,7 +673,7 @@ func _drive(state: PhysicsDirectBodyState3D) -> void:
 			continue
 		var spring_len: float = mount.distance_to(hit["position"]) - WHEEL_R
 		_comp[i] = SUSP_MAX - spring_len
-		hits.append([hit["position"], mount])
+		hits.append([hit["position"], mount, _carrier(hit["collider"])])
 	for i in WHEELS.size():
 		if hits[i] == null:
 			continue
@@ -664,7 +682,7 @@ func _drive(state: PhysicsDirectBodyState3D) -> void:
 		var mount: Vector3 = hits[i][1]
 		var x: float = _comp[i]
 		var r := p - com
-		var v := state.linear_velocity + state.angular_velocity.cross(r)
+		var v := state.linear_velocity + state.angular_velocity.cross(r) - _carried(hits[i][2], p)
 		# anti-roll bar: the wheel on the other end of the axle pushes back
 		var other := i ^ 1
 		var arb: float = ARB_K * (x - float(_comp[other])) if hits[other] != null else 0.0
@@ -699,6 +717,7 @@ func _drive(state: PhysicsDirectBodyState3D) -> void:
 		if f.length() > max_f:
 			f = f.normalized() * max_f
 		state.apply_force(f, p - xf.origin)
+		_press(hits[i][2], up * load + f, p)
 
 
 ## Remembers what the body is touching sideways (the ground and the cargo don't count):

@@ -423,17 +423,17 @@ static func surface(tex: String, tile: float = 2.0, tint: Color = Color.WHITE, m
 		"shine": SHINE.get(tex, MATTE), "rough": more.get("rough", 1.0), "grime": more.get("grime", 0.8)}
 	for k in look:
 		m.set_meta(k, look[k])
-	m.set_shader_parameter("layer", float(Skins.layer(tex)))
+	m.set_shader_parameter("layer", float(Skins.layer(tex) + (64 if more.has("slabs") else 0)))
 	m.set_shader_parameter("repeats", 16.0 / sixteenths)
 	m.set_shader_parameter("tint", tint)
 	m.set_shader_parameter("metal", look["metal"])
 	m.set_shader_parameter("shine", look["shine"])
 	m.set_shader_parameter("roughness", look["rough"])
 	m.set_shader_parameter("grime", look["grime"])
-	for k in ["thin", "rides", "own_uv"]:
+	for k in ["thin", "rides", "own_uv", "slabs"]:     # (slabs: cast in pieces, for quays and the like)
 		if more.has(k):
 			m.set_meta(k, true)
-			if k != "thin":
+			if k != "thin" and k != "slabs":
 				m.set_shader_parameter(k, true)
 	_mats[key] = m
 	return m

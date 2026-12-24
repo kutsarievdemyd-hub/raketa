@@ -113,7 +113,7 @@ static func _tar() -> Material:
 
 
 static func _slab() -> Material:
-	return Art.surface("concrete", 6.0, Color(0.84, 0.83, 0.8))
+	return Art.surface("concrete", 6.0, Color(0.84, 0.83, 0.8), {"slabs": true})
 
 
 static func _ground(c: Dictionary) -> void:

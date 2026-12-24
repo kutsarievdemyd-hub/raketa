@@ -1578,10 +1578,11 @@ var _spare_t := -1.0      # host: how long till dispatch sends another truck
 
 ## Host: something blew up. If that was the movers' own truck, there's a spare one.
 func on_boom(key: String, at: Vector3) -> void:
-	if key == "v0" and truck != null and truck.kind == "truck":
-		on_city_damage("trucks")
+	if key == "v0" and truck != null and truck.kind in ["truck", "plane"]:
+		if truck.kind == "truck":
+			on_city_damage("trucks")
 		_spare_t = 8.0
-		dispatch("truck_boom", 0.0, true)
+		dispatch("truck_boom" if truck.kind == "truck" else "plane_boom", 0.0, true)
 		for it in items:
 			if it.strapped:
 				_unstrap(it, true)
@@ -1596,6 +1597,9 @@ func _send_spare(delta: float) -> void:
 	_spare_t -= delta
 	if _spare_t >= 0.0:
 		return
+	if truck.kind == "plane":
+		_send_spare_plane()
+		return
 	# where the old one lies, if there's room to stand there; on its wheels
 	var f: Vector3 = -truck.global_basis.z
 	f.y = 0.0
@@ -1609,6 +1613,27 @@ func _send_spare(delta: float) -> void:
 	_event_all("mend", [0, at + Vector3(0, 0.12, 0), atan2(-f.x, -f.z) if f.length() > 0.05 else 0.0])
 	_truck_said = 0
 	dispatch("spare_truck")
+
+
+## Host: the new one stands where the first one stood, and so do the crew and whatever is left of
+## the cargo (but for what has been delivered).
+func _send_spare_plane() -> void:
+	var hf: Vector3 = -truck.home.basis.z
+	var at: Vector3 = truck.home.origin
+	_event_all("mend", [0, at, atan2(-hf.x, -hf.z)])
+	_truck_said = 0
+	dispatch("spare_plane")
+	if free_roam:
+		return
+	var spawns: Array = anchors["spawns"]
+	var i := 0
+	for id in players:
+		if players[id].seat < 0 and players[id].global_position.distance_to(at) > 90.0:
+			_event_to(id, "teleport", [spawns[i % spawns.size()], anchors["spawn_yaw"]])
+		i += 1
+	for it in items:
+		if not it.junk and it.global_position.distance_to(anchors["dropoff"]) > 60.0 and it.global_position.distance_to(it.spawn.origin) > 60.0:
+			it.bring_back()
 
 
 ## A parked car (or one from traffic) got properly wrecked.

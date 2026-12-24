@@ -2,13 +2,13 @@
 extends RefCounted
 
 const OF := {
-	"asphalt": Color(0.277, 0.269, 0.261),
+	"asphalt": Color(0.364, 0.387, 0.436),
 	"bathtile": Color(0.932, 0.937, 0.918),
 	"brick": Color(0.603, 0.332, 0.255),
 	"cardboard": Color(0.724, 0.560, 0.362),
 	"carpet": Color(0.508, 0.259, 0.158),
 	"checker": Color(0.680, 0.668, 0.641),
-	"concrete": Color(0.635, 0.631, 0.612),
+	"concrete": Color(0.663, 0.682, 0.708),
 	"fabric": Color(0.890, 0.890, 0.882),
 	"glass": Color(0.259, 0.320, 0.376),
 	"grass": Color(0.372, 0.561, 0.226),

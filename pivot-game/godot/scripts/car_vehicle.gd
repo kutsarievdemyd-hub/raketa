@@ -247,7 +247,7 @@ func _drive(state: PhysicsDirectBodyState3D) -> void:
 		var wl: Vector3 = c_wheels[i]
 		var wr := c_wheel_r if not c_gone[i] else c_wheel_r * 0.45   # (down on the hub)
 		var mount := xf * (wl + Vector3(0, c_susp - 0.15, 0))
-		var q := PhysicsRayQueryParameters3D.create(mount, mount - up * (c_susp + wr), 1)
+		var q := PhysicsRayQueryParameters3D.create(mount, mount - up * (c_susp + wr), 1 | 2)
 		q.exclude = _ray_exclude
 		var hit := space.intersect_ray(q)
 		if hit.is_empty():
@@ -256,7 +256,7 @@ func _drive(state: PhysicsDirectBodyState3D) -> void:
 			continue
 		var spring_len: float = mount.distance_to(hit["position"]) - wr
 		_comp[i] = c_susp - spring_len
-		hits.append([hit["position"], mount])
+		hits.append([hit["position"], mount, _carrier(hit["collider"])])
 	var drive_scale := 1.0 - limp
 	for i in c_wheels.size():
 		if hits[i] == null:
@@ -266,11 +266,12 @@ func _drive(state: PhysicsDirectBodyState3D) -> void:
 		var mount: Vector3 = hits[i][1]
 		var x: float = _comp[i]
 		var r := p - com
-		var v := state.linear_velocity + state.angular_velocity.cross(r)
+		var v := state.linear_velocity + state.angular_velocity.cross(r) - _carried(hits[i][2], p)
 		var other := i ^ 1
 		var arb: float = c_arb * (x - float(_comp[other])) if hits[other] != null else 0.0
 		var load := maxf(0.0, c_spring * x - c_damp * v.dot(up) + arb)
 		state.apply_force(up * load, mount - xf.origin)
+		_press(hits[i][2], up * load, p)
 		var front := i < 2
 		var fwd := fwd_body.rotated(up, -steer) if front else fwd_body
 		var side := fwd.cross(up)

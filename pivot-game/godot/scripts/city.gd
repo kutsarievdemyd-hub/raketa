@@ -20,6 +20,7 @@ const Cars = preload("res://scripts/cars.gd")
 const Rides = preload("res://scripts/rides.gd")
 const Interiors = preload("res://scripts/interiors.gd")
 const Skins = preload("res://scripts/skins.gd")
+const Tarmac = preload("res://scripts/tarmac.gd")
 
 const ROAD_X := [-166.0, -102.0, -38.0, 26.0, 90.0, 154.0, 218.0, 282.0]  # centres of the roads that run along z
 const ROAD_Z := [-118.7, -54.7, 9.3, 73.3, 137.3, 201.3, 265.3, 329.3]  # centres of the roads that run along x
@@ -128,7 +129,7 @@ static func build(root: Node3D) -> Dictionary:
 		"lintel": [], "spandrel": [], "bracket": [], "bulb": [], "solar": [], "gbal_slab": [], "gbal_glass": [],
 		"town": "old", "landmarks_used": {}, "landmark_spots": [],
 		"blocks": {}, "seats": [],
-		"dash": [], "zebra": [], "tuft": [], "lawns": [], "no_grass": [], "no_grass_round": [],
+		"streets": [], "corners": [], "road_words": [], "potholes": [], "tuft": [], "lawns": [], "no_grass": [], "no_grass_round": [],
 		"sill": [], "ac": [], "flower": [], "bal_slab": [], "bal_rail": [], "bal_side": [],
 		"fe_plat": [], "fe_rail": [], "fe_stair": [], "fe_ladder": [], "line": [],
 		"no_props": [
@@ -911,6 +912,8 @@ static func _prop(c: Dictionary, model_name: String, pos: Vector3, yaw: float, c
 		return Islands.palm(c, pos, c["rng"])  # Palm Isle grows palms
 	if model_name in ["bench", "bus_stop"] and c.has("seats"):
 		c["seats"].append([model_name, pos, yaw, c.get("town", "")])   # somebody may be waiting there (people.gd)
+	if model_name == "bus_stop" and c.has("road_words"):
+		c["road_words"].append(["BUS", Vector2(pos.x, pos.z)])
 	if collider != Vector3.ZERO and KNOCKABLE.get(model_name, 0.0) > 0.0:
 		return _knockable(c, model_name, pos, yaw, collider, fade)
 	var p := Art.prop(model_name)
@@ -1608,12 +1611,7 @@ static func _flush(c: Dictionary) -> void:
 			kept.append(t)
 	c["tuft"] = kept
 	_grass(c, cells)
-	var dash := BoxMesh.new()
-	dash.size = Vector3(0.16, 0.01, 3.0)
-	_mm(c, "dash", dash, c["paint"])
-	var zebra := BoxMesh.new()
-	zebra.size = Vector3(0.55, 0.01, 3.4)
-	_mm(c, "zebra", zebra, c["paint"])
+	Tarmac.dress(c)
 	# painted lines of any size (parking stalls, the school pitch): a unit box, scaled per instance
 	_mm(c, "line", _box(Vector3(1, 0.01, 1)), c["paint"])
 
@@ -1645,51 +1643,7 @@ static func _ground(c: Dictionary) -> void:
 
 
 static func _roads(c: Dictionary) -> void:
-	var dash: Array = c["dash"]
-	var zebra: Array = c["zebra"]
-	var along_x := Basis(Vector3.UP, PI / 2)
-	# centre dashes between intersections
-	for zr in ROAD_Z:
-		for a in ROAD_X.size() - 1:
-			var x: float = ROAD_X[a] + HW + 5.0
-			while x < ROAD_X[a + 1] - HW - 5.0:
-				dash.append(Transform3D(along_x, Vector3(x, 0.006, zr)))
-				x += 6.0
-	for xr in ROAD_X:
-		for b in ROAD_Z.size() - 1:
-			var z: float = ROAD_Z[b] + HW + 5.0
-			while z < ROAD_Z[b + 1] - HW - 5.0:
-				dash.append(Transform3D(Basis(), Vector3(xr, 0.006, z)))
-				z += 6.0
-	# zebra crossings on every arm of every intersection
-	for xr in ROAD_X:
-		for zr in ROAD_Z:
-			for s in [-1.0, 1.0]:
-				var k := -5.0
-				while k <= 5.01:
-					# across the road that runs along x (stripes long along x)
-					zebra.append(Transform3D(along_x, Vector3(xr + s * (HW + 2.2), 0.006, zr + k)))
-					# across the road that runs along z
-					zebra.append(Transform3D(Basis(), Vector3(xr + k, 0.006, zr + s * (HW + 2.2))))
-					k += 1.1
-	# manholes in the middle of each block-long stretch, oil stains and patches. The first town's
-	# stretches come from the stream they always had (so nothing there moves), the newer ones after.
-	var sx_old: Array = []  # [road z, x0, x1]: stretches of the roads that run along x
-	var sz_old: Array = []  # [road x, z0, z1]: ...along z
-	var sx_new: Array = []
-	var sz_new: Array = []
-	for b in ROAD_Z.size():
-		for a in ROAD_X.size() - 1:
-			(sx_old if b < OLD_ROADS and a < OLD_ROADS - 1 else sx_new).append([ROAD_Z[b], ROAD_X[a], ROAD_X[a + 1]])
-	for a in ROAD_X.size():
-		for b in ROAD_Z.size() - 1:
-			(sz_old if a < OLD_ROADS and b < OLD_ROADS - 1 else sz_new).append([ROAD_X[a], ROAD_Z[b], ROAD_Z[b + 1]])
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 9001
-	_road_wear(c, sx_old, sz_old, rng)
-	var rng2 := RandomNumberGenerator.new()
-	rng2.seed = 9002
-	_road_wear(c, sx_new, sz_new, rng2)
+	_streets(c, ROAD_X, ROAD_Z, 0.0, 0.0)
 	# traffic lights and street-name signs at the intersections
 	var na := ROAD_X.size()
 	var nb := ROAD_Z.size()
@@ -1705,76 +1659,27 @@ static func _roads(c: Dictionary) -> void:
 				_street_sign(c, p + Vector3(q, 0, q), NAMES_X[b], NAMES_Z[a])
 
 
-## Manholes (some of them steam), oil stains and patched asphalt along the given road stretches.
-static func _road_wear(c: Dictionary, sx: Array, sz: Array, rng: RandomNumberGenerator) -> void:
-	var mh_mesh := CylinderMesh.new()
-	mh_mesh.top_radius = 0.42
-	mh_mesh.bottom_radius = 0.42
-	mh_mesh.height = 0.012
-	mh_mesh.radial_segments = 16
-	var mh_mat := Art.flat(Color("#3A3D44"), 0.5, 0.6)
-	var spots: Array = []
-	for sg in sx:
-		var zr: float = sg[0]
-		spots.append(Vector3((sg[1] + sg[2]) * 0.5 + rng.randf_range(-8, 8), 0.007, zr + rng.randf_range(-2.5, 2.5)))
-	for sg in sz:
-		var xr: float = sg[0]
-		spots.append(Vector3(xr + rng.randf_range(-2.5, 2.5), 0.007, (sg[1] + sg[2]) * 0.5 + rng.randf_range(-8, 8)))
-	for sp in spots:
-		var mh := MeshInstance3D.new()
-		mh.mesh = mh_mesh
-		mh.material_override = mh_mat
-		mh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mh.position = sp
-		c["root"].add_child(mh)
-		if rng.randf() < 0.3:
-			Fx.steam(c["root"], sp + Vector3(0, 0.05, 0))
-	# road wear: oil stains in the lanes and darker patched rectangles
-	var stains: Array = []
-	var patches: Array = []
-	for sg in sx:
-		var zr: float = sg[0]
-		for k in 6:
-			var x := rng.randf_range(sg[1] + HW + 3.0, sg[2] - HW - 3.0)
-			var z: float = zr + (2.2 if rng.randf() < 0.5 else -2.2) + rng.randf_range(-0.6, 0.6)
-			var sc := rng.randf_range(0.5, 1.3)
-			stains.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, 1, sc * rng.randf_range(0.6, 1.4))), Vector3(x, 0.008, z)))
-		if rng.randf() < 0.6:
-			var px := rng.randf_range(sg[1] + HW + 4.0, sg[2] - HW - 4.0)
-			patches.append(Transform3D(Basis().scaled(Vector3(rng.randf_range(1.5, 4.0), 1, rng.randf_range(1.0, 2.5))), Vector3(px, 0.0065, zr + rng.randf_range(-3.0, 3.0))))
-	for sg in sz:
-		var xr: float = sg[0]
-		for k in 6:
-			var z := rng.randf_range(sg[1] + HW + 3.0, sg[2] - HW - 3.0)
-			var x: float = xr + (2.2 if rng.randf() < 0.5 else -2.2) + rng.randf_range(-0.6, 0.6)
-			var sc := rng.randf_range(0.5, 1.3)
-			stains.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, 1, sc * rng.randf_range(0.6, 1.4))), Vector3(x, 0.008, z)))
-		if rng.randf() < 0.6:
-			var pz := rng.randf_range(sg[1] + HW + 4.0, sg[2] - HW - 4.0)
-			patches.append(Transform3D(Basis().scaled(Vector3(rng.randf_range(1.0, 2.5), 1, rng.randf_range(1.5, 4.0))), Vector3(xr + rng.randf_range(-3.0, 3.0), 0.0065, pz)))
-	var stain_mesh := CylinderMesh.new()
-	stain_mesh.top_radius = 0.5
-	stain_mesh.bottom_radius = 0.5
-	stain_mesh.height = 0.002
-	stain_mesh.radial_segments = 12
-	var stain_mat := Art.flat(Color(0.08, 0.08, 0.1, 0.35), 0.3)
-	stain_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	var patch_mesh := BoxMesh.new()
-	patch_mesh.size = Vector3(1, 0.002, 1)
-	var patch_mat := Art.flat(Color(0.16, 0.17, 0.2, 0.55), 0.9)
-	patch_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	for spec in [[stains, stain_mesh, stain_mat], [patches, patch_mesh, patch_mat]]:
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = spec[1]
-		mm.instance_count = spec[0].size()
-		for i in spec[0].size():
-			mm.set_instance_transform(i, spec[0][i])
-		var mmi := MultiMeshInstance3D.new()
-		mmi.multimesh = mm
-		mmi.material_override = spec[2]
-		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		c["root"].add_child(mmi)
+## Tells the road painters (tarmac.gd) about the streets on the centre lines `xs` and `zs`. `yx`, `yz`:
+## how high the ground of those along x and along z lies.
+static func _streets(c: Dictionary, xs: Array, zs: Array, yx: float, yz: float) -> void:
+	for z in zs:
+		for i in xs.size() - 1:
+			c["streets"].append([Vector2(xs[i], z), Vector2(xs[i + 1], z), yx])
+	for x in xs:
+		for j in zs.size() - 1:
+			c["streets"].append([Vector2(x, zs[j]), Vector2(x, zs[j + 1]), yz])
+	for i in xs.size():
+		for j in zs.size():
+			var arms: Array = []
+			if i > 0:
+				arms.append(Vector2(-1, 0))
+			if i < xs.size() - 1:
+				arms.append(Vector2(1, 0))
+			if j > 0:
+				arms.append(Vector2(0, -1))
+			if j < zs.size() - 1:
+				arms.append(Vector2(0, 1))
+			c["corners"].append([Vector2(xs[i], zs[j]), maxf(yx, yz), arms])
 
 
 static func _street_sign(c: Dictionary, p: Vector3, name_x: String, name_z: String) -> void:
@@ -4149,20 +4054,10 @@ static func _route_details(c: Dictionary) -> void:
 	# the near end is shut off too: a barrier and the board, facing the traffic
 	_prop(c, "barrier", Vector3(-21.4, 0, zc - 1.6), PI / 2, Vector3(2.0, 1.1, 0.4), 80.0)
 	_junk(c, Transform3D(), "sign_works", -21.2, zc + 0.9, Vector3(1, 0, 0), 160.0)
-	# a few loose potholes so the cargo bounces
-	for p in [Vector3(-120.0, 0.007, 75.5), Vector3(-37.0, 0.007, 30.0), Vector3(-44.0, 0.007, 7.2)]:
-		var ph := MeshInstance3D.new()
-		var pc := CylinderMesh.new()
-		pc.radial_segments = 32
-		pc.rings = 1
-		pc.top_radius = 0.7
-		pc.bottom_radius = 0.7
-		pc.height = 0.006
-		ph.mesh = pc
-		ph.scale = Vector3(1.0, 1.0, 0.7)
-		ph.material_override = Art.flat(Color("#2A2C30"), 0.95)
-		ph.position = p
-		root.add_child(ph)
+	# a few potholes on the way
+	for p in [Vector2(-120.0, 75.5), Vector2(-37.0, 30.0), Vector2(-44.0, 7.2)]:
+		c["potholes"].append(p)
+	c["road_words"].append(["BUS", Vector2(-22.6, 1.45)])      # (level.gd has the stop)
 
 
 ## Mrs. Higgins' old house: the furniture waits on the lawn, the truck at the curb.
@@ -4874,6 +4769,9 @@ static func _school(c: Dictionary, r: Rect2, num: String = "404") -> void:
 	var sz0 := 37.0
 	var lreg := _lbuilding(c, f, -e, sz0, e, 52.0 - SW, h, brick)
 	lreg.merge({"interior": "school", "layout": "school"})
+	for x in [-16.0, 16.0]:
+		var word := _lp(f, x, -4.0)
+		c["road_words"].append(["SCHOOL", Vector2(word.x, word.z)])
 	var rect := _lrect(f, -e, sz0, e, 52.0 - SW)
 	_roof(c, rect, h)
 	Art.mesh_box(c["root"], _v(rect.get_center(), 3.25), Vector3(rect.size.x + 0.16, 0.22, rect.size.y + 0.16), c["trim"])

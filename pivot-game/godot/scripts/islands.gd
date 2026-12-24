@@ -586,7 +586,7 @@ static func _port(c: Dictionary) -> void:
 	var x1: float = City.ROAD_X[City.ROAD_X.size() - 1] + 60.0
 	c["no_props"].append(Rect2(BERTH_X - 16.0, zq - 20.0, 32.0, 20.0))
 	# the apron: concrete with yellow lines
-	City._flat(c, Rect2(x0, ez1, x1 - x0, zq - ez1), 0.008, Art.surface("concrete", 5.0, Color(0.82, 0.8, 0.76)))
+	City._flat(c, Rect2(x0, ez1, x1 - x0, zq - ez1), 0.008, Art.surface("concrete", 5.0, Color(0.82, 0.8, 0.76), {"slabs": true}))
 	Art.mesh_box(root, Vector3((x0 + x1) * 0.5, 0.012, zq - 2.0), Vector3(x1 - x0, 0.01, 0.25), c["yellow"])
 	# containers in stacks, in two yards either side of the ferry
 	for yard in [[x0 + 14.0, BERTH_X - 32.0], [BERTH_X + 40.0, x1 - 14.0]]:
@@ -610,7 +610,7 @@ static func _port(c: Dictionary) -> void:
 	# where the cargo for the boat waits: a painted loading bay by the berth
 	var bay := Vector3(BERTH_X, 0, zq - 7.0)
 	Art.mesh_box(root, bay + Vector3(0, 0.014, 0), Vector3(14.0, 0.01, 9.0), Art.flat(Color("#E9C46A"), 0.7))
-	Art.mesh_box(root, bay + Vector3(0, 0.016, 0), Vector3(13.4, 0.01, 8.4), Art.surface("concrete", 5.0, Color(0.82, 0.8, 0.76)))
+	Art.mesh_box(root, bay + Vector3(0, 0.016, 0), Vector3(13.4, 0.01, 8.4), Art.surface("concrete", 5.0, Color(0.82, 0.8, 0.76), {"slabs": true}))
 	c["transport"]["port"] = {"pos": Vector3(BERTH_X, SEA_Y, zq + BERTH_OFF), "yaw": PI / 2, "cargo": bay, "away": Vector3(0, 0, -1),
 		"name": "Pier 9, Pivot Port", "spawn": bay + Vector3(0, 0, -7.0), "face": Vector3(0, 0, 1), "lay": [-6.5, 6.5, -4.0, 4.0]}
 	# lamp posts along the quay
@@ -978,20 +978,7 @@ static func _grid(c: Dictionary, xs: Array, zs: Array, kinds: Array) -> void:
 			var r := Rect2(float(xs[i]) + hw, float(zs[j]) + hw, float(xs[i + 1]) - float(xs[i]) - 2.0 * hw, float(zs[j + 1]) - float(zs[j]) - 2.0 * hw)
 			City._block_at(c, r, kind, 9, 9)
 			c["isle_blocks"].append(r)
-	# white dashes down the middle, between the crossings
-	var dash: Array = c["dash"]
-	for x in xs:
-		for j in zs.size() - 1:
-			var z := float(zs[j]) + hw + 2.5
-			while z < float(zs[j + 1]) - hw - 2.0:
-				dash.append(Transform3D(Basis(), Vector3(float(x), 0.015, z)))
-				z += 6.0
-	for z in zs:
-		for i in cols:
-			var x := float(xs[i]) + hw + 2.5
-			while x < float(xs[i + 1]) - hw - 2.0:
-				dash.append(Transform3D(Basis(Vector3.UP, PI / 2), Vector3(x, 0.015, float(z))))
-				x += 6.0
+	City._streets(c, xs, zs, 0.007, 0.006)
 
 
 ## A town's settings while its blocks are built (its own random stream, look and shops).
@@ -1032,7 +1019,7 @@ static func _walls(c: Dictionary, r: Rect2, sides: Array) -> void:
 static func _crate_island(c: Dictionary) -> void:
 	var root: Node3D = c["root"]
 	var r := CRATE
-	_land(c, r, Art.surface("concrete", 4.0, Color(0.8, 0.79, 0.76)))
+	_land(c, r, Art.surface("concrete", 4.0, Color(0.8, 0.79, 0.76), {"slabs": true}))
 	# quays all round; the railway comes in through the west one
 	_walls(c, r, [true, true, true, false])
 	_quay(c, Vector3(r.position.x, 0, r.end.y), Vector3(r.position.x, 0, r.position.y), Vector3(-1, 0, 0))
@@ -1165,7 +1152,7 @@ static func _palm_isle(c: Dictionary) -> void:
 	_shore(c, sw, nw, Vector3(-1, 0, 0), true, true)
 	# the airstrip, lined up with the city's runway (fly straight south to land)
 	_runway(c, RUNWAY_X, r.position.y + 14.0, r.end.y - 6.0)
-	City._flat(c, Rect2(RUNWAY_X + 15.0, -706.0, 40.0, 52.0), 0.025, Art.surface("concrete", 6.0, Color(0.88, 0.86, 0.8)))
+	City._flat(c, Rect2(RUNWAY_X + 15.0, -706.0, 40.0, 52.0), 0.025, Art.surface("concrete", 6.0, Color(0.88, 0.86, 0.8), {"slabs": true}))
 	Art.mesh_box(root, Vector3(RUNWAY_X + 35.0, 0.035, -680.0), Vector3(40.0, 0.01, 0.3), c["yellow"])
 	c["transport"]["palm"] = {"pos": Vector3(RUNWAY_X + 32.0, 0.0, -680.0), "yaw": PI / 2, "cargo": Vector3(RUNWAY_X + 50.0, 0.0, -680.0),
 		"away": Vector3(1, 0, 0), "name": "Palm Isle Airstrip", "spawn": Vector3(RUNWAY_X + 55.0, 0.0, -692.0), "face": Vector3(-1, 0, 0),

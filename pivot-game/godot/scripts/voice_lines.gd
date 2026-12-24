@@ -240,6 +240,15 @@ const LINES := {
 		"The truck. Is ON FIRE. In several places. Including the sky.",
 		"You blew up the truck?! The TRUCK?! ...Stay there. I'll find something."
 	],
+	"plane_boom": [
+		"The plane. The PLANE. That was a whole PLANE.",
+		"You blew up the plane?! We were renting that!",
+		"I looked out of the window and thought: nice fireworks. Then I counted our planes."
+	],
+	"spare_plane": [
+		"There's another plane at the airport. Come back. With whatever's left of the furniture.",
+		"I got you a spare one. The seller asked no questions. I asked none either."
+	],
 	"spare_truck": [
 		"There. A new truck. It's coming out of your pay. Forever.",
 		"I sent you the spare one. There is no spare spare one. Well. There is. But still."
