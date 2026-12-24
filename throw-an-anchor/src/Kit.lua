@@ -70,6 +70,12 @@ function Kit.mesh(name, color, neon)
 	return p
 end
 
+-- скеля літаючого острова (для карти)
+function Kit.shape(shape, layer, color)
+	local p = make(("S_%d_%d"):format(shape, layer))
+	p.Color, p.Material, p.Parent = color, Enum.Material.SmoothPlastic, Kit.parent
+	return p
+end
 local TOP = { meadow = "Grass", jungle = "Grass", fairy = "Grass", haunted = "Grass", frost = "Snow", desert = "Sand", pirate = "Sand", inferno = "Basalt", olympus = "Marble", city = "Concrete" }
 -- острів → список { part, cf (відносно центра), size, role }
 function Kit.island(info, parent)

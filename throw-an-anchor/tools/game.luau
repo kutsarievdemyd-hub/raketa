@@ -94,7 +94,7 @@ SVC.Debris={AddItem=function(_,o,t) task.delay(t,function() o:Destroy() end) end
 SVC.HttpService={GenerateGUID=function() return "job1" end}
 SVC.RunService={RenderStepped=signal(),IsStudio=function() return true end}
 SVC.StarterGui={SetCoreGuiEnabled=function(_,a,b) assert(typeof(a)=="EnumItem" and type(b)=="boolean") end}
-SVC.UserInputService={InputBegan=signal(),InputEnded=signal(),InputChanged=signal()}
+SVC.UserInputService={InputBegan=signal(),InputEnded=signal(),InputChanged=signal(),IsKeyDown=function() return false end}
 SVC.ProximityPromptService={PromptTriggered=signal()}
 SVC.MarketplaceService={PromptGamePassPurchaseFinished=signal()}
 local function plain(v,path) local t=type(v) if t=="table" then if isInst(v) then error("Instance у збереженні "..path) end local n=0 for k,x in v do n+=1 plain(x,path.."."..tostring(k)) end if #v>0 and #v~=n then error("змішана таблиця у збереженні "..path) end elseif t=="number" then assert(v==v and math.abs(v)<math.huge,"inf у збереженні "..path) elseif t~="string" and t~="boolean" then error("тип "..t.." у "..path) end end
@@ -122,9 +122,9 @@ local CFW=setmetatable({lookAt=function(a,b,u) local z=(a-b).Unit local up=u or 
 local Rng={} Rng.__index=Rng function Rng:NextNumber(a,b) local r=math.random() return a and a+(b-a)*r or r end function Rng:NextInteger(a,b) return math.random(a,b) end
 local warns={}
 local ENV
-local modcache={} local SOURCES={} for _,n in {"Server","Client","Config","Islands","IslandData","Harbor","Kit","Fx","Reveal","Throw","Storm"} do SOURCES[n]=fs.readFile(SRC..n..".lua") end
+local modcache={} local SOURCES={} for _,n in {"Server","Client","Config","Islands","IslandData","Harbor","Kit","Fx","Reveal","Throw","Storm","Map","Show"} do SOURCES[n]=fs.readFile(SRC..n..".lua") end
 local function runScript(name,obj) local en=table.clone(ENV) en.script=obj return luau.load(SOURCES[name],{debugName=name,environment=en}) end
-ENV={game=game,workspace=ws,task=task,typeof=vtypeof,Vector3=rb.Vector3,Vector2=rb.Vector2,CFrame=CFW,Color3=rb.Color3,UDim=rb.UDim,UDim2=rb.UDim2,ColorSequence=rb.ColorSequence,ColorSequenceKeypoint=rb.ColorSequenceKeypoint,NumberSequence=rb.NumberSequence,NumberRange=rb.NumberRange,Enum=rb.Enum,
+ENV={game=game,workspace=ws,task=task,typeof=vtypeof,Vector3=rb.Vector3,Vector2=rb.Vector2,CFrame=CFW,Color3=rb.Color3,UDim=rb.UDim,UDim2=rb.UDim2,ColorSequence=rb.ColorSequence,ColorSequenceKeypoint=rb.ColorSequenceKeypoint,NumberSequence=rb.NumberSequence,NumberSequenceKeypoint=rb.NumberSequenceKeypoint,NumberRange=rb.NumberRange,Enum=rb.Enum,
  Random={new=function() return setmetatable({},Rng) end},TweenInfo={new=function(t) return {time=t} end},Instance={new=function(c,p) local o=create(c) if p then o.Parent=p end return o end},
  os=setmetatable({clock=function() return T.now end,time=function() return 1.78e9//1+math.floor(T.now) end},{__index=os}),
  warn=function(...) problem("warn "..table.concat({...}," ")) end,print=function(...) print("[гра]",...) end,
@@ -132,7 +132,7 @@ ENV={game=game,workspace=ws,task=task,typeof=vtypeof,Vector3=rb.Vector3,Vector2=
  require=function(o) if modcache[o] then return modcache[o] end local n=o.Name local r=runScript(n,o)() modcache[o]=r return r end}
 ---- будова світу
 local RS=svc("ReplicatedStorage") local AM=create("Folder") AM.Name="AnchorModules" AM.Parent=RS
-for _,n in {"Config","Islands","IslandData","Harbor","Kit","Fx","Reveal","Throw","Storm"} do local m=create("ModuleScript") m.Name=n m.Parent=AM end
+for _,n in {"Config","Islands","IslandData","Harbor","Kit","Fx","Reveal","Throw","Storm","Map","Show"} do local m=create("ModuleScript") m.Name=n m.Parent=AM end
 local IM=create("Folder") IM.Name="IslandModels" IM.Parent=RS
 for f,l in serde.decode("json",fs.readFile("glb.json")) do local m=create("Model") m.Name=f m.Parent=IM for _,e in l do local p=create("MeshPart") p.Name=e[1] p.CFrame=rb.CFrame.new(e[2][1],e[2][2],e[2][3]) p.Size=V3(e[3][1],e[3][2],e[3][3]) p.Parent=m end end
 local function human(pl) local c=create("Model") c.Name=pl.Name for _,n in {"HumanoidRootPart","UpperTorso"} do local p=create("Part") p.Name=n p.CFrame=rb.CFrame.new(0,302,700) p.Parent=c end create("Humanoid").Parent=c c.Parent=ws pl.Character=c pl.CharacterAdded:Fire(c) end

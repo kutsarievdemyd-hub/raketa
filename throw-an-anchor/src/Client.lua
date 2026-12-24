@@ -7,10 +7,10 @@ local StarterGui = game:GetService("StarterGui")
 local player = Players.LocalPlayer
 local Mods = RS:WaitForChild("AnchorModules")
 local function mod(n) return require(Mods:WaitForChild(n)) end
-local Config, Islands, Harbor, Kit, Reveal, Throw, Storm = mod("Config"), mod("Islands"), mod("Harbor"), mod("Kit"), mod("Reveal"), mod("Throw"), mod("Storm")
+local Config, Islands, Harbor, Kit, Reveal, Throw, Storm, Map, Show = mod("Config"), mod("Islands"), mod("Harbor"), mod("Kit"), mod("Reveal"), mod("Throw"), mod("Storm"), mod("Map"), mod("Show")
 local Net = RS:WaitForChild("Net")
 local Action, Event = Net:WaitForChild("Action"), Net:WaitForChild("Event")
-local uk = player.LocaleId:sub(1, 2) == "uk"
+local uk = false -- the game is fully in English (true = українською)
 local function L(en, u) return uk and u or en end
 local function hex(h) return Color3.fromHex(h) end
 local WHITE, INK, FONT = Color3.new(1, 1, 1), hex("0b0d1c"), Enum.Font.FredokaOne
@@ -57,7 +57,21 @@ local walls = {}
 for i = -1, 1 do -- намальоване небо: три щити далеко позаду всього, завжди навпроти камери
 	local p = new("Part", { Name = "Sky", Size = Vector3.new(2048, 2048, 1), Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Transparency = 1 }, world)
 	local g = new("SurfaceGui", { Face = Enum.NormalId.Front, CanvasSize = Vector2.new(64, 256), LightInfluence = 0, Adornee = p, MaxDistance = 5000 }, p)
-	walls[i + 2] = { p = p, x = i * 2046, grad = new("UIGradient", { Rotation = 90 }, new("Frame", { Size = UDim2.fromScale(1, 1), BorderSizePixel = 0, BackgroundColor3 = WHITE }, g)) }
+	local f = new("Frame", { Size = UDim2.fromScale(1, 1), BorderSizePixel = 0, BackgroundColor3 = WHITE }, g)
+	walls[i + 2] = { p = p, x = i * 2046, g = g, f = f, grad = new("UIGradient", { Rotation = 90 }, f) }
+end
+local function showSky(k) for _, w in ipairs(walls) do w.g.Enabled = k > 0.01 w.f.BackgroundTransparency = 1 - math.clamp(k, 0, 1) end end
+-- справжнє небо Roblox над картою: колір серпанку змінюється разом із зоною
+new("Sky", { Name = "AnchorSky", SunAngularSize = 14 }, Lighting)
+local air = new("Atmosphere", { Name = "AnchorAir", Density = 0.27, Offset = 0.1, Haze = 1.4, Glare = 0.2, Color = hex("bfe6ff"), Decay = hex("7fb4e8") }, Lighting)
+local worldNight = false
+local function zoneAir(zone, k) -- zone = nil: над базою
+	local w = zone and Islands.Worlds[zone]
+	local a, b = hex("bfe6ff"), hex("7fb4e8")
+	if w then a, b = hex(w.sky[3]), hex(w.sky[2]) end
+	air.Color, air.Decay = air.Color:Lerp(a, k), air.Decay:Lerp(b, k)
+	air.Haze += ((zone and zone > 1 and 2.4 or 1.4) - air.Haze) * k
+	worldNight = w ~= nil and w.night == true
 end
 local DAY = { hex("1f7fe8"), hex("6cc4ff"), hex("d8f2ff") }
 local skyKey = ""
@@ -76,12 +90,18 @@ local function placeSky(cam)
 		w.grad.Offset = Vector2.new(0, busy and 0 or math.clamp(pitch * 0.55, -0.3, 0.3))
 	end
 end
+local Fx = mod("Fx")
+local function sceneSky(o, cam) -- темне кольорове небо великих сцен поверх справжнього
+	local k = o.skyC and o.skyK or 0
+	showSky(k)
+	if k > 0.01 then paintSky(Fx.night(o.skyC)) placeSky(cam.CFrame) end
+end
 local function mood(o) -- o: dark, tint, bloom, invert, night
 	local dark = o.dark or 0
 	Lighting.Brightness = (o.night and 2.1 or 3) * (1 - dark * 0.8)
 	local amb = (o.night and hex("8a86b8") or hex("9aa4b8")):Lerp(hex("2a2c44"), math.min(1, dark * 1.1))
 	Lighting.Ambient, Lighting.OutdoorAmbient = amb, amb
-	Lighting.FogEnd, Lighting.ClockTime = 100000, 9.6
+	Lighting.FogEnd, Lighting.ClockTime = 100000, o.midnight and 0 or 9.6
 	cc.TintColor = o.tint or WHITE
 	local inv = (o.invert or 0) > 0.35
 	cc.Saturation, cc.Contrast = inv and -1 or 0.12, inv and -2.6 or 0.08
@@ -93,10 +113,11 @@ local gui = new("ScreenGui", { Name = "AnchorGui", IgnoreGuiInset = true, ResetO
 local cine = new("ScreenGui", { Name = "AnchorCinema", IgnoreGuiInset = true, ResetOnSpawn = false, DisplayOrder = 50, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, player.PlayerGui)
 local hud = new("Frame", { Name = "Hud", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 }, gui)
 local scales = {}
-local function autoScale(parent) local s = new("UIScale", {}, parent) table.insert(scales, s) return s end
+local wide = {}
+local function autoScale(parent, close) local s = new("UIScale", {}, parent) table.insert(scales, s) wide[s] = close return s end
 local function refit()
 	local v = workspace.CurrentCamera.ViewportSize
-	for _, s in ipairs(scales) do s.Scale = math.clamp(math.min(v.X / 780, v.Y / 640), 0.45, 1.35) end
+	for _, s in ipairs(scales) do s.Scale = wide[s] and math.clamp(math.min(v.X / 460, v.Y / 620), 0.6, 1.5) or math.clamp(math.min(v.X / 780, v.Y / 640), 0.45, 1.35) end
 	local bar = hud:FindFirstChild("StormBar") -- на телефоні сторчма ховаємось під гроші
 	if bar then bar.Position = UDim2.new(0.5, 0, 0, v.X < v.Y and 104 or 48) end
 end
@@ -149,6 +170,11 @@ local function envFor(folder, cf)
 		mesh = function(n, c, neon) Kit.parent = folder local p = Kit.mesh(n, c, neon) return p end,
 		set = function(p, f, s) Kit.set(p, cf * f, s) end,
 		island = function(info) return Kit.island(info, folder) end,
+		black = function(p) -- повністю чорний силует
+			if p:IsA("MeshPart") then p.TextureID = "" end
+			local sa = p:FindFirstChildOfClass("SurfaceAppearance") if sa then sa:Destroy() end
+			p.Material, p.Color, p.CastShadow = Enum.Material.Neon, Color3.new(), false
+		end,
 	}
 end
 local function viewport(parent, pos, size, bg)
@@ -397,13 +423,14 @@ function openMenu.Quests()
 		end)
 	end)
 end
-local stormTest = 0
+local stormTest, specialTest = 0, 0
+local startThrow
 function openMenu.Dev() -- лише в Studio або для творця гри
 	window("🛠 TEST", hex("6a7296"), function(body)
 		local list = {
 			{ L("💰 Money", "💰 Гроші"), function() call("dev", "cash") end }, { L("🌩 Next storm", "🌩 Наступний шторм"), function() stormTest = stormTest % #Config.Storms + 1 call("dev", "storm", stormTest) closeWindow() end },
 			{ L("🏝 Random island", "🏝 Випадковий острів"), function() call("dev", "island") end }, { L("💪 Max upgrades", "💪 Уся прокачка"), function() call("dev", "max") end },
-			{ L("🎬 Reveal: any", "🎬 Випадання: будь-яке"), function() closeWindow() reveal(math.random(1, 360), 5) end }, { L("🎬 Reveal: SECRET", "🎬 Випадання: СЕКРЕТ"), function() closeWindow() reveal(math.random(1, 18) * 20, 9.46) end },
+			{ "🌟 Special throw", function() specialTest = specialTest % #Config.Specials + 1 call("dev", "special", specialTest) closeWindow() startThrow() end }, { L("🎬 Reveal: any", "🎬 Випадання: будь-яке"), function() closeWindow() reveal(math.random(1, 360), 5) end }, { L("🎬 Reveal: SECRET", "🎬 Випадання: СЕКРЕТ"), function() closeWindow() reveal(math.random(1, 18) * 20, 9.46) end },
 		}
 		for i, b in ipairs(list) do button(body, b[1], UDim2.new((i - 1) % 2 * 0.5, 6, 0, math.floor((i - 1) / 2) * 74), UDim2.new(0.5, -12, 0, 62), hex("5a6ab0"), b[2]) end
 	end)
@@ -427,7 +454,6 @@ for i, m in ipairs(MENU) do
 	text(b, L(m[4], m[5]), { -0.1, 0 }, { 1, 0 }, { 1.2, 0 }, { 0, 17 })
 	if m[1] == "Dev" then devButton = b b.Visible = false end
 end
-local startThrow
 local bottom = new("Frame", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -26), Size = UDim2.fromOffset(320, 92), BackgroundTransparency = 1 }, hud)
 autoScale(bottom)
 button(bottom, L("⚓ THROW!", "⚓ КИДАЙ!"), UDim2.fromOffset(0, 0), UDim2.fromOffset(320, 84), hex("ff9a1f"), function() startThrow() end)
@@ -451,17 +477,96 @@ local function big(y, h, w)
 	stroke(l, 4)
 	return { l = l, s = new("UIScale", {}, l) }
 end
-local lines = { rar = big(0.12, 0.055), name = big(0.19, 0.085), mult = big(0.88, 0.1), dist = big(0.12, 0.075), world = big(0.22, 0.085), hint = big(0.74, 0.05), rings = big(0.9, 0.06), hit = big(0.24, 0.13) }
-local gauge = round(new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.83), Size = UDim2.fromScale(0.5, 0.034), BackgroundColor3 = INK, Visible = false, ZIndex = 7 }, cine), 20)
-stroke(gauge, 5, INK, true)
-local fill = round(new("Frame", { Size = UDim2.fromScale(0.5, 1), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 8 }, gauge), 20)
-local perfectZone = round(new("Frame", { Position = UDim2.fromScale(0.9, 0), Size = UDim2.fromScale(0.1, 1), BackgroundColor3 = hex("ffe14a"), BackgroundTransparency = 0.45, BorderSizePixel = 0, ZIndex = 9 }, gauge), 20)
+local lines = { omen = big(0.2, 0.15), omenName = big(0.35, 0.085), omenLuck = big(0.44, 0.055), oddsWord = big(0.115, 0.05), odds = big(0.185, 0.095), final = big(0.265, 0.06), extra = big(0.8, 0.05), more = big(0.95, 0.032), clover = big(0.4, 0.055), rar = big(0.12, 0.055), name = big(0.19, 0.085), mult = big(0.88, 0.1), luck = big(0.085, 0.085), dist = big(0.225, 0.042), hint = big(0.86, 0.055), tip = big(0.15, 0.038), hit = big(0.3, 0.075), charge = big(0.17, 0.13), chargeWord = big(0.265, 0.06) }
+local band = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.165), Size = UDim2.fromScale(1, 0.052), BackgroundColor3 = INK, BackgroundTransparency = 0.4, BorderSizePixel = 0, ZIndex = 6, Visible = false }, cine)
+new("UIGradient", { Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.25, 0), NumberSequenceKeypoint.new(0.75, 0), NumberSequenceKeypoint.new(1, 1) }) }, band)
+local bandText = text(band, "", { 0, 0 }, { 0.08, 0 }, { 1, 0 }, { 0.84, 0 })
+bandText.ZIndex = 7
+-- шкала сили: зелений верх, червоний низ
+local black = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 4 }, cine)
+local dots = {} -- крихітний вогник у темряві
+for i = 1, 3 do
+	dots[i] = round(new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(20, 20), BackgroundColor3 = WHITE, BackgroundTransparency = i == 1 and 0 or 1, BorderSizePixel = 0, ZIndex = 5, Visible = false }, cine), 2000)
+	if i > 1 then dots[i].Name = "Ring" stroke(dots[i], 3, WHITE, true) end
+end
+local function darkness(k, pin)
+	black.BackgroundTransparency = 1 - (k or 0)
+	for i, d in ipairs(dots) do
+		d.Visible = pin ~= nil
+		if pin then
+			local beat = math.abs(math.sin(pin * math.pi * 2.5))
+			local z = i == 1 and 10 + 16 * beat + 60 * pin ^ 6 or (30 + (pin * 2.4 + i * 0.5) % 1 * 190)
+			d.Size = UDim2.fromOffset(z, z)
+			local st = d:FindFirstChildOfClass("UIStroke")
+			if st then st.Transparency = (pin * 2.4 + i * 0.5) % 1 end
+		end
+	end
+end
+local rainbow = {} -- райдужні написи для найрідкісніших
+local function rainbowText(line, on)
+	local g = rainbow[line]
+	if not g then g = new("UIGradient", { Enabled = false, Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, hex("ff5a6a")), ColorSequenceKeypoint.new(0.2, hex("ffd23a")), ColorSequenceKeypoint.new(0.4, hex("5dff6a")), ColorSequenceKeypoint.new(0.6, hex("4ae0ff")), ColorSequenceKeypoint.new(0.8, hex("a06aff")), ColorSequenceKeypoint.new(1, hex("ff5ad0")) }) }, line.l) rainbow[line] = g end
+	g.Enabled = on
+	if on then line.l.TextColor3 = WHITE g.Offset = Vector2.new(math.sin(os.clock() * 2.2) * 0.35, 0) end
+end
+local function commas(v)
+	if v >= 1e15 then return short(v) end
+	return (("%d"):format(v):reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", ""))
+end
+local gauge = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.74, 0.44), Size = UDim2.fromOffset(44, 290), BackgroundColor3 = WHITE, Visible = false, ZIndex = 7 }, cine)
+round(gauge, 22) stroke(gauge, 6, INK, true) autoScale(gauge, true)
+new("UIGradient", { Rotation = 90, Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, hex("2ee04a")), ColorSequenceKeypoint.new(0.3, hex("a8e82a")), ColorSequenceKeypoint.new(0.65, hex("ffb52a")), ColorSequenceKeypoint.new(1, hex("ff3f2a")) }) }, gauge)
+for i = 1, 6 do new("Frame", { Position = UDim2.new(0, 0, i / 7, -2), Size = UDim2.new(1, 0, 0, 4), BackgroundColor3 = INK, BorderSizePixel = 0, ZIndex = 8 }, gauge) end
+local knob = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(72, 22), BackgroundColor3 = WHITE, ZIndex = 9 }, gauge)
+round(knob, 11) stroke(knob, 5, INK, true)
+local knobText = text(knob, "+0", { 1, 12 }, { -0.4, 0 }, { 0, 80 }, { 1.8, 0 }, WHITE, Enum.TextXAlignment.Left)
+knobText.ZIndex = 9
+-- кільце: тисни, коли стрілка на зеленому
+local RN = 60
+local ring = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.76, 0.5), Size = UDim2.fromOffset(190, 190), BackgroundTransparency = 1, Visible = false, ZIndex = 7 }, cine)
+local ringBody = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 7 }, ring)
+autoScale(ring, true)
+local ringPop = new("UIScale", {}, ringBody)
+local under = round(new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(124, 124), BackgroundTransparency = 1, ZIndex = 7 }, ringBody), 200)
+stroke(under, 40, INK, true)
+local segs = {}
+for i = 1, RN do
+	local a = (i - 0.5) / RN * 2 * math.pi
+	segs[i] = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, math.sin(a) * 82, 0.5, -math.cos(a) * 82), Size = UDim2.fromOffset(11, 28), Rotation = math.deg(a), BorderSizePixel = 0, BackgroundColor3 = hex("f0343c"), ZIndex = 8 }, ringBody)
+end
+local arm = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 9 }, ringBody)
+local needle = round(new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, -82), Size = UDim2.fromOffset(12, 52), BackgroundColor3 = WHITE, ZIndex = 10 }, arm), 6)
+stroke(needle, 4, INK, true)
+local ringText = text(ringBody, "", { 0.3, 0 }, { 0.36, 0 }, { 0.4, 0 }, { 0.28, 0 })
+ringText.ZIndex = 9
+local segKey = ""
+local function drawRing(h)
+	ring.Visible = h ~= nil
+	if not h then return end
+	local key = ("%.3f %.3f"):format(h.m, h.s)
+	if key ~= segKey then
+		segKey = key
+		for i, f in ipairs(segs) do
+			local d = math.abs(((i - 0.5) / RN - h.m + 0.5) % 1 - 0.5)
+			f.BackgroundColor3 = d <= h.s * 0.17 and hex("eaffb0") or d <= h.s * 0.5 and hex("4fdc50") or hex("f0343c")
+		end
+	end
+	arm.Rotation = h.a % 1 * 360
+	ringText.Text = h.i .. "/" .. h.n
+	needle.BackgroundColor3 = h.on and WHITE or h.r == 0 and hex("ff9a8a") or hex("ffe14a")
+	ringPop.Scale = h.on and math.min(1, 0.4 + h.age * 5) or 1.12
+end
+local function luckText(v)
+	if v >= 1e9 then return "🍀 " .. short(v) .. "X" end
+	local whole, frac = math.floor(v), math.floor(v % 1 * 100)
+	return ("🍀 %s.%02dX"):format(commas(whole), frac)
+end
 local quit = new("Frame", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -16, 0, 50), Size = UDim2.fromOffset(60, 60), BackgroundTransparency = 1, Visible = false, ZIndex = 9 }, cine)
 autoScale(quit)
 local quitNow = false
 button(quit, "✕", UDim2.new(), UDim2.fromOffset(56, 56), hex("ff5a5a"), function() quitNow = true end)
 local function put(line, str, color, k) line.l.Text = str or "" line.l.Visible = (k or 1) > 0.02 and str ~= nil line.s.Scale = math.max(0.01, k or 1) if color then line.l.TextColor3 = color end end
-local function clearLines() for _, l in pairs(lines) do l.l.Visible = false end gauge.Visible, quit.Visible = false, false end
+local function clearLines() for _, l in pairs(lines) do l.l.Visible = false end gauge.Visible, quit.Visible, ring.Visible, band.Visible = false, false, false, false darkness(0) for l in pairs(rainbow) do rainbowText(l, false) end end
 clearLines()
 local function lens(o)
 	local cam = workspace.CurrentCamera
@@ -490,13 +595,16 @@ local function cinema(on)
 	end
 end
 
+local nextTap = false     -- гравець натиснув «далі»
+local oddsShow            -- силуети, які зараз на екрані
 -- анімація випадання
 function reveal(id, m, opts)
 	opts = opts or {}
 	if not opts.inside then if busy then return end cinema(true) end
 	local folder = new("Folder", { Name = "Reveal" }, world)
-	local base = CFrame.new(origin.Position.X, 4000, 0)
-	local ok, rv = pcall(Reveal.new, id, envFor(folder, base), { mult = m })
+	local base = opts.at or CFrame.new(origin.Position.X, 4000, 0)
+	local ok, rv = pcall(Reveal.new, id, envFor(folder, base), { mult = m, lift = opts.lift })
+	showSky(opts.at and 0 or 1)
 	if ok then
 		local info, done = rv.info, false
 		local r = Islands.RarityInfo[rv.r]
@@ -512,17 +620,26 @@ function reveal(id, m, opts)
 				lens(o)
 				paintSky({ N[1]:Lerp(W[1], o.sky), N[2]:Lerp(W[2], o.sky), N[3]:Lerp(W[3], o.sky) })
 				placeSky(cam.CFrame)
-				mood({ dark = o.dark, tint = o.tint, bloom = o.bloom, invert = o.invert, night = info.w.night })
+				mood({ dark = o.dark, tint = o.tint, bloom = o.bloom, invert = o.invert, night = opts.at and worldNight or info.w.night, midnight = opts.at and worldNight })
 				put(lines.rar, uk and r.uk or r.en, r.color, o.title)
-				put(lines.name, uk and info.uk or info.en, WHITE, o.title)
+				local full = ((opts.mut and opts.mut.en .. " ") or "") .. (uk and info.uk or info.en)
+				put(lines.name, full:sub(1, math.ceil(#full * math.clamp(o.title * 1.1, 0, 1))), opts.mut and opts.mut.color or WHITE, math.min(1, o.title * 3) * (1 + 0.02 * math.sin(os.clock() * 7)))
+				rainbowText(lines.name, rv.r >= 7 or (opts.mut ~= nil and opts.mut.income >= 8))
+				if opts.odds and o.title > 0.5 then
+					put(lines.final, "1 IN " .. commas(opts.odds), hex("ffe98a"), o.title)
+					put(lines.extra, (opts.isNew and "NEW!   " or "") .. "$" .. short(opts.income) .. "/s", hex("8affa0"), o.title)
+					put(lines.more, "TAP TO CONTINUE", WHITE, 0.9 + 0.1 * math.sin(os.clock() * 5))
+				end
 				if m and o.mult > 0 then
-					local k = 1 - (1 - o.mult) ^ 3
+					local k = opts.at and 1 or 1 - (1 - o.mult) ^ 3
 					put(lines.mult, ("x%.2f"):format(1 + (m - 1) * k), o.mult >= 1 and hex("ffe14a") or WHITE, 0.75 + 0.35 * k + 0.25 * math.sin(math.min(1, o.mult) * math.pi))
 				end
 			end)
 			if not good then warn("[Anchor] випадання: " .. tostring(e)) done = true end
 		end)
-		repeat task.wait() until done
+		nextTap = false
+		repeat task.wait() until done or (nextTap and rv.t > rv.TS + 1.2)
+		nextTap = false
 		conn:Disconnect()
 	else warn("[Anchor] випадання: " .. tostring(rv)) end
 	folder:Destroy()
@@ -534,32 +651,70 @@ local T -- поточний кидок
 local function onPress()
 	if not T then return end
 	if T.st == "aim" then T:release()
-	elseif T.st == "hook" then
-		if T.t >= T.hookT and not T.hookHit then
-			local r = T:press()
-			T.label, T.labelAt = r == 2 and L("PERFECT!", "ІДЕАЛЬНО!") or r == 1 and L("GOOD", "ДОБРЕ") or L("MISS", "ПОВЗ"), T.real
-			T.labelColor = r == 2 and hex("ffe14a") or r == 1 and hex("7dffb0") or hex("ff8a7a")
-		end
-	elseif T.st == "tug" then T:tap() end
+	elseif T.st == "hook" then T:press() end
 end
-local held = {}
 UIS.InputBegan:Connect(function(i, eaten)
-	held[i.KeyCode] = true
+	if busy and not T and (i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch or i.KeyCode == Enum.KeyCode.Space or i.KeyCode == Enum.KeyCode.ButtonA) then
+		nextTap = true
+		if oddsShow then oddsShow:skip() end
+	end
 	if not T or (eaten and i.UserInputType ~= Enum.UserInputType.Touch) then return end
 	if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch or i.KeyCode == Enum.KeyCode.Space or i.KeyCode == Enum.KeyCode.ButtonA or i.KeyCode == Enum.KeyCode.ButtonR2 then
 		if i.Position.X > workspace.CurrentCamera.ViewportSize.X - 110 and i.Position.Y < 140 and T.st == "aim" and i.UserInputType ~= Enum.UserInputType.Keyboard then return end
 		onPress()
 	end
 end)
-UIS.InputEnded:Connect(function(i) held[i.KeyCode] = nil end)
+-- керування якорем у польоті: миша, палець, A/D, стрілки або джойстик
+local stick = 0
 UIS.InputChanged:Connect(function(i)
 	if not T then return end
-	if i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch then
-		T.steer = math.clamp((i.Position.X / workspace.CurrentCamera.ViewportSize.X - 0.5) * 2.6, -1, 1)
+	if i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch then T.steer = math.clamp((i.Position.X / workspace.CurrentCamera.ViewportSize.X - 0.5) * 2.8, -1, 1)
 	elseif i.KeyCode == Enum.KeyCode.Thumbstick1 then T.steer = i.Position.X end
 end)
-
+local function keySteer()
+	local function down(k) return UIS:IsKeyDown(k) and 1 or 0 end
+	local x = math.max(down(Enum.KeyCode.D), down(Enum.KeyCode.Right)) - math.max(down(Enum.KeyCode.A), down(Enum.KeyCode.Left))
+	if x ~= 0 then T.steer = x elseif stick ~= 0 then T.steer = 0 end
+	stick = x
+end
 local function pop(t) return t < 0.18 and t / 0.18 * 1.2 or t < 1.3 and 1 + 0.2 * math.exp(-(t - 0.18) * 9) or math.max(0, 1 - (t - 1.3) * 5) end
+-- чорні силуети й «1 IN 7,048,376»
+local function showOdds(got, at)
+	local folder = new("Folder", { Name = "Odds" }, world)
+	local e2 = envFor(new("Model", { Name = "Shape" }, folder), at)
+	local ok, od = pcall(Show.Odds, got.id, envFor(folder, at), { final = got.odds, odds = function(id) return Config.Odds(id) end })
+	if not ok then warn("[Anchor] силуети: " .. tostring(od)) folder:Destroy() return end
+	od.env = setmetatable({ island = e2.island }, { __index = od.env }) -- силует окремо, щоб обвести його білим
+	local line = new("Highlight", { Adornee = folder.Shape, FillColor = Color3.new(), FillTransparency = 0, OutlineColor = WHITE, OutlineTransparency = 0, DepthMode = Enum.HighlightDepthMode.Occluded }, folder)
+	local done = false
+	oddsShow = od
+	local conn = Run.RenderStepped:Connect(function(dt)
+		local good, e = pcall(function()
+			done = od:step(dt) or done
+			local o = od.out
+			workspace.CurrentCamera.CFrame = at * o.cam
+			lens(o)
+			sceneSky(o, workspace.CurrentCamera)
+			darkness(o.black, o.pin)
+			mood({ dark = o.dark, tint = o.tint, bloom = o.bloom, invert = o.invert, night = worldNight, midnight = worldNight })
+			line.OutlineColor = o.color:Lerp(WHITE, 0.6)
+			if o.black < 0.9 then
+				local beat = math.exp(-(od.real - o.hitAt) * 8)
+				put(lines.oddsWord, o.word, WHITE, 1 + 0.4 * beat)
+				put(lines.odds, "1 IN " .. commas(o.odds), o.color, 0.8 + 0.06 * o.rar + 0.35 * beat)
+				rainbowText(lines.odds, o.rar >= 7)
+				put(lines.more, "TAP TO SKIP", WHITE, 0.9)
+			else put(lines.oddsWord) put(lines.odds) put(lines.more) end
+		end)
+		if not good then warn("[Anchor] силуети: " .. tostring(e)) done = true end
+	end)
+	repeat task.wait() until done
+	oddsShow = nil
+	conn:Disconnect()
+	od:destroy()
+	folder:Destroy()
+	clearLines()
+end
 function startThrow()
 	if busy or not core then return end
 	if #items >= Config.InventoryCap + core.slots then toast(L("Storage is full! Sell or merge islands", "Склад повний! Продай або злий острови"), "bad") return end
@@ -571,7 +726,7 @@ function startThrow()
 	local folder = new("Folder", { Name = "Throw" }, world)
 	local result, got
 	local ok, err = pcall(function()
-		T = Throw.new(envFor(folder, origin), { anchor = core.anchor, glow = GLOW[core.anchor], launch = Harbor.Launch, speed = Config.WinchSpeed(core.up.winch) })
+		T = Throw.new(envFor(folder, origin), { anchor = core.anchor, glow = GLOW[core.anchor], launch = Harbor.Launch, speed = Config.WinchSpeed(core.up.winch), luck = Config.BaseLuck(core) })
 	end)
 	if not ok then warn("[Anchor] кидок: " .. tostring(err)) T = nil folder:Destroy() cinema(false) return end
 	local me, asked, hooked, done = T, false, false, false
@@ -579,46 +734,76 @@ function startThrow()
 	if root then root.Anchored = true end
 	local conn = Run.RenderStepped:Connect(function(dt)
 		local good, e = pcall(function()
-			local kx = ((held[Enum.KeyCode.D] or held[Enum.KeyCode.Right]) and 1 or 0) - ((held[Enum.KeyCode.A] or held[Enum.KeyCode.Left]) and 1 or 0)
-			if kx ~= 0 then me.steer = kx end
+			if T then keySteer() end
 			result = me:step(dt) or result
 			local o, st = me.out, me.st
 			if root and root.Parent then root.CFrame = stand * CFrame.Angles(0, (st == "aim" or st == "ready") and -(o.spin or 0) or 0, 0) end
 			local cam = workspace.CurrentCamera
 			cam.CFrame = origin * o.cam
 			lens(o)
-			local s = o.sky
-			paintSky(s and { DAY[1]:Lerp(s[1], o.skyK), DAY[2]:Lerp(s[2], o.skyK), DAY[3]:Lerp(s[3], o.skyK) } or DAY)
-			placeSky(cam.CFrame)
+			sceneSky(o, cam)
+			zoneAir(o.zone, st == "fly" and 0.05 or 0.12)
+			o.night, o.midnight = worldNight, worldNight
 			mood(o)
-			-- підказки
-			gauge.Visible = st == "aim" or st == "ready" or st == "tug"
-			perfectZone.Visible = st == "aim" or st == "ready"
+			-- екран: шкала, удача, зона, кільце
+			gauge.Visible = st == "aim" or st == "ready"
 			quit.Visible = st == "aim"
-			put(lines.hint, st == "aim" and L("TAP AT FULL POWER!", "ТИСНИ НА ПОВНІЙ СИЛІ!") or st == "tug" and L("TAP FAST!", "ТИСНИ ШВИДКО!") or nil, WHITE, st == "tug" and 1.1 + 0.08 * math.sin(me.real * 14) or 1)
-			local v = st == "tug" and me.p or o.power
-			fill.Size = UDim2.fromScale(math.clamp(v, 0.03, 1), 1)
-			fill.BackgroundColor3 = st == "tug" and (v > 0.7 and hex("5fe07a") or v > 0.3 and hex("ffd23a") or hex("ff5a4a")) or (v > 0.9 and hex("ffe14a") or v > 0.6 and hex("ff9a3a") or hex("5fe07a"))
-			local fly = st == "fly"
-			put(lines.dist, fly and math.floor((o.prog or 0) * me.dist) .. L(" m", " м") or nil)
-			if fly and o.world then local w = Islands.Worlds[o.world] put(lines.world, uk and w.uk or w.en, hex("ffe98a"), pop(me.t - o.worldAt)) else put(lines.world) end
-			put(lines.rings, fly and o.rings and "◎ " .. o.rings or nil, hex("ffd23a"), 1 + 0.35 * math.exp(-(me.t - (o.ringAt or 0)) * 7))
-			if (st == "hook" or st == "wait") and me.label and me.real - me.labelAt < 0.8 then put(lines.hit, me.label, me.labelColor, pop((me.real - me.labelAt) * 1.6 + 0.08))
-			elseif o.hook then put(lines.hit, L("HIT ", "УДАР ") .. o.hook.i .. "/3", WHITE, 0.55) else put(lines.hit) end
+			knob.Position = UDim2.fromScale(0.5, 1 - o.power)
+			knobText.Text = "+" .. math.floor(o.power * 10 + 0.5)
+			put(lines.hint, st == "aim" and "CLICK OR [SPACE] TO THROW!" or nil, WHITE, 1 + 0.04 * math.sin(me.real * 6))
+			local go = st == "fly" or st == "slam"
+			local run = go or st == "hook" or st == "wait"
+			put(lines.luck, run and luckText(o.luck) or nil, hex("8dff7a"), 1 + 0.25 * math.exp(-(me.real - (me.lastT or -9)) * 7))
+			band.Visible = go and o.zone ~= nil
+			if band.Visible then
+				local w = Islands.Worlds[o.zone]
+				bandText.Text, bandText.TextColor3 = "ZONE " .. o.zone .. " • " .. w.en:upper(), hex(w.sky[3])
+				band.Size = UDim2.fromScale(1, 0.052 * (1 + 0.6 * math.exp(-(me.t - (o.zoneAt or 0)) * 6)))
+			end
+			put(lines.dist, go and math.floor(o.dist or 0) .. " STUDS" or nil)
+			put(lines.tip, st == "hook" and "PRESS ON GREEN FOR +10% MORE LUCK!" or nil)
+			drawRing(o.hook)
+			local om = o.omen
+			if om and om.def then
+				local beat = math.exp(-(o.omenT - (om.at or 0)) * 8)
+				put(lines.omen, "1/" .. commas(om.def.odds), om.color, 1 + 0.5 * beat)
+				if om.nameAt then
+					local k = math.min(1.15, (o.omenT - om.nameAt) * 7)
+					put(lines.omenName, om.def.en, WHITE, k) rainbowText(lines.omenName, om.def.level >= 5)
+					put(lines.omenLuck, "🍀 x" .. om.def.luck .. " LUCK", hex("8dff7a"), k)
+				end
+			else put(lines.omen) put(lines.omenName) put(lines.omenLuck) end
+			if st == "fly" and o.gotAt and me.real - o.gotAt < 0.8 then put(lines.clover, "+5% LUCK!", hex("8dff7a"), pop(me.real - o.gotAt + 0.05))
+			elseif st == "fly" and o.steer then put(lines.clover, "◀  STEER TO CATCH LUCK!  ▶", WHITE, 0.9 + 0.08 * math.sin(me.real * 9))
+			else put(lines.clover) end
+			local w = o.word
+			if w and st ~= "core" then put(lines.hit, w.r == 0 and "MISS!" or (w.r == 2 and "PERFECT! +20% " or "+10% ") .. Throw.Names[math.clamp(w.n, 1, #Throw.Names)], w.r == 0 and hex("ff7a6a") or w.r == 2 and hex("ffe14a") or hex("7dff7a"), pop(w.age * 1.2 + 0.05)) else put(lines.hit) end
+			local x = st == "core" and o.mult or 0
+			if x > 0 then
+				local beat = 0.35 * math.exp(-(me.real - (o.multHit or 0)) * 7)
+				local c = x >= 30 and hex("ff5af0") or x >= 8 and hex("ffd23a") or hex("8dff4a")
+				put(lines.charge, (x >= 10 and "x%.1f" or "x%.2f"):format(x), c, 0.8 + beat + 0.2 * (o.multK or 0))
+				put(lines.chargeWord, x >= 30 and "INSANE!" or x >= 12 and "HUGE!" or x >= 4 and "BIG!" or nil, c, 1 + beat)
+			else put(lines.charge) put(lines.chargeWord) end
 			if st == "aim" and quitNow then done = true end
 			-- розмова з сервером
 			if st == "ready" and not asked then
 				asked = true
 				task.spawn(function()
 					local fine, r = call("throw", me.q)
-					if fine then me.dist = r.dist me:go({ dist = r.dist / Config.ZoneLength, rings = r.rings, seed = r.seed }) else done = true end
+					if fine then
+						local list = {}
+						for i = 1, r.special or 0 do list[i] = Config.Specials[i] end
+						r.special = #list > 0 and list or nil
+						me:go(r)
+					else done = true end
 				end)
 			elseif st == "wait" and not hooked then
 				hooked = true
 				task.spawn(function()
 					task.wait(0.45)
-					local fine, r = call("hook", me.hits, me.perfects, me.ringsGot)
-					if fine then got = r me:bite({ id = r.id, ratio = r.tug, color = Islands.RarityInfo[Config.RarityOf(r.id)].color }) else done = true end
+					local fine, r = call("hook", me.hits, me.perfects, me.got)
+					if fine then got = r me:bite({ id = r.id, m = r.m }) else done = true end
 				end)
 			end
 		end)
@@ -627,27 +812,73 @@ function startThrow()
 	repeat task.wait() until done or result
 	T = nil
 	conn:Disconnect()
+	clearLines()
+	local fine, r = false, nil
+	if got and result == "win" then
+		me:leave()
+		fine, r = call("reel")
+		local at = origin * CFrame.new(0, 95, me.G.Z)
+		showOdds(got, at)
+		reveal(got.id, got.m, { inside = true, lift = 95, at = at, odds = got.odds, income = got.income, isNew = fine and r.isNew, mut = got.x and Config.Mutations[got.x] })
+	end
 	me:destroy()
 	folder:Destroy()
 	if root and root.Parent then root.CFrame = stand root.Anchored = false end
 	clearLines()
-	if got then
-		local win = result == "win"
-		local fine, r = call("reel", win)
-		if win and fine then
-			reveal(got.id, got.m, { inside = true })
-			cinema(false)
-			local mut = got.x and Config.Mutations[got.x]
-			toast((mut and ((uk and mut.uk or mut.en) .. " ") or "") .. Config.IslandName(got.id, uk) .. "  $" .. short(got.income) .. L("/s", "/с"), "epic")
-			if r.isNew then toast(L("NEW island in your collection!", "НОВИЙ острів у колекції!"), "good") end
-			if not r.slot then toast(L("No free mooring: the island is in your bag", "Немає вільного місця: острів у сумці")) end
-		else
-			cinema(false)
-			toast(L("The chain slipped... try again!", "Ланцюг зірвався... спробуй ще!"), "bad")
-			if fine then toast("+$" .. short(r.coins), "good") end
-		end
-	else cinema(false) end
+	zoneAir(nil, 1)
+	cinema(false)
+	if fine then
+		local mut = got.x and Config.Mutations[got.x]
+		toast((mut and mut.en .. " " or "") .. Config.IslandName(got.id, uk) .. "  $" .. short(got.income) .. "/s", "epic")
+		if r.isNew then toast("NEW island in your collection!", "good") end
+		if not r.slot then toast("No free mooring: the island is in your bag") end
+	end
 end
+
+---------------------------------------------------------------- КАРТА: каньйон із 18 зон, по якому летить якір
+local mapFolder = new("Folder", { Name = "Map" }, world)
+local zones = {}
+local weak = UIS.TouchEnabled and not UIS.KeyboardEnabled -- на телефоні менше дрібниць
+local function buildZone(i)
+	local f = new("Folder", { Name = "Zone" .. i })
+	local z = { f = f, on = false }
+	local at = CFrame.new(Config.PlotOrigin(core.plot))
+	for n, q in ipairs(Map.zone(i)) do
+		if q.floor then
+			new("Part", { Name = "Floor", Anchored = true, CFrame = at * q.cf, Size = q.size, Color = q.color, CanCollide = not q.thin, CastShadow = false, Material = q.neon and Enum.Material.Neon or Enum.Material.SmoothPlastic, TopSurface = Enum.SurfaceType.Smooth }, f)
+		elseif not (weak and q.far) then
+			Kit.parent = f
+			local p = q.shape and Kit.shape(q.shape, q.layer, q.color) or Kit.mesh(q.kit, q.color, q.neon)
+			p.CastShadow = q.size.Y > 8 and not q.neon
+			Kit.set(p, at * q.cf, q.size)
+		end
+		if n % 40 == 0 then task.wait() end
+	end
+	local mid = Map.START - (i - 0.5) * Map.LEN
+	for s = -1, 1, 2 do new("Part", { Name = "Edge", Anchored = true, Transparency = 1, CastShadow = false, CFrame = at * CFrame.new(s * (Map.HALF + 2), 40, mid), Size = Vector3.new(4, 90, Map.LEN) }, f) end
+	return z
+end
+task.spawn(function()
+	repeat task.wait(0.2) until core
+	pcall(function() Kit.missing() end)
+	for i = 1, #Islands.Worlds do
+		local ok, z = pcall(buildZone, i)
+		if ok then zones[i] = z z.f.Parent = i <= 5 and mapFolder or nil z.on = i <= 5 else warn("[Anchor] карта: " .. tostring(z)) end
+		task.wait()
+	end
+end)
+task.spawn(function() -- показуємо лише зони, які зараз видно
+	local ahead = weak and 3 or 5
+	while true do
+		local cam = origin:PointToObjectSpace(workspace.CurrentCamera.CFrame.Position)
+		local at = math.max(1, math.floor((Map.START - cam.Z) / Map.LEN) + 1)
+		for i, z in pairs(zones) do
+			local want = i >= at - 1 and i <= at + ahead - 1 and math.abs(cam.X) < 900
+			if want ~= z.on then z.on = want z.f.Parent = want and mapFolder or nil end
+		end
+		task.wait(0.15)
+	end
+end)
 
 ---------------------------------------------------------------- ОСТРОВИ НА БАЗАХ
 local shown = {} -- [мітка] = { folder, ... }
@@ -814,7 +1045,7 @@ function on.otherThrow(who, dist, anchor, from) -- бачимо, як кидаю
 	local conn conn = Run.RenderStepped:Connect(function()
 		local k = (os.clock() - t0) / 2.6
 		if k >= 1 then conn:Disconnect() folder:Destroy() return end
-		Kit.set(p, CFrame.new(from + Harbor.Launch + Vector3.new(0, 10 + 90 * math.sin(k * 2.6), -900 * k)) * CFrame.Angles(k * 30, 0, 0), 1)
+		Kit.set(p, CFrame.new(from + Harbor.Launch + Vector3.new(0, 10 + 24 * math.sin(k * 2.6), -math.min(dist, 900) * k)) * CFrame.Angles(k * 30, 0, 0), 1)
 	end)
 end
 Event.OnClientEvent:Connect(function(what, ...) if on[what] then on[what](...) end end)
@@ -872,8 +1103,11 @@ Run.RenderStepped:Connect(function(dt)
 			if s.shake > 0.05 then cam.CFrame *= CFrame.Angles(math.sin(clock * 41) * 0.003 * s.shake, math.sin(clock * 53) * 0.003 * s.shake, 0) end
 		end
 	else flash.BackgroundTransparency = 1 end
-	paintSky(sky)
-	placeSky(cam.CFrame)
+	showSky(storm and storm.out.k or 0)
+	if storm then paintSky(sky) placeSky(cam.CFrame) end
+	local z = math.floor((Map.START - origin:PointToObjectSpace(cam.CFrame.Position).Z) / Map.LEN) + 1
+	zoneAir(z >= 1 and z <= #Islands.Worlds and z or nil, math.min(1, dt * 2))
+	o.night, o.midnight = worldNight, worldNight and not storm
 	mood(o)
 	for i, c in ipairs(sea) do
 		if (i + math.floor(clock * 60)) % 3 == 0 then

@@ -49,7 +49,13 @@ function Reveal.new(id, env, opts)
 	self.TS = self.T0 + 2.3
 	self.duration = self.T0 + 6.4 + r * 0.25
 	self.out = { sky = 0, flash = 0, invert = 0, bloom = 0.6, dark = 0.55, tint = WHITE, cam = CF(), fov = 60, title = 0, mult = 0, tier = 0, bars = 1, w = info.w }
+	self.lift = opts.lift -- the island is born from the core on the ground of the map
 	self:_build()
+	if self.lift then
+		self.t = self.T0
+		for _, k in ipairs({ "fakeA", "heart1", "heart2", "relit", "suck", "hit1", "hit2", "hit3" }) do self.fired[k] = true end
+		for k = 1, 8 do self.fired["beat" .. k] = true end
+	end
 	return self
 end
 
@@ -69,7 +75,7 @@ function Reveal:_build()
 	local env, info = self.env, self.info
 	-- вир із хмар
 	self.puffs = {}
-	for i = 1, 64 do
+	for i = 1, self.lift and 0 or 64 do
 		local q = i / 64
 		local p = self:_mesh("k_cloud_big", WHITE, false)
 		local ring = 12 + q * 105
@@ -79,7 +85,7 @@ function Reveal:_build()
 	self.halo = self:_mesh("fxball", self.color, true, 0.7)
 	-- ланцюг якоря
 	self.links = {}
-	for i = 1, 16 do table.insert(self.links, self:_mesh("fxlink", nil, false)) end
+	for i = 1, self.lift and 0 or 16 do table.insert(self.links, self:_mesh("fxlink", nil, false)) end
 	self.anchor = self:_mesh("p_anchorp", nil, false)
 	-- кам'яне ядро
 	self.shell = {}
@@ -196,6 +202,7 @@ function Reveal:step(rdt)
 	local rise = smooth((t - self.TA + 0.25) / 0.7)
 	local fakeK = self.fake > 0 and smooth((t - self.TF) / 0.4) * (1 - smooth((t - self.TC + 0.45) / 0.25)) or 0
 	local core = V3(0, lerp(-30, 20, outBack(rise)) - fakeK * 9, 0)
+	if self.lift then core = V3(0, 9 - self.lift, 0) end
 	local hits = 0
 	for i = 1, 3 do
 		if self:_once("hit" .. i, self.TH[i]) then
@@ -308,7 +315,7 @@ function Reveal:step(rdt)
 		local gs = max(0.02, g)
 		local turn = (1 - outQuart(b / 1.7)) * -pi * 2.4
 		local bob = sin(max(0, b - 3) * 1.1) * 0.9 * smooth((b - 3) / 1.5)
-		local base = CF(0, lerp(14, 0, smooth(b / 1.2)) + bob, 0) * CFrame.Angles(0, turn, 0)
+		local base = CF(0, lerp(self.lift and 16 - self.lift or 14, 0, smooth(b / 1.2)) + bob, 0) * CFrame.Angles(0, turn, 0)
 		for _, it in ipairs(self.items) do
 			local p = it.part
 			if it.role ~= "prop" then
@@ -415,6 +422,9 @@ function Reveal:step(rdt)
 		local el = lerp(0.3, 0.05, near) - pre * 0.16
 		eye = V3(sin(a) * cos(el) * dist, sin(el) * dist + top * 0.3, cos(a) * cos(el) * dist)
 		look = V3(0, lerp(top * 0.32 - 3, 16, near) + pre * 8, 0)
+		if self.lift then local dn = 1 - smooth(b / 1.15) eye -= V3(0, dn * (self.lift - 8), 0) look -= V3(0, dn * (self.lift + 2), 0)
+			-- never dive into the canyon walls
+			local wall = smooth((abs(eye.X) - 26) / 14) local floorY = 84 - self.lift if eye.Y < floorY then eye = V3(eye.X, lerp(eye.Y, floorY, wall), eye.Z) end end
 		fov = lerp(46, 88, near) + pre * 9
 		if self.slamAt then fov -= 7 * exp(-(t - self.slamAt) * 6) end
 	end

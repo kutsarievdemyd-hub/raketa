@@ -10,6 +10,8 @@ function Fx.smooth(x) x = Fx.clamp01(x) return x * x * (3 - 2 * x) end
 function Fx.lerp(a, b, t) return a + (b - a) * t end
 function Fx.outBack(x) x = Fx.clamp01(x) - 1 return 1 + 2.9 * x ^ 3 + 1.9 * x ^ 2 end
 function Fx.outQuart(x) return 1 - (1 - Fx.clamp01(x)) ^ 4 end
+-- темне кольорове небо для великих сцен
+function Fx.night(c) local k = Color3.new() return { k:Lerp(c, 0.05), k:Lerp(c, 0.2), k:Lerp(c, 0.62) } end
 function Fx.hex(h) return Color3.fromHex(h) end
 
 function Fx.new(env, seed)

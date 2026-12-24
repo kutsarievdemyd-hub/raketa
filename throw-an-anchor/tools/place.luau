@@ -3,7 +3,7 @@ local fs=require("@lune/fs") local rb=require("@lune/roblox") local S="/home/use
 local g=rb.Instance.new("DataModel") local RS=g:GetService("ReplicatedStorage")
 local function n(c,name,p) local o=rb.Instance.new(c) o.Name=name o.Parent=p return o end
 local function src(f) return fs.readFile(S.."src/"..f..".lua") end
-local M=n("Folder","AnchorModules",RS) for _,k in {"Config","Islands","IslandData","Harbor","Kit","Fx","Reveal","Throw","Storm"} do n("ModuleScript",k,M).Source=src(k) end
+local M=n("Folder","AnchorModules",RS) for _,k in {"Config","Islands","IslandData","Harbor","Kit","Fx","Reveal","Throw","Storm","Map","Show"} do n("ModuleScript",k,M).Source=src(k) end
 n("Folder","IslandModels",RS)
 n("Script","Server",g:GetService("ServerScriptService")).Source=src("Server")
 local SP=g:GetService("StarterPlayer") n("LocalScript","Client",n("StarterPlayerScripts","StarterPlayerScripts",SP)).Source=src("Client") n("StarterCharacterScripts","StarterCharacterScripts",SP)

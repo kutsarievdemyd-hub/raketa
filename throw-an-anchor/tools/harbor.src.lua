@@ -10,7 +10,7 @@ Harbor.Kit = {
 local size, centre = {}, {}
 for _, k in ipairs(Islands.Kit) do size[k[1]] = V3(k[3], k[4], k[5]) end
 for _, k in ipairs(Harbor.Kit) do size[k[1]] = V3(k[3], k[4], k[5]) centre[k[1]] = V3(k[6], k[7], k[8]) end
-Harbor.size = size
+Harbor.size, Harbor.centre = size, centre
 
 Harbor.Launch = V3(0, 0.6, -158)          -- центр кидального круга
 Harbor.Spawn = CF(0, 4, -52)              -- гравець дивиться на пірс (у бік -Z)

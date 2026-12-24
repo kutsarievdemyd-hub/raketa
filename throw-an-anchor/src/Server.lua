@@ -474,6 +474,7 @@ local function num(v, lo, hi)
 	return math.clamp(v, lo, hi)
 end
 
+local function throwLuck(S) return Config.BaseLuck(S.data) * (storm and storm.luck or 1) * (hasPass(S, "DoubleLuck") and 2 or 1) end
 function A.throw(S, q)
 	if S.throw and os.clock() - S.throw.t < 3 then return false end
 	if #S.data.items >= Config.InventoryCap + S.data.slots then
@@ -482,23 +483,30 @@ function A.throw(S, q)
 	end
 	local d = S.data
 	local dist = Config.ThrowDistance(d.up.strength, d.anchor, num(q, 0, 1))
-	S.throw = { phase = 1, dist = dist, zone = Config.ZoneAt(dist), t = os.clock() }
+	local special = 0
+	for i = #Config.Specials, 1, -1 do if rng:NextNumber() < 1 / Config.Specials[i].odds then special = i break end end
+	if S.nextSpecial then special, S.nextSpecial = S.nextSpecial, nil
+	elseif d.stats.throws == 0 then special = 0 elseif d.stats.throws == 2 then special = 1 end -- третій кидок завжди золотий
+	S.throw = { phase = 1, dist = dist, zone = Config.ZoneAt(dist), t = os.clock(), boost = special > 0 and Config.Specials[special].luck or 1, orbs = Config.Orbs(dist) }
+	if special > 0 then quest(S, "special") end
+	if special >= 4 then for other in pairs(Sessions) do notify(other, "🌟 " .. S.player.DisplayName .. ": " .. Config.Specials[special].en .. "!", nil, "epic") end end
 	d.stats.throws += 1
 	quest(S, "throw")
 	for other in pairs(Sessions) do
 		if other ~= S.player then Event:FireClient(other, "otherThrow", S.player, dist, d.anchor, S.origin) end
 	end
-	return true, { dist = dist, zone = S.throw.zone, rings = Config.Rings(dist), seed = rng:NextInteger(1, 1e6) }
+	return true, { dist = dist, zone = S.throw.zone, luck = throwLuck(S) * S.throw.boost, special = special, orbs = S.throw.orbs, rounds = Config.Rounds(d.up.chain), green = Config.Green(d.up.chain) }
 end
 
-function A.hook(S, hits, perfect, rings)
+function A.hook(S, hits, perfect, clovers)
 	local th = S.throw
 	if not th or th.phase ~= 1 or os.clock() - th.t < 1.5 then return false end
 	local d = S.data
-	hits = math.floor(num(hits, 0, 3))
+	hits = math.floor(num(hits, 0, Config.Rounds(d.up.chain)))
 	perfect = math.floor(num(perfect, 0, hits))
-	rings = math.floor(num(rings, 0, Config.Rings(th.dist)))
-	local luck = Config.BaseLuck(d) * (1 + 0.2 * hits + 0.15 * perfect) * (1 + 0.04 * rings) * (storm and storm.luck or 1) * (hasPass(S, "DoubleLuck") and 2 or 1)
+	clovers = math.floor(num(clovers, 0, th.orbs))
+	if clovers > 0 then quest(S, "clover", clovers) end
+	local luck = throwLuck(S) * th.boost * (1 + 0.05 * clovers) * Config.HitLuck(hits, perfect)
 	local roll = rollIsland(th.zone, luck)
 	if d.stats.throws <= 1 then roll.id, roll.x, roll.m = 11, nil, 2.5 end -- перший кидок завжди гарний
 	th.phase, th.roll, th.t2, th.hits = 2, roll, os.clock(), hits
@@ -509,23 +517,20 @@ function A.hook(S, hits, perfect, rings)
 		notify(S.player, "New world reached: " .. Config.Zones[th.zone].en .. "!", "Новий світ: " .. Config.Zones[th.zone].uk .. "!", "epic")
 	end
 	if perfect > 0 then quest(S, "perfect", perfect) end
-	if rings > 0 then quest(S, "ring", rings) end
+	if hits > 0 then quest(S, "hit", hits) end
 	dirty(S, "core")
-	local tug = Config.TugRatio(d, roll.id, th.zone, hits)
-	if d.stats.throws <= 1 then tug = math.min(tug, 0.7) end
 	return true, {
-		id = roll.id, m = roll.m, x = roll.x, luck = shown, tug = tug,
+		id = roll.id, m = roll.m, x = roll.x, luck = shown, odds = Config.Odds(roll.id, roll.x, roll.m),
 		income = Config.Income(roll) * moneyMult(S), isNew = d.index[tostring(roll.id)] == nil,
 	}
 end
 
-function A.reel(S, win)
+function A.reel(S)
 	local th = S.throw
 	if not th or th.phase ~= 2 or os.clock() - th.t2 < 0.6 or os.clock() - th.t < 3 then return false end
 	S.throw = nil
-	local coins = math.floor(Config.Zones[th.zone].income * (win and 12 or 6) * moneyMult(S))
+	local coins = math.floor(Config.Zones[th.zone].income * 12 * moneyMult(S))
 	addCash(S, coins)
-	if win ~= true then return true, { coins = coins } end
 	local roll = th.roll
 	local rarity = Config.RarityOf(roll.id)
 	if rarity >= 3 then quest(S, "rare") end
@@ -738,6 +743,7 @@ function A.dev(S, what, arg)
 	if not S.isOwner then return false end
 	if what == "cash" then addCash(S, math.max(S.data.cash * 100, 1e6))
 	elseif what == "storm" then startStorm(arg)
+	elseif what == "special" then S.nextSpecial = math.floor(num(arg, 0, #Config.Specials))
 	elseif what == "island" then
 		local mut = rng:NextNumber() < 0.4 and Config.MutationOrder[rng:NextInteger(1, #Config.MutationOrder)] or nil
 		giveItem(S, { id = type(arg) == "number" and math.clamp(math.floor(arg), 1, Config.TotalIslands) or rng:NextInteger(1, Config.TotalIslands), m = 5, x = mut, s = 1 })

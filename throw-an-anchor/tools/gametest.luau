@@ -21,6 +21,7 @@ print("тривалість кидка",throwOnce()) st("1-й кидок") G.go(
 act("dev","cash") act("dev","max") act("dev","cash") act("dev","cash")
 for i=1,3 do act("buySlot") end
 print("кидок",throwOnce(),"програш",throwOnce(true)) G.go(1) print("островів",#items) st("ще 2 кидки")
+for i=1,5 do act("dev","special",i) print("рідкісний",i,throwOnce()) end st("рідкісні кидки")
 for i=1,6 do act("dev","island",40+i) end act("dev","island",50) act("dev","island",50) act("dev","island",50) G.go(3) print("островів",#items,"слотів",core.slots,"дохід",core.rate,"деталей",count())
 -- усі вікна й усі кнопки в них
 local gui=me.PlayerGui.AnchorGui
@@ -30,7 +31,7 @@ local pressed=0
 for _,b in side do local lab="" for _,c in b:GetChildren() do if c.ClassName=="TextLabel" then lab=lab..c.Text.." " end end
  if not string.find(lab,"КИДАЙ") and not string.find(lab,"THROW") then
   b.Activated:Fire() G.go(.4) local win for _,c in gui:GetChildren() do if c.ClassName=="Frame" and c.Active==true and c~=gui.Hud then win=c end end
-  if win then local n=#buttons(win) print("вікно",lab,"кнопок",n) for i=1,math.min(n,24) do local l=buttons(win) if l[i] and win.Parent and i~=1 then l[i].Activated:Fire() pressed+=1 G.go(.35) if not gui.Hud.Visible then local k=0 while not gui.Hud.Visible and k<900 do k+=1 G.frame(1/20) end end if not win.Parent then b.Activated:Fire() G.go(.3) for _,c in gui:GetChildren() do if c.ClassName=="Frame" and c.Active==true and c~=gui.Hud then win=c end end end end end
+  if win then local n=#buttons(win) print("вікно",lab,"кнопок",n) for i=1,math.min(n,24) do local l=buttons(win) if l[i] and win.Parent and i~=1 then l[i].Activated:Fire() pressed+=1 G.go(.35) if not gui.Hud.Visible then local k=0 while not gui.Hud.Visible and k<1500 do k+=1 if k%4==0 then key() end G.frame(1/20) end end if not win.Parent then b.Activated:Fire() G.go(.3) for _,c in gui:GetChildren() do if c.ClassName=="Frame" and c.Active==true and c~=gui.Hud then win=c end end end end end
    local l=buttons(win) if l[1] and win.Parent then l[1].Activated:Fire() end G.go(.3) end end end
 st("вікна, натиснуто "..pressed)
 -- шторми
@@ -42,5 +43,6 @@ local c0=me:GetAttribute("Cash") me.Character:PivotTo(G.rb.CFrame.new(pad.Positi
 me.Character:PivotTo(G.rb.CFrame.new(0,1300,0)) G.go(1) print("порятунок із хмар",me.Character.HumanoidRootPart.Position.Y>1490)
 for k in env.require(G.game:GetService("ReplicatedStorage").AnchorModules.Config).Codes do print("код",k,act("code",k),"вдруге",act("code",k)) end
 print("rebirth",act("dev","cash"),act("rebirth")) G.leave(f) G.go(1) print("після виходу сусіда",count())
-G.leave(me) G.go(2) local n=0 for k,v in G.STORES do for a,b in v do n+=1 end end print("записів",n) 
+do local c=0 for _,root in {me.PlayerGui,G.ws} do G.eachDesc(root,function(o) if (o.ClassName=="TextLabel" or o.ClassName=="TextButton") and string.find(o.Text or "","[\208\209]") then c+=1 print("кирилиця",o.Text) end end) end print("українських написів",c) end G.leave(me) G.go(2) local n=0 for k,v in G.STORES do for a,b in v do n+=1 end end print("записів",n) 
 local tot=0 for k,v in G.problems do tot+=1 end print("ПРОБЛЕМ:",tot) st("кінець")
+local cyr=0 for _,root in {me.PlayerGui,G.ws} do G.eachDesc(root,function(o) if (o.ClassName=="TextLabel" or o.ClassName=="TextButton") and string.find(o.Text or "","[\208\209]") then cyr+=1 print("кирилиця:",o.Text) end end) end print("українських написів у грі",cyr)
