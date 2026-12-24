@@ -3186,6 +3186,196 @@ func _look_touch() -> void:
 	print("TOUCH DONE")
 
 
+## Straight through a row of houses, foot on the floor: what does it cost? PIVOT_WITH=truck,car_sedan (which),
+## PIVOT_SPEED=20, PIVOT_ROW=0 (which row, the longest first), PIVOT_SNAP=1 (pictures).
+func _look_plough() -> void:
+	var p = world.local_player()
+	var bs: Array = world.anchors["buildings"]
+	var speed := float(OS.get_environment("PIVOT_SPEED")) if OS.get_environment("PIVOT_SPEED") != "" else 20.0
+	var rows: Array = []
+	for i in bs.size():
+		if bs[i]["kind"] != "house" and not String(bs[i]["kind"]).contains("house"):
+			continue
+		for d: Vector2 in [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1)]:
+			var c: Vector2 = (bs[i]["rect"] as Rect2).get_center()
+			var on: Array = []
+			var size: Vector2 = (bs[i]["rect"] as Rect2).size
+			var face: Vector2 = c - d * (absf(d.x) * size.x + absf(d.y) * size.y) * 0.5
+			if not _clear(Vector3(face.x, 1.35, face.y) - Vector3(d.x, 0, d.y) * 0.6, -Vector3(d.x, 0, d.y), 24.0, []):
+				continue
+			for j in bs.size():
+				var r: Rect2 = bs[j]["rect"]
+				var q := r.get_center() - c
+				if absf(q.dot(Vector2(-d.y, d.x))) < 2.5 and q.dot(d) >= 0.0 and q.dot(d) < 90.0:
+					on.append(j)
+			if on.size() >= 3:
+				rows.append([on.size(), i, d])
+	rows.sort_custom(func(a, b): return a[0] > b[0])
+	var pick := int(OS.get_environment("PIVOT_ROW"))
+	print("PLOUGH rows %d, first %s" % [rows.size(), rows.slice(0, 6)])
+	var shots := OS.get_environment("PIVOT_SNAP") != ""
+	_blind(true)
+	var which: String = OS.get_environment("PIVOT_WITH") if OS.get_environment("PIVOT_WITH") != "" else "truck"
+	for with in which.split(","):
+		var row: Array = rows[pick]
+		pick += 1
+		var d := Vector3(row[2].x, 0, row[2].y)
+		var r: Rect2 = bs[row[1]]["rect"]
+		var c := Vector3(r.get_center().x, 0, r.get_center().y)
+		var spot := c - d * (absf(d.x) * r.size.x + absf(d.z) * r.size.y) * 0.5
+		var v = world.truck
+		if with != "truck":
+			v = load("res://scripts/car_vehicle.gd").new()
+			v.configure(with, Color("#C0392B"))
+			v.setup(world, true)
+			world.level_root.add_child(v)
+			world.vehicles.append(v)
+		v.place(spot - d * 16.0 + Vector3(0, 0.3, 0), atan2(-d.x, -d.z))
+		await _secs(0.4)
+		_put(p, v.door_position(0) + Vector3(0, 0.1, 0), null)
+		await _secs(0.2)
+		p.test_interact = true
+		await _secs(0.7)
+		v.place(spot - d * 16.0 + Vector3(0, 0.3, 0), atan2(-d.x, -d.z))
+		await get_tree().physics_frame
+		p.test_drive = Vector3(1, 0, 0)
+		v.linear_velocity = d * speed
+		var was := speed
+		var cuts := _cuts()
+		var line := "PLOUGH %s (%s) from %s:" % [with, "driven" if v.driver() == p.peer_id else "NOBODY IN IT", bs[row[1]]["kind"]]
+		var still := 0
+		for i in 900:
+			await get_tree().physics_frame
+			var now: float = v.linear_velocity.length()
+			var went: float = (v.global_position - spot).dot(d)
+			if _cuts() > cuts:
+				cuts = _cuts()
+				var last: Dictionary = world.shells.last
+				line += "\n   %5.1f m  #%d wall %d %s: %.1f -> %.1f m/s" % [went, last["b"], last["k"], bs[last["b"]].get("kind", ""), was, now]
+			if shots and i % 9 == 0 and i < 160:
+				var mid: Vector3 = v.global_transform * v.hull_c
+				_shoot_cam(mid + d.cross(Vector3.UP) * 13.0 - d * 3.0 + Vector3(0, 6.0, 0), mid + d * 2.0, 60.0)
+				await _snap("plough_%s_%03d.png" % [with, i])
+			if was - now > 1.5 and v._hit_frame >= Engine.get_physics_frames() - 2:
+				line += "\n   %5.1f m  hit %s (%s) at %s: %.1f -> %.1f" % [went, v._hit_obj, (str(v._hit_obj.get_path()) + " wall %s" % v._hit_obj.get_meta("wall", "-")) if v._hit_obj is Node else "", v.to_local(v._hit_pos).snapped(Vector3.ONE * 0.01), was, now]
+			was = now
+			still = still + 1 if now < 0.7 else 0
+			if still > 40 or went > 130.0:
+				line += "\n   ends %.1f m from the first wall, %.1f m/s, after %.1f s" % [went, now, i / 60.0]
+				break
+		print(line)
+		p.test_drive = Vector3.ZERO
+		await _secs(0.3)
+		p.test_interact = true
+		await _secs(0.5)
+	_blind(false)
+	print("PLOUGH DONE")
+
+
+## The wall goes, and what hangs on it? A truck through the outer wall behind a PIVOT_WHAT (mirror_oval), seen from inside
+## the room. PIVOT_N=2 (how many of them), PIVOT_SPEED=14, PIVOT_ANY=1 (any building, any wall: a piece of it just goes).
+func _look_hung() -> void:
+	var what: String = OS.get_environment("PIVOT_WHAT") if OS.get_environment("PIVOT_WHAT") != "" else "mirror_oval"
+	var most := int(OS.get_environment("PIVOT_N")) if OS.get_environment("PIVOT_N") != "" else 2
+	var speed := float(OS.get_environment("PIVOT_SPEED")) if OS.get_environment("PIVOT_SPEED") != "" else 14.0
+	var sh = world.shells
+	var bs: Array = sh.bs
+	var truck = world.truck
+	var shots := DisplayServer.get_name() != "headless"
+	var any := OS.get_environment("PIVOT_ANY") != ""
+	_blind(true)
+	var n := 0
+	var tried := 0
+	for i in bs.size():
+		if n >= most or tried > (160 if any else 70):
+			break
+		if not bs[i].has("F") or not any and not String(bs[i]["kind"]).contains("house"):
+			continue
+		tried += 1
+		sh.keep[i] = true
+		var b = sh.open(i)
+		b.furnish()
+		for t in 60:
+			if b.furnish_some():
+				break
+		var found = null
+		for root in b.roots:
+			for ch in root.get_children():
+				if String(ch.get_meta("prop", "")) != what:
+					continue
+				var c: Vector3 = (ch as Node3D).global_transform * load("res://scripts/interiors.gd").bounds(ch).get_center()
+				for k in (b.slabs.size() if any else b.outside):
+					var s = b.slabs[k]
+					var q: Vector3 = s.local(c)
+					var near: bool = q.z < -s.thick + 0.05 and q.z > -s.thick - 0.25 or k >= b.outside and q.z > -0.05 and q.z < 0.25
+					if near and (any and q.x > 0.3 and q.x < s.length - 0.3 or q.x > 1.4 and q.x < s.length - 1.4):
+						if any or _clear(s.at(Vector2(q.x, 1.35), 0.8), s.n, 22.0, []):
+							found = [root, ch, s, q, k, c]
+		if found == null:
+			sh.keep.erase(i)
+			sh.shut(i)
+			continue
+		var root: Node3D = found[0]
+		var s = found[2]
+		var q: Vector3 = found[3]
+		print("HUNG #%d %s wall %d at u %.2f y %.2f room %s: %s" % [i, bs[i]["kind"], found[4], q.x, q.y, root.get_meta("theme", ""),
+			root.get_children().map(func(e): return "%s%s" % [e.get_meta("prop", e.get_meta("kind", e.get_class())), "*" if e is RigidBody3D else ""])])
+		var from: Vector3 = s.at(Vector2(q.x, 0.0), 17.0)
+		await get_tree().physics_frame
+		truck.place(Vector3(from.x, 0.3, from.z), atan2(s.n.x, s.n.z))
+		await _secs(0.5)
+		var w: float = root.get_meta("w", 5.0)
+		var d: float = root.get_meta("d", 5.0)
+		# (from the corner of the room that sees it best)
+		var eye := Vector3.ZERO
+		var best := -1.0
+		for x in [-w * 0.5 + 0.35, w * 0.5 - 0.35, 0.0]:
+			for z in [-d + 0.35, -0.75]:
+				var e: Vector3 = root.to_global(Vector3(x, 1.75, z))
+				var far := e.distance_to(found[5])
+				var front: float = (-(s.local(e).z + s.thick) if q.z < -s.thick * 0.5 else s.local(e).z) / maxf(far, 0.1)
+				if front * minf(far, 4.0) > best:
+					best = front * minf(far, 4.0)
+					eye = e
+		var look_at: Vector3 = (found[5] as Vector3) + Vector3(0, -0.45, 0)
+		if shots:
+			await _frames(2)
+			_shoot_cam(eye, look_at, 80.0)
+			await _snap("hung_%d_00.png" % n)
+		var cuts := _cuts()
+		if any:
+			var hole := PackedVector2Array([Vector2(q.x - 1.1, -0.1), Vector2(q.x + 1.1, -0.1), Vector2(q.x + 1.1, 2.6), Vector2(q.x - 1.1, 2.6)])
+			world.wall_cut(i, found[4], hole, s.n * speed * (-1.0 if q.z < -s.thick * 0.5 else 1.0) * 0.6, 5, truck, 4.0)
+		else:
+			truck.linear_velocity = -s.n * speed
+		var at := -1
+		for t in 240:
+			await get_tree().physics_frame
+			if at < 0 and (_cuts() > cuts or any):
+				at = t
+			if at >= 0 and shots and t - at in [2, 6, 14, 30, 80]:
+				_shoot_cam(eye, look_at, 80.0)
+				await _snap("hung_%d_%02d.png" % [n, t - at])
+			if at >= 0 and t - at > 90:
+				break
+		var still: Array = []
+		for ch in root.get_children():
+			var kind := String(ch.get_meta("prop", ch.get_meta("kind", "")))
+			if ch is RigidBody3D and (ch as RigidBody3D).linear_velocity.length() > 0.2:
+				kind += " (moves)"
+			if kind != "" and not ch.is_queued_for_deletion():
+				still.append(("%s*" if ch is RigidBody3D else "%s") % kind)
+		print("HUNG after (%s, truck %.1f m/s): %s" % ["broke" if at >= 0 else "WALL HELD", truck.linear_velocity.length(), still])
+		if shots:
+			_shoot_cam(s.at(Vector2(q.x + 3.5, 2.6), 7.5), s.at(Vector2(q.x, 1.2), 0.0), 60.0)
+			await _snap("hung_%d_99.png" % n)
+		n += 1
+		truck.place(Vector3(100, 0.3, 82), 0.0)
+		sh.keep.erase(i)
+	_blind(false)
+	print("HUNG DONE %d of %d" % [n, tried])
+
+
 ## A picture of this very frame.
 func _snap(file: String) -> void:
 	_blind(false)

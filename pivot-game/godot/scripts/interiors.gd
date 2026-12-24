@@ -473,6 +473,55 @@ static func furniture(root: Node3D, model: String, pos: Vector3, yaw: float, mas
 	return b
 
 
+## `n`, that stood still in room `root` (on a wall, under the ceiling), comes off it and flies.
+static func loosen(root: Node3D, n: Node3D, vel: Vector3, spin: Vector3) -> RigidBody3D:
+	var kind := String(n.get_meta("prop", ""))
+	var box := bounds(n)
+	var xf := n.global_transform
+	var sc := xf.basis.get_scale()
+	var size := (box.size * sc).max(Vector3(0.06, 0.06, 0.06))
+	var b := RigidBody3D.new()
+	b.name = "Loose_" + (kind if kind != "" else "thing")
+	b.collision_layer = 16
+	b.collision_mask = 1 | 2 | 16
+	b.mass = clampf(size.x * size.y * size.z * 180.0, 1.0, 60.0)
+	b.angular_damp = 0.5
+	b.continuous_cd = true
+	Art.shape_box(b, box.get_center() * sc, size * 0.94)
+	b.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
+	b.center_of_mass = box.get_center() * sc
+	n.get_parent().remove_child(n)
+	b.add_child(n)
+	n.transform = Transform3D(Basis.from_scale(sc), Vector3.ZERO)
+	b.set_meta("box", AABB(box.position * sc, box.size * sc))
+	b.set_meta("kind", kind)
+	b.set_meta("model", n)
+	b.contact_monitor = true
+	b.max_contacts_reported = 2
+	b.body_entered.connect(_on_bump.bind(b))
+	root.add_child(b)
+	b.global_transform = Transform3D(xf.basis.orthonormalized(), xf.origin)
+	b.linear_velocity = vel
+	b.angular_velocity = spin
+	Art.smooth(b)
+	return b
+
+
+## How big what's drawn of `n` is, in its own frame.
+static func bounds(n: Node3D) -> AABB:
+	var out := AABB()
+	var any := false
+	if n is MeshInstance3D and (n as MeshInstance3D).mesh != null:
+		out = (n as MeshInstance3D).mesh.get_aabb()
+		any = true
+	for ch in n.get_children():
+		if ch is MeshInstance3D and (ch as MeshInstance3D).mesh != null and (ch as MeshInstance3D).cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
+			var a: AABB = (ch as Node3D).transform * (ch as MeshInstance3D).mesh.get_aabb()
+			out = out.merge(a) if any else a
+			any = true
+	return out
+
+
 ## A plain box you can shove (a table under a cloth, a pile of rugs).
 static func block(root: Node3D, size: Vector3, x: float, z: float, yaw: float, m: Material, mass: float, y: float = 0.0) -> RigidBody3D:
 	if y == 0.0:
@@ -705,7 +754,7 @@ static func _on_bump(other: Node, b: RigidBody3D) -> void:
 	var kind: String = b.get_meta("kind", "")
 	if _smash == null:
 		_smash = load("res://scripts/smash.gd")
-	if _smash.LOOSE.has(kind) and _smash.knocked(b.get_tree().get_first_node_in_group("world"), b, kind, other, v):
+	if kind != "" and _smash.knocked(b.get_tree().get_first_node_in_group("world"), b, kind, other, v):
 		return
 	if v < 1.5:
 		return

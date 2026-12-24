@@ -758,11 +758,11 @@ func _smash_sweep() -> void:
 		super()
 		return
 	if world.shells != null:
-		var slow: float = world.shells.plough(self, hull_c - hull_e, hull_c + hull_e, get_physics_process_delta_time())
-		if slow > 0.0:
-			linear_velocity -= v.normalized() * slow
+		var slow: Vector3 = world.shells.plough(self, hull_c - hull_e, hull_c + hull_e, get_physics_process_delta_time())
+		if slow != Vector3.ZERO:
+			linear_velocity -= slow
 			_prev_vel = linear_velocity
-			_through(v, slow)
+			_through(v, slow.length())
 
 
 # ---------------------------------------------------------------- broken

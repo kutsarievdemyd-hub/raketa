@@ -1116,7 +1116,7 @@ static func _on_knock(other: Node, b: RigidBody3D) -> void:
 		if pw != null and pw.has_method("say_at") and pw.voice != null and pw.voice.count("potty") > 0:
 			pw.say_at(b.global_position + Vector3(0, 1.2, 0), "ped_m", "potty", "Someone inside", Color("#BFE3F5"))
 	# hit hard enough, it breaks (metal things bend)
-	if Smash.LOOSE.has(kind) and Smash.knocked(b.get_tree().get_first_node_in_group("world"), b, kind, other, b.linear_velocity.length()):
+	if Smash.knocked(b.get_tree().get_first_node_in_group("world"), b, kind, other, b.linear_velocity.length()):
 		return
 	if v < 1.5 or not b.is_inside_tree():
 		return

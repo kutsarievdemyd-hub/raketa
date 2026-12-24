@@ -16,7 +16,7 @@ const Interiors = preload("res://scripts/interiors.gd")
 
 const CELL := 8.0
 const MAX_FALLEN := 40
-const LOOK_AHEAD := 0.07   # s: things this far ahead of a vehicle give way before it touches them
+const LOOK_AHEAD := 0.0207   # s: a step of the physics, and a bit: it gives way when it's touched, not before
 
 ## How each fixed thing gives way: [how, speed it gives way at (m/s), mass (kg), pieces].
 ## Slower than that, it holds (and the vehicle crashes into it).
@@ -129,6 +129,50 @@ const LOOSE := {
 	"weight_bench": [8.0, "dent"],
 	"dumbbell_rack": [8.0, "dent"],
 }
+
+## What the rest is made of, that isn't up there: "clay" and "glass" (they shatter), "metal" (it bends), "soft"
+## (feathers), "stone". Whatever's not in here either is wood.
+const MADE := {
+	"clay": ["basin", "bathtub", "bust", "cake", "cat", "exhibit", "flamingo", "globe", "plant", "shower", "sink_unit", "toilet", "trophy"],
+	"glass": ["aquarium", "arcade", "ceiling_lamp", "chandelier", "counter_glass", "crt_tv", "cuckoo_clock", "departure_board", "disco_ball", "jukebox",
+		"lava_lamp", "menu_food", "microwave", "mirror", "mirror_oval", "painting", "photo_frames", "popcorn", "tv_flat", "tv_stand", "wall_clock", "wall_sconce", "exit_sign"],
+	"metal": ["atm", "book_trolley", "bunk", "coffee_machine", "cooker", "copier", "elevator", "extinguisher", "fridge", "fuse_box", "hand_dryer", "hose_reel",
+		"intercom", "light_switch", "lockers", "luggage_cart", "mailboxes", "mop_bucket", "prep_table", "radiator", "rope_post", "security_cam", "steel_sink", "step_ladder",
+		"stool", "stove", "towel_rail", "treadmill", "turnout_rack", "umbrella_stand", "vault_door", "washing_machine", "ceiling_fan", "gears", "armor", "drum_kit"],
+	"soft": ["armchair", "bed", "bed_single", "booth", "cat_bed", "curtains", "doormat_higgins", "doormat_karen", "doormat_lobby", "embroidery", "hat_wall",
+		"knitting_basket", "laundry_basket", "mattress", "moose_head", "shoes", "teddy", "wall_calendar"],
+	"stone": ["altar", "fireplace", "dino"],
+}
+const GIVES := {"clay": 2.6, "glass": 2.2, "metal": 5.0, "soft": 6.5, "stone": 7.0, "wood": 5.0}   # m/s
+
+static var _made_of := {}
+static var _loose := {}
+
+static func made_of(kind: String) -> String:
+	if _made_of.is_empty():
+		for m in MADE:
+			for k in MADE[m]:
+				_made_of[k] = m
+	return _made_of.get(kind, "wood")
+
+
+## How loose thing `kind` breaks: [speed (m/s), pieces or "dent"].
+static func loose_spec(kind: String) -> Array:
+	if LOOSE.has(kind):
+		return LOOSE[kind]
+	if not _loose.has(kind):
+		var made := made_of(kind)
+		if made == "metal":
+			_loose[kind] = [GIVES[made], "dent"]
+		else:
+			var s := Interiors.model_aabb(kind).size
+			var bit := 0.28 if made in ["clay", "glass"] else 0.45
+			var n := Vector3i(clampi(roundi(s.x / bit), 1, 3), clampi(roundi(s.y / bit), 1, 3), clampi(roundi(s.z / bit), 1, 2))
+			if n.x * n.y * n.z < 2:
+				n[s.max_axis_index()] = 2
+			_loose[kind] = [GIVES[made], n]
+	return _loose[kind]
+
 
 ## What spills out of a shelf of each kind.
 const STOCK := {
@@ -374,7 +418,8 @@ static func standing(idx: int) -> bool:
 static var hit_at := Vector3.INF
 static var hit_r := 0.0
 
-static func sweep(world: Node, xf: Transform3D, lo: Vector3, hi: Vector3, vel: Vector3, mass: float) -> float:
+## `plan`: its outline from above, if that's known better than as a box.
+static func sweep(world: Node, xf: Transform3D, lo: Vector3, hi: Vector3, vel: Vector3, mass: float, plan := PackedVector2Array()) -> float:
 	var speed := vel.length()
 	hit_at = Vector3.INF
 	if speed < 1.5 or items.is_empty():
@@ -382,6 +427,12 @@ static func sweep(world: Node, xf: Transform3D, lo: Vector3, hi: Vector3, vel: V
 	var worst := 0.0
 	var inv := xf.affine_inverse()
 	var lv := inv.basis * vel
+	if plan.size() > 2:
+		# (where it'll have been by the end of this step)
+		var on := plan.duplicate()
+		for q in plan:
+			on.append(q + Vector2(lv.x, lv.z) * LOOK_AHEAD)
+		plan = Geometry2D.convex_hull(on)
 	var l2 := lo + Vector3(minf(lv.x, 0.0), 0.0, minf(lv.z, 0.0)) * LOOK_AHEAD
 	var h2 := hi + Vector3(maxf(lv.x, 0.0), 0.0, maxf(lv.z, 0.0)) * LOOK_AHEAD
 	var c := xf * ((lo + hi) * 0.5)
@@ -403,6 +454,8 @@ static func sweep(world: Node, xf: Transform3D, lo: Vector3, hi: Vector3, vel: V
 				for pt in e["pts"]:
 					var q: Vector3 = inv * (pt as Vector3)
 					if q.x >= l2.x - r and q.x <= h2.x + r and q.z >= l2.z - r and q.z <= h2.z + r:
+						if plan.size() > 2 and not _within(plan, Vector2(q.x, q.z), r):
+							continue
 						touched = true
 						where = q
 						break
@@ -420,6 +473,16 @@ static func sweep(world: Node, xf: Transform3D, lo: Vector3, hi: Vector3, vel: V
 					hit_at = xf * Vector3(clampf(where.x, lo.x, hi.x), minf(lo.y + 0.75, (lo.y + hi.y) * 0.5), clampf(where.z, lo.z, hi.z))
 				smash(world, idx, vel)
 	return minf(lost, speed * 0.6)
+
+
+## Is `p` inside `plan`, or no further than `r` from its edge?
+static func _within(plan: PackedVector2Array, p: Vector2, r: float) -> bool:
+	if Geometry2D.is_point_in_polygon(p, plan):
+		return true
+	for i in plan.size():
+		if Geometry2D.get_closest_point_to_segment(p, plan[i], plan[(i + 1) % plan.size()]).distance_squared_to(p) <= r * r:
+			return true
+	return false
 
 
 ## Wreck item `idx`, hit by something moving at `vel`.
@@ -805,13 +868,25 @@ static func _dent_from(model: Node3D, b: Node3D, box: AABB, dir: Vector3, depth:
 
 # ------------------------------------------------------------------ loose things
 
+## Water out of a pipe where something stood, for a while.
+static func _leak(parent: Node, at: Vector3) -> void:
+	var j := Fx.jet(parent, at + Vector3(0, 0.1, 0), Vector3(randf_range(-0.3, 0.3), 1, randf_range(-0.3, 0.3)).normalized(), 2.2, 36)
+	j.get_tree().create_timer(9.0).timeout.connect(j.queue_free)
+
+
 ## A loose thing (`b`, a "Knock_..." body) just hit something, flying at `v` m/s. Hit hard
 ## enough, it breaks (or bends, if it's metal). Returns true if that happened.
 static func knocked(world: Node, b: RigidBody3D, kind: String, other: Node, v: float) -> bool:
-	var spec = LOOSE.get(kind)
-	if spec == null or v < float(spec[0]) or b.has_meta("smashed") or not b.is_inside_tree():
+	if kind == "" or b.has_meta("smashed") or not b.is_inside_tree():
+		return false
+	var spec := loose_spec(kind)
+	if v < float(spec[0]):
 		return false
 	b.set_meta("smashed", true)
+	if b.has_meta("room"):
+		# (it doesn't come back when the room's furnished again)
+		var no: Array = b.get_meta("room")
+		no[0][no[1]] = true
 	var model: Node3D = null
 	for ch in b.get_children():
 		if ch is Node3D and not (ch is CollisionShape3D):
@@ -901,8 +976,31 @@ static func knocked(world: Node, b: RigidBody3D, kind: String, other: Node, v: f
 			Fx.shards(parent, at, cols, 10, 0.07, 3.5)
 			_sfx(world, "bonk", at, 2.0, 0.8)
 			_sfx(world, "crunch", at, 0.0, 1.3)
+		_ when made_of(kind) == "clay":
+			Fx.shards(parent, at, cols + [Color("#F6F3EC"), Color("#E6E1D6")], 18, 0.06, 3.6)
+			Fx.shards(parent, at, cols, 6, 0.12, 2.6)
+			_sfx(world, "shatter", at, 1.0, randf_range(0.7, 0.85))
+			if kind in ["basin", "toilet", "sink_unit", "shower", "bathtub"]:
+				_sfx(world, "splash", at, -6.0, 1.3)
+				_leak(parent, at)
+		_ when made_of(kind) == "glass":
+			Fx.shards(parent, at, [Color("#DDF2FF"), Color("#FFFFFF"), Color("#BFE3F5"), Color("#CFE8F2")], 24, 0.05, 4.0, true)
+			Fx.shards(parent, at, cols, 6, 0.07, 3.0)
+			_sfx(world, "shatter", at, 1.0, randf_range(0.95, 1.2))
+			if kind == "aquarium":
+				_sfx(world, "splash", at, 3.0, 1.0)
+				Fx.shards(parent, at, [Color("#FF8A3D"), Color("#FFD23F"), Color("#4D96FF")], 7, 0.08, 3.0, true)
+		_ when made_of(kind) == "soft":
+			Fx.fluff(parent, at + Vector3(0, 0.2, 0), 16, Color("#FFF6E5"))
+			Fx.shards(parent, at, cols, 8, 0.1, 2.6, true)
+			_sfx(world, "crunch", at, -3.0, randf_range(1.0, 1.25))
+		_ when made_of(kind) == "stone":
+			Fx.shards(parent, at, cols + [Color("#B8B2A6"), Color("#8D8980")], 20, 0.11, 3.2)
+			_sfx(world, "crash", at, 4.0, randf_range(0.75, 0.9))
 		_:
 			Fx.shards(parent, at, cols, 8, 0.06, 3.0)
+			if not LOOSE.has(kind):
+				Fx.splinters(parent, at, cols[0], 9, 0.3, 3.2)
 			if kind.begins_with("sign_") or kind in ["bench", "barrier", "coffee_table", "pallet_boxes", "cat_tree", "coat_rack", "shop_counter", "pew", "school_desk",
 					"office_desk", "cinema_seats", "cafe_table", "pallet_rack", "salon_station", "whiteboard", "suitcase", "tyre_stack"]:
 				Fx.splinters(parent, at, cols[0], 8, 0.28, 3.0)

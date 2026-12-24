@@ -289,7 +289,7 @@ func _drive(state: PhysicsDirectBodyState3D) -> void:
 			if throttle > 0.0 and speed < top_speed * (1.0 - limp * 0.5):
 				# a bit less shove near the top (it's a city car, not a rocket)
 				var fade := 1.0 - clampf((speed / top_speed - 0.7) / 0.3, 0.0, 1.0) * 0.6
-				f_long += throttle * c_engine * 0.5 * drive_scale * fade
+				f_long += throttle * c_engine * 0.5 * drive_scale * fade * (1.0 if _rough <= 0.0 else 0.15)
 			elif throttle < 0.0 and speed > -c_reverse and speed < 1.0:
 				f_long += throttle * c_engine * 0.3
 		if (throttle < 0.0 and speed > 1.0) or (throttle > 0.0 and speed < -1.0):

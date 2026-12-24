@@ -11,6 +11,7 @@ const Plan = preload("res://scripts/plan.gd")
 const Fittings = preload("res://scripts/fittings.gd")
 const Interiors = preload("res://scripts/interiors.gd")
 const Burst = preload("res://scripts/burst.gd")
+const Smash = preload("res://scripts/smash.gd")
 
 const FLOOR := 0.035   # (a room's floor is this far above its frame: interiors.gd)
 
@@ -32,6 +33,8 @@ var todo: Array = []           # rooms still to furnish
 var occ: OccluderInstance3D
 var furnished := false
 var crowd = null               # who's in (people.gd's)
+var _last_vel := Vector3.ZERO  # what came through a wall last, and when
+var _last_cut_at := -99999
 
 
 func setup(e: Dictionary) -> void:
@@ -95,6 +98,7 @@ func _walls() -> void:
 			s.front = []
 		s.core = _core(ms[0][1])
 		s.bricks = _is_brick(ms[0][1])
+		s.boards = _is_of(ms[0][1], ["siding", "wood", "planks", "shingles"])
 		for g in b["gaps"]:
 			if g["side"] == side:
 				s.gaps.append(_rect_of(g))
@@ -179,13 +183,19 @@ static func _core(m: Material) -> Material:
 
 
 static func _is_brick(m: Material) -> bool:
-	return m != null and String(m.get_meta("tex", "")) == "brick"
+	return _is_of(m, ["brick"])
+
+
+static func _is_of(m: Material, what: Array) -> bool:
+	return m != null and String(m.get_meta("tex", "")) in what
 
 
 ## Wall `k`, made (again): what it's drawn with and its collider.
 func _make(k: int) -> void:
 	var s = slabs[k]
 	if bodies[k] != null:
+		# (whatever goes through it does that in this step)
+		(bodies[k] as CollisionObject3D).collision_layer = 0
 		(bodies[k] as Node).queue_free()
 	var out := {}
 	s.build(out)
@@ -512,6 +522,21 @@ func _furnish(k: int, bay: int, bays: int) -> void:
 	Interiors.furnish(root, rm["theme"], bw, d, H, rng, rm["kind"])
 	Art.indoors(root)
 	_who_is_in(root, rm["theme"], _seed(rm) + 31 * bay)
+	# what was broken in here stays that way
+	var gone := _gone(root)
+	var no := 0
+	for n in root.get_children():
+		n.set_meta("no", no)
+		if gone.has(no):
+			n.queue_free()
+		elif n is RigidBody3D:
+			n.set_meta("room", [gone, no])
+		no += 1
+	for i in slabs.size():
+		for hole in b["cuts"].get(i, []):
+			var rng2 := RandomNumberGenerator.new()
+			rng2.seed = i
+			_shock(root, i, hole, _last_vel if _last_cut_at > Time.get_ticks_msec() - 2500 else Vector3.ZERO, rng2, true)
 
 
 ## Nothing goes in front of the room's doors, nothing tall in front of its windows, and nothing
@@ -564,6 +589,9 @@ func cut(k: int, poly: PackedVector2Array, vel: Vector3, rng: RandomNumberGenera
 		return
 	var s = slabs[k]
 	var t0 := Time.get_ticks_usec()
+	if show:
+		_last_vel = vel
+		_last_cut_at = Time.get_ticks_msec()
 	s.cut(poly)
 	Net.slow(t0, "  the hole", 1.5)
 	t0 = Time.get_ticks_usec()
@@ -599,11 +627,106 @@ func cut(k: int, poly: PackedVector2Array, vel: Vector3, rng: RandomNumberGenera
 			if show:
 				_fling(node, r.size, vel, rng)
 		node.queue_free()
+	for root in roots:
+		if is_instance_valid(root):
+			_shock(root, k, poly, vel, rng, show)
 	for l in b["labels"]:
 		if is_instance_valid(l) and l.visible:
 			var p: Vector3 = s.local(l.global_position)
 			if absf(p.z) < 0.6 and Geometry2D.is_point_in_polygon(Vector2(p.x, p.y), poly):
 				l.visible = false
+
+
+## A piece is gone out of wall `k`: what hung on it comes down, and what stood against it gets the bricks.
+## (`show`: or it's long gone.)
+func _shock(root: Node3D, k: int, poly: PackedVector2Array, vel: Vector3, rng: RandomNumberGenerator, show: bool) -> void:
+	var s = slabs[k]
+	var bx: Rect2 = Slab.box_of(poly)
+	var inv := Transform3D(Basis(s.t, Vector3.UP, s.n), s.org).affine_inverse()
+	var gone := _gone(root)
+	for n in root.get_children():
+		if not n is Node3D or n is Light3D or n is Marker3D or n.has_meta("smashed"):
+			continue
+		var body := n as RigidBody3D
+		var no: int = n.get_meta("no", -1)
+		if n is Label3D:
+			var p: Vector3 = s.local((n as Node3D).global_position)
+			if (absf(p.z) < 0.15 or absf(p.z + s.thick) < 0.15) and Geometry2D.is_point_in_polygon(Vector2(p.x, p.y), poly):
+				gone[no] = true
+				n.queue_free()
+			continue
+		var it: Node3D = body.get_meta("model") if body != null and body.has_meta("model") else n
+		var box := Interiors.bounds(it)
+		if box.size == Vector3.ZERO:
+			continue
+		var a: AABB = (inv * it.global_transform) * box
+		# how far in front of the face it's on
+		var off: float = a.position.z if a.get_center().z > -s.thick * 0.5 else -s.thick - a.end.z
+		var r := Rect2(a.position.x, a.position.y, a.size.x, a.size.y)
+		if off > (0.18 if body == null else 0.75) or not r.intersects(bx):
+			continue
+		if body == null and (a.size.y < 0.05 and a.position.y < 0.3 or _share(r, poly) < 0.12 and s.solid(r.get_center())):
+			continue      # (a rug; or it still hangs)
+		if body != null and _share(r.grow(0.1), poly) < 0.2:
+			continue
+		if not show or vel == Vector3.ZERO:
+			gone[no] = true
+			n.queue_free()
+			continue
+		var out := vel * rng.randf_range(0.35, 0.8) + Vector3(rng.randf_range(-1.2, 1.2), rng.randf_range(0.6, 2.4), rng.randf_range(-1.2, 1.2))
+		var spin := Vector3(rng.randf_range(-6, 6), rng.randf_range(-6, 6), rng.randf_range(-6, 6))
+		if body == null:
+			gone[no] = true
+			Fx._track(Interiors.loosen(root, n, out, spin), 20.0)
+		else:
+			body.sleeping = false
+			body.linear_velocity = out
+			body.angular_velocity = spin * 0.6
+			Smash.knocked(get_parent().get("world"), body, body.get_meta("kind", ""), null, vel.length() * 0.8 + 1.5)
+
+
+## Every player: something big (its box `lo`..`hi` at `xf`) goes through the rooms at `vel`. The furniture is
+## knocked about by the physics; what hangs and stands still is this one's business.
+func brush(xf: Transform3D, lo: Vector3, hi: Vector3, vel: Vector3) -> void:
+	var inv := xf.affine_inverse()
+	var mid := (lo + hi) * 0.5
+	var half := (hi - lo) * 0.5
+	var reach := half.length()
+	var c := xf * mid
+	for root in roots:
+		if not is_instance_valid(root):
+			continue
+		var l: Vector3 = (root as Node3D).to_local(c)
+		var w: float = root.get_meta("w", 6.0)
+		var d: float = root.get_meta("d", 6.0)
+		if absf(l.x) > w * 0.5 + reach or l.z > reach or l.z < -d - reach:
+			continue
+		for n in root.get_children():
+			if n is CollisionObject3D or n is Light3D or n is Label3D or not n is Node3D or n.is_queued_for_deletion():
+				continue
+			var a: AABB = n.get_meta("aabb", AABB())
+			if a.size == Vector3.ZERO:
+				a = Interiors.bounds(n)
+				n.set_meta("aabb", a)
+				if a.size == Vector3.ZERO:
+					continue
+			var p: Vector3 = inv * ((n as Node3D).global_transform * a.get_center())
+			var e := minf(a.size.length() * 0.35, 0.6)
+			if absf(p.x - mid.x) > half.x + e or absf(p.z - mid.z) > half.z + e or absf(p.y - mid.y) > half.y + minf(a.size.y * 0.5, 0.4) or a.size.y < 0.05 and p.y < 0.4:
+				continue
+			_gone(root)[int(n.get_meta("no", -1))] = true
+			Fx._track(Interiors.loosen(root, n, vel * randf_range(0.6, 1.0) + Vector3(randf_range(-1, 1), randf_range(0.5, 2.0), randf_range(-1, 1)),
+				Vector3(randf_range(-5, 5), randf_range(-5, 5), randf_range(-5, 5))), 20.0)
+
+
+## What's been broken in room `root` (by number, in the order it was furnished).
+func _gone(root: Node3D) -> Dictionary:
+	if not b.has("gone"):
+		b["gone"] = {}
+	var key := String(root.name)
+	if not b["gone"].has(key):
+		b["gone"][key] = {}
+	return b["gone"][key]
 
 
 ## How much of rectangle `r` polygon `p` covers.

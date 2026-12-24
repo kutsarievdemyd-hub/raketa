@@ -210,7 +210,8 @@ static func _tidy() -> void:
 
 # ---------------------------------------------------------------- who meets whom
 
-static func _weight(b) -> float:
+## What somebody driving weighs in a crash (the truck, with all that's in it, more than it says on the plate).
+static func weight(b) -> float:
 	if b.get("hull_e") != null:
 		return b.mass * float({"truck": 2.2, "bike": 1.0, "car": 1.0}.get(b.kind, 12.0))
 	return b.mass
@@ -321,8 +322,8 @@ static func _rigid(world, me: RigidBody3D, mid: Vector3, he: Vector3, vel: Vecto
 	var n: Vector3 = met["n"]
 	var vn: float = met["vn"]
 	var at := Vector3((met["at"] as Vector2).x, bx.origin.y + randf_range(0.45, 0.7), (met["at"] as Vector2).y)
-	var m1 := _weight(me)
-	var m2 := _weight(b)
+	var m1 := weight(me)
+	var m2 := weight(b)
 	var got := share(at, n, vn, mid, m1, Vector2(he.x, he.z), bx * b.center_of_mass, m2, Vector2(half * 0.4, half * 0.92))
 	var j: float = got[0]
 	var hers := part(m1, m2)
@@ -396,7 +397,7 @@ static func _with_traffic(world, me: RigidBody3D, mid: Vector3, he: Vector3, car
 	var top: float = minf(mid.y + he.y - bx.origin.y, float(spec["body"]))
 	var c: Vector2 = met["at"]
 	var at := Vector3(c.x, bx.origin.y + clampf(rng.randf_range(0.45, 0.75), 0.3, maxf(0.35, top - 0.1)), c.y)
-	var m1 := _weight(me)
+	var m1 := weight(me)
 	var m2: float = spec["mass"]
 	var got := share(at, n, vn, mid, m1, Vector2(he.x, he.z), bx.origin, m2, Vector2(float(spec["w"]), float(spec["l"])) * 0.5)
 	var j: float = got[0]

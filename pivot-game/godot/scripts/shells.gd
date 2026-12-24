@@ -11,6 +11,7 @@ const Shell = preload("res://scripts/shell.gd")
 const Fittings = preload("res://scripts/fittings.gd")
 const Burst = preload("res://scripts/burst.gd")
 const Solids = preload("res://scripts/solids.gd")
+const Crash = preload("res://scripts/crash.gd")
 const Fx = preload("res://scripts/fx.gd")
 
 const CELL := 8.0
@@ -403,6 +404,25 @@ func _physics_process(delta: float) -> void:
 		_clock = 0.1
 		_look_round()
 	_doors(delta)
+	if not opened.is_empty():
+		_brush()
+
+
+## Whoever drives about inside a building takes what hangs there along.
+func _brush() -> void:
+	for v in world.vehicles:
+		if v == null or not is_instance_valid(v) or v.kind == "ship":
+			continue
+		var vel: Vector3 = v.linear_velocity if v.is_host else v.seen_velocity
+		if vel.length_squared() < 1.0:
+			continue
+		var c: Vector3 = v.global_transform * v.hull_c
+		if c.y > 9.0:
+			continue
+		for e in near(Vector2(c.x, c.z), 0.5):
+			var sh = opened.get(e[0])
+			if sh != null and not sh.roots.is_empty():
+				sh.brush(v.global_transform, v.hull_c - v.hull_e, v.hull_c + v.hull_e, vel)
 
 
 func _process(_delta: float) -> void:
@@ -534,25 +554,26 @@ static func _ease(k: float) -> float:
 
 # ------------------------------------------------------------------ coming through the wall
 
-const BRICK := 4200.0     # what a square metre of brick wall takes to get through, in joules
 const LEAST := 1.6        # m/s: slower than this nothing gives
 
 var _last_cut := {}       # [building, wall] -> the tick it was last cut in
+var tell := OS.has_environment("PIVOT_TELL")
 
-## Host: vehicle `v` is about to go through something. The walls in its way come apart where it
-## goes through them, as long as it's going fast enough. Returns what that costs it in m/s.
-func plough(v: RigidBody3D, lo: Vector3, hi: Vector3, delta: float) -> float:
+## Host: vehicle `v` goes through something in this very step. The walls in its way come apart where it
+## goes through them, and cost it what they weigh: all that has to be torn out and got moving. If it hasn't
+## got that in it, it knocks as big a hole as it can, and there it sticks. Returns the speed it loses.
+func plough(v: RigidBody3D, lo: Vector3, hi: Vector3, delta: float) -> Vector3:
 	var vel := v.linear_velocity
 	var speed := vel.length()
 	if speed < LEAST:
-		return 0.0
+		return Vector3.ZERO
+	var heavy: float = Crash.weight(v)
 	var xf := v.global_transform
-	var move := vel * (delta * 1.7 + 0.015)
+	var move := vel * (delta + 0.004)
 	var c: Vector3 = xf * ((lo + hi) * 0.5)
 	var reach := (hi - lo).length() * 0.5 + move.length()
 	if c.y - reach > 12.0:
-		return 0.0
-	var spent := 0.0
+		return Vector3.ZERO
 	var tick := Engine.get_physics_frames()
 	for e in near(Vector2(c.x, c.z), reach):
 		var b: Dictionary = bs[e[0]]
@@ -563,33 +584,72 @@ func plough(v: RigidBody3D, lo: Vector3, hi: Vector3, delta: float) -> float:
 			sh = open(e[0])
 		for k in sh.slabs.size():
 			var s = sh.slabs[k]
+			# (a wall that runs the way it's going: that's hit on its end)
+			var along := absf(vel.dot(s.t))
 			var into := absf(vel.dot(s.n))
+			var end_on := into < maxf(LEAST, along * 0.2)
+			if end_on:
+				into = along
 			if into < LEAST or tick - int(_last_cut.get([e[0], k], -99)) < 2:
 				continue
 			var m: Vector3 = s.local(c)
 			if absf(m.z) > reach + s.thick or m.x < -reach or m.x > s.length + reach:
 				continue
-			var p: PackedVector2Array = s.crossing(xf, lo, hi, move)
+			var slim := Vector3.ZERO
+			var lo2 := lo
+			var hi2 := hi
+			if end_on:
+				# (what only grazes its side isn't in its way; and only its foremost half metre finds anything new)
+				var lv := (xf.basis.inverse() * vel).normalized()
+				slim = Vector3(1.0 - absf(lv.x), 0.0, 1.0 - absf(lv.z)) * 0.05
+				if absf(lv.z) > absf(lv.x):
+					if lv.z < 0.0:
+						hi2.z = minf(hi.z, lo.z + 0.5)
+					else:
+						lo2.z = maxf(lo.z, hi.z - 0.5)
+				elif lv.x < 0.0:
+					hi2.x = minf(hi.x, lo.x + 0.5)
+				else:
+					lo2.x = maxf(lo.x, hi.x - 0.5)
+			var p: PackedVector2Array = s.crossing(xf, lo2 + slim, hi2 - slim, move)
 			if p.size() < 3:
 				continue
-			var area: float = s.solid_area(p)
-			if area < 0.07 and not _something_in(sh, k, p):
+			if s.in_the_way(p) < 0.003 and not _something_in(sh, k, p):
 				continue
-			var need: float = area * BRICK * s.hard
-			var left: float = 0.5 * v.mass * into * into - spent
-			if left < need:
-				continue
-			spent += need
-			_last_cut[[e[0], k]] = tick
+			# (all of it that's going to be in the way: a corner of it may well come first; and a wall
+			# that's hit on its end splits a good way ahead)
+			p = s.crossing(xf, lo + slim, hi - slim, vel * (0.16 if end_on else 0.1))
 			var seed := randi()
 			var rng := RandomNumberGenerator.new()
 			rng.seed = seed
 			var grow := rng.randf_range(0.1, 0.24) + clampf(into * 0.012, 0.0, 0.2)
 			var torn: PackedVector2Array = s.ragged(p, grow if s.hard > 0.5 else grow * 0.6, rng)
+			var area: float = s.solid_area(torn)
+			var heft: Vector2 = s.heft()
+			# (a door or a window's hardly there)
+			var mass := maxf(area * heft.x, 40.0)
+			var tear := maxf(area * heft.y, 700.0)
+			var on := into * heavy / (heavy + mass * 0.5)
+			var left := 0.5 * heavy * on * on - tear
+			_last_cut[[e[0], k]] = tick
+			if tell:
+				print("CUT #%d wall %d end_on %s into %.1f area %.2f p %s torn %s car y %.2f yaw %.0f pitch %.0f left %.0f" % [e[0], k, end_on, into, area, Slab.box_of(p), Slab.box_of(torn), xf.origin.y, rad_to_deg(xf.basis.get_euler().y), rad_to_deg(xf.basis.get_euler().x), left])
+			if left <= 0.0:
+				var part := 0.5 * heavy * on * on / tear
+				_last_cut[[e[0], k]] = tick + 18
+				if part > 0.1 and into > 3.0:
+					var bx: Rect2 = Slab.box_of(p)
+					var at := Vector2(bx.get_center().x, clampf(bx.position.y + 0.65, bx.position.y, bx.end.y))
+					var hole := PackedVector2Array()
+					for q in p:
+						hole.append(at + (q - at) * sqrt(part) * 0.8)
+					world.wall_cut(e[0], k, s.ragged(hole, 0.03, rng), vel, seed, v, area * part)
+				continue
 			world.wall_cut(e[0], k, torn, vel, seed, v, area)
-	if spent <= 0.0:
-		return 0.0
-	return speed - sqrt(maxf(speed * speed - 2.0 * spent / v.mass, speed * speed * 0.16))
+			var after := sqrt(2.0 * left / heavy)
+			var way: Vector3 = s.t if end_on else s.n
+			vel -= way * signf(vel.dot(way)) * (into - after) + (vel - way * vel.dot(way)) * 0.3 * (1.0 - after / into)
+	return v.linear_velocity - vel
 
 
 ## Is there a door or a window in wall `k` where polygon `p` is? (A gate that's up isn't in the way.)

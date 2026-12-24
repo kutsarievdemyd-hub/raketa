@@ -78,6 +78,7 @@ static func folded(name: String) -> Node3D:
 	var root := Node3D.new()
 	root.name = name
 	root.transform = e[1]
+	root.set_meta("prop", name)
 	root.set_meta("cols", e[2])   # (what flies off it when it breaks)
 	add_merged(root, e[0], e[3])
 	return root

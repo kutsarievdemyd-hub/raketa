@@ -106,6 +106,7 @@ var _pend_vel := Vector3.ZERO
 var _pend_dvec := Vector3.ZERO
 var _pend_frame := 0
 var _crash_cd := 0.0
+var _rough := 0.0                # host: seconds of rubble under its wheels (it hardly gets any grip on it)
 var _ploughed := 0.0             # host: speed left behind in walls since the last dent
 var seen_velocity := Vector3.ZERO   # guest: how fast the host's one is going, from where it was
 var dents := 0.0               # how bent the truck is (all the dents' depths added up)
@@ -547,6 +548,7 @@ func _do_physics_process(delta: float) -> void:
 		var pre := _prev_vel
 		_prev_vel = linear_velocity
 		_crash_cd -= delta
+		_rough = maxf(0.0, _rough - delta)
 		if dv > 4.0 and world.is_playing() and _pend_dv <= 0.0 and _crash_cd <= 0.0:
 			crashes += 1
 			_crash_cd = 0.3
@@ -707,7 +709,7 @@ func _drive(state: PhysicsDirectBodyState3D) -> void:
 		var f_long := -v_fwd * 25.0
 		if not front:
 			if throttle > 0.0 and speed < MAX_SPEED * (1.0 - limp * 0.5):
-				f_long += throttle * ENGINE * 0.5 * (1.0 - limp)
+				f_long += throttle * ENGINE * 0.5 * (1.0 - limp) * (1.0 if _rough <= 0.0 else 0.15)
 			elif throttle < 0.0 and speed > -MAX_REVERSE and speed < 1.0:
 				f_long += throttle * ENGINE * 0.35
 		if (throttle < 0.0 and speed > 1.0) or (throttle > 0.0 and speed < -1.0):
@@ -740,8 +742,8 @@ func _contacts(state: PhysicsDirectBodyState3D) -> void:
 		if absf(state.get_contact_local_normal(ci).y) > 0.75:
 			continue
 		var co := state.get_contact_collider_object(ci)
-		if co is Node and (co as Node).is_in_group("items"):
-			continue
+		if co is Node and (co as Node).is_in_group("items") or co is CollisionObject3D and (co as CollisionObject3D).collision_layer & collision_mask == 0:
+			continue      # (what's lying about gives way to it, not it to that)
 		var imp := state.get_contact_impulse(ci).length()
 		if imp > best:
 			best = imp
@@ -970,7 +972,7 @@ func _smash_sweep() -> void:
 	if kind != "ship":
 		Crash.sweep(world, self, get_physics_process_delta_time())
 	var v := linear_velocity
-	var lost := Smash.sweep(world, global_transform, sweep_lo, sweep_hi, v, mass)
+	var lost := Smash.sweep(world, global_transform, sweep_lo, sweep_hi, v, mass, Crash.plan_of(self) if kind in ["car", "truck"] else PackedVector2Array())
 	if lost > 0.0:
 		linear_velocity -= v.normalized() * lost
 		_prev_vel = linear_velocity
@@ -990,17 +992,18 @@ func _smash_sweep() -> void:
 	# walls: they come apart where it goes through them, just before it does
 	if world.shells != null and kind != "ship":
 		v = linear_velocity
-		var slow: float = world.shells.plough(self, hull_c - hull_e, hull_c + hull_e, get_physics_process_delta_time())
-		if slow > 0.0:
-			linear_velocity -= v.normalized() * slow
+		var slow: Vector3 = world.shells.plough(self, hull_c - hull_e, hull_c + hull_e, get_physics_process_delta_time())
+		if slow != Vector3.ZERO:
+			linear_velocity -= slow
 			_prev_vel = linear_velocity   # (that's not a crash: it went through)
-			_through(v, slow)
+			_through(v, slow.length())
 
 
 ## Went through a wall, `slow` m/s slower for it: the nose gets it, and you feel it.
 func _through(v: Vector3, slow: float) -> void:
 	if slow < 0.5:
 		return
+	_rough = clampf(slow * 0.22, 0.25, 1.1)
 	_ploughed += slow
 	if _crash_cd > 0.0 or _ploughed < 1.6:
 		return

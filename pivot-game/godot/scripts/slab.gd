@@ -23,8 +23,11 @@ var reveal: Material        # the sides of its openings (null: the outside's mat
 var ends := 0               # which of its ends show: 1 the left, 2 the right, 4 the top
 var hard := 1.0             # how much it takes to get through (a partition: 0.25)
 var bricks := false         # it breaks along its bricks
+var boards := false         # it's a wooden house's
 var skirts: Array = []      # skirting boards: [from u, to u, is it on the inside, material(, the floor's height)]
 var id := 0                 # which wall of its building this is
+var _known: Array = []      # what _polys() found last (until the next cut)
+var _known_of := -1
 
 
 func setup(a: Vector3, along: Vector3, out: Vector3, l: float, bottom: float, top: float, th: float) -> void:
@@ -40,6 +43,15 @@ func setup(a: Vector3, along: Vector3, out: Vector3, l: float, bottom: float, to
 ## Where a point of the wall is: `d` metres out of its face (inside the wall it's negative).
 func at(p: Vector2, d: float = 0.0) -> Vector3:
 	return org + t * p.x + Vector3(0, p.y, 0) + n * d
+
+
+## What a square metre of it weighs (kg), and what it takes to tear that out (J).
+func heft() -> Vector2:
+	if hard < 0.9:
+		return Vector2(lerpf(28.0, 270.0, hard), lerpf(1300.0, 11000.0, hard))    # (the ones inside)
+	if boards:
+		return Vector2(150.0, 6600.0)
+	return Vector2(280.0, 11000.0) if bricks else Vector2(300.0, 12500.0)
 
 
 ## The other way round: (u, y, metres in front of its face).
@@ -142,6 +154,24 @@ func solid(p: Vector2) -> bool:
 	return true
 
 
+## The same to the square centimetre: for what's just about to touch it.
+func in_the_way(p: PackedVector2Array) -> float:
+	var b := box_of(p)
+	var sum := 0.0
+	for e in _polys():
+		var piece: PackedVector2Array = e[0]
+		if not e[1]:
+			# (a whole rectangle)
+			var r := Rect2(piece[0], piece[2] - piece[0]).intersection(b)
+			if r.size.x < 0.002 or r.size.y < 0.002:
+				continue
+		elif not box_of(piece).intersects(b):
+			continue
+		for q in Geometry2D.intersect_polygons(p, piece):
+			sum += absf(area_of(q))
+	return sum
+
+
 ## How many square metres of wall there are inside polygon `p`.
 func solid_area(p: PackedVector2Array) -> float:
 	var b := box_of(p)
@@ -211,6 +241,7 @@ func _loose() -> Array:
 
 
 func _take(poly: PackedVector2Array) -> void:
+	_known = []
 	var p := poly
 	if Geometry2D.is_polygon_clockwise(p):
 		p.reverse()
@@ -342,6 +373,13 @@ static func _tidy(p: PackedVector2Array) -> PackedVector2Array:
 
 ## What's left of every rectangle once the holes are out: [polygon, was it touched].
 func _polys() -> Array:
+	if _known.is_empty() or _known_of != gaps.size():
+		_known = _work_out()
+		_known_of = gaps.size()
+	return _known
+
+
+func _work_out() -> Array:
 	var out: Array = []
 	var bx: Array = cuts.map(func(c: PackedVector2Array) -> Rect2: return box_of(c))
 	for r in _rects():
