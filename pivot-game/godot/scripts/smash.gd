@@ -10,6 +10,7 @@ extends RefCounted
 const Art = preload("res://scripts/art.gd")
 const Fx = preload("res://scripts/fx.gd")
 const Crumple = preload("res://scripts/crumple.gd")
+const Ruin = preload("res://scripts/ruin.gd")
 const Solids = preload("res://scripts/solids.gd")
 const Interiors = preload("res://scripts/interiors.gd")
 
@@ -439,13 +440,8 @@ static func smash(world: Node, idx: int, vel: Vector3) -> void:
 		world.on_city_damage({"tree": "trees", "palm": "trees", "street_lamp": "poles", "traffic_light": "poles"}.get(e["kind"], "props"))
 	(parent as Node).get_tree().call_group("flocks", "scare_from", xf.origin)
 	# whatever it was holding up
-	for h in e.get("holds", []):
-		var j: int = int(e["base"]) + int(h)
-		var o: Dictionary = items[j]
-		if not o["broken"] and not Solids.hangs(o, items, e["base"]):
-			(parent as Node).get_tree().create_timer(randf_range(0.05, 0.35)).timeout.connect(func() -> void:
-				if not items.is_empty() and is_instance_valid(node) and node.is_inside_tree() and items.size() > j and items[j] == o:
-					smash(world, j, vel * 0.12 + Vector3(0, -0.5, 0)))
+	if e.has("holds"):
+		Ruin.come_down(world, idx, vel)
 
 
 ## Item `idx` came down before we joined: nothing to see, it just isn't there any more.

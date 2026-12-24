@@ -972,6 +972,37 @@ func blast(at: Vector3, r: float, seed: int) -> void:
 			_say(p, "ped_boom")
 
 
+## The floor's gone from under whoever stood or sat in `where`: down they come, and wherever that is
+## they stay from now on.
+func floor_gone(where: AABB, vel: Vector3) -> void:
+	var said := false
+	for c: Crowd in crowds:
+		if c.people.is_empty() or Vector2(where.get_center().x - c.center.x, where.get_center().z - c.center.z).length() > c.reach + where.size.length() * 0.5 + 6.0:
+			continue
+		for p: Person in c.people:
+			if p.path or p.spot.y < 1.2 or not where.grow(0.35).has_point(p.spot + Vector3(0, 0.15, 0)):
+				continue
+			var at := p.spot
+			p.spot.y = 0.0
+			p.lift = 0.0
+			p.pose = "cower"
+			p.chair = null
+			if not c.shown or p.fresh:
+				continue
+			p.at = Vector3(at.x, p.at.y, at.z)
+			p.hits += 1
+			knock(p, vel + Vector3(randf_range(-0.8, 0.8), 0.6, randf_range(-0.8, 0.8)), randf_range(1.0, 3.0), "" if said else "ped_boom", 3.0)
+			said = true
+
+
+## Something heavy came down on whoever was in `where`.
+func crushed(where: AABB, vel: Vector3) -> void:
+	for p: Person in _near(where.get_center(), where.size.length() * 0.5 + 0.5):
+		if p.state != DOWN and where.grow(0.3).has_point(p.at + Vector3(0, 1.2, 0)):
+			p.hits += 1
+			knock(p, Vector3(vel.x * 0.4, 0.8, vel.z * 0.4), 2.0, "ped_hit", 2.6)
+
+
 func knock(p: Person, vel: Vector3, spin: float, group := "ped_hit", limp := 1.6) -> void:
 	if p.state == DOWN:
 		return

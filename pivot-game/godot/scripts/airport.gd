@@ -532,7 +532,7 @@ static func _hill(c: Dictionary, at: Vector3, r: float, h: float) -> void:
 
 static var _pale: ArrayMesh = null
 
-## 5 m of palisade: posts, two rails, pointed pales.
+## 4 m of palisade: posts, two rails, pointed pales.
 static func _pales() -> ArrayMesh:
 	if _pale != null:
 		return _pale
@@ -541,14 +541,14 @@ static func _pales() -> ArrayMesh:
 		var b := BoxMesh.new()
 		b.size = s
 		st.append_from(b, 0, Transform3D(Basis(), p))
-	for sx in [-2.5, 0.0]:
-		box.call(Vector3(sx, 1.2, 0), Vector3(0.09, 2.4, 0.09))
+	box.call(Vector3(-2.0, 1.2, 0), Vector3(0.1, 2.4, 0.1))
+	box.call(Vector3(-2.0, 2.43, 0), Vector3(0.14, 0.06, 0.14))
 	for y in [0.45, 1.95]:
-		box.call(Vector3(0, y, 0), Vector3(5.0, 0.06, 0.04))
+		box.call(Vector3(0, y, 0), Vector3(4.0, 0.06, 0.04))
 	var tip := PrismMesh.new()
 	tip.size = Vector3(0.07, 0.12, 0.012)
-	for k in 32:
-		var x := -2.42 + k * 0.156
+	for k in 24:
+		var x := -1.88 + k * 0.1635
 		box.call(Vector3(x, 1.18, 0.03), Vector3(0.07, 2.16, 0.012))
 		st.append_from(tip, 0, Transform3D(Basis(), Vector3(x, 2.32, 0.03)))
 	_pale = st.commit()
@@ -557,7 +557,8 @@ static func _pales() -> ArrayMesh:
 
 static func _pale_run(c: Dictionary, a: Vector3, b: Vector3) -> void:
 	var l := a.distance_to(b)
-	var n := maxi(1, int(round(l / 5.0)))
+	# (each length by itself no longer than this: it falls over as a whole, pales and all)
+	var n := maxi(1, int(ceil(l / 4.1)))
 	var t := (b - a) / l
 	var green := Art.flat(Color("#4E6E5C"), 0.5, 0.3)
 	for k in n:
@@ -568,7 +569,7 @@ static func _pale_run(c: Dictionary, a: Vector3, b: Vector3) -> void:
 		mi.mesh = _pales()
 		mi.material_override = green
 		mi.position = Vector3(0, -1.2, 0)
-		mi.scale = Vector3(l / n / 5.0, 1.0, 1.0)
+		mi.scale = Vector3(l / n / 4.0, 1.0, 1.0)
 		body.add_child(mi)
 
 

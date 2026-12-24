@@ -14,6 +14,7 @@ const DIR := "res://assets/arch/"
 
 static var _books: Dictionary = {}
 static var _shine: ShaderMaterial = null
+static var _shady: ShaderMaterial = null
 static var _clear: StandardMaterial3D = null
 static var _night := false
 static var _wakes: Array[ShaderMaterial] = []
@@ -72,10 +73,10 @@ static func of(sort: String) -> Material:
 
 
 static func _dark() -> Material:
-	if Art._shadow_mat == null:
-		Art._shadow_mat = StandardMaterial3D.new()
-		Art._shadow_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	return Art._shadow_mat
+	if _shady == null:
+		_shady = ShaderMaterial.new()
+		_shady.shader = load("res://shaders/arch_shadow.gdshader")
+	return _shady
 
 
 ## `m` glows at night, too (it has a "night" to set).

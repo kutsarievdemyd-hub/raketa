@@ -264,7 +264,7 @@ def ap_tower():
     o = [sweep([(-1.9, 0, 0.62), (-1.0, 0.06, 0.62), (0, 0.1, 0.62), (1.0, 0.06, 0.62), (1.9, 0, 0.62)], 0.10, 0.62, RED, bev=0.1),
          sweep([(-1.75, 0.09, 0.62), (0, 0.18, 0.62), (1.75, 0.09, 0.62)], 0.04, 0.42, WHITE, bev=0.1), cyl(0.10, 0.62, (0, 0, 0.31), DARK, verts=10),
          box((0.12, 0.7, 0.1), (0, -0.3, 0.55), DARK, bevel=0.0), box((0.2, 0.14, 0.2), (0, -0.66, 0.6), STEEL, bevel=0.0)]
-    a.part("Radar", [q for q in o], at=(0, 0, ZG + 1.1), turns=[0, 0, 1, 0.35], made="metal", on=["Roof"], spec=["fall", 2.0, 60])
+    a.part("Radar", turned(o, 0, (0, 0, ZG + 1.1)), at=(0, 0, ZG + 1.1), turns=[0, 0, 1, 0.35], made="metal", on=["Roof"], spec=["fall", 2.0, 60])
     # --- the house at its foot
     X0, X1, Y0, Y1, HB = 1.7, 8.2, -3.5, 3.5, 3.3
     out_, in_ = T("brick", 2.0, "#F0DCC8"), T("plaster", 3.0, "#E9EEF0", grime=0.1)

@@ -3188,12 +3188,16 @@ func _look_knock() -> void:
 			said.append("%s %s %s holds %d" % [Smash.items[i]["made"], str(Smash.items[i]["spec"]), str((Smash.items[i]["box"] as AABB).size.snapped(Vector3.ONE * 0.01)), Smash.items[i].get("holds", []).size()])
 			Smash.smash(world, i, Vector3(-7.5, 0, -6.0))
 		print("KNOCK %d %.1f ms %s" % [k, (Time.get_ticks_usec() - t0) / 1000.0, "; ".join(said.slice(0, 3))])
-		await _secs(0.35)
-		await _shot("knock_%02d_1.png" % k)
-		await _secs(0.9)
-		await _shot("knock_%02d_2.png" % k)
-		await _secs(2.2)
-		await _shot("knock_%02d_3.png" % k)
+		var times := OS.get_environment("PIVOT_TIMES").split_floats(",", false)
+		if times.is_empty():
+			times = PackedFloat64Array([0.35, 1.25, 3.45])
+		var now := 0.0
+		for q in times.size():
+			await _secs(times[q] - now)
+			now = times[q]
+			await _shot("knock_%02d_%d.png" % [k, q + 1])
+			for r in world.find_children("Ruin*", "RigidBody3D", true, false):
+				print("  %.1f s: ruin of %d parts at %s, %.1f m/s, up %.2f, %d debris" % [now, r.left, str(r.global_position.snapped(Vector3.ONE * 0.1)), r.linear_velocity.length(), r.global_basis.y.y, load("res://scripts/fx.gd")._rubble.size()])
 		k += 1
 
 
@@ -7611,3 +7615,77 @@ func _sum(rows: Array, k: int) -> float:
 
 func _avg(rows: Array, k: int) -> float:
 	return _sum(rows, k) / maxf(rows.size(), 1.0)
+
+
+## PIVOT_LOOK=board (headless, --freeroam): walks up to every plane that stands about at the
+## airport, gets in, sits still for a moment, gets out again. Then a walk through the terminal: in
+## at a front door, past the gate, up the bridge, and up the tower's stairs.
+func _look_board() -> void:
+	var p = world.local_player()
+	_fp(true)
+	var list: Array = []
+	for b in get_tree().get_nodes_in_group("parked_cars"):
+		if String(b.kind).begins_with("air_"):
+			list.append([b.kind, b.global_position, b.global_transform])
+	print("PLANES standing about: %d" % list.size())
+	var only := OS.get_environment("PIVOT_AIR")
+	for e in list:
+		if only == "none" or (only != "" and not only in String(e[0])):
+			continue
+		var xf: Transform3D = e[2]
+		var door: Vector3 = xf * (Planes.door(e[0]) + Vector3(0, 0.3, 0))
+		_put(p, door, xf.origin + Vector3(0, 1.5, 0))
+		await _secs(0.4)
+		var stood: Vector3 = p.global_position
+		p.test_interact = true
+		if OS.has_environment("PIVOT_REST"):
+			for k in 14:
+				await get_tree().physics_frame
+				var vv = world.vehicle_of(1)
+				if vv != null:
+					print("   %d: y %.3f v %s  touching %s  on %d legs %d  holds %s" % [k, vv.global_position.y, vv.linear_velocity, vv.get_colliding_bodies(), vv._grounded, vv.legs.size(), vv._comp])
+		await _secs(0.3)
+		var v = world.vehicle_of(1)
+		var ok: bool = v != null and v.kind == "plane" and v.plane_kind == e[0]
+		_check("%s at (%.0f, %.0f): somebody gets in" % [e[0], xf.origin.x, xf.origin.z], ok, "stood at %s, in %s" % [stood - xf.origin, (v.plane_kind if v.kind == "plane" else v.kind) if v != null else "nothing"])
+		if not ok:
+			if v != null:
+				p.test_interact = true
+				await _secs(0.5)
+			continue
+		if OS.has_environment("PIVOT_REST"):
+			for k in 10:
+				print("   y %.2f  v %s  alt %.2f  on %d  power %.2f  lift %.2f  touching %s" % [v.global_position.y, v.linear_velocity, v.altitude, v._grounded, v.power, v.lift_input, v.get_colliding_bodies()])
+				await _secs(0.25)
+		else:
+			await _secs(2.5)
+		var moved: float = v.global_position.distance_to(xf.origin)
+		_check("%s: it stays put" % e[0], moved < 0.8 and v.crashes == 0 and v.is_upright(), "moved %.2f, crashes %d" % [moved, v.crashes])
+		p.test_interact = true
+		await _secs(0.5)
+		_check("%s: and out again" % e[0], world.vehicle_of(1) == null and p.global_position.y > -0.5, "at %s" % (p.global_position - xf.origin))
+	# on foot
+	var legs := {
+		"through the terminal and up a bridge": [Vector3(-212.5, 0.2, -66.0), [Vector2(-216.9, -66.0), Vector2(-221.0, -66.0)], 0.0],
+		"up the bridge to the plane's door": [Vector3(-236.0, 0.2, -86.0), [Vector2(-240.0, -86.0), Vector2(-246.0, -86.0), Vector2(-251.5, -86.0)], 3.0],
+	}
+	for n: String in legs:
+		var leg: Array = legs[n]
+		_put(p, leg[0], null)
+		await _secs(0.3)
+		var ok := true
+		for to: Vector2 in leg[1]:
+			var t := 0.0
+			while t < 6.0 and Vector2(p.global_position.x, p.global_position.z).distance_to(to) > 0.5:
+				p.test_look_at = Vector3(to.x, p.global_position.y + 1.5, to.y)
+				p.test_move = Vector2(0, -1)
+				await _frames(3)
+				t += 0.05
+			if t >= 6.0:
+				ok = false
+				print("   stuck at ", p.global_position, " on the way to ", to)
+				break
+		p.test_move = Vector2.ZERO
+		await _secs(0.3)
+		_check(n, ok and p.global_position.y > float(leg[2]) - 0.3, "at %s" % p.global_position)
+	print("BOARD DONE")

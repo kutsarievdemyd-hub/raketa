@@ -107,7 +107,10 @@ func _bake(raw: String, n: String) -> void:
 	b.whole = _mesh(whole, b.sorts)
 	if not (shade["i"] as PackedInt32Array).is_empty():
 		var w: Array = Shade.weld(shade["v"], shade["i"], 0.004)
-		b.shadow = Shade.build(w[0], Shade.thin(w[0], w[1], 0.012), {0.05: Shade.thin(w[0], w[1], 0.05), 0.2: Shade.thin(w[0], w[1], 0.2)})
+		# (thin()'s error is a share of the whole thing's size: in metres, please. A roof 90 m long
+		# lay in its own shadow because that share was a metre.)
+		var big: float = maxf(_bounds(w[0]).get_longest_axis_size(), 1.0)
+		b.shadow = Shade.build(w[0], Shade.thin(w[0], w[1], 0.10 / big), {0.35: Shade.thin(w[0], w[1], 0.35 / big), 1.0: Shade.thin(w[0], w[1], 1.0 / big)})
 	var path := "res://assets/arch/%s.res" % n
 	var err := ResourceSaver.save(b, path, ResourceSaver.FLAG_COMPRESS)
 	var lods := ""

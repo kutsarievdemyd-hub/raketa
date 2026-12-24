@@ -1130,6 +1130,9 @@ func _make_stolen(a: Array) -> void:
 				if (b.get_meta("base", Vector3.INF) as Vector3).distance_to(a[5]) < 0.3:
 					b.remove_from_group(group)
 					gone.append((b as CollisionObject3D).get_rid())
+					# (it's still there for a step or two: the new one mustn't be squeezed out of it)
+					b.collision_layer = 0
+					b.collision_mask = 0
 					if src == "parked":
 						looks = b.model
 						hurt = b.damage

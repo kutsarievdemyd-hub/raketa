@@ -22,6 +22,8 @@ func setup(m: Node3D, k: String) -> void:
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 	center_of_mass = spec["com"]
 	inertia = Planes.inertia(k)
+	if spec["way"] == "ship":
+		gravity_scale = 0.0       # (it hangs there on its gas, tied to its mast by the nose)
 	var pm := PhysicsMaterial.new()
 	pm.friction = 0.7
 	pm.bounce = 0.05
@@ -41,6 +43,8 @@ func setup(m: Node3D, k: String) -> void:
 func hit(at: Vector3, dv_vec: Vector3, dv: float, seed := -1) -> void:
 	super(at, dv_vec, dv, seed)
 	alarm = 0.0
+	if gravity_scale == 0.0 and (damage > 14.0 or burnt):
+		gravity_scale = 0.3       # (the gas is going)
 
 
 ## What was knocked off it by now, for whoever takes it from here.

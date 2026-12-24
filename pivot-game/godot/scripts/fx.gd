@@ -5,7 +5,9 @@ extends RefCounted
 const Art = preload("res://scripts/art.gd")
 
 const MAX_DEBRIS := 140
+const MAX_RUBBLE := 64
 static var _debris: Array = []
+static var _rubble: Array = []
 static var _dust_mat: StandardMaterial3D
 
 
@@ -223,11 +225,14 @@ static func splash(parent: Node, pos: Vector3, strength: float = 1.0) -> void:
 			n.queue_free())
 
 
-static func _track(b: Node3D, life: float) -> void:
+## `big`: a real lump of something: those are counted by themselves (a handful of splinters
+## shouldn't make half a tower disappear).
+static func _track(b: Node3D, life: float, big := false) -> void:
 	Art.smooth(b)
-	_debris.append(b)
-	while _debris.size() > MAX_DEBRIS:
-		var old = _debris.pop_front()
+	var list := _rubble if big else _debris
+	list.append(b)
+	while list.size() > (MAX_RUBBLE if big else MAX_DEBRIS):
+		var old = list.pop_front()
 		if is_instance_valid(old):
 			old.queue_free()
 	var t := b.get_tree().create_timer(life)
@@ -767,6 +772,6 @@ static func fracture(parent: Node, model: Node3D, xf: Transform3D, box: AABB, ce
 				b.linear_velocity = vel * 0.5 + dir.normalized() * burst * randf_range(0.6, 1.3)
 				b.angular_velocity = Vector3(randf_range(-9, 9), randf_range(-9, 9), randf_range(-9, 9))
 				b.set_meta("piece", true)
-				_track(b, secs * randf_range(0.8, 1.2) if secs > 0.0 else randf_range(12.0, 18.0))
+				_track(b, secs * randf_range(0.8, 1.2) if secs > 0.0 else randf_range(12.0, 18.0), (hi - lo).length() > 1.5)
 				made.append(b)
 	return made
