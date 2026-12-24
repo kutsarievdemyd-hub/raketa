@@ -355,6 +355,61 @@ const LINES := {
 		"Not again...",
 		"Worth it."
 	],
+	# lying there; back on their feet; and those who saw it
+	"ped_groan": [
+		"Ow. OW. Ow.",
+		"I can see my house from here...",
+		"Five more minutes, mom.",
+		"Tell my plants I love them.",
+		"Is my phone OK?",
+		"Nobody move my legs. Where ARE my legs?",
+		"I felt that in my TAXES.",
+		"Did we win?"
+	],
+	"ped_after": [
+		"I got your NUMBER, pal!",
+		"MY BACK! I only have ONE of those!",
+		"You'll hear from my chiropractor!",
+		"That's what the ROAD is for!",
+		"Do you have ANY idea who I was before that?!",
+		"I had ONE good knee. ONE.",
+		"Where did you get your license, a cereal box?!",
+		"I'm fine. I'M FINE. *crack* Not fine."
+	],
+	"ped_shock": [
+		"OH MY GOODNESS!",
+		"They just RAN THEM OVER!",
+		"Somebody call an ambulance! And a tow truck!",
+		"I SAW THAT!",
+		"MONSTERS! With a LOGO!",
+		"He went right over the ROOF!"
+	],
+	"ped_help": [
+		"Don't move! I watch a LOT of hospital shows.",
+		"How many fingers? No, how many do YOU have?",
+		"Stay with me! What's your bank card PIN?",
+		"Is anyone here a doctor? A vet? A plumber?",
+		"You're OK. You look terrible, but you're OK.",
+		"Breathe! In AND out!"
+	],
+	"ped_film": [
+		"This is going ON the internet.",
+		"Do it again, I had my thumb on the lens!",
+		"Three million views. EASY."
+	],
+	"kid_dodge": [
+		"MISSED ME!",
+		"Too slow, grandpa!",
+		"AGAIN! AGAIN!",
+		"My scooter's faster than that!"
+	],
+	"ran_over": [
+		"That bump was a PERSON, sweetheart. We move furniture. Not pedestrians.",
+		"Did you just... Please tell me that was a mannequin.",
+		"I'm putting that one down as 'speed bump'. ONCE.",
+		"People pay us to be careful. Pedestrians too, apparently.",
+		"Our insurance covers couches. It does NOT cover pedestrians."
+	],
 	"ped_thrown": [
 		"WHO THREW THAT?!",
 		"I'M CALLING THE COPS!",

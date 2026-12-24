@@ -68,6 +68,20 @@ const POSES := {
 	"flail": {"l": Vector3(-0.52, 1.34, -0.12), "r": Vector3(0.50, 1.42, -0.16), "el": Vector3(-0.3, -1, 0.3), "er": Vector3(0.3, -1, 0.3), "chest": Vector3(12, 0, 0), "head": Vector3(-14, 0, 0), "fl": Vector3(-0.22, 0.22, -0.28), "fr": Vector3(0.24, 0.14, 0.16)},
 	"punch": {"l": Vector3(-0.16, 1.22, -0.24), "r": Vector3(0.05, 1.26, -0.50), "el": Vector3(-1, -0.8, 0), "er": Vector3(1, -0.3, 0), "chest": Vector3(-6, 26, 0), "head": Vector3(0, -14, 0)},
 	"guard": {"l": Vector3(-0.12, 1.26, -0.30), "r": Vector3(0.14, 1.22, -0.24), "el": Vector3(-1, -0.9, 0), "er": Vector3(1, -0.9, 0), "chest": Vector3(-8, -14, 0), "hips": Vector3(0, -0.05, 0)},
+	# after an accident: sitting in the road holding one's head; getting up, or down to somebody; the small of the back;
+	# and those who saw it happen
+	"dazed": {"hips": Vector3(0, -0.735, 0.06), "hip": Vector3(12, 0, 0), "chest": Vector3(-20, 5, 4), "head": Vector3(-14, 0, 12), "l": Vector3(-0.31, 0.12, 0.26), "r": Vector3(0.17, 0.72, -0.13), "el": Vector3(-0.6, 0, 1), "er": Vector3(1, -0.6, -0.3), "hl": Vector3(60, 0, 0),
+		"fl": Vector3(-0.17, 0.085, -0.74), "fr": Vector3(0.20, 0.085, -0.56), "kl": Vector3(-0.2, 1, -0.2), "kr": Vector3(0.25, 1, -0.2)},
+	"kneel": {"hips": Vector3(0, -0.43, 0.10), "chest": Vector3(-26, 0, 0), "head": Vector3(-12, 0, 0), "l": Vector3(-0.15, 0.50, -0.42), "r": Vector3(0.17, 0.46, -0.44), "el": Vector3(-1, 0, 0.6), "er": Vector3(1, 0, 0.6),
+		"fl": Vector3(-0.12, 0.085, -0.30), "fr": Vector3(0.12, 0.12, 0.42), "kl": Vector3(-0.15, 0.6, -1), "kr": Vector3(0.1, -0.7, -1)},
+	"hurt": {"hips": Vector3(0, -0.06, 0.06), "hip": Vector3(0, 0, 4), "chest": Vector3(-34, 0, 5), "head": Vector3(16, 0, 4), "l": Vector3(-0.15, 0.60, -0.20), "r": Vector3(0.10, 0.99, 0.20), "el": Vector3(-1, 0, 0.6), "er": Vector3(1, 0.2, 0.5), "fr": Vector3(0.13, 0.085, 0.10)},
+	"ache": {"r": Vector3(0.10, 1.0, 0.17), "er": Vector3(1, 0, 0.5), "arms": "r"},
+	"shock": {"l": Vector3(-0.10, 1.38, -0.22), "r": Vector3(0.10, 1.38, -0.22), "el": Vector3(-1, -0.7, 0), "er": Vector3(1, -0.7, 0), "hl": Vector3(20, 0, 0), "hr": Vector3(20, 0, 0), "chest": Vector3(5, 0, 0), "hips": Vector3(0, -0.03, 0.02), "arms": "lr"},
+	"film": {"l": Vector3(-0.02, 1.33, -0.38), "r": Vector3(0.06, 1.37, -0.40), "el": Vector3(-1, -0.9, 0), "er": Vector3(1, -0.9, 0), "head": Vector3(-3, 0, 0), "arms": "lr"},
+	# (the same with a bag in the other hand)
+	"shock1": {"r": Vector3(0.05, 1.37, -0.23), "er": Vector3(1, -0.7, 0), "hr": Vector3(20, 0, 0), "chest": Vector3(5, 0, 0), "hips": Vector3(0, -0.03, 0.02), "arms": "r"},
+	"film1": {"r": Vector3(0.05, 1.37, -0.40), "er": Vector3(1, -0.9, 0), "head": Vector3(-3, 0, 0), "arms": "r"},
+	"point": {"l": Vector3(-0.20, 0.915, -0.055), "r": Vector3(0.21, 1.27, -0.47), "el": Vector3(-1, 0, 0.25), "er": Vector3(1, -0.4, 0), "hl": Vector3(50, 0, 20), "chest": Vector3(-5, 12, 0), "head": Vector3(2, -8, 0)},
 	"carry": {"l": Vector3(-0.21, 0.98, -0.36), "r": Vector3(0.21, 0.98, -0.36), "el": Vector3(-1, -0.5, 0.6), "er": Vector3(1, -0.5, 0.6), "chest": Vector3(6, 0, 0), "arms": "lr"},
 	"drill": {"l": Vector3(-0.05, 1.27, -0.37), "r": Vector3(0.055, 1.13, -0.27), "el": Vector3(-1, -0.7, 0.2), "er": Vector3(1, -0.5, 0.5), "chest": Vector3(-7, 6, 0), "head": Vector3(-4, -4, 5), "fl": Vector3(-0.14, 0.085, -0.16), "fr": Vector3(0.15, 0.085, 0.15)},
 	"cook": {"l": Vector3(-0.16, 1.02, -0.36), "r": Vector3(0.08, 1.10, -0.42), "el": Vector3(-1, -0.5, 0.4), "er": Vector3(1, -0.5, 0.4), "chest": Vector3(-8, 0, 0), "head": Vector3(-20, 0, 0)},
@@ -360,7 +374,7 @@ static func pose(n: String) -> Array:
 ## swings through, `arm` degrees of the arms, `elbow` bent, `lean` forwards.
 const GAITS := {
 	"walk": [25.0, 52.0, 22.0, 16.0, 2.0], "stroll": [19.0, 42.0, 13.0, 12.0, 0.0], "old": [12.0, 26.0, 8.0, 18.0, 9.0],
-	"run": [38.0, 88.0, 42.0, 92.0, 9.0], "flee": [42.0, 98.0, 20.0, 60.0, 12.0], "march": [27.0, 48.0, 30.0, 8.0, -2.0]}
+	"limp": [15.0, 30.0, 9.0, 34.0, 15.0], "run": [38.0, 88.0, 42.0, 92.0, 9.0], "flee": [42.0, 98.0, 20.0, 60.0, 12.0], "march": [27.0, 48.0, 30.0, 8.0, -2.0]}
 
 static func gait_book(n: String) -> Array:
 	if _gaits.has(n):
@@ -382,6 +396,9 @@ static func gait_book(n: String) -> Array:
 			var a: float = fposmod(ph + s[1], TAU)          # 0: this heel comes down, PI: this toe leaves
 			var th := reach * (cos(a) + (0.16 if not run else 0.22))
 			var kn := deg_to_rad(5.0)
+			if n == "limp" and s[0] == LEG_L:
+				th *= 0.45              # (the bad leg: it's hardly put down)
+				kn += deg_to_rad(14.0)
 			if a > PI * 0.86:                           # swinging through
 				var u := (a - PI * 0.86) / (TAU - PI * 0.86)
 				kn += deg_to_rad(g[1]) * pow(sin(PI * pow(u, 0.82)), 1.4)
@@ -696,7 +713,7 @@ func _face(delta: float, going: bool) -> void:
 	var open := 0.0
 	if talk > 0.0:
 		open = 0.25 + 0.75 * absf(sin(_t * 13.0) * sin(_t * 7.3 + 1.0))
-	elif doing == "scared" or doing == "flail" or doing == "flee" or _gape > 0.0:
+	elif doing == "scared" or doing == "flail" or doing == "flee" or doing == "shock" or doing == "shock1" or _gape > 0.0:
 		open = 1.0
 	_gape = maxf(0.0, _gape - delta)
 	sk.set_bone_pose_scale(MOUTH, Vector3(1.0, maxf(open, 0.02), 1.0))

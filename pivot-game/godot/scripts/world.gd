@@ -1503,7 +1503,7 @@ func break_glass(b: int, i: int, vel: Vector3) -> void:
 var _voice_t := -99.0
 
 ## Every player: a wall came down. The noise of it, and what whoever's in there has to say.
-func _wall_noise(i: int, k: int, poly: PackedVector2Array, seed: int) -> void:
+func _wall_noise(i: int, k: int, poly: PackedVector2Array, vel: Vector3, seed: int) -> void:
 	var sh = shells.opened.get(i)
 	if sh == null or k >= sh.slabs.size():
 		return
@@ -1522,12 +1522,14 @@ func _wall_noise(i: int, k: int, poly: PackedVector2Array, seed: int) -> void:
 		var near := clampf(1.0 - me.global_position.distance_to(c) / 30.0, 0.0, 1.0)
 		_shake = maxf(_shake, 0.65 * near * big)
 	get_tree().call_group("flocks", "scare_from", c)
+	if anchors.get("people") != null and big > 0.2:
+		anchors["people"].bricks(c, vel, bx.size.x * 0.5 + 0.4)
+		anchors["people"].scare(c, 13.0, 5.0)
 	if k >= sh.outside or big < 0.35 or time - _voice_t < 5.0:
 		return
 	_voice_t = time
 	var inside = null
 	if anchors.has("people") and anchors["people"] != null:
-		anchors["people"].scare(c, 13.0, 5.0)
 		if sh.crowd != null:
 			inside = anchors["people"].one_in(sh.crowd, c)
 	var theme: String = sh.theme_at(c - s.n * 1.2)
@@ -1574,6 +1576,30 @@ func on_truck_crash(dv: float, pre: Vector3 = Vector3.ZERO, dvec: Vector3 = Vect
 	if at != Vector3.INF:
 		_event_all("upset", [at])
 
+
+## Every player: vehicle `v`, doing `speed`, has run over somebody (a `kind`) who stood at `at`. The people are everybody's own, so
+## what it does to the vehicle goes by the host's: a bit of speed gone, a dent in the bonnet, a crack in the windscreen.
+func on_person_hit(at: Vector3, v: Node3D, speed: float, _kind: String) -> void:
+	var me = local_player()
+	var no := vehicles.find(v)
+	if me != null and no >= 0 and me.seat >= 0 and me.global_position.distance_squared_to(v.global_position) < 90.0:
+		_shake = maxf(_shake, clampf(speed * 0.035, 0.12, 0.6))
+	if not multiplayer.is_server() or no < 0:
+		return
+	stats["ran_over"] = int(stats.get("ran_over", 0)) + 1
+	v.linear_velocity *= 1.0 - minf(0.3, 62.0 / (v.mass + 62.0))
+	v._prev_vel = v.linear_velocity
+	if v.kind in ["car", "truck"] and speed > 5.5:
+		var l: Vector3 = v.to_local(at + Vector3(0, 0.75, 0))
+		var from: Vector3 = v.global_transform * Vector3(clampf(l.x, -v.hull_e.x * 0.8, v.hull_e.x * 0.8), v.hull_c.y + minf(0.1, v.hull_e.y * 0.3), l.z)
+		var dv := clampf(2.4 + (speed - 5.5) * (0.42 if v.kind == "car" else 0.2), 2.4, 7.5)
+		_truck_dent(dv, -(v.linear_velocity as Vector3).normalized() * dv, from, v, 0.55, clampf((speed - 5.0) * 0.007, 0.02, 0.11), 0.0)
+	if time - _ran_over_t > 25.0:
+		_ran_over_t = time
+		dispatch("ran_over")
+
+
+var _ran_over_t := -99.0
 
 ## Host: vehicle `v` went through a wall, or a lamp post, and it cost it something.
 func on_ploughed(v, dv: float, dvec: Vector3, at: Vector3, radius := 0.0) -> void:
@@ -2019,7 +2045,7 @@ func _s_event(ev: String, args: Array) -> void:
 			var late: bool = args.size() > 5
 			shells.cut(args[0], args[1], args[2], args[3], args[4], late)
 			if not late:
-				_wall_noise(args[0], args[1], args[2], args[4])
+				_wall_noise(args[0], args[1], args[2], args[3], args[4])
 			if test_mode:
 				print("wall cut in %.1f ms" % ((Time.get_ticks_usec() - t0) / 1000.0))
 		"glass":

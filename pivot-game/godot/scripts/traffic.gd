@@ -540,6 +540,11 @@ func _gather() -> void:
 	for other in get_tree().get_nodes_in_group("cars_moved"):
 		_ob_pos.append((other as Node3D).global_position)
 		_ob_r.append(0.9)
+	# and people lying there
+	if world.anchors.get("people") != null:
+		for q in world.anchors["people"].in_the_road():
+			_ob_pos.append(q)
+			_ob_r.append(0.7)
 
 
 ## Something in the lane, between 1 m and LOOK ahead and within the car's width (plus its own)?

@@ -9,6 +9,7 @@ const Art = preload("res://scripts/art.gd")
 const Folk = preload("res://scripts/folk.gd")
 const Pet = preload("res://scripts/pet.gd")
 const Ragdoll = preload("res://scripts/ragdoll.gd")
+const Fx = preload("res://scripts/fx.gd")
 const INSET := 2.35          # the line they walk, metres inside the curb (it bends round lamps and benches)
 
 ## how fast (m/s), and how
@@ -24,6 +25,10 @@ const OWN_LINES := {"ped_chef": "chef_hit", "ped_tourist": "tourist_hit", "ped_c
 	"ped_beach": "beach_hit", "ped_teacher": "teacher_hit", "ped_pilot": "pilot_hit", "ped_waiter": "waiter_hit", "ped_office": "office_hit",
 	"ped_business": "office_hit", "ped_dog": "dog_hit"}
 ## who doesn't take it lying down
+const QUICK := ["ped_kid", "ped_girl", "ped_snowkid"]      # (nothing on wheels ever catches these)
+const ONE_HAND := ["ped_business", "ped_granny", "ped_lady", "ped_doctor", "karen"]     # (a bag or something in the left)
+const CANES := ["ped_granny", "ped_grandpa", "ped_mayor", "client"]                  # (and these a stick in the right)
+const HELPERS := ["ped_doctor", "ped_nun", "ped_police", "ped_teacher", "ped_parent", "ped_lady", "ped_granny", "ped_steward"]
 const FIGHTERS := ["ped_punk", "ped_biker", "ped_worker", "ped_fisher", "ped_police", "ped_farmer", "ped_mechanic", "ped_granny", "karen"]
 
 ## Who is out and about, by the sort of block, and how many of them.
@@ -97,6 +102,13 @@ class Person:
 	var hits := 0                # punches taken
 	var cross := 0.0             # seconds they'll go on being angry
 	var foe: Node3D = null
+	var next: Array = []         # what comes after this mood: [[mood, seconds, what they say], ...]
+	var hurt := 0.0              # how bad it was (0..1)
+	var down_t := 0.0            # seconds they've been lying there
+	var limp_t := 0.0            # seconds of limping left
+	var held := ""               # what they had in their hands before that
+	var cares: Person = null     # whom they've gone to help
+	var phone: Node3D = null
 	var say_cd := 0.0
 	var at := Vector3.ZERO
 	var gone := 0.0              # metres walked in all (the feet go by it)
@@ -646,6 +658,11 @@ func _do_process(delta: float) -> void:
 			p.clock += delta
 			if p.state == DOWN:
 				p.lag += p.speed * delta
+				p.at = p.node.global_position
+				for t0 in [1.6, 5.0]:
+					if p.hurt > t0 * 0.12 and p.down_t < t0 and p.down_t + delta >= t0:
+						_say(p, "ped_groan")
+				p.down_t += delta
 				if p.pet != null and p.pet.visible:
 					p.pet.act("scared")
 					p.pet.step(delta)
@@ -669,6 +686,10 @@ func _hide(c: Crowd) -> void:
 		p.away = Vector3.ZERO
 		p.mood_t = 0.0
 		p.panic = 0.0
+		p.next = []
+		p.limp_t = minf(p.limp_t, 0.01)
+		if p.errand == "help":
+			p.errand = ""
 		if p.pet != null:
 			p.pet.visible = false
 		if p.line != null:
@@ -680,7 +701,12 @@ func _hide(c: Crowd) -> void:
 func _move(p: Person, delta: float, dist: float, far: float, me: Node3D, cam: Camera3D) -> void:
 	var f := p.node
 	# standing for a moment, running for their life, or just walking
-	var busy := p.mood_t > 0.0 or p.leap_t > 0.0
+	var busy := p.mood_t > 0.0 or p.leap_t > 0.0 or p.errand == "help"
+	if p.limp_t > 0.0:
+		p.limp_t -= delta
+		p.lag += p.speed * delta * p.go * 0.5
+		if p.limp_t <= 0.0:
+			f.hold = p.held
 	p.go = move_toward(p.go, 0.0 if busy or p.wait else 1.0, delta * 3.5)
 	var run := 0.0
 	if p.panic > 0.0 and not busy:
@@ -697,7 +723,7 @@ func _move(p: Person, delta: float, dist: float, far: float, me: Node3D, cam: Ca
 		p.away += p.leap * delta
 		p.leap_t -= delta
 	elif p.away != Vector3.ZERO and p.mood_t <= 0.0 and p.errand == "":
-		p.away = p.away.move_toward(Vector3.ZERO, maxf(1.25, run) * delta)
+		p.away = p.away.move_toward(Vector3.ZERO, maxf(1.25 if p.limp_t <= 0.0 else 0.75, run) * delta)
 	if p.errand != "":
 		_errand(p, delta, dist, cam)
 	if p.mood == "guard" and p.mood_t > 0.0:
@@ -746,6 +772,8 @@ func _move(p: Person, delta: float, dist: float, far: float, me: Node3D, cam: Ca
 		var g := p.gait
 		if p.panic > 0.0 or p.errand == "run":
 			g = "flee"
+		elif p.limp_t > 0.0 and v < 2.0:
+			g = "limp"
 		elif v > 2.3 and g != "run":
 			g = "run"
 		elif v < 0.55 and g != "old":
@@ -765,7 +793,7 @@ func _move(p: Person, delta: float, dist: float, far: float, me: Node3D, cam: Ca
 			p.yaw = lerp_angle(p.yaw, p.yaw0, 1.0 - exp(-delta * 6.0))
 		if (p.mood_t > 0.0 or p.leap_t > 0.0) and is_instance_valid(p.foe):
 			var w := p.foe.global_position - to
-			if p.mood in ["fist", "guard", "punch", "akimbo", "cross", "wave", "stand"] and w.length_squared() > 0.1:
+			if p.mood in ["fist", "guard", "punch", "akimbo", "cross", "wave", "stand", "point", "film", "film1", "shock", "shock1", "kneel"] and w.length_squared() > 0.1:
 				p.yaw = lerp_angle(p.yaw, atan2(-w.x, -w.z), 1.0 - exp(-delta * 8.0))
 	if p.mood_t > 0.0 and p.leap_t <= 0.0:
 		p.mood_t -= delta
@@ -814,6 +842,17 @@ func _at_home(p: Person, delta: float, me: Node3D) -> void:
 
 
 func _next_mood(p: Person) -> void:
+	if p.phone != null and is_instance_valid(p.phone):
+		p.phone.visible = false
+	if not p.next.is_empty():
+		var e: Array = p.next.pop_front()
+		p.mood = e[0]
+		p.mood_t = e[1]
+		if p.phone != null and is_instance_valid(p.phone):
+			p.phone.visible = p.mood.begins_with("film")
+		if e[2] != "":
+			_say(p, e[2])
+		return
 	match p.mood:
 		"cower", "scared", "flail":
 			if p.cross > 0.0:
@@ -966,8 +1005,11 @@ func scare(pos: Vector3, r: float, secs := 6.0) -> void:
 			p.panic = secs * randf_range(0.7, 1.2)
 			p.mood_t = 0.0
 		else:
-			p.mood = "cower"
+			p.mood = "cower" if p.lift < 0.2 else "eek"
 			p.mood_t = secs * randf_range(0.4, 0.8)
+			if p.mood == "cower" and p.crowd != extras:
+				# (and then they can't believe it, and somebody has to be told)
+				p.next = [[_show_it(p, "shock"), randf_range(1.5, 4.0), ""], [["akimbo", "phone", "cross", "phone"][randi() % 4], randf_range(5.0, 12.0), ""]]
 		if randf() < 0.3:
 			p.node.open_wide(1.5)
 
@@ -992,6 +1034,7 @@ func blast(at: Vector3, r: float, seed: int) -> void:
 		var k := clampf(1.0 - d.length() / r, 0.0, 1.0)
 		d.y = 0.0
 		p.hits += 1
+		p.hurt = k
 		knock(p, d.normalized() * lerpf(2.5, 11.0, k) + Vector3(0, lerpf(2.0, 7.0, k), 0), 3.0 + 6.0 * k, "", 2.4 + 2.0 * k)
 		if k > 0.35:
 			for g in p.node.find_children("*", "GeometryInstance3D", true, false):
@@ -1026,24 +1069,59 @@ func floor_gone(where: AABB, vel: Vector3) -> void:
 			said = true
 
 
+## A piece of wall `wide` to either side of `at` comes in at `vel`: whoever's right behind it goes down with it.
+func bricks(at: Vector3, vel: Vector3, wide: float) -> void:
+	var v := Vector3(vel.x, 0, vel.z)
+	if v.length() < 2.5:
+		return
+	var dir := v.normalized()
+	for p: Person in _near(at, wide + 2.4):
+		if p.state == DOWN:
+			continue
+		var d := p.at - at
+		d.y = 0.0
+		var along := d.dot(dir)
+		if along < -0.4 or along > 2.0 or absf(d.dot(dir.cross(Vector3.UP))) > wide:
+			continue
+		if QUICK.has(p.kind):
+			_jump_clear(p, vel, d, wide)
+			continue
+		p.hits += 1
+		p.hurt = clampf(v.length() * 0.05, 0.25, 0.8)
+		p.chair = null
+		p.chair_at = Vector3.ZERO
+		knock(p, v * 0.45 + Vector3(0, 1.6, 0), 3.0, "ped_hit", 2.0 + p.hurt * 3.0)
+
+
 ## Something heavy came down on whoever was in `where`.
 func crushed(where: AABB, vel: Vector3) -> void:
 	for p: Person in _near(where.get_center(), where.size.length() * 0.5 + 0.5):
 		if p.state != DOWN and where.grow(0.3).has_point(p.at + Vector3(0, 1.2, 0)):
 			p.hits += 1
+			p.hurt = 0.7
 			knock(p, Vector3(vel.x * 0.4, 0.8, vel.z * 0.4), 2.0, "ped_hit", 2.6)
 
 
-func knock(p: Person, vel: Vector3, spin: float, group := "ped_hit", limp := 1.6) -> void:
+func knock(p: Person, vel: Vector3, spin: float, group := "ped_hit", limp := 1.6, run_over := {}) -> void:
 	if p.state == DOWN:
 		return
 	p.state = DOWN
+	p.down_t = 0.0
+	p.next = []
+	if not _floored.has(p):
+		_floored.append(p)
+	if p.errand == "help":
+		p.errand = ""
+	if p.phone != null and is_instance_valid(p.phone):
+		p.phone.visible = false
 	p.leap_t = 0.0
 	p.mood_t = 0.0
 	if p.balloon != null and p.balloon.visible:
 		_bye_balloon(p)
 	p.node.visible = true
-	Ragdoll.drop(p.node, vel, spin, _up_again.bind(p), limp)
+	var r := Ragdoll.drop(p.node, vel, spin, _up_again.bind(p), limp, run_over)
+	if p.hurt > 0.0:
+		r.up_as = "dazed"
 	if group != "":
 		_say(p, group)
 	if world.sfx != null:
@@ -1103,6 +1181,21 @@ func _up_again(at: Vector3, yaw: float, p: Person) -> void:
 		p.panic = 6.0
 	p.hits = 0
 	p.cross = 1.0
+	if p.hurt > 0.0:
+		# sits there for a bit, gets up in stages, says what has to be said, and limps on
+		p.panic = 0.0
+		p.cross = 0.0
+		p.mood = "dazed"
+		p.mood_t = 1.1 + 2.8 * p.hurt
+		p.next = [["kneel", 0.45, ""], ["hurt", 1.2 + p.hurt, "ped_after" if p.errand == "" else ""]]
+		if p.errand == "":
+			p.next.append(["point" if randf() < 0.5 else "fist", 2.0, ""])
+		if p.limp_t <= 0.0:
+			p.held = p.node.hold
+		p.limp_t = 7.0 + 26.0 * p.hurt
+		if not p.held in ["pram", "cane"]:
+			p.node.hold = "ache"
+		p.hurt = 0.0
 	if p.errand == "thrown":
 		p.errand = "angry"
 		p.clock = 0.0
@@ -1188,10 +1281,11 @@ func _run_over(p: Person, dg: Array) -> bool:
 	if absf(l.x - c.x) < e.x + 0.28 and absf(l.z - c.z) < e.z + 0.28 and in_y:
 		var vel: Vector3 = dg[3]
 		if float(dg[4]) > 2.0:
-			var up := clampf(float(dg[4]) * 0.32, 1.2, 6.0)
-			knock(p, Vector3(vel.x, 0, vel.z) * 1.12 + Vector3(0, up, 0), clampf(float(dg[4]) * 0.8, 2.0, 11.0), "ped_hit", 1.6 + float(dg[4]) * 0.06)
-			if world.has_method("on_person_hit"):
-				world.on_person_hit(p, dg[5], float(dg[4]))
+			if QUICK.has(p.kind):
+				if p.leap_t <= 0.0:
+					_jump_clear(p, vel, o, e.x)
+				return false
+			_hit_by(p, dg, l)
 			return true
 		# (standing in it: they're squeezed out sideways)
 		var out := xf.basis.x * signf(l.x - c.x)
@@ -1207,21 +1301,177 @@ func _run_over(p: Person, dg: Array) -> bool:
 		var off := o.dot(side)
 		if along > 0.0 and along < e.z + sp * 0.85 and absf(off) < e.x + 0.5:
 			p.foe = dg[5]
-			if randf() < 0.62:
-				var way := signf(off) if absf(off) > 0.1 else (1.0 if randf() < 0.5 else -1.0)
-				p.leap = side * way * 4.6
-				p.leap_t = 0.5
-				p.mood = "cower"
-				p.mood_t = 1.1
-				p.cross = 1.0
-				if p.say_cd <= 0.0:
-					p.say_cd = 5.0
-					_say(p, "ped_leap")
+			if randf() < 0.62 or QUICK.has(p.kind):
+				_jump_clear(p, v, o, e.x)
 			else:
 				p.mood = "scared"       # rabbit, headlights
 				p.mood_t = 1.4
 				p.cross = 1.0
 	return false
+
+
+## Out of the way of something `wide` either side that comes along at `v`; they're `o` from the middle of it.
+func _jump_clear(p: Person, v: Vector3, o: Vector3, wide: float) -> void:
+	var side := Vector3(v.x, 0, v.z).normalized().cross(Vector3.UP)
+	var off := o.dot(side)
+	var way := signf(off) if absf(off) > 0.1 else (1.0 if randf() < 0.5 else -1.0)
+	p.leap = side * way * maxf(4.6, (wide + 0.7 - absf(off)) * 2.2)
+	p.leap_t = 0.5
+	p.mood = "cower"
+	p.mood_t = 1.1
+	p.cross = 1.0
+	if QUICK.has(p.kind):
+		p.leap *= 1.5
+		p.mood = "cheer"
+	if p.say_cd <= 0.0:
+		p.say_cd = 5.0
+		_say(p, "kid_dodge" if QUICK.has(p.kind) else "ped_leap")
+
+
+## Run over. A low nose takes their legs away from under them and they go down on the bonnet, up the windscreen, or
+## clean over the roof; a flat front (a truck, a bus) takes all of them along.
+func _hit_by(p: Person, dg: Array, l: Vector3) -> void:
+	var c: Vector3 = dg[1]
+	var e: Vector3 = dg[2]
+	var vel: Vector3 = dg[3]
+	var sp: float = dg[4]
+	var car: Node3D = dg[5]
+	var dir := Vector3(vel.x, 0, vel.z).normalized()
+	var side := dir.cross(Vector3.UP)
+	var off := clampf((p.at - (dg[0] as Transform3D).origin).dot(side) / maxf(e.x, 0.3), -1.0, 1.0)
+	var flat: bool = (c.y + e.y) > 1.9
+	var bike: bool = e.x < 0.5
+	p.hurt = clampf((sp - 2.5) / 13.0, 0.06, 1.0) * (0.5 if bike else 1.0)
+	p.foe = car
+	p.hits += 1
+	# in front of it, not in it
+	var local_dir := (dg[0] as Transform3D).basis.inverse() * dir
+	var deep := 0.0
+	if absf(local_dir.z) > absf(local_dir.x):
+		deep = e.z + 0.2 - (l.z - c.z) * signf(local_dir.z)
+	else:
+		deep = e.x + 0.2 - (l.x - c.x) * signf(local_dir.x)
+	var how := {"low": 1.05, "high": 0.94 if flat else lerpf(0.55, 0.25, clampf(sp / 14.0, 0.0, 1.0)),
+		"up": clampf(sp * 0.10, 0.4, 2.2) if flat else clampf(sp * 0.10 + maxf(0.0, sp - 9.0) * 0.34, 0.5, 7.5),
+		"side": side * off * sp * (0.28 if flat else 0.12), "off": dir * clampf(deep, 0.0, 0.7)}
+	if bike:
+		how["high"] = 0.7
+		how["low"] = 0.8
+	knock(p, Vector3(vel.x, 0, vel.z), 0.0, "ped_hit", 1.0 + 5.5 * p.hurt, how)
+	if world.sfx != null:
+		world.sfx.play_at("thud", p.at + Vector3(0, 0.8, 0), clampf(-6.0 + sp * 0.5, -4.0, 5.0), randf_range(0.75, 0.95))
+	if sp > 7.0:
+		_lose_things(p, vel)
+	_witnesses(p, car, sp)
+	if world.has_method("on_person_hit"):
+		world.on_person_hit(p.at, car, sp, p.kind)
+
+
+## Knocked out of their shoes, and whatever they were carrying's all over the road.
+func _lose_things(p: Person, vel: Vector3) -> void:
+	var upper := Art.flat([Color("#2B2622"), Color("#5A3A22"), Color("#F4F1EA"), Color("#8C2F39")][p.id % 4], 0.5)
+	var sole := Art.flat(Color("#D9D2C4"), 0.7)
+	for i in 2:
+		var b := RigidBody3D.new()
+		b.collision_layer = 0
+		b.collision_mask = 1 | 2
+		b.mass = 0.4
+		b.angular_damp = 1.0
+		Art.shape_box(b, Vector3(0, 0.06, 0), Vector3(0.09, 0.12, 0.26))
+		Art.mesh_box(b, Vector3(0, 0.018, 0), Vector3(0.09, 0.035, 0.26), sole, Basis(), 0.01)
+		Art.mesh_box(b, Vector3(0, 0.055, 0), Vector3(0.085, 0.05, 0.24), upper, Basis(), 0.015)
+		Art.mesh_box(b, Vector3(0, 0.10, 0.055), Vector3(0.08, 0.06, 0.12), upper, Basis(), 0.015)
+		add_child(b)
+		b.global_transform = Transform3D(Basis(Vector3.UP, p.yaw), p.at + Basis(Vector3.UP, p.yaw) * Vector3(-0.1 + 0.2 * i, 0.1, 0))
+		b.linear_velocity = Vector3(vel.x, 0, vel.z) * randf_range(0.35, 0.8) + Vector3(randf_range(-2, 2), randf_range(3.0, 6.5), randf_range(-2, 2))
+		b.angular_velocity = Vector3(randf_range(-14, 14), randf_range(-8, 8), randf_range(-14, 14))
+		Fx._track(b, 14.0)
+	if p.kind in ["ped_business", "ped_office", "ped_teacher", "ped_student", "ped_mayor", "ped_tourist"]:
+		Fx.shards(self, p.at + Vector3(0, 1.1, 0), [Color("#FFFDF4"), Color("#F4EEDD"), Color("#E9F0F6")], 14, 0.15, 4.5, true)
+	elif p.kind in ["ped_courier"]:
+		Fx.shards(self, p.at + Vector3(0, 1.1, 0), [Color("#C9995C"), Color("#B5824A")], 10, 0.12, 4.0)
+
+
+## Somebody's been run over: who saw it, and what do they do about it? One goes and helps, some film it, some run, and
+## the rest can't believe it.
+func _witnesses(victim: Person, car: Node3D, sp: float) -> void:
+	var seen: Array = []
+	for p: Person in _near(victim.at, 26.0):
+		if p != victim and p.state == ON and p.leap_t <= 0.0 and p.errand == "" and p.panic <= 0.0 and p.chair == null:
+			seen.append([p.at.distance_to(victim.at) * (0.5 if HELPERS.has(p.kind) else 1.0), p])
+	seen.sort_custom(func(a, b): return a[0] < b[0])
+	var helped := false
+	var films := 0
+	var said := false
+	for e in seen:
+		var p: Person = e[1]
+		var d := p.at.distance_to(victim.at)
+		p.foe = victim.node
+		p.next = []
+		if not helped and d < 20.0 and not QUICK.has(p.kind) and p.lift < 0.2:
+			helped = true
+			p.errand = "help"
+			p.cares = victim
+			_floored.append(p)
+			p.clock = 0.0
+			p.leap = Vector3.ZERO
+			p.mood = _show_it(p, "shock")
+			p.mood_t = randf_range(0.7, 1.4)
+			p.node.open_wide(1.0)
+			_say(p, "ped_shock")
+			continue
+		var x := randf()
+		if d < 9.0 and x < 0.4 and sp > 5.0 and p.path:
+			var s := p.s0 + (_clock * p.speed - p.lag) * p.dir
+			_turn(p, 1.0 if _sample(p.crowd, s + 2.0, 0.0).distance_squared_to(victim.at) > _sample(p.crowd, s - 2.0, 0.0).distance_squared_to(victim.at) else -1.0)
+			p.panic = randf_range(4.0, 7.0)
+			p.mood_t = 0.0
+			p.node.open_wide(1.6)
+		elif films < 2 and x < 0.7 and p.lift < 0.2:
+			films += 1
+			p.mood = _show_it(p, "shock")
+			p.mood_t = randf_range(0.5, 1.1)
+			p.next = [[_show_it(p, "film"), randf_range(6.0, 11.0), "ped_film" if films == 1 else ""]]
+			if not p.kind in CANES:
+				_give_phone(p)
+		else:
+			p.mood = _show_it(p, "shock") if p.lift < 0.2 else "eek"
+			p.mood_t = randf_range(2.0, 4.5)
+			if p.lift < 0.2 and is_instance_valid(car) and randf() < 0.5:
+				p.next = [["point", 2.0, "ped_shock" if not said else ""]]
+				said = true
+
+
+## How this one shows it, with what they've got in their hands.
+func _show_it(p: Person, pose: String) -> String:
+	if p.kind in CANES:
+		return {"shock": "scared", "film": "fist"}.get(pose, pose)
+	return pose + "1" if p.kind in ONE_HAND and pose in ["shock", "film"] else pose
+
+
+func _give_phone(p: Person) -> void:
+	if p.phone != null and is_instance_valid(p.phone):
+		return
+	var hand := BoneAttachment3D.new()
+	(p.node.sk as Skeleton3D).add_child(hand)
+	hand.bone_idx = Folk.HAND_R
+	Art.mesh_box(hand, Vector3(-0.03, -0.09, -0.035) * float(p.node.size), Vector3(0.075, 0.012, 0.15), Art.flat(Color("#1C1E22"), 0.3, 0.2), Basis(), 0.004)
+	hand.visible = false
+	p.phone = hand
+
+
+var _floored: Array = []      # whoever's been knocked down, and those who went to help, till they're all right again
+
+## Where people are lying (or sitting, or kneeling by them) in the road: traffic waits.
+func in_the_road() -> PackedVector3Array:
+	var out := PackedVector3Array()
+	for i in range(_floored.size() - 1, -1, -1):
+		var p: Person = _floored[i]
+		if not p.gone_for_good and (p.state == DOWN or p.mood_t > 0.0 and p.mood in ["dazed", "kneel", "hurt"] or p.errand == "help"):
+			out.append(p.at)
+		else:
+			_floored.remove_at(i)
+	return out
 
 
 ## Somebody or something in the way: round them if there's room, else wait (and say so).
@@ -1448,6 +1698,38 @@ func _leave(p: Person) -> void:
 
 func _errand(p: Person, delta: float, dist: float, cam: Camera3D) -> void:
 	match p.errand:
+		"help":
+			var v := p.cares
+			var lying := v != null and not v.gone_for_good and not v.fresh and (v.state == DOWN or (v.mood_t > 0.0 and v.mood in ["dazed", "kneel"]))
+			if not lying or p.clock > 45.0:
+				# (they're up: that'll do)
+				p.errand = ""
+				p.cares = null
+				p.mood = "stand"
+				p.mood_t = 1.6
+				return
+			if p.mood_t > 0.0 and (p.mood.begins_with("shock") or p.mood == "scared"):
+				return
+			var to := v.at
+			var d := p.at - to
+			d.y = 0.0
+			if p.leap == Vector3.ZERO and d.length() < 2.5:
+				p.leap = d.normalized() if d.length() > 0.05 else Vector3.RIGHT
+			var want := to + (p.leap if p.leap != Vector3.ZERO else d.normalized()) * 0.85
+			var go := want - p.at
+			go.y = 0.0
+			if go.length() > 0.22:
+				p.away += go.normalized() * minf(3.3 * delta, go.length())
+				if p.mood == "kneel":
+					p.mood_t = 0.0
+			else:
+				if p.mood != "kneel" or p.mood_t <= 0.0:
+					if p.say_cd <= 0.0:
+						p.say_cd = 9.0
+						_say(p, "ped_help")
+				p.mood = "kneel"
+				p.mood_t = 0.4
+				p.foe = v.node
 		"angry":
 			if p.mood_t <= 0.0:
 				if p.clock < 3.4:

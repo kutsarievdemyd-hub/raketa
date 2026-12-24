@@ -3274,6 +3274,7 @@ func _look_plough() -> void:
 
 ## The wall goes, and what hangs on it? A truck through the outer wall behind a PIVOT_WHAT (mirror_oval), seen from inside
 ## the room. PIVOT_N=2 (how many of them), PIVOT_SPEED=14, PIVOT_ANY=1 (any building, any wall: a piece of it just goes).
+## PIVOT_WHAT=person: somebody who's by the wall (with PIVOT_ANY=1).
 func _look_hung() -> void:
 	var what: String = OS.get_environment("PIVOT_WHAT") if OS.get_environment("PIVOT_WHAT") != "" else "mirror_oval"
 	var most := int(OS.get_environment("PIVOT_N")) if OS.get_environment("PIVOT_N") != "" else 2
@@ -3299,7 +3300,19 @@ func _look_hung() -> void:
 			if b.furnish_some():
 				break
 		var found = null
+		if what == "person" and b.crowd != null:
+			for p in b.crowd.people:
+				for k in b.outside:
+					var s = b.slabs[k]
+					var q: Vector3 = s.local(p.at + Vector3(0, 1.2, 0))
+					if q.z < -s.thick and q.z > -s.thick - 1.9 and q.x > 1.0 and q.x < s.length - 1.0:
+						for r in b.roots:
+							var l: Vector3 = r.to_local(p.at)
+							if absf(l.x) < float(r.get_meta("w", 5.0)) * 0.5 and l.z < 0.1 and l.z > -float(r.get_meta("d", 5.0)) - 0.1:
+								found = [r, p.node, s, q, k, p.at + Vector3(0, 1.2, 0)]
 		for root in b.roots:
+			if what == "person":
+				break
 			for ch in root.get_children():
 				if String(ch.get_meta("prop", "")) != what:
 					continue
@@ -3353,10 +3366,12 @@ func _look_hung() -> void:
 			await get_tree().physics_frame
 			if at < 0 and (_cuts() > cuts or any):
 				at = t
-			if at >= 0 and shots and t - at in [2, 6, 14, 30, 80]:
+			if at >= 0 and shots and t - at in ([4, 12, 30, 90, 200] if what == "person" else [2, 6, 14, 30, 80]):
 				_shoot_cam(eye, look_at, 80.0)
 				await _snap("hung_%d_%02d.png" % [n, t - at])
-			if at >= 0 and t - at > 90:
+			if what == "person" and at >= 0 and t - at in [1, 12, 60, 200]:
+				print("HUNG %d ticks on: %s" % [t - at, b.crowd.people.map(func(p): return "%s:%s/%s" % [p.kind.trim_prefix("ped_"), ["ON", "DOWN", "LEAP"][p.state], p.mood if p.mood_t > 0.0 else p.pose])])
+			if at >= 0 and t - at > (205 if what == "person" else 90):
 				break
 		var still: Array = []
 		for ch in root.get_children():
@@ -3374,6 +3389,96 @@ func _look_hung() -> void:
 		sh.keep.erase(i)
 	_blind(false)
 	print("HUNG DONE %d of %d" % [n, tried])
+
+
+## Somebody's run over, from the side, tick by tick, with others standing by. PIVOT_WITH=car_sedan,truck; PIVOT_SPEED=8,16
+## (one after the other), PIVOT_WHO=ped_business, PIVOT_BRAKE=1 (the driver does after a moment).
+func _look_runover() -> void:
+	var ppl = world.anchors["people"]
+	var shots := DisplayServer.get_name() != "headless"
+	var with: String = OS.get_environment("PIVOT_WITH") if OS.get_environment("PIVOT_WITH") != "" else "car_sedan"
+	var speeds: String = OS.get_environment("PIVOT_SPEED") if OS.get_environment("PIVOT_SPEED") != "" else "8,16"
+	var who: String = OS.get_environment("PIVOT_WHO") if OS.get_environment("PIVOT_WHO") != "" else "ped_business"
+	_blind(true)
+	_put(world.local_player(), Vector3(100, 0.1, 82), null)
+	var n := 0
+	for w in with.split(","):
+		var v = world.truck
+		if w != "truck":
+			v = load("res://scripts/car_vehicle.gd").new()
+			v.configure(w, Color("#E8C547"))
+			v.setup(world, true)
+			world.level_root.add_child(v)
+			world.vehicles.append(v)
+		for sp in speeds.split(","):
+			var speed := float(sp)
+			var spot := Vector3(100.0, 0.03, 73.3)
+			var dir := Vector3(-1, 0, 0)
+			for c in world.anchors["traffic"].cars:
+				if (c["body"] as Node3D).global_position.distance_to(spot) < 70.0:
+					c["lag"] += 90.0
+			var crowd = ppl.add_place(spot, 12.0)
+			var p = ppl.add_at(crowd, who, 3 + n, spot, 0.4, "phone2", 0.0, "", 60000 + n * 10)
+			var kinds := ["ped_doctor", "ped_lady", "ped_tourist", "ped_office", "ped_punk"]
+			for i in 5:
+				ppl.add_at(crowd, kinds[i], 7 + i, spot + Vector3(-7.0 + 3.1 * i, 0, 5.6 if i % 2 == 0 else -5.4), PI if i % 2 else 0.0, "stand", 0.0, "", 60001 + n * 10 + i)
+			v.place(spot - dir * (speed * 0.6 + 5.0) + Vector3(0, 0.25, 0), atan2(-dir.x, -dir.z))
+			await get_tree().physics_frame
+			_shoot_cam(spot + Vector3(1.0, 1.7, 7.5), spot + Vector3(0, 0.9, 0), 55.0)
+			await _secs(0.4)
+			_blind(true)       # (_secs switched it on again)
+			if OS.get_environment("PIVOT_JUMP") == "":
+				p.mood = "phone2"      # (busy: doesn't see it coming)
+				p.mood_t = 6.0
+			v.linear_velocity = dir * speed
+			var at := -1
+			var line := "RUNOVER %s %.0f m/s:" % [w, speed]
+			var top := 0.0
+			var last := ""
+			for i in 1100:
+				await get_tree().physics_frame
+				if at < 0 and p.state != 0:
+					at = i
+				if at < 0:
+					v.linear_velocity = dir * speed + Vector3(0, v.linear_velocity.y, 0)
+					if i > 200:
+						break
+					continue
+				var t := i - at
+				if OS.get_environment("PIVOT_BRAKE") != "" and t > 14:
+					v.linear_velocity = v.linear_velocity.move_toward(Vector3(0, v.linear_velocity.y, 0), 7.5 / 60.0)
+				var hips: Vector3 = p.node.global_position
+				top = maxf(top, p.node.global_position.y)
+				if t in [0, 4, 8, 14, 24, 40, 70]:
+					line += " t%d x%.1f y%.2f v%.1f |" % [t, (hips - spot).dot(dir), hips.y, v.linear_velocity.length()]
+				var now := "%s %s%s" % [["ON", "DOWN", "LEAP"][p.state], p.mood if p.mood_t > 0.0 else "-", " limps" if p.limp_t > 0.0 else ""]
+				for q in crowd.people:
+					if q != p and (q.errand != "" or q.mood_t > 0.0 or q.panic > 0.0):
+						now += ", %s:%s%s%s" % [q.kind.trim_prefix("ped_"), q.errand + " " if q.errand != "" else "", q.mood if q.mood_t > 0.0 else "", " runs" if q.panic > 0.0 else ""]
+				if now != last:
+					last = now
+					line += "\n    %.1f s: %s" % [t / 60.0, now]
+				var when := [1, 4, 7, 11, 16, 24, 36, 60, 120, 210, 300, 380, 440, 520]
+				if OS.get_environment("PIVOT_TIMES") != "":
+					when = Array(OS.get_environment("PIVOT_TIMES").split(",")).map(func(x: String) -> int: return int(x))
+				if shots and t in when:
+					var mid: Vector3 = spot.lerp(hips, 0.6 if t < 40 else 1.0)
+					var back := 7.0 if t < 16 else 8.5 if t < 60 else 5.2
+					_shoot_cam(Vector3(mid.x + 1.6, 1.8, mid.z + back), Vector3(mid.x, 0.9, mid.z), 55.0)
+					await _snap("runover_%d_%03d.png" % [n, t])
+				if t > 60 and p.state == 0 and p.mood_t <= 0.0:
+					line += "\n    walks on after %.1f s" % (t / 60.0)
+					break
+			var others := []
+			for q in crowd.people:
+				if q != p:
+					others.append("%s:%s/%s" % [q.kind.trim_prefix("ped_"), q.errand, q.mood])
+			print(line, "\n    highest %.2f m; car %s dents %.2f; by them: %s" % [top, "%.1f m/s" % v.linear_velocity.length(), v.dents, " ".join(others)])
+			n += 1
+			v.linear_velocity = Vector3.ZERO
+			ppl.move_out(crowd)
+	_blind(false)
+	print("RUNOVER DONE")
 
 
 ## A picture of this very frame.

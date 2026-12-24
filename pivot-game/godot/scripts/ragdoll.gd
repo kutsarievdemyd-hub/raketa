@@ -31,12 +31,15 @@ var t := 0.0
 var calm := 0.0
 var limp := 1.6              # how long they stay down at least
 var done: Callable           # called with (where, yaw) when they get up
+var up_as := "cower"         # how they get up
 var _stars: Node3D
 var _smooth := Node.PHYSICS_INTERPOLATION_MODE_INHERIT
 
 
-## Lets go of `f`: it flies off at `vel` (m/s), tumbling. `done`: what happens when they're up.
-static func drop(f: Node3D, vel: Vector3, spin: float, done_ := Callable(), limp_ := 1.6) -> Node3D:
+## Lets go of `f`: it flies off at `vel` (m/s), tumbling. `done`: what happens when they're up. `run_over` (by a vehicle, which
+## goes on at `vel`): {"low", "high": how much of that speed the feet get, and the head; "up", "side": m/s on top;
+## "off": how far they're moved first, so that they're in front of it and not in it}.
+static func drop(f: Node3D, vel: Vector3, spin: float, done_ := Callable(), limp_ := 1.6, run_over := {}) -> Node3D:
 	if f.has_meta("ragdoll") and is_instance_valid(f.get_meta("ragdoll")):
 		(f.get_meta("ragdoll") as Node3D).call("shove", vel)
 		return f.get_meta("ragdoll")
@@ -53,11 +56,11 @@ static func drop(f: Node3D, vel: Vector3, spin: float, done_ := Callable(), limp
 	r.done = done_
 	r.limp = limp_
 	f.get_parent().add_child(r)
-	r._build(vel, spin)
+	r._build(vel, spin, run_over)
 	return r
 
 
-func _build(vel: Vector3, spin: float) -> void:
+func _build(vel: Vector3, spin: float, run_over: Dictionary) -> void:
 	active.append(self)
 	who.set_meta("ragdoll", self)
 	var sk: Skeleton3D = who.sk
@@ -65,6 +68,7 @@ func _build(vel: Vector3, spin: float) -> void:
 	who.still = true
 	var base := Art.shown(who) if who.is_inside_tree() else who.global_transform
 	base.basis = base.basis.orthonormalized()
+	base.origin += run_over.get("off", Vector3.ZERO)
 	_smooth = who.physics_interpolation_mode
 	who.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	var size: float = who.size
@@ -119,6 +123,13 @@ func _build(vel: Vector3, spin: float) -> void:
 		var h: float = clampf((b.global_position.y - base.origin.y) / (1.7 * size), 0.0, 1.0)
 		b.linear_velocity = vel * lerpf(1.12, 0.80, h) + axis.cross(Vector3.UP) * 0.0
 		b.angular_velocity = axis * -spin * randf_range(0.6, 1.2) + Vector3(randf_range(-1, 1), randf_range(-2, 2), randf_range(-1, 1)) * minf(spin, 3.0)
+		if not run_over.is_empty():
+			# (all of them turns at once about the shins, like something that's had its feet taken away)
+			var flat := Vector3(vel.x, 0, vel.z)
+			var low: float = run_over["low"]
+			var high: float = run_over["high"]
+			b.linear_velocity = flat * lerpf(low, high, h) + Vector3(0, float(run_over["up"]) * lerpf(1.2, 0.85, h), 0) + (run_over["side"] as Vector3)
+			b.angular_velocity = axis * -(low - high) * flat.length() / (1.7 * size) + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1))
 		Art.smooth(b)
 		body[i] = b
 	for l in LIMBS:
@@ -240,7 +251,7 @@ func rise() -> void:
 		who._hip = up.affine_inverse() * h.origin - who.sk.get_bone_rest(Folk.HIPS).origin
 		who.global_transform = up
 		who.still = false
-		who.act("cower")
+		who.act(up_as)
 		who.quick = 5.0
 		who.physics_interpolation_mode = _smooth
 		who.reset_physics_interpolation()
