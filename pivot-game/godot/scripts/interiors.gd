@@ -1125,24 +1125,18 @@ static func _stain(root: Node3D, at: Vector3, r: float, rng: RandomNumberGenerat
 ## A car parked in here (on every peer the same: free roam can take it).
 static func _car(root: Node3D, pos: Vector3, yaw: float, rng: RandomNumberGenerator, only: String = "") -> void:
 	var cars = load("res://scripts/cars.gd")
-	var kinds := ["car", "car_sedan", "car_van", "car_pickup"]
-	var kind: String = kinds[rng.randi() % kinds.size()]
-	if only != "":
-		if not ResourceLoader.exists("res://assets/models/%s.glb" % only):
-			return
-		kind = only
-	var box := model_aabb(kind)
+	var kinds := ["car", "car_sedan", "car_van", "car_pickup", "car_wagon", "car_muscle"]
+	var kind: String = kinds[rng.randi() % kinds.size()] if only == "" else only
+	var k: Dictionary = cars.spec(kind)
 	var at = null
-	for k in 4:  # a van is longer than a hatchback: edge it out from the back wall till it fits
-		at = _claim(root, pos.x, pos.z + k * 0.35, _half(Vector2(box.size.x, box.size.z), yaw))
+	for i in 4:  # a van is longer than a hatchback: edge it out from the back wall till it fits
+		at = _claim(root, pos.x, pos.z + i * 0.35, _half(Vector2(float(k["w"]) + 0.2, k["l"]), yaw))
 		if at != null:
 			break
 	if at == null:
 		return
-	var c := box.get_center()
-	var off := Basis(Vector3.UP, yaw) * Vector3(c.x, 0.0, c.z)
-	pos = Vector3(at.x - off.x, 0.0, at.y - off.z)
-	var car: RigidBody3D = cars.parked(root, kind, Color(cars.COLORS[rng.randi() % cars.COLORS.size()]), pos, yaw)
+	pos = Vector3(at.x, 0.0, at.y)
+	var car: RigidBody3D = cars.parked(root, kind, Color(k["paint"]) if k.has("paint") else Color(cars.COLORS[rng.randi() % cars.COLORS.size()]), pos, yaw)
 	car.set_meta("base", car.global_position - Vector3(0, 0.02, 0))
 
 

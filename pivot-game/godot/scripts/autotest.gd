@@ -3659,6 +3659,8 @@ func _look_walls() -> void:
 	var worst := 0.0
 	var order := range(Shells.bs.size())
 	var shapes: Array = []
+	for k in 3:
+		await get_tree().physics_frame     # (until the walls are there, everything's clear)
 	for i in order:
 		var b: Dictionary = Shells.bs[i]
 		if not b.has("F"):
@@ -3684,6 +3686,9 @@ func _look_walls() -> void:
 		world.truck.place(hit - dir * 12.0 + Vector3(0, 0.3, 0), atan2(-dir.x, -dir.z))
 		for k in 25:
 			await get_tree().physics_frame
+			if OS.has_environment("PIVOT_TRACE"):
+				print("   settling %d: y %.2f, vy %.2f, wheels %d, frozen %s, touches %s" % [k, world.truck.global_position.y, world.truck.linear_velocity.y, world.truck._grounded, world.truck.freeze,
+					", ".join(world.truck.get_colliding_bodies().map(func(o: Node) -> String: return str(world.get_path_to(o)) + " " + str((o as Node3D).global_position.snapped(Vector3.ONE * 0.1))))])
 		world.truck.launch(dir * v)
 		var before: Dictionary = b["cuts"].duplicate(true)
 		var slow := v
@@ -3693,6 +3698,11 @@ func _look_walls() -> void:
 			await get_tree().physics_frame
 			worst = maxf(worst, (Time.get_ticks_usec() - t0) / 1000.0)
 			slow = world.truck.linear_velocity.length()
+			if OS.has_environment("PIVOT_TRACE") and k < 60:
+				print("   %d: at %s (floor %s), %.1f m to go, %.1f m/s, touches %s" % [k, world.truck.global_position.snapped(Vector3.ONE * 0.01),
+					world.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(hit - dir * 12.0 + Vector3(0, 2, 0), hit - dir * 12.0 - Vector3(0, 9, 0), 1, [world.truck.get_rid()])).get("position"),
+					(hit - world.truck.global_position).dot(dir), slow,
+					", ".join(world.truck.get_colliding_bodies().map(func(o: Node) -> String: return str(world.get_path_to(o)) + " " + str((o as Node3D).global_position.snapped(Vector3.ONE * 0.1))))])
 			if slow < 0.7 or world.truck.global_position.distance_to(hit) > 26.0:
 				break
 		world.truck.throttle = 0.0
@@ -3721,6 +3731,19 @@ func _look_walls() -> void:
 			" ".join(holes.map(func(h: Array) -> String: return "%d:%.1fx%.1f" % [h[0], h[2].x, h[2].y])), miss, went])
 		if holes.is_empty() or miss > 0.75:
 			bad += 1
+			# what's in its way?
+			var q := PhysicsShapeQueryParameters3D.new()
+			var box := BoxShape3D.new()
+			box.size = Vector3(2.9, 2.6, 8.4)
+			q.shape = box
+			q.transform = world.truck.global_transform * Transform3D(Basis(), Vector3(0, 1.7, 0))
+			q.exclude = [world.truck.get_rid()]
+			q.collision_mask = 1 | 2 | 16 | 32
+			for h in world.get_world_3d().direct_space_state.intersect_shape(q, 12):
+				var o: Node3D = h["collider"]
+				var cs: Node = o.shape_owner_get_owner(o.shape_find_owner(h["shape"])) if o is CollisionObject3D else null
+				print("WALLS    touches %s at %s, shape %s %s" % [str(world.get_path_to(o)), o.global_position.snapped(Vector3.ONE * 0.1),
+					(cs as Node3D).global_position.snapped(Vector3.ONE * 0.1) if cs is Node3D else "-", (cs.shape.get("size") if cs is CollisionShape3D else "")])
 		if DisplayServer.get_name() != "headless":
 			_shoot_cam(hit + n * 7.5 + along * 4.5 + Vector3(0, 2.0, 0), hit + Vector3(0, 1.5, 0), 62.0)
 			await _frames(5)
@@ -5235,6 +5258,16 @@ func _clear(from: Vector3, dir: Vector3, length: float, skip: Array) -> bool:
 	var box := BoxShape3D.new()
 	box.size = Vector3(2.7, 2.5, 0.6)
 	var start := Transform3D(Basis.looking_at(dir, Vector3.UP), Vector3(from.x, 1.5, from.z))
+	# (a sweep that starts inside the house next door doesn't notice it)
+	for k in 5:
+		var q0 := PhysicsShapeQueryParameters3D.new()
+		q0.shape = box
+		q0.collision_mask = 1
+		q0.exclude = ex
+		q0.transform = start.translated(dir * length * k * 0.25)
+		for h in space.intersect_shape(q0, 8):
+			if h["collider"] is StaticBody3D:
+				return false
 	for k in 16:
 		var q := PhysicsShapeQueryParameters3D.new()
 		q.shape = box
@@ -6991,3 +7024,23 @@ func _free_roam_tests() -> void:
 			p.test_interact = true
 			await _frames(4)
 	print("free roam: %d vehicles, top speed %.1f m/s" % [world.vehicles.size(), float(world.stats["top_speed"])])
+
+
+## PIVOT_LOOK=what PIVOT_AT="x,y,z[,r];..." : what stands there (its shape, its meshes).
+func _look_what() -> void:
+	for s in OS.get_environment("PIVOT_AT").split(";", false):
+		var v := s.split_floats(",")
+		var at := Vector3(v[0], v[1], v[2])
+		var q := PhysicsShapeQueryParameters3D.new()
+		var ball := SphereShape3D.new()
+		ball.radius = v[3] if v.size() > 3 else 0.5
+		q.shape = ball
+		q.transform = Transform3D(Basis(), at)
+		q.collision_mask = 0xFFFFFFFF
+		print("WHAT is at %s" % at)
+		for h in world.get_world_3d().direct_space_state.intersect_shape(q, 24):
+			var o: CollisionObject3D = h["collider"]
+			var cs = o.shape_owner_get_owner(o.shape_find_owner(h["shape"]))
+			print("WHAT   %s (%s, layer %d) at %s, shape %s %s, metas %s, meshes %s" % [world.get_path_to(o), o.get_class(), o.collision_layer, o.global_position.snapped(Vector3.ONE * 0.01),
+				cs.global_position.snapped(Vector3.ONE * 0.01) if cs is Node3D else "-", (cs.shape.get("size") if cs is CollisionShape3D else ""), o.get_meta_list(),
+				o.find_children("*", "MeshInstance3D", true, false).map(func(m: Node) -> String: return str((m as MeshInstance3D).mesh.get_aabb().size.snapped(Vector3.ONE * 0.01)))])

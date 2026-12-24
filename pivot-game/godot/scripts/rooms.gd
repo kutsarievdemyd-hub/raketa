@@ -799,7 +799,7 @@ static func _firebay(root: Node3D, w: float, d: float, H: float, rng: RandomNumb
 			continue
 		for s in [-1.0, 1.0]:
 			I._flat(root, Vector3(gate + s * 1.75, 0.04, (-WALL - d) * 0.5 + 0.3), Vector3(0.12, 0.006, d - WALL - 1.4), paint)
-		I._car(root, Vector3(gate, 0.0, -d * 0.5 + 0.1), PI, rng, "fire_engine")
+		I._car(root, Vector3(gate, 0.0, -d * 0.5 + 0.1), PI, rng, "truck_fire")
 	for s in [-1.0, 1.0]:
 		I.at_side(root, "turnout_rack", s, -d * 0.55, w, 60.0, 2.4, true)
 		I.on_wall(root, "hose_reel", s, -1.6, 1.5, w, d)
