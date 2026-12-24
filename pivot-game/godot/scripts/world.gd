@@ -16,6 +16,7 @@ const TruckScript = preload("res://scripts/truck.gd")
 const ShipScript = preload("res://scripts/ship.gd")
 const TrainScript = preload("res://scripts/train.gd")
 const PlaneScript = preload("res://scripts/plane.gd")
+const Planes = preload("res://scripts/planes.gd")
 const StreetScript = preload("res://scripts/street.gd")
 const BoomScript = preload("res://scripts/boom.gd")
 const CarVehicle = preload("res://scripts/car_vehicle.gd")
@@ -1039,7 +1040,15 @@ func steal_candidate(pos: Vector3) -> Dictionary:
 			best = {"type": "traffic", "key": car["id"], "kind": car["kind"], "color": car["color"], "xform": (car["body"] as Node3D).global_transform}
 	for b in get_tree().get_nodes_in_group("parked_cars"):
 		var bp: Vector3 = (b as Node3D).global_position
-		if bp.distance_squared_to(pos) > 49.0 or not b.has_meta("base") or b.global_basis.y.y < 0.6:
+		var air: bool = b.kind.begins_with("air_")
+		if bp.distance_squared_to(pos) > (400.0 if air else 49.0) or not b.has_meta("base") or b.global_basis.y.y < 0.6 or b.burnt:
+			continue
+		if air:
+			var q: Vector3 = (b as Node3D).global_transform.affine_inverse() * pos
+			var da := Planes.away(b.kind, q)
+			if da < best_d and absf(q.y) < 2.5:
+				best_d = da
+				best = {"type": "parked", "key": b.get_meta("base"), "kind": b.kind, "color": b.get_meta("color", Color.WHITE), "xform": (b as Node3D).global_transform}
 			continue
 		var spec: Dictionary = Cars.KINDS.get(b.kind, Cars.KINDS["car"])
 		var l: Vector3 = (b as Node3D).global_transform.affine_inverse() * pos
@@ -1079,7 +1088,10 @@ func _hijack(id: int, c: Dictionary) -> void:
 		dispatch("fr_bike", 120.0)
 	else:
 		_event_all("sfx", ["door", v.door_position(0), -6.0, 1.0, 0.0])
-		dispatch("fr_stole", 60.0)
+		if Planes.has(c["kind"]):
+			dispatch("fr_air", 90.0)
+		else:
+			dispatch("fr_stole", 60.0)
 	stats["taken"] = int(stats.get("taken", 0)) + 1
 	_tidy_fleet()
 
@@ -1122,7 +1134,8 @@ func _make_stolen(a: Array) -> void:
 						b.remove_child(looks)
 					b.queue_free()
 					break
-	var v = CarVehicle.new()
+	var air := Planes.has(String(a[1]))
+	var v = PlaneScript.new() if air else CarVehicle.new()
 	v.hurt = hurt
 	v.configure(String(a[1]), Color(String(a[2])), looks)
 	v.setup(self, multiplayer.is_server())
@@ -1131,7 +1144,7 @@ func _make_stolen(a: Array) -> void:
 	f.y = 0.0
 	var yaw := atan2(-f.x, -f.z) if f.length() > 0.01 else 0.0
 	# parked nose-in against a wall (a bike in a rack): it comes out facing the open side
-	if src != "traffic" and _nose_blocked(v, xf.origin, yaw, gone) and not _nose_blocked(v, xf.origin, yaw + PI, gone):
+	if src != "traffic" and not air and _nose_blocked(v, xf.origin, yaw, gone) and not _nose_blocked(v, xf.origin, yaw + PI, gone):
 		yaw += PI
 	v.place(xf.origin + Vector3(0, 0.06, 0), yaw)
 	v.home = v.global_transform
@@ -1178,9 +1191,9 @@ func _flee(id: int, kind: String, xf: Transform3D, line: int) -> void:
 ## Host: too many taken cars lying about: the oldest ones nobody is near go back to their owners.
 func _tidy_fleet() -> void:
 	var taken: Array = []
-	for i in vehicles.size():
-		if vehicles[i] is CarVehicle:
-			taken.append(i)
+	for a in _hijack_log:
+		if _vehicle_at(int(a[0])) != null:
+			taken.append(int(a[0]))
 	var extra := taken.size() - MAX_TAKEN
 	for i in taken:
 		if extra <= 0:
@@ -1200,25 +1213,27 @@ func _tidy_fleet() -> void:
 
 
 ## The driver sends steering input every frame.
-func send_drive(throttle: float, steer: float, handbrake: bool) -> void:
+func send_drive(throttle: float, steer: float, handbrake: bool, lift := 0.0) -> void:
 	if multiplayer.is_server():
-		_apply_drive(multiplayer.get_unique_id(), throttle, steer, handbrake)
+		_apply_drive(multiplayer.get_unique_id(), throttle, steer, handbrake, lift)
 	else:
-		_c_drive.rpc_id(1, throttle, steer, handbrake)
+		_c_drive.rpc_id(1, throttle, steer, handbrake, lift)
 
 
 @rpc("any_peer", "unreliable_ordered")
-func _c_drive(throttle: float, steer: float, handbrake: bool) -> void:
-	_apply_drive(multiplayer.get_remote_sender_id(), throttle, steer, handbrake)
+func _c_drive(throttle: float, steer: float, handbrake: bool, lift: float) -> void:
+	_apply_drive(multiplayer.get_remote_sender_id(), throttle, steer, handbrake, lift)
 
 
-func _apply_drive(id: int, throttle: float, steer: float, handbrake: bool) -> void:
+func _apply_drive(id: int, throttle: float, steer: float, handbrake: bool, lift: float) -> void:
 	var v = vehicle_of(id)
 	if v == null or v.driver() != id:
 		return
 	v.throttle = clampf(throttle, -1.0, 1.0)
 	v.steer_input = clampf(steer, -1.0, 1.0)
 	v.handbrake = handbrake
+	if v.kind == "plane":
+		v.lift_input = clampf(lift, -1.0, 1.0)
 
 
 ## C: over to the other seat (from the passenger's to the wheel and back), if nobody's in it.

@@ -7,7 +7,7 @@ shader_type spatial;
 render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
 
 instance uniform vec4 paint : source_color = vec4(0.6, 0.6, 0.6, 1.0);
-instance uniform vec4 paint2 : source_color = vec4(0.94, 0.93, 0.9, 1.0);
+instance uniform vec4 paint2 : source_color = vec4(0.94, 0.93, 0.9, 1.0);   // a: 1, less for something with a light in it (a balloon)
 instance uniform vec4 finish = vec4(0.3, 0.32, 1.0, 0.0);   // metal in the paint, roughness, lacquer, changes colour with the light
 instance uniform vec4 state = vec4(0.0);                    // burnt, still glowing, dirt, its own number
 instance uniform vec4 lamps = vec4(1.0, 0.0, 0.0, 0.0);     // whole (0: smashed), braking (-1: reversing), indicators (1 left, 2 right, 3 both), sirens
@@ -88,6 +88,9 @@ void fragment() {
 		c = vec3(0.075, 0.1, 0.12);
 		r = 0.06;
 		m = 0.0;
+	} else if (paint2.a < 0.99) {
+		// (a balloon with its burner going: the cloth glows, brightest low down)
+		glow = c * (1.0 - paint2.a) * mix(0.35, 1.5, night) * exp(-max(at.y - 2.0, 0.0) * 0.13);
 	}
 	if (w >= 2 && w <= 8 && whole < 0.5) {
 		c = vec3(0.045);

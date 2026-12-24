@@ -648,9 +648,17 @@ class Air:
 
     # ------------------------------------------------ what it stands on
 
-    def leg(s, name, x, y, r, top, wide=0.16, twin=0.0, steer=False, strut=0.05, part="Body", style="steel", fork=False, z=None, lean=(0.0, 0.0)):
-        """A wheel (or two side by side) with its leg up to height `top`. The wheel's a part of its own."""
+    def leg(s, name, x, y, r, top, wide=0.16, twin=0.0, steer=False, strut=0.05, part="Body", style="steel", fork=False, z=None, lean=(0.0, 0.0), fold=None):
+        """A wheel (or two side by side) with its leg up to height `top`. The wheel's a part of its own.
+        `fold`: it goes away in flight: ("x" or "z", how far it swings round its top end, in Godot's
+        axes) or ("up", metres). The leg's a part too then, with the wheel on it."""
         zc = r if z is None else z
+        if fold and not s.plain:
+            part = "Leg" + name[4:]
+            s.hinge[part] = Vector((x + lean[0], y + lean[1], top))
+            s.notes["moving"].append(part)
+            s.notes.setdefault("folds", {})[part] = list(fold)
+            s.child[name] = part
         xs = [x - twin / 2, x + twin / 2] if twin else [x]
         w = []
         for q in xs:

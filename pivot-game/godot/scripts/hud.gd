@@ -5,6 +5,7 @@ extends Control
 
 const Art = preload("res://scripts/art.gd")
 const UI = preload("res://scripts/ui.gd")
+const Planes = preload("res://scripts/planes.gd")
 const SettingsUI = preload("res://scripts/settings_ui.gd")
 const Career = preload("res://scripts/career.gd")
 const INK := UI.INK
@@ -1166,6 +1167,8 @@ func _draw_truck(sz: Vector2, c: Vector2, me, _now: float) -> void:
 	var title := UI.title()
 	var labels := {"enter_driver": info["enter"], "enter_passenger": "ride along", "flip": "flip it back",
 		"steal": "take the car", "steal_bike": "ride the bike"}
+	if pr == "steal" and Planes.has(me._steal.get("kind", "")):
+		labels["steal"] = "take the " + String(Planes.KINDS[me._steal["kind"]]["name"])
 	if labels.has(pr) and me.hover_item() == null:
 		_key_row(Vector2(c.x, c.y + 52), [["E", labels[pr]]])
 	if me.seat < 0:

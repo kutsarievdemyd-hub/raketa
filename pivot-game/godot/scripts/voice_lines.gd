@@ -595,6 +595,13 @@ const LINES := {
 		"Lovely car. Whose is it? No, don't tell me.",
 		"I'm turning the radio down so I can't hear the sirens."
 	],
+	"fr_air": [
+		"That has wings. Do any of you have a licence? No? Super.",
+		"Tower is asking who is on the runway. I said 'the weather'.",
+		"Up is up, down is free. Please don't use the free one.",
+		"I found the manual. It's four hundred pages. Page one says 'don't'.",
+		"If you see a goose, it has right of way."
+	],
 	"fr_bike": [
 		"A bicycle. Good for the planet, bad for the cargo.",
 		"Helmet? No? Okay. Bold.",

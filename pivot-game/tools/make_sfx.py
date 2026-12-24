@@ -494,6 +494,22 @@ def fire(r):
     return np.tanh(x * 0.17 * 1.3) / 1.3
 
 
+def burner(r):
+    """A balloon's gas burner, going round and round: a hard roar with a flutter in it."""
+    n = int(3.0 * SR)
+    f = np.maximum(np.fft.rfftfreq(n, 1.0 / SR), 1.0)
+
+    def loop(lo, hi, tilt):
+        s = np.fft.rfft(r.standard_normal(n))
+        g = 1.0 / np.sqrt(1.0 + (lo / f) ** 6) / np.sqrt(1.0 + (f / hi) ** 6) * 10.0 ** (tilt * np.log2(f / 1000.0) / 20.0)
+        y = np.fft.irfft(s * g, n)
+        return y / np.sqrt(np.mean(y ** 2))
+    x = loop(70.0, 900.0, -3.0) * (0.8 + 0.2 * np.abs(loop(9.0, 34.0, 0.0)))
+    x += loop(900.0, 7000.0, -2.0) * (0.45 + 0.2 * np.abs(loop(12.0, 48.0, 0.0))) * 0.6
+    x /= np.sqrt(np.mean(x ** 2))
+    return np.tanh(x * 0.24 * 1.4) / 1.4
+
+
 def punch(r):
     """A glove on a jacket, with somebody in it."""
     x = np.zeros(int(0.34 * SR))
@@ -563,7 +579,7 @@ def chimes(r):
 
 
 SOUNDS = {   # name -> [maker, how many takes]
-    "siren": [siren, 1], "chimes": [chimes, 1],
+    "siren": [siren, 1], "chimes": [chimes, 1], "burner": [burner, 1],
     "boom": [boom, 3], "fire": [fire, 1], "punch": [punch, 3], "woof": [woof, 3],
     "crash": [crash, 3], "crunch": [crunch, 4], "shatter": [shatter, 3], "clang": [clang, 3], "clink": [clink, 3],
     "thud": [thud, 4], "bonk": [bonk, 3], "step": [step, 5], "land": [land, 2], "door": [door, 2], "rattle": [rattle, 2],

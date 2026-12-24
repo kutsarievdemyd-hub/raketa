@@ -11,9 +11,10 @@ const Fx = preload("res://scripts/fx.gd")
 const Smash = preload("res://scripts/smash.gd")
 const Cars = preload("res://scripts/cars.gd")
 const CarBody = preload("res://scripts/car_body.gd")
+const Planes = preload("res://scripts/planes.gd")
 
 ## What it takes till it steams, smokes and burns.
-const LIMITS := {"street": [10.0, 18.0, 27.0], "car": [12.0, 24.0, 38.0], "truck": [40.0, 80.0, 130.0]}
+const LIMITS := {"street": [10.0, 18.0, 27.0], "car": [12.0, 24.0, 38.0], "truck": [40.0, 80.0, 130.0], "plane": [16.0, 30.0, 44.0]}
 const REACH := 9.0            # metres: how far an ordinary car's explosion throws things
 const MAX_MARKS := 14
 
@@ -65,6 +66,10 @@ func hurt(key: String, sum: float) -> void:
 	if lim.is_empty():
 		return
 	var k := 0.85 + 0.3 * fposmod(hash(key) * 0.01, 1.0)     # (some are tougher)
+	if key.begins_with("s") and n.kind.begins_with("air_"):
+		lim = LIMITS["plane"]
+	if n.get("tough") != null:
+		k *= float(n.tough)
 	var st := 0
 	for i in 3:
 		if sum > float(lim[i]) * k:
@@ -101,9 +106,16 @@ func _do_physics_process(delta: float) -> void:
 			e.erase("t")
 			var n = thing(key)
 			if n != null and not n.burnt:
-				set_off(key, n.global_transform * Vector3(0, 0.6, 0), 1.35 if n.get("kind") == "truck" else 1.0)
+				set_off(key, n.global_transform * Vector3(0, maxf(0.6, n.center_of_mass.y * 0.7), 0), size_of(n))
 	if _tick % 30 == 0:
 		_on_their_roofs()
+
+
+## How big a bang it makes.
+static func size_of(n) -> float:
+	if n.get("kind") == "truck":
+		return 1.35
+	return clampf(0.9 + sqrt(float(n.mass) / 1000.0) * 0.27, 1.0, 2.5) if n.is_in_group("planes") else 1.0
 
 
 ## Host: a car that lies on its roof for a while catches fire. Everybody knows that.
@@ -266,7 +278,17 @@ func burn(key: String, stage: int) -> void:
 
 ## Where under the skin it burns: [where, how much room there is].
 func _hearth(n: Node3D) -> Array:
-	var k: String = n.get("car_kind") if n.get("car_kind") != null else n.get("kind")
+	var k: String = n.get("car_kind") if n.get("car_kind") != null else n.get("plane_kind") if n.get("plane_kind") != null else n.get("kind")
+	if Planes.has(k):
+		# (an engine; the bigger it is, the bigger the fire)
+		var b: Dictionary = Planes.notes(k)
+		var pr: Array = b.get("props", [])
+		var big := clampf(float(b["l"]) * 0.06, 0.5, 1.5)
+		if not pr.is_empty():
+			return [Vector3(pr[0][1], float(pr[0][2]) + 0.1, float(pr[0][3]) + 0.9), big]
+		if b.has("burner"):
+			return [Vector3(0, 2.4, 0), 0.7]
+		return [Vector3(0, 2.4, 1.2), 0.6]
 	if Cars.KINDS.has(k):
 		var spec: Dictionary = Cars.KINDS[k]
 		return [Vector3(0, float(spec["body"]) - 0.12, -float(spec["l"]) * 0.5 + 0.75), 0.45]
@@ -484,7 +506,31 @@ const PUFFS := {
 	"blast": [1.75, 1.9, 1.0, 0.75, Color(0.11, 0.095, 0.085), Color(0.16, 0.15, 0.145), 0.0, [3.0, 13.0], 85.0, 2.2, 7.5, [1.7, 3.1], [0.55, 1.75]],
 	"pillar": [1.1, 9.0, 0.9, 0.85, Color(0.085, 0.08, 0.077), Color(0.36, 0.35, 0.34), 0.03, [2.2, 6.0], 16.0, 1.4, 0.9, [1.5, 2.6], [0.6, 3.0]],
 	"ring": [0.0, 1.0, 0.5, 0.85, Color(0.56, 0.5, 0.43), Color(0.7, 0.66, 0.6), 0.02, [8.0, 15.0], 90.0, 0.3, 6.5, [1.0, 1.7], [0.45, 2.3]],
+	"trail": [0.0, 1.0, 0.9, 0.9, Color(0.96, 0.97, 1.0), Color(1, 1, 1), 0.01, [0.05, 0.5], 180.0, 0.12, 0.2, [1.0, 1.5], [0.55, 3.4]],
+	"wash": [0.0, 1.0, 0.4, 0.9, Color(0.72, 0.67, 0.58), Color(0.8, 0.77, 0.7), 0.12, [7.0, 13.0], 90.0, 0.5, 5.0, [1.1, 1.9], [0.4, 2.2]],
 }
+
+
+## Smoke that stays where it was made, behind something quick (`on`, at `at` on it).
+func trail(on: Node3D, at: Vector3, n := 110, life := 5.5, size := 1.0) -> GPUParticles3D:
+	var few: float = [0.5, 0.75, 1.0, 1.0][Net.gfx]
+	var p := _puffs("trail", int(n * few), life, size, 0.12)
+	p.position = at
+	p.interpolate = true
+	p.visibility_aabb = AABB(Vector3(-60, -60, -60), Vector3(120, 120, 420))
+	p.emitting = false
+	on.add_child(p)
+	return p
+
+
+## What a rotor blows out from under it.
+func wash(on: Node3D) -> GPUParticles3D:
+	var p := _puffs("wash", int(46 * [0.4, 0.7, 1.0, 1.0][Net.gfx]), 1.5, 1.0, 2.4)
+	p.top_level = true
+	p.emitting = false
+	p.visibility_range_end = 160.0
+	on.add_child(p)
+	return p
 
 
 static func _look_of(kind: String) -> ShaderMaterial:
@@ -514,8 +560,8 @@ static func _way_of(kind: String, size: float, wide: float) -> ParticleProcessMa
 	p.emission_sphere_radius = wide
 	p.direction = Vector3.UP
 	p.spread = s[8]
-	p.flatness = 0.93 if kind == "ring" else 0.0
-	if kind == "ring":
+	p.flatness = 0.93 if kind in ["ring", "wash"] else 0.0
+	if kind in ["ring", "wash"]:
 		p.direction = Vector3(1, 0.05, 0)
 		p.spread = 180.0
 	p.initial_velocity_min = float(s[7][0]) * sqrt(size)

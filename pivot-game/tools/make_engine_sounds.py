@@ -210,6 +210,55 @@ SETS = {
 }
 
 
+def band(rng, n, f0, wide):
+    """Noise round f0 Hz (`wide`: octaves either way), one loop of it."""
+    return unit(shape(rng.standard_normal(n), lambda f: np.exp(-0.5 * ((np.log2(np.maximum(f, 1.0)) - np.log2(f0)) / wide) ** 2)))
+
+
+def jet(k, seed):
+    """A turbofan at k (0..1) of all it has: the rush of air out of the back, the crackle of it when
+    it's flat out, and the whine of the fan and of the turbine behind it."""
+    rng = np.random.default_rng(seed)
+    n = int(4.0 * SR)
+    t = np.arange(n) / SR
+    whole = lambda f: round(f * 4.0) / 4.0
+    slow = lambda f: 1.0 + 0.1 * np.sin(2 * np.pi * whole(f) * t + rng.random() * 6.28)
+    rush = band(rng, n, 90 + 90 * k, 1.1) * slow(0.5) * (0.7 + 0.9 * k) + band(rng, n, 330 + 280 * k, 1.0) * slow(0.75) * (0.35 + 0.65 * k)
+    hiss = band(rng, n, 2600 + 1200 * k, 0.8) * (0.28 - 0.1 * k)
+    # (the fan's blades: a tone and its neighbours, a little unsteady)
+    f1 = 620 + 1500 * k
+    wob = 0.004 * np.sin(2 * np.pi * 1.25 * t) + 0.003 * np.sin(2 * np.pi * 2.75 * t + 1.0)
+    whine = np.zeros(n)
+    for m, a in ((1.0, 1.0), (1.93, 0.45), (2.87, 0.25), (0.31, 0.5)):
+        fw = whole(f1 * m)
+        whine += a * np.sin(2 * np.pi * fw * t + fw * wob * 0.6 + m)
+    tear = np.maximum(band(rng, n, 160, 0.9), 0.0) ** 2 * band(rng, n, 900, 0.9) * k ** 3 * 0.9
+    return rush + hiss + unit(whine) * (0.34 - 0.17 * k) + tear
+
+
+def heli(rpm, seed):
+    """A light helicopter: the slap of two blades, the tail rotor's drone, the turbine over it all."""
+    rng = np.random.default_rng(seed)
+    slap = rpm / 60.0 * 2.0
+    turns = max(8, int(round(3.0 * slap)))
+    n = int(round(turns / slap * SR))
+    length = n / SR
+    t = np.arange(n) / SR
+    out = np.zeros(n)
+    low = np.zeros(n)
+    for i in range(turns):
+        a = 1.0 + 0.10 * rng.standard_normal() + (0.12 if i % 2 else 0.0)
+        kn = rng.standard_normal(int(0.07 * SR))
+        stamp(low, i / slap, 0.11, lambda q, a=a: a * np.sin(2 * np.pi * (74 - 210 * q) * q) * np.exp(-q * 34.0))
+        stamp(out, i / slap, 0.07, lambda q, a=a, kn=kn: a * kn * np.exp(-q * 62.0) * (1 - np.exp(-q * 900.0)))
+    out = shape(out, lambda f: 1.0 / (1.0 + (f / 850.0) ** 2) * (f > 60.0))
+    swish = band(rng, n, 640, 0.9) * (0.45 + 0.55 * np.cos(np.pi * slap * t) ** 4)
+    whole = lambda f: round(f * length) / length
+    tail = np.sin(2 * np.pi * whole(rpm / 60.0 * 2 * 5.4) * t) + 0.5 * np.sin(2 * np.pi * whole(rpm / 60.0 * 4 * 5.4) * t + 1.0)
+    turb = np.sin(2 * np.pi * whole(2350 + rpm * 2.1) * t) * 0.6 + band(rng, n, 3100, 0.5) * 0.7
+    return unit(low) * 1.0 + unit(out) * 0.8 + swish * 0.35 + unit(tail) * 0.22 + unit(turb) * 0.13
+
+
 def anchor_at(anchors, rpm):
     """Loudness, turbo and balance at `rpm`, blended between the anchors."""
     rs = [a[0] for a in anchors]
@@ -224,6 +273,10 @@ def main():
     for f in os.listdir(OUT):
         if f.endswith(".wav"):
             os.remove(os.path.join(OUT, f))
+    for i, k in enumerate((25, 45, 70, 100)):
+        save("jet_%d" % k, jet(k / 100.0, 40 + i), 0.62 + 0.42 * k / 100.0)
+    for i, k in enumerate((200, 300, 400)):
+        save("heli_%d" % k, heli(k, 60 + i), 0.8 + 0.2 * i / 2)
     for kind, (spec, anchors, loops) in SETS.items():
         for i, rpm in enumerate(loops):
             gain, turbo, balance = anchor_at(anchors, rpm)

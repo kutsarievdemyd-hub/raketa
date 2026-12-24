@@ -127,6 +127,8 @@ var ramp_size := Vector2(W - 0.04, 2.4)
 var ramp_open_angle := RAMP_OPEN
 var ramp_closed_angle := RAMP_CLOSED
 var engine_kind := "truck"   # which engine it sounds like (EngineSound.LOOPS); "" = none (a bicycle)
+var chase_back := 0.0         # how far behind it the camera is (0: by the size of its body)
+var chase_high := 0.0         # ...and how much higher up it looks
 var chase_cam := false        # the view you start with: from behind (a car off the street, a bicycle) or from the seat (V changes it)
 var rider_scale := 1.0        # how big the crew look in the seats (a small car is a squeeze)
 var grip_r := 0.0             # the steering wheel's radius, if there are hands to put on it
@@ -550,7 +552,7 @@ func _do_physics_process(delta: float) -> void:
 			_pend_dv = 0.0
 			world.on_truck_crash(cdv, _pend_vel, _pend_dvec, _hit_obj if near else null, _hit_pos if near else Vector3.INF, self)
 			_prev_vel = linear_velocity  # it may have been sent on through a wall
-	if is_host and kind != "ship":
+	if is_host and kind != "ship" and not (get("floats") == true and not burnt and is_upright()):
 		# in the sea: it sinks, slowly, and then the tow boat fishes it out
 		if global_position.y < SEA_LEVEL - 0.6:
 			_sunk += delta
@@ -1055,7 +1057,8 @@ func _sound_engine(delta: float, driving: bool) -> void:
 ## drops at the shift, like the real thing; the boat, the train and the plane have no gears:
 ## their rpm follows the throttle (ENGINE_RPM: idle, flat out, how quickly it gets there).
 const GEAR_TOP := [3.4, 6.8, 10.6, 14.8, 99.0]
-const ENGINE_RPM := {"truck": [650.0, 1950.0, 4.0], "car": [850.0, 5200.0, 6.0], "train": [400.0, 900.0, 0.7], "ship": [320.0, 800.0, 0.9], "plane": [1100.0, 2600.0, 1.4]}
+const ENGINE_RPM := {"truck": [650.0, 1950.0, 4.0], "car": [850.0, 5200.0, 6.0], "train": [400.0, 900.0, 0.7], "ship": [320.0, 800.0, 0.9], "plane": [1100.0, 2600.0, 1.4],
+	"jet": [25.0, 100.0, 1.2], "heli": [150.0, 400.0, 1.6]}
 var _rpm := 650.0
 var _box_gear := 0
 var _shift_t := 0.0

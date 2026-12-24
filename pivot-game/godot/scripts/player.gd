@@ -60,6 +60,7 @@ static var _other_view: Dictionary = {}   # V: the kinds of vehicle (chase_cam o
 var _look_t := -99.0   # when the mouse last moved the view
 var test_interact := false
 var test_drive := Vector3.ZERO  # throttle, steer, handbrake (tests)
+var test_lift := 0.0
 
 # --- automated test input (used only by autotest.gd) ---
 var test_move := Vector2.ZERO
@@ -273,15 +274,18 @@ func _local_physics(delta: float) -> void:
 			var th := 0.0
 			var sr := 0.0
 			var hb := false
+			var up := 0.0     # (up and down, for what hovers)
 			if world.test_mode:
 				th = test_drive.x
 				sr = test_drive.y
 				hb = test_drive.z > 0.5
+				up = test_lift
 			elif can_act:
 				th = Input.get_action_strength("move_forward") - Input.get_action_strength("move_back")
 				sr = Input.get_action_strength("move_right") - Input.get_action_strength("move_left")
 				hb = Input.is_action_pressed("jump")
-			world.send_drive(th, sr, hb)
+				up = Input.get_action_strength("jump") - Input.get_action_strength("sprint")
+			world.send_drive(th, sr, hb, up)
 		if can_act and Input.is_action_just_pressed("honk"):
 			world.request_honk()
 		if can_act and Input.is_action_just_pressed("seat"):
@@ -693,9 +697,9 @@ func _chase_camera(v, delta: float, jitter: Vector3) -> void:
 		heading += PI  # reversing: look the way it's going
 	_chase_yaw = lerp_angle(_chase_yaw, heading, minf(1.0, delta * 3.5)) if _chase_pos != Vector3.INF else heading
 	var big: float = maxf(v.hull_e.z, 1.0)
-	var dist := 2.6 + big * 1.15 + clampf(absf(v.speed) / 30.0, 0.0, 1.0) * 1.2
+	var dist: float = (v.chase_back if v.chase_back > 0.0 else 2.6 + big * 1.15) + clampf(absf(v.speed) / 30.0, 0.0, 1.0) * 1.2
 	var high: float = 0.6 + v.hull_e.y * 0.6
-	var target: Vector3 = vx.origin + Vector3(0, v.hull_c.y + v.hull_e.y * 0.6 + 0.3, 0)
+	var target: Vector3 = vx.origin + Vector3(0, v.hull_c.y + v.hull_e.y * 0.6 + 0.3 + v.chase_high, 0)
 	var dir := Basis(Vector3.UP, _chase_yaw + look) * Basis(Vector3.RIGHT, clampf(pitch * 0.7 - 0.15, -0.95, 0.4)) * Vector3(0, 0, 1)
 	var want := target + dir * dist + Vector3(0, high - 1.0, 0)
 	# walls and lamp posts: pull in in front of them

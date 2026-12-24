@@ -6,11 +6,15 @@ const Book = preload("res://scripts/car_book.gd")
 var Shade = load(ProjectSettings.globalize_path("res://").path_join("../tools/shade.gd"))
 ## What a material is to shaders/car.gdshader, in tenths.
 const CODE := {"CarPaint": 0, "TaxiPaint": 0, "PolicePaint": 0, "SchoolPaint": 0, "FirePaint": 0, "TrashPaint": 0, "AmbulancePaint": 0, "IcePaint": 0, "CarPaint2": 1, "Headlight": 2, "TailLight": 3, "CarAmber": 4,
-	"TaxiSign": 5, "SirenRed": 6, "SirenBlue": 7}
+	"TaxiSign": 5, "SirenRed": 6, "SirenBlue": 7,
+	"NavRed": 5, "NavGreen": 5, "NavWhite": 5, "AirScreen": 5, "ScreenSky": 5, "ScreenGround": 5}
 const APART := ["WheelFL", "WheelFR", "WheelRL", "WheelRR", "SteeringWheel"]
 const HIDDEN := ["Engine"]
 const SHADES := ["CarPaint", "TaxiPaint", "PolicePaint", "SchoolPaint", "FirePaint", "TrashPaint", "AmbulancePaint", "IcePaint", "CarPaint2", "BigWhite", "Rubber",
 	"Waffle", "Strawberry", "Vanilla", "Chocolate", "BigRed"]
+## Of what flies or runs on rails, everything does but what's inside it.
+const INSIDE := ["CarGlass", "AirCabin", "AirCabin2", "AirSeal", "AirPort", "AirFloor", "AirCarpet", "AirWalnut", "AirCream", "AirGold", "AirNet", "AirScreen", "ScreenSky", "ScreenGround", "AirLime",
+	"CarSeat", "CarSeat2", "CarTrim", "AirCardboard", "AirCanvas", "NavRed", "NavGreen", "NavWhite", "SirenRed", "SirenBlue", "CarInner", "CarDark"]
 
 
 func _init() -> void:
@@ -43,6 +47,8 @@ func _bake(raw: String, n: String) -> void:
 	var body := [_none(), _none()]
 	var stand := [_none(), _none()]
 	var shade := _none()
+	var machine := n.begins_with("air_") or n.begins_with("rail_")
+	var own: Array = b.notes.get("moving", APART)
 	var at := {}
 	for node in src.find_children("*", "Node3D", true, false):
 		var mesh: Mesh = null
@@ -58,7 +64,7 @@ func _bake(raw: String, n: String) -> void:
 		for s in mesh.get_surface_count():
 			var m := mesh.surface_get_material(s) as BaseMaterial3D
 			_pour(glass if m.resource_name == "CarGlass" else solid, mesh.surface_get_arrays(s), m, String(node.name), place.origin.y, b)
-			if m.resource_name in SHADES:
+			if m.resource_name in SHADES or (machine and not m.resource_name in INSIDE):
 				var bit := _none()
 				_pour(bit, mesh.surface_get_arrays(s), m, "", 0.0, b)
 				if String(node.name).begins_with("Door") or String(node.name) in ["Hood", "Trunk"]:
@@ -69,7 +75,7 @@ func _bake(raw: String, n: String) -> void:
 		b.parts.append([String(node.name), up, node.transform, _whole(solid), _whole(glass)])
 		if String(node.name) in HIDDEN:
 			continue
-		var into: Array = stand if String(node.name) in APART else body
+		var into: Array = stand if String(node.name) in own else body
 		_carry(into[0], solid, place)
 		_carry(into[1], glass, place)
 	b.body = _mesh([_whole(body[0]), _whole(body[1])])
@@ -77,9 +83,10 @@ func _bake(raw: String, n: String) -> void:
 	# its shadow: the skin (with holes where the windows are), the tyres and a plain floor
 	var floor_mesh := BoxMesh.new()
 	floor_mesh.size = Vector3(float(b.notes["w"]) - 0.12, 0.05, float(b.notes["l"]) - 0.3)
-	var fl := _none()
-	_pour(fl, floor_mesh.get_mesh_arrays(), StandardMaterial3D.new(), "", 0.0, b)
-	_carry(shade, fl, Transform3D(Basis(), Vector3(0, 0.3, 0)))
+	if not machine:
+		var fl := _none()
+		_pour(fl, floor_mesh.get_mesh_arrays(), StandardMaterial3D.new(), "", 0.0, b)
+		_carry(shade, fl, Transform3D(Basis(), Vector3(0, 0.3, 0)))
 	b.shadow = _shadow(shade, b)
 	src.free()
 	var fs := _scene(raw.path_join(n + "_far.glb"))
@@ -115,6 +122,9 @@ func _shadow(shade: Dictionary, b: Resource) -> ArrayMesh:
 	for p in b.parts:
 		if String(p[0]).begins_with("Wheel"):
 			wheels.append((p[2] as Transform3D).origin)
+	for e in b.notes.get("wheels", []):
+		if String(e[0]) != "":
+			wheels.append(Vector3(e[1], e[2], e[3]))
 	var extra := pos.duplicate()
 	for at in wheels:
 		Shade.drum(extra, drums, at, wr, 0.2 * wr / 0.3)

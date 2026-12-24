@@ -380,12 +380,12 @@ def light(s, reg="FM-2GO"):
         # the intakes beside the propeller
         c = [(sx * 0.21 + 0.10 * math.cos(2 * pi * k / 12), 1.30 + 0.075 * math.sin(2 * pi * k / 12)) for k in range(12)]
         s.mark(t, c, BLACK, "y", (2.2, 9.0), far=False)
-    s.window(t, body, [(-0.51, 1.80), (0.51, 1.80), (0.43, 2.20), (-0.43, 2.20)], "PaneF", "y", (0.55, 1.6), corner=0.07)
+    s.window(t, body, [(-0.51, 1.80), (0.51, 1.80), (0.43, 2.20), (-0.43, 2.20)], "PaneF", "y", (0.55, 1.6), corner=0.07, seal=0.016)
     s.window(t, body, [(-0.36, 1.98), (0.36, 1.98), (0.33, 2.19), (-0.33, 2.19)], "PaneR", "y", (-2.2, -1.05), corner=0.05)
     s.line(t, 1.52)
     s.words(t, reg, -2.75, 1.30, 0.25, AIR_BLUE, far=False)
     s.prop("Prop", 0, 2.60, 1.24, 0.98, blades=2, chord=0.17, colour=PAINT2, spinner=0.17, long=0.36)
-    s.small("Body", tube([(0.2, 2.0, 0.80), (0.2, 1.9, 0.66), (0.2, 1.7, 0.60)], 0.035, STEEL, n=8))
+    s.small("Body", tube([(0.2, 2.02, 0.98), (0.2, 1.98, 0.76), (0.2, 1.9, 0.68), (0.2, 1.7, 0.64)], 0.035, STEEL, n=8))
     s.notes["pipes"].append([0.2, 0.60, -1.7])
     wst = [(0.0, 0.92, 1.55, 2.35, 0.13), (2.6, 0.92, 1.55, 2.39, 0.13), (5.35, 0.72, 1.12, 2.47, 0.11)]
 
@@ -505,9 +505,9 @@ def biplane(s):
         s.small(part, strut((x, -0.52, zl), (x, 0.88, zu), 0.03, 0.08, PAINT2))
         s.add("Body", strut((sx * 0.33, 0.52, 1.72), (sx * 0.52, 0.86, 2.66), 0.035, 0.10, PAINT2), strut((sx * 0.33, -0.02, 1.70), (sx * 0.52, 0.10, 2.66), 0.035, 0.10, PAINT2))
         if not s.plain:
-            for a, b in (((sx * 0.4, 0.1, 0.98), (x, 0.88, zu)), ((sx * 0.4, 0.0, 0.98), (x, 0.10, zu)), ((sx * 0.52, 0.86, 2.68), (x, 0.18, zl)), ((sx * 0.52, 0.10, 2.68), (x, -0.52, zl)),
-                         ((sx * 0.02, -3.6, 2.3), (sx * 1.2, -3.55, 1.60)), ((sx * 0.05, -3.4, 1.42), (sx * 1.2, -3.55, 1.60))):
-                s.add("Body", tube([a, b], 0.006, WIRE, n=4))
+            for on, a, b in ((part, (sx * 0.4, 0.1, 0.98), (x, 0.88, zu)), (part, (sx * 0.4, 0.0, 0.98), (x, 0.10, zu)), (part, (sx * 0.52, 0.86, 2.68), (x, 0.18, zl)), (part, (sx * 0.52, 0.10, 2.68), (x, -0.52, zl)),
+                             ("Tail" + part[4:], (sx * 0.02, -3.6, 2.3), (sx * 1.2, -3.55, 1.60)), ("Tail" + part[4:], (sx * 0.05, -3.4, 1.42), (sx * 1.2, -3.55, 1.60))):
+                s.add(on, tube([a, b], 0.006, WIRE, n=4))
         # wheels on a braced axle, with spats
         s.leg("Gear%d" % (2 if sx > 0 else 1), sx * 0.92, 0.72, 0.33, 0.95, wide=0.15, strut=0.035, lean=(-sx * 0.55, 0.12))
         s.add("Body", strut((sx * 0.78, 0.68, 0.38), (sx * 0.36, 0.05, 0.92), 0.03, 0.07, PAINT))
@@ -598,10 +598,11 @@ def bizjet(s):
         s.add("Body", o if sx > 0 else flip(o))
         if sx < 0:
             kill(o)
-        s.leg("Gear%d" % (2 if sx > 0 else 1), sx * 1.62, -0.55, 0.26, 1.2, wide=0.14, twin=0.24, strut=0.05)
+        s.leg("Gear%d" % (2 if sx > 0 else 1), sx * 1.62, -0.55, 0.26, 1.2, wide=0.14, twin=0.24, strut=0.05, fold=("z", -1.5 * sx))
+        s.child["Leg%d" % (2 if sx > 0 else 1)] = part     # (it goes with the wing, if that goes)
         s.small(part, *lamp_in(s, sx * 1.35, 1.10, 1.22, 0.07))
     nav(s, "Wing", 6.42, -2.0, 1.72, r=0.035)
-    s.leg("Gear0", 0.0, 5.0, 0.19, 1.15, wide=0.11, twin=0.17, steer=True, strut=0.04)
+    s.leg("Gear0", 0.0, 5.0, 0.19, 1.25, wide=0.11, twin=0.17, steer=True, strut=0.04, fold=("x", 1.5))
     fst = [(2.75, -3.75, 2.45, 0, 0.10), (5.05, -5.55, 1.42, 0, 0.09)]
     s.wing("Fin", fst, PAINT2, hinge=0.70, moving=[(3.0, 4.95, "Rudder")], fin=True)
     s.wing("Tail", [(0.0, -5.45, 1.35, 5.08, 0.09), (2.45, -6.15, 0.70, 5.08, 0.09)], PAINT, hinge=0.66, moving=[(0.12, 2.4, "Elevator")], tip=0.10)
@@ -722,11 +723,13 @@ def liner(s, name="PIVOT AIR", tail="#C8352B", second="#F4B43A", logo="P", under
                    [(0, 1, 2, 3, 4), (9, 8, 7, 6, 5)] + [(i, 5 + i, 5 + (i + 1) % 5, (i + 1) % 5) for i in range(5)], AIR_GREY, "Pylon")
         s.add(part, py)
         s.child["Nacelle" + tag] = part
-        s.leg("Gear%d" % (2 if sx > 0 else 1), sx * 3.0, -1.3, 0.56, 2.1, wide=0.34, twin=0.72, strut=0.12)
+        s.child["Fan" + tag] = "Nacelle" + tag
+        s.child["Leg%d" % (2 if sx > 0 else 1)] = part
+        s.leg("Gear%d" % (2 if sx > 0 else 1), sx * 3.0, -1.3, 0.56, 2.1, wide=0.34, twin=0.72, strut=0.12, fold=("z", -1.45 * sx))
         s.small("Body", box((0.05, 1.5, 0.95), (sx * 3.62, -1.3, 1.42), AIR_GREY, bevel=0.02, segments=1, rot=(0, sx * 0.12, 0)))
         s.small(part, *lamp_in(s, sx * 2.5, 3.33, 2.22, 0.13))
     nav(s, "Wing", 16.0, -5.6, 3.80, r=0.07)
-    s.leg("Gear0", 0.0, 11.6, 0.40, 1.6, wide=0.24, twin=0.42, steer=True, strut=0.09)
+    s.leg("Gear0", 0.0, 11.6, 0.40, 1.9, wide=0.24, twin=0.42, steer=True, strut=0.09, fold=("x", 1.5))
     for sx in (1, -1):
         s.small("Body", box((0.03, 1.4, 0.55), (sx * 0.34, 11.6, 1.32), AIR_GREY, bevel=0.01, segments=1))
     fst = [(4.95, -10.2, 5.7, 0, 0.11), (10.7, -14.6, 2.35, 0, 0.10)]
@@ -852,13 +855,14 @@ def flyboat(s):
         tag = "R" if sx > 0 else "L"
         part = "Wing" + tag
         x = sx * 2.25
-        s.add("Body", spin([(0.34, 2.92), (0.41, 2.98), (0.49, 2.92), (0.535, 2.68), (0.54, 2.35), (0.50, 1.95)], PAINT2, axis="y", at=(x, 0, 3.05), steps=n, smooth=60))
-        s.add("Body", spin([(0.35, 2.92), (0.36, 2.5), (0.0, 2.5)], BLACK, axis="y", at=(x, 0, 3.05), steps=n))
-        s.radial("Body", x, 2.80, 3.05, 0.37)
-        pod(s, "Body", x, PAINT, y0=-0.75, y1=2.2, wid=[(-0.75, 0.10), (0.8, 0.36), (2.2, 0.47)], bot=[(-0.75, 2.86), (0.8, 2.62), (2.2, 2.58)], top=[(-0.75, 3.05), (0.8, 3.36), (2.2, 3.52)],
+        s.child["Prop" + tag] = part
+        s.add(part, spin([(0.34, 2.92), (0.41, 2.98), (0.49, 2.92), (0.535, 2.68), (0.54, 2.35), (0.50, 1.95)], PAINT2, axis="y", at=(x, 0, 3.05), steps=n, smooth=60))
+        s.add(part, spin([(0.35, 2.92), (0.36, 2.5), (0.0, 2.5)], BLACK, axis="y", at=(x, 0, 3.05), steps=n))
+        s.radial(part, x, 2.80, 3.05, 0.37)
+        pod(s, part, x, PAINT, y0=-0.75, y1=2.2, wid=[(-0.75, 0.10), (0.8, 0.36), (2.2, 0.47)], bot=[(-0.75, 2.86), (0.8, 2.62), (2.2, 2.58)], top=[(-0.75, 3.05), (0.8, 3.36), (2.2, 3.52)],
             pw=2.1, nose=(0.2, 3.05), tail=(0.5, 2.94), step=0.3, n=10)
         s.prop("Prop" + tag, x, 3.02, 3.05, 1.22, blades=3, chord=0.20, colour=PAINT2, spinner=0.19, long=0.36, way=sx)
-        s.small("Body", tube([(x + sx * 0.40, 2.0, 2.72), (x + sx * 0.52, 1.7, 2.66), (x + sx * 0.52, 1.3, 2.64)], 0.045, STEEL, n=8))
+        s.small(part, tube([(x + sx * 0.40, 2.0, 2.72), (x + sx * 0.52, 1.7, 2.66), (x + sx * 0.52, 1.3, 2.64)], 0.045, STEEL, n=8))
         s.notes["pipes"].append([x + sx * 0.52, 2.64, -1.3])
         fx = sx * 5.7
         pod(s, part, fx, PAINT, y0=-0.85, y1=1.85, wid=[(-0.85, 0.06), (0.4, 0.27), (1.85, 0.20)], bot=[(-0.85, 1.30), (0.35, 1.02), (1.1, 0.98), (1.85, 1.14)], top=[(-0.85, 1.44), (0.4, 1.56), (1.85, 1.46)],
@@ -866,7 +870,7 @@ def flyboat(s):
         s.add(part, strut((fx, 1.05, 1.5), (fx, 1.25, 3.18), 0.05, 0.15, PAINT2), strut((fx, 0.25, 1.5), (fx, 0.75, 3.18), 0.05, 0.15, PAINT2))
         if not s.plain:
             s.add(part, tube([(fx, 0.6, 1.55), (fx - sx * 1.2, 0.9, 3.10)], 0.012, STEEL, n=5), tube([(fx, 0.6, 1.55), (fx + sx * 0.9, 0.9, 3.20)], 0.012, STEEL, n=5))
-        s.leg("Gear%d" % (2 if sx > 0 else 1), sx * 1.24, -0.25, 0.32, 1.15, wide=0.17, strut=0.05, lean=(-sx * 0.42, 0.0))
+        s.leg("Gear%d" % (2 if sx > 0 else 1), sx * 1.24, -0.25, 0.32, 1.15, wide=0.17, strut=0.05, lean=(-sx * 0.42, 0.0), fold=("z", 1.5 * sx))
         s.small(part, *lamp_in(s, sx * 3.6, 1.83, 3.06, 0.08))
         # an eye: it's a duck of a plane
         if not s.plain:
@@ -874,7 +878,7 @@ def flyboat(s):
                 yy, zz = 4.45, 1.60
                 p = [(yy + r * math.cos(2 * pi * k / 16) + (0.05 if d else 0.0), zz + r * math.sin(2 * pi * k / 16) + (0.02 if d else 0.0)) for k in range(16)]
                 s.mark(t, p, m, "x", (0.0, 9.0) if sx > 0 else (-9.0, 0.0), d=0.005 + d)
-    s.leg("Gear0", 0.0, 3.75, 0.24, 1.05, wide=0.15, steer=True, strut=0.04)
+    s.leg("Gear0", 0.0, 3.75, 0.24, 1.05, wide=0.15, steer=True, strut=0.04, fold=("x", 1.5))
     fst = [(2.10, -3.95, 2.45, 0, 0.10), (4.35, -5.25, 1.30, 0, 0.10)]
     s.wing("Fin", fst, PAINT2, hinge=0.58, moving=[(2.55, 4.2, "Rudder")], tip=0.24, fin=True)
     s.add("Fin", foil([(2.30, -2.5, 1.9, 0, 0.04), (2.80, -4.2, 0.4, 0, 0.10)], PAINT2, fin=True, plain=s.plain))
@@ -1086,9 +1090,9 @@ def hauler(s):
             s.notes["pipes"].append([sx * (x + 0.5), z, -(2.0 + dy)])
         for j, y in enumerate((1.15, -0.55, -2.25)):
             k += 1
-            s.leg("Gear%d" % k, sx * 2.66, y, 0.50, 1.0, wide=0.28, twin=0.56, strut=0.12)
+            s.leg("Gear%d" % k, sx * 2.66, y, 0.50, 1.0, wide=0.28, twin=0.56, strut=0.12, fold=("up", 0.72))
         s.small(part, *lamp_in(s, sx * 3.6, 3.15, 5.80, 0.13))
-    s.leg("Gear0", 0.0, 8.3, 0.44, 1.2, wide=0.24, twin=0.44, steer=True, strut=0.10)
+    s.leg("Gear0", 0.0, 8.3, 0.44, 1.55, wide=0.24, twin=0.44, steer=True, strut=0.10, fold=("x", 1.5))
     # (the game counts its legs from the nose: front, left back, right back, the others after them)
     w = {q[0]: q for q in s.notes["wheels"]}
     s.notes["wheels"] = [w["Gear0"], w["Gear5"], w["Gear2"], w["Gear4"], w["Gear1"], w["Gear6"], w["Gear3"]]
@@ -1294,6 +1298,10 @@ def balloon(s, look="stripes"):
             s.add("Body", cyl(0.13, 0.60, (sx * 0.50, 0.42, z1 + 0.36), AIR_GREY, verts=16, bevel=0.05))
     s.notes["seats"] = [[-0.25, 0.10, 0.1], [0.3, 0.10, -0.15]]
     s.notes["burner"] = [0, 2.2, 0]
+    if not s.plain:
+        # (the cloth hangs behind when it moves)
+        s.notes["moving"].append("Envelope")
+        s.hinge["Envelope"] = Vector((0, 0, 2.0))
     s.box((0, 0, 0.55), (1.4, 1.24, 1.05))
     s.notes.update(l=1.3, w=1.45, wr=0.1, front=-0.4, rear=0.4, body=1.1, roof=20.5)
 
