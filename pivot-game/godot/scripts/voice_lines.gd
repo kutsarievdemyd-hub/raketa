@@ -1,0 +1,699 @@
+## What everybody says, shown as text (speech bubbles, Dot's radio card, the client's
+## phone card): see voice.gd. The crew never talks, so there are no lines for them.
+extends RefCounted
+
+const LINES := {
+	"intro": [
+		"Morning, crew. Dot from dispatch. Mrs. Higgins is moving to the \"9th\" floor of 9 Higgins St. The elevator is broken. Load up at 1 Maple Ln and drive gently.",
+		"Dave says it's just a few boxes. It is never just a few boxes.",
+		"Mr. Pebble's gnomes. Every gnome has a name. Don't drop Gerald.",
+		"The Patels. A fridge, a washing machine and a microwave. Lift with your legs. All four of them.",
+		"Captain Gill's aquarium. The fish are still in the tank. Drive like the fish are watching.",
+		"Valentina needs two tall mirrors up the stairs. Seven years of bad luck per mirror. Careful.",
+		"Lars and the band have a gig in an hour. Everything must arrive. The drummer must arrive. Probably.",
+		"Professor Tock's grandfather clock hasn't been late in 200 years. Today is a big day for it.",
+		"Madame Beaux. A marble bust, two originals and a vase. Darling. Please.",
+		"Kevin's cousin has an arcade cabinet. 80 kilos. Do NOT reset the high score.",
+		"It's a piano. 120 kilos. It's out of tune already, but don't tell the Maestro.",
+		"Yard Sale Yolanda. Ten things, one truck, zero patience. Load it like Tetris.",
+		"Nina's moving into Apt 9. A mattress, a couch and a fridge. Karen is home. Karen is always home.",
+		"Mr. Grimsby's old house. Nobody has lived there since 1974. The clock still ticks. Don't ask why. Just hurry.",
+		"The Mayor's mother is moving into Apt 9. On camera. Everything up the stairs. No pressure.",
+		"Sly Sid is leaving before the landlord wakes up. Quietly. And stop honking.",
+		"The Strikers. Six bowling trophies. Each one is the important one.",
+		"Mrs. Whiskers. Three cat towers. The cats are already there. They are judging you.",
+		"Bubbles McGee is opening a laundromat. Three washing machines. They will wobble. They always wobble.",
+		"Captain Gill is back. Two aquariums now. The fish have friends. The friends have friends.",
+		"Lady Featherstonehaugh. It's pronounced \"Fanshaw\". Everything is older than your grandparents and costs more than your truck.",
+		"The band got back together. Soundcheck in six minutes. The drums go in first. The drummer goes in last.",
+		"Mr. Pebble again. Ten gnomes this time. Gerald is back. Gerald remembers what you did.",
+		"Two arcade cabinets, 80 kilos each, at night. Insert coin to continue.",
+		"Valentina again. Three mirrors up the stairs. That's 21 years of bad luck. She calls it content.",
+		"Chef Boulanger. Two fridges, two microwaves and every plate in France. Vite! VITE!",
+		"Gary and Linda are splitting up. Gary gets the couch. Linda gets the couch. Nobody gets the gnome.",
+		"Dr. Dusty. Two marble busts, at night, past a sleeping guard. It's legal. Probably.",
+		"The Maestro's farewell concert. Two pianos up to Apt 9. Mrs. Higgins has front-row seats.",
+		"After all that, Mrs. Higgins is moving out. Down the stairs this time. Everything. Again.",
+		"DJ Funkmeister's disco ball. It's older than you and it has seen things. Night shift. Groove gently.",
+		"Chad's treadmill goes up to Apt 9. Chad says he lifts. Chad will not be lifting.",
+		"Big Earl's hunting lodge. The moose is called Gerald Sr. Do not make eye contact with Gerald Sr.",
+		"Señora Espina's cacti. Six feet tall, and they do not want a hug. Carry them in short bursts.",
+		"Tiffany's wedding is in one hour. A cake, a chandelier and two flamingos. Don't ask about the flamingos.",
+		"Lord Fancypants III. Armour, a golden harp and an antique toilet, up to Apt 9. All priceless. Especially the toilet.",
+		"Brody's pool party. Three inflatable flamingos at midnight. They will try to fly away. Don't let them.",
+		"Captain Barnacle is retiring to Clamshell Cove. Load the boat at Pier 9 and sail his things over. He gets seasick. So might you.",
+		"Mr. Pallet is opening a crate shop on Crate Island. The crates go by train. The crates are in crates. Don't ask.",
+		"Bianca Breeze is moving to Palm Isle for the content. Fly her things over from Gate 1. Land gently. She's filming.",
+		"Salty Sue is moving her chippy to the mainland. Two fridges full of fish, by boat. The fish think it's funny.",
+		"Granny Gauge drove trains for forty years. Tonight she takes the last train home, with her piano. Brake early.",
+		"The Sunburns' holiday is over and their flight home is you. Fly to Palm Isle, load twelve souvenirs and bring them back."
+	],
+	"twist_rush": [
+		"It's a rush job. Half the usual time. Go, go, go!"
+	],
+	"twist_fragile": [
+		"Everything's extra fragile today. Don't even breathe on it."
+	],
+	"twist_heavy": [
+		"Heavy stuff today. Anything over forty kilos needs two of you."
+	],
+	"twist_night": [
+		"Night shift. It's dark, people are asleep, and so is common sense."
+	],
+	"twist_karen": [
+		"Karen is in the building. Don't make eye contact."
+	],
+	"twist_drill": [
+		"Oh, and Drill Guy is renovating again. Hold on to something."
+	],
+	"twist_sneeze": [
+		"Somebody on the crew has a cold. Don't sneeze on the vase."
+	],
+	"twist_neighbour": [
+		"A nosy neighbour is out today. Go around. Smile."
+	],
+	"tut_grab": [
+		"Look at something and hold the left mouse button to grab it."
+	],
+	"tut_hold": [
+		"Mouse wheel brings it closer. Right click throws it. Please don't throw it."
+	],
+	"tut_truck": [
+		"Hop in the truck with E. W drives, S brakes. Gently."
+	],
+	"tut_ship": [
+		"Boat job! E at the wheelhouse door takes the helm. W ahead, A and D steer, Space is full astern. Come into the dock slowly and she ties herself up."
+	],
+	"tut_train": [
+		"Train job! E in the cab. W gets her going, S slows her down, Space brakes. She stays on the rails. You stay on the train."
+	],
+	"tut_plane": [
+		"Plane job! E in the cockpit. Hold W down the runway until she lifts. W climbs, S descends, A and D turn. Land slow, on the wheels, not in the sea."
+	],
+	"sunk": [
+		"...and it's in the sea. The sea is not a road. We've fished it out and put it back where it started. You're paying for the fishing.",
+		"Glug, glug. That's the sound of your bonus. It's back at the start, dripping. Whatever wasn't strapped down is swimming home.",
+		"Did you just park in the sea? We pulled it out. Strap things down next time, the fish don't need a couch."
+	],
+	"splash": [
+		"Mover overboard! Climb out and try walking on the dry bits.",
+		"That was the sea. It's wet. You're wet now. Back to work.",
+		"Somebody fell in! Don't worry, the company swimming lessons come out of your pay."
+	],
+	"no_exit": [
+		"Do NOT open the door up there. Land first. Then get out.",
+		"Please stay seated until the plane has come to a complete stop. On the ground. Ideally not in the sea."
+	],
+	"tut_strap": [
+		"Strap the cargo down: look at it and press F. Loose cargo is flying cargo."
+	],
+	"tut_arrow": [
+		"Follow the arrow in the corner. And mind the corners. The truck tips."
+	],
+	"tut_couch": [
+		"Get the couch onto Mrs. Higgins' rug and let go. Everything else goes in the flat too."
+	],
+	"tut_zone": [
+		"Everything goes in the drop-off zone. Put it down and let go."
+	],
+	"tut_handover": [
+		"Running late? Press G to hand over what's already there."
+	],
+	"tut_shout": [
+		"H honks the horn. Q whistles. Both annoy Karen."
+	],
+	"crash": [
+		"What was that crunch?",
+		"That's coming out of your pay.",
+		"Insurance won't cover that.",
+		"Who put a wall there?",
+		"I felt that from the office.",
+		"Was that the truck? Tell me that wasn't the truck."
+	],
+	"tipped": [
+		"Is the truck on its side? Again? Stand next to it and press E to push it back up.",
+		"The truck is lying down. Trucks don't do that. Press E next to it to flip it.",
+		"Over she goes. Get out and flip it back with E."
+	],
+	"flipped_back": [
+		"Back on its wheels. Nobody saw that.",
+		"Okay. We never speak of this.",
+		"Good as new. Ish."
+	],
+	"broke": [
+		"Was that fragile? Tell me that wasn't fragile.",
+		"That one's coming out of your paycheck.",
+		"Congratulations. It's modern art now.",
+		"I heard that break over the radio.",
+		"Sweep it into a box. Nobody will notice.",
+		"Well. One less thing to carry."
+	],
+	"void": [
+		"Where did it go? Did it just fall out of the world?",
+		"It's gone. Thirty percent off. Your pay, not the item."
+	],
+	"strap_snap": [
+		"A strap just snapped! Grab that cargo!",
+		"Snap! There goes a strap."
+	],
+	"nothing_here": [
+		"There's nothing at the drop-off yet. Bring the stuff first.",
+		"Hand over what? There's nothing there."
+	],
+	"karen_gone": [
+		"Karen went to get the manager. The corridor is free. Go, go, go!",
+		"Karen's gone. Move it, move it!"
+	],
+	"drill": [
+		"That noise? Drill Guy in 1B. He's renovating. Again.",
+		"Drill Guy's at it again. Hold on to the vase."
+	],
+	"joined": [
+		"New mover on the crew. Try not to break them.",
+		"Another pair of hands. More hands to drop things with.",
+		"Someone joined. Say hi. Then lift something."
+	],
+	"corners": [
+		"Easy on the corners!",
+		"Slow down! The vase is screaming.",
+		"That's a truck, not a race car!",
+		"Two wheels is not a driving style!"
+	],
+	"let_go": [
+		"That's the spot. Now let go.",
+		"Put it down. Gently. Let go."
+	],
+	"put_in_zone": [
+		"Everything goes in the drop-off zone.",
+		"Bring the rest in. Every last box."
+	],
+	"hand_over": [
+		"You're running late. Press G to hand over what you've got."
+	],
+	"strap_tip": [
+		"Strap the cargo down. Look at it and press F.",
+		"Loose cargo is flying cargo. F to strap it."
+	],
+	"late": [
+		"You're running late. The client is getting angry.",
+		"Tick tock, crew. The clock is not on your side."
+	],
+	"rage": [
+		"The client is furious. Maybe stop breaking things?",
+		"The client just called me. Twice. Screaming."
+	],
+	"won": [
+		"Job done. Not bad. Not good either. Done.",
+		"Delivered! I'll tell the boss you were wonderful.",
+		"That's a wrap. Back to base.",
+		"Nice work, crew. Somebody check the truck for dents."
+	],
+	"lost": [
+		"That's it, the client fired us. Back to base.",
+		"Well. That happened. Back to base.",
+		"I'm going to need you to fill in some forms."
+	],
+	"house_hit": [
+		"Did you just drive through a wall?",
+		"The building is not a shortcut!",
+		"Somebody just called about a truck in their living room.",
+		"That house was load-bearing!"
+	],
+	"car_wreck": [
+		"Did you just total someone's car?",
+		"That car was parked! PARKED!",
+		"I'm sending the insurance people a fruit basket."
+	],
+	"truck_hurt": [
+		"The truck is smoking. Is that normal? That's not normal.",
+		"Please bring the truck back in one piece. Or two. Two is fine.",
+		"The boss is going to see that dent."
+	],
+	"boom": [
+		"Was that... an explosion? I'm writing it down as 'traffic noise'.",
+		"I heard that all the way over here. Is everybody still in one piece?",
+		"Note to self: the insurance does NOT cover fireballs.",
+		"That was somebody's car. WAS.",
+		"Okay. Nobody touch anything for a minute."
+	],
+	"truck_boom": [
+		"The truck. Is ON FIRE. In several places. Including the sky.",
+		"You blew up the truck?! The TRUCK?! ...Stay there. I'll find something."
+	],
+	"plane_boom": [
+		"The plane. The PLANE. That was a whole PLANE.",
+		"You blew up the plane?! We were renting that!",
+		"I looked out of the window and thought: nice fireworks. Then I counted our planes."
+	],
+	"spare_plane": [
+		"There's another plane at the airport. Come back. With whatever's left of the furniture.",
+		"I got you a spare one. The seller asked no questions. I asked none either."
+	],
+	"spare_truck": [
+		"There. A new truck. It's coming out of your pay. Forever.",
+		"I sent you the spare one. There is no spare spare one. Well. There is. But still."
+	],
+	"truck_wrecked": [
+		"The truck is totaled. TOTALED. It still drives, though. Somehow."
+	],
+	"client_hello": [
+		"Hello? Are you the movers? Be CAREFUL with my things!",
+		"Oh good, you're here. Please be careful."
+	],
+	"client_hit": [
+		"CAREFUL!",
+		"I'm writing a review. RIGHT NOW.",
+		"Is that a SCRATCH?!",
+		"I could hear that from up here!",
+		"Do you people do this on purpose?",
+		"I'm adding that to the bill. YOUR bill.",
+		"That was a family heirloom!"
+	],
+	"client_fragile": [
+		"NOT THAT ONE!",
+		"That survived two wars!",
+		"Grandma is rolling in her grave.",
+		"Was that the LAMP?!"
+	],
+	"client_idle": [
+		"I'm not getting any younger here!",
+		"The tea is getting cold.",
+		"My last movers were faster. And they were drunk.",
+		"Are you building it down there?"
+	],
+	"client_flip": [
+		"Did you just FLIP my furniture?!",
+		"I heard a CRUNCH on the phone!",
+		"Is that my wardrobe in the street?!"
+	],
+	"client_tip": [
+		"What was that noise?! Is my furniture alright?!",
+		"My neighbour says you're ON YOUR SIDE?!",
+		"I'm calling my lawyer."
+	],
+	"client_result": [
+		"Finally.",
+		"Well... it's here.",
+		"I suppose that will do.",
+		"Oh! It's lovely, dears!",
+		"Perfect! Have a biscuit!"
+	],
+	"client_fired": [
+		"You're FIRED!",
+		"That's it. I'm calling another company."
+	],
+	"higgins_hello": [
+		"Hello? I'm up on the \"9th\" floor, dears!"
+	],
+	"higgins_fired": [
+		"THAT'S IT. I'm calling Bradley."
+	],
+	"higgins_hit": [
+		"That couch belonged to my late husband!",
+		"My nephew is a lawyer, you know.",
+		"NOT THE VASE!"
+	],
+	"client_house": [
+		"You drove into a HOUSE?!",
+		"Was that a building? With my things inside?!"
+	],
+	"cat": [
+		"Meow.",
+		"MRAOW.",
+		"*judges you*",
+		"*sits exactly where you need to step*",
+		"*knocks something off a shelf*"
+	],
+	"karen": [
+		"Do you have a PERMIT for that couch?",
+		"I'm calling the building manager.",
+		"This is a QUIET building.",
+		"You scuffed the wallpaper. I SAW it.",
+		"In MY day, movers had manners.",
+		"Is that couch even up to code?"
+	],
+	"karen_shouted": [
+		"Did you just WHISTLE at me?",
+		"Unbelievable. UNBELIEVABLE.",
+		"FINE. I'm getting the manager. Don't move."
+	],
+	"karen_horn": [
+		"Was that a HORN? At THIS hour?!"
+	],
+	"ped_bump": [
+		"HEY!",
+		"I'm WALKING here!",
+		"Excuse YOU.",
+		"Watch it, furniture boy!",
+		"My coffee!!",
+		"Rude."
+	],
+	"ped_hit": [
+		"AAAAAA!",
+		"MY HIP!",
+		"I'M SUING!",
+		"Not again...",
+		"Worth it."
+	],
+	"ped_thrown": [
+		"WHO THREW THAT?!",
+		"I'M CALLING THE COPS!",
+		"WAS THAT A LAMP?!",
+		"UNBELIEVABLE.",
+		"THIS CITY, I SWEAR"
+	],
+	"ped_honk": [
+		"SORRY!",
+		"I'M WALKING HERE!",
+		"YEESH!",
+		"OKAY OKAY!",
+		"WHAT'S YOUR HURRY?!"
+	],
+	"ped_house": [
+		"THERE'S A TRUCK IN MY KITCHEN!",
+		"MY HOUSE!",
+		"Is this a prank show?"
+	],
+	# the walk-up: flat 1B (that's where the drilling comes from), and its lobby
+	"ped_drill": [
+		"FINALLY. A hole that's big enough.",
+		"What size bit is THAT?!",
+		"I JUST finished that wall!",
+		"Do you do ceilings?"
+	],
+	"ped_lobby": [
+		"There's a DOOR. It's right THERE.",
+		"You missed the door by a metre.",
+		"Back in five minutes!",
+		"The elevator's still broken, by the way."
+	],
+	# behind the other walls (interiors.gd): whoever works there
+	"ped_shop": [
+		"WE'RE CLOSED!",
+		"Do you have a loyalty card?",
+		"That's a restocking fee, that is.",
+		"Deliveries round the BACK!",
+		"Cash or card?",
+		"You break it, you bought it. ALL of it."
+	],
+	"ped_food": [
+		"Table for... one truck?",
+		"Do you have a reservation?",
+		"The kitchen is CLOSED!",
+		"No outside vehicles!",
+		"I'll get you a menu...",
+		"Is this about the review?"
+	],
+	"ped_office": [
+		"Can this wait until after lunch?",
+		"Per my last email...",
+		"Is this the three o'clock?",
+		"I'll put it in the minutes.",
+		"Finally. A reason to go home.",
+		"Did someone order a truck?"
+	],
+	"ped_work": [
+		"WHO SIGNED FOR THIS?",
+		"That's not a loading bay!",
+		"Forklift certified, are we?",
+		"Health and safety will hear about this!",
+		"Put it on the pallet with the others."
+	],
+	"ped_cinema": [
+		"SHHH! The film's on!",
+		"Is this the 4D showing?",
+		"No spoilers!"
+	],
+	"ped_church": [
+		"We prayed for a sign. Not a TRUCK.",
+		"...Amen?",
+		"Hallelujah! The new organ!"
+	],
+	"ped_school": [
+		"Is this a fire drill?",
+		"Does this count as P.E.?",
+		"NO RUNNING IN THE CORRIDORS! Or driving!"
+	],
+	"ped_terminal": [
+		"Is this the 4:15 to Palm Isle?",
+		"Delayed AGAIN?",
+		"That's not the baggage carousel!"
+	],
+	"ped_hotel": [
+		"Checking in?",
+		"Breakfast is at seven!",
+		"We do have a car park, you know."
+	],
+	"ped_leap": [
+		"WHOA! WHOA!",
+		"THAT'S A SIDEWALK!",
+		"MISSED ME!",
+		"THE ROAD IS OVER THERE!",
+		"LEARN TO STEER!"
+	],
+	"ped_punch": [
+		"OW! What was THAT for?!",
+		"I have a FAMILY!",
+		"HELP! FURNITURE PEOPLE!",
+		"MY FACE! I need that!",
+		"You hit like a cushion!",
+		"I'll remember that logo!"
+	],
+	"police_hit": [
+		"That's going on your RECORD!",
+		"You have the right to remain EMBARRASSED!",
+		"Assaulting an officer? With THAT?",
+		"License. Registration. ICE PACK."
+	],
+	"doctor_hit": [
+		"Is there a doctor in the... oh.",
+		"Two ribs. Maybe three. I'd know.",
+		"Take two aspirin and STAY AWAY FROM ME!",
+		"That'll be a fifty dollar co-pay!"
+	],
+	"vicar_hit": [
+		"I forgive you. MOSTLY.",
+		"Turn the other cheek? I'm OUT of cheeks!",
+		"There's a hymn for this. It's a loud one.",
+		"HE saw that, you know."
+	],
+	"punk_hit": [
+		"That was ACTUALLY pretty metal!",
+		"MY MOHAWK!",
+		"Rude! Respect. But rude!",
+		"You're SO going in my next song!"
+	],
+	"biker_hit": [
+		"You scratched the JACKET!",
+		"Wrong biker, pal!",
+		"My mother hits harder than that!",
+		"I was having a NICE DAY!"
+	],
+	"farmer_hit": [
+		"I've been kicked by better cows!",
+		"MY TURNIPS!",
+		"City folk...",
+		"That's no way to treat a vegetable!"
+	],
+	"fisher_hit": [
+		"The one that got away was THIS big!",
+		"MAN OVERBOARD! Oh, it's me.",
+		"I've been slapped by bigger fish!",
+		"You'll scare the cod!"
+	],
+	"mayor_hit": [
+		"There goes MY vote!",
+		"This will be in my SPEECH!",
+		"I CUT RIBBONS in this town!",
+		"Do you know who I AM?! ...Anyone?"
+	],
+	"grandpa_hit": [
+		"I survived DISCO, I'll survive this!",
+		"My GOOD hip!",
+		"In my day we were hit by HORSES!",
+		"Speak up, sonny, I'm lying down!"
+	],
+	"granny_hit": [
+		"I have a HANDBAG and I know how to USE it!",
+		"That was my NEW hip!",
+		"Wait till I tell the bridge club!",
+		"Your mother will HEAR about this!"
+	],
+	"kid_hit": [
+		"AGAIN! AGAIN!",
+		"I'm telling MOM!",
+		"WHEEEE!",
+		"You're a BAD mover!"
+	],
+	"student_hit": [
+		"Does this get me out of the exam?",
+		"MY THESIS!",
+		"I can't afford to be injured!",
+		"I had three hours of sleep. This helps."
+	],
+	"beach_hit": [
+		"My TAN!",
+		"Totally harshing the vibe!",
+		"I had SUNSCREEN on that side!",
+		"Sand. Everywhere. Again."
+	],
+	"teacher_hit": [
+		"See me AFTER class!",
+		"That's a DETENTION!",
+		"F! F minus!",
+		"I'm not angry. I'm DISAPPOINTED."
+	],
+	"pilot_hit": [
+		"MAYDAY! MAYDAY!",
+		"I usually do the flying.",
+		"That landing was NOT textbook.",
+		"Tray tables UP!"
+	],
+	"waiter_hit": [
+		"The SOUP!",
+		"I'll be adding a service charge!",
+		"Was everything to your liking?!",
+		"That was table seven's!"
+	],
+	"office_hit": [
+		"I have a MEETING!",
+		"This could have been an EMAIL!",
+		"My lawyer will call YOUR lawyer!",
+		"I'm working from home tomorrow!",
+		"HR IS GOING TO LOVE THIS!"
+	],
+	"dog_hit": [
+		"NOT in front of the dog!",
+		"He's never going to trust furniture again!",
+		"Bite him, Princess!",
+		"HOLD MY LEASH!"
+	],
+	"ped_hello": [
+		"Morning!",
+		"Nice overalls.",
+		"Heavy day?",
+		"You lot moved my aunt. She's still looking for the lid.",
+		"Mind the curb!",
+		"Lovely weather for a sofa.",
+		"Is that the famous truck?"
+	],
+	"ped_boom": [
+		"WHAT WAS THAT?!",
+		"RUUUUN!",
+		"NOT ON A TUESDAY!",
+		"IT'S THE MOVERS! IT'S ALWAYS THE MOVERS!"
+	],
+	"carjacked": [
+		"HEY! THAT'S MY CAR!",
+		"MY GROCERIES ARE IN THERE!",
+		"I'M CALLING YOUR BOSS!",
+		"AT LEAST USE THE INDICATOR!",
+		"I STILL OWE 40 PAYMENTS ON THAT!",
+		"The seat is set for ME!",
+		"THIS IS A RESIDENTIAL ZONE!",
+		"Fine! It pulls to the left anyway!"
+	],
+	"fr_intro": [
+		"Day off, crew. No clients, no clock. The truck's yours, the city's yours. Please return both in one piece.",
+		"Free roam. Nobody is paying you today, so please don't break anything expensive. Or anything."
+	],
+	"fr_stole": [
+		"Is that... not our truck? Dispatch did not see that. Dispatch is looking at a spreadsheet.",
+		"If anyone asks, you're test-driving it.",
+		"That car is not on our insurance. Nothing is on our insurance.",
+		"Lovely car. Whose is it? No, don't tell me.",
+		"I'm turning the radio down so I can't hear the sirens."
+	],
+	"air_around": [
+		"That airliner went round again because of you. Two hundred people say hi.",
+		"Tower would like the runway back. Tower is using the capital letters.",
+		"You're standing on a runway. It's the long flat bit with the planes on it.",
+		"They're circling till you move. They have peanuts. They can wait."
+	],
+	"air_down": [
+		"Did something just fall out of the sky? Was it ours? Say it wasn't ours.",
+		"The tower has stopped using words. It's just one long vowel now.",
+		"That was somebody's flight. They're going to miss their connection."
+	],
+	"fr_air": [
+		"That has wings. Do any of you have a licence? No? Super.",
+		"Tower is asking who is on the runway. I said 'the weather'.",
+		"Up is up, down is free. Please don't use the free one.",
+		"I found the manual. It's four hundred pages. Page one says 'don't'.",
+		"If you see a goose, it has right of way."
+	],
+	"fr_bike": [
+		"A bicycle. Good for the planet, bad for the cargo.",
+		"Helmet? No? Okay. Bold.",
+		"Ring the little bell. Go on. For me."
+	],
+	"fr_vehicle": [
+		"You took the boat out? Without a job? The fuel comes out of your pay.",
+		"Is that the company plane? Please land it somewhere I can see it.",
+		"The train runs on a timetable. You are not on the timetable."
+	],
+	"driver_crash": [
+		"MY CAR!!",
+		"I JUST GOT IT DETAILED!",
+		"ARE YOU KIDDING ME?!",
+		"INSURANCE! INSURANCE!",
+		"THAT'S A LEASE!"
+	],
+	"chef_hit": [
+		"MON DIEU!",
+		"MY BAGUETTE!",
+		"Zis is a CATASTROPHE!",
+		"I am calling my mother!"
+	],
+	"tourist_hit": [
+		"Is this part of the tour?!",
+		"Honey! Get the camera!",
+		"Five stars! Very authentic!",
+		"Nobody told me about the trucks!"
+	],
+	"courier_hit": [
+		"Your order is going to be LATE!",
+		"There goes my rating!",
+		"That was somebody's SOUP!",
+		"I'm not paid enough for this!"
+	],
+	"worker_hit": [
+		"I'm on my BREAK!",
+		"That's a safety violation!",
+		"Good thing I wore the hat!",
+		"I'm filing a report. Tomorrow."
+	],
+	"skater_hit": [
+		"Sick! Again!",
+		"BRO! BRO!",
+		"Did you get that on camera?!",
+		"Ten out of ten. Would get hit again."
+	],
+	"parent_hit": [
+		"Not in front of the BABY!",
+		"I haven't slept in two YEARS!",
+		"MY COFFEE!",
+		"He's FINE! He's laughing!"
+	],
+	"mime": [
+		"*screams silently*",
+		"*mimes calling a lawyer*",
+		"*is trapped in an invisible box*",
+		"*shakes a silent fist*",
+		"*mimes a very rude gesture*",
+		"*silently writes a bad review*"
+	],
+	"potty": [
+		"OCCUPIED!",
+		"HEY! I'M IN HERE!",
+		"SERIOUSLY?!",
+		"KNOCK FIRST!"
+	],
+	"shopkeeper": [
+		"MY WINDOW!!",
+		"WE'RE CLOSED NOW. FOREVER.",
+		"WHO TAUGHT YOU TO DRIVE?!",
+		"I'M TELLING YELP!",
+		"THAT WAS LOAD-BEARING GLASS!"
+	]
+}

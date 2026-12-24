@@ -1,0 +1,1439 @@
+## The people in the streets: they walk round their blocks, wait for the bus, sit on benches,
+## chat, take the dog out; they jump at a horn, leap out of a truck's way (or don't), fly, lie
+## there seeing stars, and get up again. Only for the looks, and every player has their own: where
+## somebody is comes from the game's clock, so everyone sees the same crowd. What a player does
+## to them on purpose goes through the host (world.gd: "punch").
+extends Node3D
+
+const Art = preload("res://scripts/art.gd")
+const Folk = preload("res://scripts/folk.gd")
+const Pet = preload("res://scripts/pet.gd")
+const Ragdoll = preload("res://scripts/ragdoll.gd")
+const INSET := 2.35          # the line they walk, metres inside the curb (it bends round lamps and benches)
+
+## how fast (m/s), and how
+const PACE := {"ped_jogger": [2.6, 3.2, "run"], "ped_granny": [0.65, 0.8, "old"], "ped_grandpa": [0.65, 0.85, "old"], "ped_skater": [1.5, 1.9, "walk"],
+	"ped_courier": [1.8, 2.1, "march"], "ped_tourist": [0.75, 0.95, "stroll"], "ped_parent": [0.9, 1.1, "stroll"], "ped_worker": [1.0, 1.2, "walk"],
+	"ped_lady": [1.0, 1.3, "stroll"], "ped_nun": [0.9, 1.1, "stroll"], "ped_mayor": [1.0, 1.2, "march"], "ped_police": [0.9, 1.1, "stroll"],
+	"ped_kid": [1.2, 1.6, "walk"], "ped_girl": [1.1, 1.5, "walk"], "ped_beach": [0.8, 1.1, "stroll"], "ped_office": [1.4, 1.8, "walk"]}
+## what they say when it all goes wrong, on top of the usual
+const OWN_LINES := {"ped_chef": "chef_hit", "ped_tourist": "tourist_hit", "ped_courier": "courier_hit", "ped_worker": "worker_hit",
+	"ped_skater": "skater_hit", "ped_parent": "parent_hit", "ped_police": "police_hit", "ped_doctor": "doctor_hit", "ped_nun": "vicar_hit",
+	"ped_punk": "punk_hit", "ped_biker": "biker_hit", "ped_farmer": "farmer_hit", "ped_fisher": "fisher_hit", "ped_mayor": "mayor_hit",
+	"ped_grandpa": "grandpa_hit", "ped_granny": "granny_hit", "ped_girl": "kid_hit", "ped_kid": "kid_hit", "ped_student": "student_hit",
+	"ped_beach": "beach_hit", "ped_teacher": "teacher_hit", "ped_pilot": "pilot_hit", "ped_waiter": "waiter_hit", "ped_office": "office_hit",
+	"ped_business": "office_hit", "ped_dog": "dog_hit"}
+## who doesn't take it lying down
+const FIGHTERS := ["ped_punk", "ped_biker", "ped_worker", "ped_fisher", "ped_police", "ped_farmer", "ped_mechanic", "ped_granny", "karen"]
+
+## Who is out and about, by the sort of block, and how many of them.
+const CROWD := {
+	"city": [7, {"ped_business": 4, "ped_lady": 4, "ped_office": 4, "ped_courier": 2, "ped_tourist": 2, "ped_student": 2, "ped_hair": 1, "ped_barista": 1,
+		"ped_police": 1, "ped_punk": 1, "ped_mime": 1, "ped_doctor": 1, "ped_teacher": 1, "ped_dog": 2, "ped_parent": 1, "ped_jogger": 1, "ped_granny": 1,
+		"ped_grandpa": 1, "ped_mayor": 0.4, "ped_steward": 0.5, "ped_pilot": 0.5, "ped_biker": 0.5}],
+	"suburb": [4, {"ped_parent": 3, "ped_dog": 4, "ped_jogger": 3, "ped_kid": 2, "ped_girl": 2, "ped_granny": 2, "ped_grandpa": 2, "ped_courier": 1,
+		"ped_teacher": 1, "ped_lady": 1, "ped_student": 1, "ped_skater": 1}],
+	"park": [6, {"ped_jogger": 4, "ped_dog": 4, "ped_parent": 3, "ped_kid": 2, "ped_girl": 2, "ped_granny": 1, "ped_grandpa": 2, "ped_skater": 1,
+		"ped_student": 1, "ped_tourist": 1, "ped_mime": 1, "ped_lady": 1}],
+	"works": [4, {"ped_worker": 6, "ped_mechanic": 2, "ped_business": 1, "ped_courier": 1, "ped_driver": 1}],
+	"market": [7, {"ped_farmer": 3, "ped_lady": 2, "ped_granny": 2, "ped_chef": 2, "ped_tourist": 2, "ped_parent": 1, "ped_grandpa": 1, "ped_office": 1,
+		"ped_barista": 1, "ped_nun": 1, "ped_dog": 1}],
+	"school": [6, {"ped_student": 4, "ped_kid": 3, "ped_girl": 3, "ped_teacher": 2, "ped_parent": 2, "ped_skater": 1}],
+	"gas": [4, {"ped_mechanic": 2, "ped_biker": 3, "ped_driver": 2, "ped_courier": 2, "ped_jogger": 1, "ped_punk": 1}],
+	"storage": [3, {"ped_worker": 2, "ped_driver": 2, "ped_mechanic": 1, "ped_business": 1, "ped_punk": 1}],
+	"skate": [5, {"ped_skater": 5, "ped_punk": 3, "ped_student": 2, "ped_kid": 2, "ped_girl": 1}],
+	"fair": [7, {"ped_kid": 3, "ped_girl": 3, "ped_parent": 2, "ped_tourist": 2, "ped_mime": 2, "ped_grandpa": 1, "ped_lady": 1, "ped_student": 1}],
+	"lake": [5, {"ped_fisher": 3, "ped_jogger": 3, "ped_dog": 2, "ped_lady": 1, "ped_grandpa": 1, "ped_tourist": 1, "ped_parent": 1, "ped_beach": 1}],
+	"higgins": [6, {"ped_business": 2, "ped_lady": 2, "ped_courier": 2, "ped_jogger": 1, "ped_dog": 2, "ped_kid": 1, "ped_office": 1, "ped_granny": 1}],
+}
+const TOWN_CROWD := {
+	"country": {"ped_farmer": 6, "ped_grandpa": 2, "ped_granny": 2, "ped_dog": 2, "ped_kid": 1, "ped_girl": 1, "ped_lady": 1, "ped_mechanic": 1, "ped_parent": 1, "ped_biker": 1,
+		"ped_teacher": 1, "ped_driver": 1},
+	"snow": {"ped_tourist": 4, "ped_hair": 2, "ped_parent": 2, "ped_girl": 2, "ped_kid": 2, "ped_lady": 2, "ped_grandpa": 2, "ped_dog": 1, "ped_courier": 1, "ped_chef": 1, "ped_punk": 1},
+	"cove": {"ped_fisher": 5, "ped_farmer": 2, "ped_grandpa": 3, "ped_granny": 2, "ped_tourist": 2, "ped_dog": 2, "ped_kid": 1, "ped_girl": 1, "ped_nun": 1,
+		"ped_worker": 1, "ped_teacher": 1, "ped_lady": 1},
+	"palm": {"ped_beach": 5, "ped_tourist": 4, "ped_lady": 2, "ped_jogger": 2, "ped_skater": 1, "ped_girl": 1, "ped_kid": 1, "ped_waiter": 1, "ped_pilot": 1,
+		"ped_steward": 1, "ped_parent": 1, "ped_courier": 1},
+}
+## who goes for a walk with whom
+const WITH := {"ped_granny": "ped_grandpa", "ped_grandpa": "ped_granny", "ped_parent": "ped_girl", "ped_business": "ped_office", "ped_lady": "ped_business",
+	"ped_student": "ped_student", "ped_tourist": "ped_lady", "ped_kid": "ped_girl", "ped_beach": "ped_lady", "ped_punk": "ped_student", "ped_office": "ped_lady",
+	"ped_teacher": "ped_kid", "ped_nun": "ped_granny", "ped_fisher": "ped_grandpa"}
+
+enum {ON, DOWN, LEAP}
+
+class Person:
+	var id := 0
+	var node: Node3D             # the Folk
+	var kind := ""
+	var crowd: Crowd
+	# walkers: a loop, and where on it they are at the clock's zero
+	var path := false
+	var s0 := 0.0
+	var dir := 1.0
+	var speed := 1.3
+	var gait := "walk"
+	var side := 0.0              # metres to the right of the line
+	var lag := 0.0               # metres they've lost waiting
+	var go := 1.0                # 0 standing .. 1 walking
+	var wait := false
+	# those who stay somewhere
+	var spot := Vector3.ZERO
+	var yaw0 := 0.0
+	var pose := "stand"
+	var lift := 0.0
+	var with_: Person = null     # whom they're with
+	# what has happened to them
+	var state := ON
+	var away := Vector3.ZERO     # how far off their place they are
+	var mood := ""               # what they do about it (a pose), and for how long
+	var mood_t := 0.0
+	var panic := 0.0             # seconds of running left
+	var leap := Vector3.ZERO
+	var leap_t := 0.0
+	var hop := -1.0
+	var hits := 0                # punches taken
+	var cross := 0.0             # seconds they'll go on being angry
+	var foe: Node3D = null
+	var say_cd := 0.0
+	var at := Vector3.ZERO
+	var gone := 0.0              # metres walked in all (the feet go by it)
+	var yaw := 0.0
+	var fresh := true            # hasn't been put anywhere yet
+	var errand := ""             # (extras: what they're up to)
+	var clock := 0.0
+	# indoors
+	var gone_for_good := false
+	var staff := false           # says hello
+	var looks_about := 0.0       # seconds till they look at something else (0: they don't)
+	var chair: Node3D = null     # what they're sitting on, and where that was
+	var chair_at := Vector3.ZERO
+	var tool: Node3D = null      # what's in their hands while they're at it
+	# the dog, the balloon
+	var pet: Node3D = null
+	var pet_at := Vector3.ZERO
+	var pet_gone := 0.0
+	var pet_v := 0.0
+	var pet_yaw := 0.0
+	var line: MeshInstance3D = null
+	var balloon: MeshInstance3D = null
+	var balloon_v := Vector3.ZERO
+
+class Crowd:                     # the people round one block (or at one place)
+	var center := Vector3.ZERO
+	var reach := 0.0
+	var pts := PackedVector3Array()
+	var cum := PackedFloat32Array()
+	var length := 0.0
+	var bend := PackedFloat32Array()   # metres the line gives way (every BEND metres), to the right
+	var people: Array = []
+	var shown := false
+
+const BEND := 1.0
+
+var world: Node
+var walkers: Array = []          # everybody (also those who only sit about), in the same order everywhere
+var others: Dictionary = {}      # those who come and go (indoors, thrown out of cars): number -> Person
+var crowds: Array = []
+var extras: Crowd = null         # who turns up in the course of things (drivers, thrown out)
+var _clock := -1.0
+var _frame := 0
+var _item_prev: Dictionary = {}
+var _tick := 0
+
+
+# ------------------------------------------------------------------ who, and where
+
+## A block's pavement. `rng` is the town's own: it's asked for the same numbers it always was, so
+## that whatever is built afterwards doesn't change; who it is and how they look has its own dice.
+func add_loop(block: Rect2, count: int, rng: RandomNumberGenerator, sort := "city", town := "") -> void:
+	var c := Crowd.new()
+	var r := block.grow(-INSET)
+	c.center = Vector3(r.get_center().x, 0, r.get_center().y)
+	c.reach = r.size.length() * 0.5
+	# the corners are rounded off
+	var cr := 1.1
+	for k in 4:
+		var a0 := -PI / 2 + k * PI / 2
+		var ctr: Vector2 = [Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y), r.position][k]
+		ctr += Vector2(-1, 1).rotated(k * PI / 2) * cr
+		for i in 5:
+			var a := a0 + PI / 2 * i / 4.0
+			c.pts.append(Vector3(ctr.x + cos(a) * cr, 0, ctr.y + sin(a) * cr))
+	c.pts.append(c.pts[0])
+	c.cum.append(0.0)
+	for i in range(1, c.pts.size()):
+		c.cum.append(c.cum[i - 1] + c.pts[i].distance_to(c.pts[i - 1]))
+	c.length = c.cum[c.cum.size() - 1]
+	crowds.append(c)
+	var own := RandomNumberGenerator.new()
+	own.seed = hash(block.position.snapped(Vector2.ONE))
+	var mix: Array = CROWD.get(sort, CROWD["city"])
+	var olds: Array = []
+	for k in count:
+		var old := rng.randi() % 12
+		rng.randf_range(1.1, 1.6)
+		if old in [1, 2, 5, 6, 7, 8, 9]:
+			rng.randf_range(1.0, 2.0)
+		olds.append([rng.randf(), rng.randf() < 0.5])
+		rng.randf()
+	var n: int = maxi(count, int(mix[0]))
+	for k in n:
+		var who: Dictionary = TOWN_CROWD[town] if TOWN_CROWD.has(town) and own.randf() < 0.7 else mix[1]
+		var p := _add(c, pick(who, own), own.randi())
+		var pace: Array = PACE.get(p.kind, [1.15, 1.55, "walk"])
+		p.path = true
+		p.speed = own.randf_range(pace[0], pace[1])
+		p.gait = pace[2]
+		p.s0 = (float(olds[k][0]) if k < olds.size() else own.randf()) * c.length
+		p.dir = 1.0 if (bool(olds[k][1]) if k < olds.size() else own.randf() < 0.5) else -1.0
+		p.side = own.randf_range(-0.22, 0.22)
+		if WITH.has(p.kind) and own.randf() < 0.3:
+			var q := _add(c, WITH[p.kind], own.randi())
+			q.path = true
+			q.speed = p.speed
+			q.gait = "stroll" if p.gait == "old" else p.gait
+			q.s0 = p.s0 + own.randf_range(-0.12, 0.12)
+			q.dir = p.dir
+			p.side = -0.33
+			q.side = 0.33
+			p.with_ = q
+			q.with_ = p
+
+
+## Somebody at a place: `pose` as in Folk.POSES; `chat` puts them with whoever came before.
+func add_at(c: Crowd, kind: String, looks: int, pos: Vector3, yaw: float, pose: String, seat := 0.0, hold := "", id := -1) -> Person:
+	var p := _add(c, kind, looks, id)
+	p.spot = pos
+	p.yaw0 = yaw
+	p.yaw = yaw
+	p.pose = pose
+	p.node.rotation.y = yaw
+	if hold != "":
+		p.node.hold = hold
+	if seat > 0.0:
+		p.lift = seat - 0.46 * float(p.node.size)
+	return p
+
+
+## Benches and bus stops: somebody sits there with their phone, two of them wait for a bus that
+## never comes. `seats`: [what, where, which way it faces, town].
+func settle(seats: Array) -> void:
+	for s in seats:
+		var at: Vector3 = s[1]
+		var rng := RandomNumberGenerator.new()
+		rng.seed = hash(at.snapped(Vector3.ONE * 0.5))
+		if s[0] == "bench" and rng.randf() > 0.5:
+			continue
+		var who: Dictionary = TOWN_CROWD[s[3]] if TOWN_CROWD.has(s[3]) and rng.randf() < 0.7 else CROWD["city"][1] if s[0] == "bus_stop" else CROWD["park"][1]
+		var c := add_place(at, 3.0)
+		var b := Basis(Vector3.UP, float(s[2]))
+		if s[0] == "bench":
+			var two := rng.randf() < 0.4
+			var x := 0.42 * (1.0 if rng.randf() < 0.5 else -1.0)
+			var p := add_at(c, _sitter(who, rng), rng.randi(), at + b * Vector3(x, 0, 0.0), float(s[2]), _pose_of(["sit", "slouch", "sit", "sit"], rng), 0.48)
+			if not two and rng.randf() < 0.5:
+				p.node.hold = "phone2" if p.node.hold == "" else p.node.hold
+			if two:
+				var q := add_at(c, _sitter(who, rng), rng.randi(), at + b * Vector3(-x, 0, 0.0), float(s[2]), "sit", 0.48)
+				p.with_ = q
+				q.with_ = p
+		else:
+			var n := 1 + rng.randi() % 3
+			for k in n:
+				var o := Vector3(-1.05 + k * 1.05 + rng.randf_range(-0.15, 0.15), 0, -0.85 - 0.5 * (k % 2) + rng.randf_range(-0.1, 0.1))
+				add_at(c, pick(who, rng), rng.randi(), at + b * o, float(s[2]) + rng.randf_range(-0.5, 0.5),
+					_pose_of(["stand", "cross", "akimbo", "lean", "behind", "stand"], rng), 0.0, ["", "phone2", "coffee", ""][rng.randi() % 4])
+
+
+func _pose_of(from: Array, rng: RandomNumberGenerator) -> String:
+	return from[rng.randi() % from.size()]
+
+
+## (somebody with a pram, a plank or a dog doesn't sit down)
+func _sitter(who: Dictionary, rng: RandomNumberGenerator) -> String:
+	for i in 6:
+		var k := pick(who, rng)
+		if not k in ["ped_parent", "ped_worker", "ped_dog", "ped_jogger", "ped_kid", "ped_tourist"]:
+			return k
+	return "ped_student"
+
+
+## A place where people hang about: those near it are moved, the others aren't.
+func add_place(center: Vector3, reach: float) -> Crowd:
+	var c := Crowd.new()
+	c.center = center
+	c.reach = reach
+	crowds.append(c)
+	return c
+
+
+static func pick(from: Dictionary, rng: RandomNumberGenerator) -> String:
+	return Folk.pick(from, rng)
+
+
+func _add(c: Crowd, kind: String, looks: int, id := -1) -> Person:
+	var p := Person.new()
+	p.id = walkers.size() if id < 0 else id
+	p.kind = kind
+	p.crowd = c
+	p.clock = float(looks % 1000) * 0.01
+	var f := Folk.make(kind, 1 + (looks & 0xFFFFF))
+	f.visible = false
+	f.set_meta("bubble_h", 1.18 * float(f.size) * 1.76)
+	f.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	add_child(f)
+	p.node = f
+	if kind == "ped_dog":
+		p.pet = Pet.make(Pet.DOGS[looks % 4], looks >> 3)
+		p.pet.visible = false
+		p.pet.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+		add_child(p.pet)
+		p.line = _string(0.0042, Color("#C2342B"))
+	elif kind == "ped_kid":
+		p.line = _string(0.0025, Color("#F4F1EA"))
+		p.balloon = _balloon(looks)
+	if id < 0:
+		walkers.append(p)
+	else:
+		others[id] = p
+	c.people.append(p)
+	return p
+
+
+static var _unit_line: CylinderMesh
+
+func _string(r: float, col: Color) -> MeshInstance3D:
+	if _unit_line == null:
+		_unit_line = CylinderMesh.new()
+		_unit_line.top_radius = 1.0
+		_unit_line.bottom_radius = 1.0
+		_unit_line.height = 1.0
+		_unit_line.radial_segments = 6
+		_unit_line.rings = 1
+	var m := MeshInstance3D.new()
+	m.mesh = _unit_line
+	m.material_override = Art.flat(col, 0.7)
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	m.scale = Vector3(r, 1, r)
+	m.set_meta("r", r)
+	m.visible = false
+	m.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	add_child(m)
+	return m
+
+
+static func _stretch(m: MeshInstance3D, a: Vector3, b: Vector3) -> void:
+	var d := b - a
+	var l := d.length()
+	if l < 0.01:
+		return
+	var y := d / l
+	var x := y.cross(Vector3.FORWARD if absf(y.z) < 0.9 else Vector3.RIGHT).normalized()
+	var r: float = m.get_meta("r")
+	m.global_transform = Transform3D(Basis(x * r, y * l, x.cross(y) * r), (a + b) * 0.5)
+
+
+const BALLOONS := ["#E8384F", "#3FA7D6", "#F7C531", "#59C173", "#F277B0"]
+static var _balloon_mesh: ArrayMesh
+
+func _balloon(looks: int) -> MeshInstance3D:
+	if _balloon_mesh == null:
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var prof := [[-0.225, 0.012], [-0.215, 0.022], [-0.205, 0.008], [-0.195, 0.02], [-0.16, 0.065], [-0.10, 0.118], [-0.02, 0.152], [0.06, 0.160], [0.13, 0.134],
+			[0.175, 0.085], [0.196, 0.035], [0.20, 0.0]]
+		var n := 20
+		for i in prof.size():
+			for j in n + 1:
+				var a := TAU * j / n
+				st.set_smooth_group(0)
+				st.add_vertex(Vector3(cos(a) * prof[i][1], prof[i][0], sin(a) * prof[i][1]))
+		for i in prof.size() - 1:
+			for j in n:
+				var q := i * (n + 1) + j
+				for v in [q, q + n + 1, q + 1, q + 1, q + n + 1, q + n + 2]:
+					st.add_index(v)
+		st.generate_normals()
+		_balloon_mesh = st.commit()
+	var m := MeshInstance3D.new()
+	m.mesh = _balloon_mesh
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(BALLOONS[looks % BALLOONS.size()])
+	mat.roughness = 0.12
+	mat.clearcoat_enabled = true
+	mat.clearcoat = 0.7
+	mat.clearcoat_roughness = 0.05
+	mat.rim_enabled = true
+	mat.rim = 0.35
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.material_override = mat
+	m.visible = false
+	m.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	add_child(m)
+	return m
+
+
+# ------------------------------------------------------------------ indoors
+
+const INSIDE := 2000000      # their numbers: this + 64 for every building
+const STAFF := {"bakery": {"ped_chef": 2, "ped_barista": 1}, "cafe": {"ped_barista": 1}, "restaurant": {"ped_waiter": 3, "ped_chef": 1}, "salon": {"ped_hair": 1},
+	"laundry": {"ped_clerk": 2, "ped_granny": 1}, "boutique": {"ped_clerk": 2, "ped_lady": 1, "ped_hair": 1}, "furniture": {"ped_clerk": 2, "ped_business": 1},
+	"books": {"ped_teacher": 2, "ped_student": 1}, "store": {"ped_clerk": 1}, "convenience": {"ped_clerk": 2, "ped_student": 1, "ped_punk": 0.6},
+	"supermarket": {"ped_clerk": 1}, "gym": {"ped_jogger": 1}, "dance": {"ped_beach": 1}, "garage": {"ped_mechanic": 1}, "office": {"ped_office": 2, "ped_business": 2},
+	"warehouse": {"ped_worker": 1, "ped_driver": 1}, "hangar": {"ped_mechanic": 2, "ped_pilot": 1}, "church": {"ped_nun": 1}, "school": {"ped_teacher": 1},
+	"terminal": {"ped_steward": 2, "ped_pilot": 1}, "hotel": {"ped_steward": 2, "ped_clerk": 1}, "storage": {"ped_guard": 1}, "parking": {"ped_guard": 1},
+	"cinema": {"ped_waiter": 1}, "museum": {"ped_guard": 1}, "library": {"ped_teacher": 1}, "bank": {"ped_clerk": 2, "ped_guard": 1}, "cityhall": {"ped_mayor": 1, "ped_office": 1},
+	"lobby": {"ped_guard": 2, "ped_granny": 1}}
+const DROP_IN := {
+	"office": {"ped_business": 3, "ped_office": 4, "ped_lady": 1, "ped_courier": 1}, "school": {"ped_student": 4, "ped_girl": 3}, "gym": {"ped_jogger": 3, "ped_punk": 1, "ped_beach": 1, "ped_mayor": 0.6},
+	"garage": {"ped_driver": 2, "ped_biker": 2, "ped_lady": 1}, "warehouse": {"ped_driver": 2, "ped_mechanic": 1, "ped_business": 1}, "hangar": {"ped_pilot": 2, "ped_mechanic": 1},
+	"church": {"ped_granny": 3, "ped_grandpa": 2, "ped_lady": 1, "ped_mayor": 0.6, "ped_business": 1}, "terminal": {"ped_business": 2, "ped_lady": 2, "ped_beach": 2, "ped_student": 1, "ped_steward": 1, "ped_pilot": 1},
+	"dance": {"ped_lady": 2, "ped_girl": 2, "ped_granny": 1, "ped_punk": 1}, "museum": {"ped_teacher": 2, "ped_student": 2, "ped_lady": 1, "ped_grandpa": 1, "ped_mime": 1},
+	"library": {"ped_student": 4, "ped_teacher": 1, "ped_grandpa": 1, "ped_granny": 1}, "hotel": {"ped_business": 2, "ped_beach": 2, "ped_lady": 2, "ped_pilot": 1},
+	"storage": {"ped_driver": 1, "ped_punk": 1}}
+const ANYONE := {"ped_lady": 3, "ped_business": 2, "ped_office": 3, "ped_student": 3, "ped_granny": 2, "ped_grandpa": 2, "ped_hair": 1, "ped_teacher": 1, "ped_punk": 1,
+	"ped_beach": 1, "ped_girl": 1, "ped_mime": 0.5, "ped_nun": 0.5, "ped_farmer": 0.7, "ped_fisher": 0.5, "ped_police": 0.7, "ped_doctor": 0.7, "ped_driver": 0.7}
+const AT_HOME := {"ped_granny": 3, "ped_grandpa": 3, "ped_lady": 1, "ped_teacher": 1, "ped_student": 2, "ped_girl": 1, "ped_hair": 1, "ped_punk": 1, "ped_farmer": 0.6,
+	"ped_mime": 0.5, "ped_beach": 0.6, "ped_office": 1, "ped_clerk": 1}
+const PRIVATE := ["bath", "bathroom", "bedroom", "wc", "nursery", "kids"]
+## where one sits on it: [x, z, how high, turned (radians)]
+const SEATS := {"cafe_chair": [[0.0, -0.02, 0.48, 0.0]], "dining_chair": [[0.0, -0.02, 0.49, 0.0]], "office_chair": [[0.0, -0.03, 0.49, 0.0]],
+	"armchair": [[0.0, -0.08, 0.60, 0.0]], "couch": [[-0.48, -0.08, 0.56, 0.0], [0.48, -0.08, 0.56, 0.0]], "stool": [[0.0, 0.0, 0.73, 0.0]],
+	"pew": [[-0.72, 0.0, 0.47, 0.0], [0.05, 0.0, 0.47, 0.0], [0.75, 0.0, 0.47, 0.0]], "school_desk": [[0.0, -0.36, 0.45, PI]], "barber_chair": [[0.0, -0.08, 0.51, 0.0]],
+	"booth": [[-0.74, 0.12, 0.49, -PI * 0.5], [0.74, -0.1, 0.49, PI * 0.5]], "bench": [[-0.42, 0.0, 0.47, 0.0], [0.42, 0.0, 0.47, 0.0]],
+	"cinema_seats": [[-0.6, -0.02, 0.49, 0.0], [0.0, -0.02, 0.49, 0.0]], "rocking_chair": [[0.0, -0.02, 0.54, 0.0]]}
+## how full the chairs are, and what people do in them
+const SITTING := {"cafe": [0.45, "eat"], "restaurant": [0.5, "eat"], "bakery": [0.4, "eat"], "office": [0.6, "desk"], "school": [0.7, "desk"], "church": [0.22, "sit"],
+	"cinema": [0.4, "slouch"], "salon": [0.7, "sit"], "hotel": [0.4, "sit"], "terminal": [0.45, "sit"], "laundry": [0.4, "slouch"], "library": [0.45, "desk"],
+	"books": [0.5, "sit"], "museum": [0.3, "sit"], "bank": [0.35, "sit"], "cityhall": [0.35, "sit"], "dance": [0.3, "sit"], "garage": [0.3, "slouch"]}
+
+## Whoever is in room `root` of building `b` (the same people for everybody): `n` more at most.
+func move_in(c: Crowd, b: int, theme: String, root: Node3D, rng: RandomNumberGenerator, n: int) -> void:
+	if theme in PRIVATE or n <= 0:
+		return
+	var home := not STAFF.has(theme)
+	var most := c.people.size() + n
+	var xf := root.global_transform
+	var turn := xf.basis.get_euler().y
+	var spots: Array = root.get_meta("spots", [])
+	var taken: Array = []
+	# behind the counter first
+	for s in spots:
+		if c.people.size() >= most:
+			return
+		if not s[0] in ["keeper", "cook"]:
+			continue
+		if s[0] == "cook" and home and rng.randf() < 0.5:
+			continue
+		var kind := pick(AT_HOME, rng) if home else ("ped_chef" if s[0] == "cook" and theme in ["restaurant", "cafe", "bakery"] else pick(STAFF[theme], rng))
+		var p := add_at(c, kind, rng.randi(), xf * (s[1] as Vector3), turn + float(s[2]), "cook" if s[0] == "cook" else _pose_of(["till", "till", "work", "clasp"], rng), 0.0, "", INSIDE + b * 64 + c.people.size())
+		p.staff = not home
+		taken.append(s[1])
+		_settled(p)
+	# then the chairs
+	var sit: Array = SITTING.get(theme, [0.3 if home else 0.0, "sit"])
+	for ch in root.get_children():
+		var model := String(ch.get_meta("kind", ""))
+		if not SEATS.has(model):
+			continue
+		for e in SEATS[model]:
+			if rng.randf() > float(sit[0]) or c.people.size() >= most:
+				continue
+			var q: Transform3D = (ch as Node3D).transform
+			var at: Vector3 = q * Vector3(e[0], 0, e[1])
+			at.y = 0.035
+			var kind := _sitter(AT_HOME if home else DROP_IN.get(theme, ANYONE), rng)
+			var pose := String(sit[1])
+			if model in ["armchair", "couch", "bench", "rocking_chair", "barber_chair"] and pose in ["eat", "desk"]:
+				pose = "sit"
+			var p := add_at(c, kind, rng.randi(), xf * at, turn + q.basis.get_euler().y + float(e[3]), pose, float(e[2]), "", INSIDE + b * 64 + c.people.size())
+			if pose == "sit" and rng.randf() < 0.4 and p.node.hold == "":
+				p.node.hold = "phone2"
+			p.chair = ch
+			p.chair_at = (ch as Node3D).global_position
+			taken.append(at)
+			_settled(p)
+	# and who's just looking round
+	for s in spots:
+		if c.people.size() >= most:
+			return
+		if s[0] != "guest" or taken.any(func(o: Vector3) -> bool: return o.distance_to(s[1]) < 0.75):
+			continue
+		if home and rng.randf() < 0.6:
+			continue
+		var p := add_at(c, pick(AT_HOME if home else DROP_IN.get(theme, ANYONE), rng), rng.randi(), xf * (s[1] as Vector3), turn + float(s[2]),
+			_pose_of(["stand", "cross", "reach", "behind", "akimbo"], rng), 0.0, "", INSIDE + b * 64 + c.people.size())
+		p.looks_about = rng.randf_range(2.0, 9.0)
+		taken.append(s[1])
+		_settled(p)
+
+
+## Drill Guy, at it. He's never done.
+func driller(c: Crowd, b: int, at: Vector3, yaw: float) -> Node3D:
+	var p := add_at(c, "ped_drill", 0, at, yaw, "drill", 0.0, "", INSIDE + b * 64)
+	p.staff = true
+	var tool := Node3D.new()
+	tool.name = "Drill"
+	var body := Art.flat(Color("#FFC93C"), 0.45)
+	var dark := Art.flat(Color("#23262B"), 0.6)
+	var steel := Art.flat(Color("#B8BEC6"), 0.3, 0.8)
+	Art.mesh_box(tool, Vector3(0, 0.02, -0.02), Vector3(0.062, 0.075, 0.19), body, Basis(), 0.018)
+	Art.mesh_box(tool, Vector3(0, 0.02, 0.078), Vector3(0.056, 0.068, 0.03), dark, Basis(), 0.012)
+	Art.mesh_box(tool, Vector3(0, -0.07, 0.035), Vector3(0.036, 0.13, 0.045), dark, Basis(Vector3.RIGHT, 0.22), 0.012)
+	Art.mesh_box(tool, Vector3(0, -0.145, 0.05), Vector3(0.06, 0.045, 0.1), dark, Basis(), 0.012)
+	Art.mesh_box(tool, Vector3(0, 0.02, -0.14), Vector3(0.04, 0.04, 0.06), dark, Basis(), 0.014)
+	Art.mesh_box(tool, Vector3(0, 0.02, -0.25), Vector3(0.012, 0.012, 0.17), steel, Basis(), 0.0)
+	tool.position = Vector3(0.05, 1.21, -0.33)
+	p.node.add_child(tool)
+	p.tool = tool
+	_settled(p)
+	return tool
+
+
+## (lit by the lamps in there, and not by the sun through the roof)
+func _settled(p: Person) -> void:
+	Art.indoors(p.node)
+	p.node.phase = p.clock
+
+
+## The building's shut again.
+func move_out(c: Crowd) -> void:
+	for p: Person in c.people.duplicate():
+		_leave(p)
+	crowds.erase(c)
+
+
+## Somebody who's in there, the nearest to `pos`.
+func one_in(c: Crowd, pos: Vector3) -> Person:
+	var best: Person = null
+	for p: Person in c.people:
+		if p.state != DOWN and not p.fresh and (best == null or p.at.distance_squared_to(pos) < best.at.distance_squared_to(pos)):
+			best = p
+	return best
+
+
+# ------------------------------------------------------------------ the line they walk
+
+func _sample(c: Crowd, s: float, side: float) -> Vector3:
+	s = fposmod(s, c.length)
+	var lo := 0
+	var hi := c.cum.size() - 1
+	while hi - lo > 1:
+		var mid := (lo + hi) >> 1
+		if c.cum[mid] <= s:
+			lo = mid
+		else:
+			hi = mid
+	var a := c.pts[lo]
+	var b := c.pts[hi]
+	var seg := c.cum[hi] - c.cum[lo]
+	var d := (b - a) / maxf(seg, 0.001)
+	if not c.bend.is_empty():
+		var x := s / BEND
+		var i := int(x)
+		var n := c.bend.size()
+		side += lerpf(c.bend[i % n], c.bend[(i + 1) % n], x - i)
+	return a.lerp(b, (s - c.cum[lo]) / maxf(seg, 0.001)) + Vector3(-d.z, 0, d.x) * side
+
+
+## Feels its way along the line once, when somebody first comes near: where a lamp, a bench or a
+## pile of crates is in the way, the line goes round it.
+func _feel(c: Crowd) -> void:
+	var space := get_world_3d().direct_space_state
+	var q := PhysicsShapeQueryParameters3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.34
+	cap.height = 1.3
+	q.shape = cap
+	q.collision_mask = 1 | 16
+	var n := int(ceil(c.length / BEND))
+	var raw := PackedFloat32Array()
+	raw.resize(n)
+	var none := PackedFloat32Array()
+	var last := 0.0
+	c.bend = none
+	for i in n:
+		var best := 0.0
+		var cost := INF
+		for o in [0.0, 0.35, -0.35, 0.7, -0.7, 1.05, -1.05, 1.4, -1.4]:
+			var k := absf(o) + 0.8 * absf(o - last)
+			if k >= cost:
+				continue
+			var p := _sample(c, i * BEND, o)
+			q.transform = Transform3D(Basis(), p + Vector3(0, 0.98, 0))
+			if space.intersect_shape(q, 1).is_empty():
+				cost = k
+				best = o
+		raw[i] = best
+		last = best
+	# give way in good time, and gently
+	c.bend.resize(n)
+	for i in n:
+		var a := 0.0
+		for k in [-1, 0, 1]:
+			var v := raw[(i + k + n) % n]
+			if absf(v) > absf(a):
+				a = v
+		c.bend[i] = a
+	for pass_ in 2:
+		var old := c.bend.duplicate()
+		for i in n:
+			c.bend[i] = (old[(i + n - 1) % n] + old[i] * 2.0 + old[(i + 1) % n]) * 0.25
+
+
+# ------------------------------------------------------------------ drawing them
+
+func _process(delta: float) -> void:
+	var t0 := Time.get_ticks_usec()
+	_do_process(delta)
+	Net.slow(t0, "people frame", 6.0)
+
+
+func _do_process(delta: float) -> void:
+	if world == null:
+		return
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var eye := cam.global_position
+	# their clock is the game's, but it runs without steps
+	var t: float = world.time
+	_clock = t if absf(t - _clock) > 0.3 else _clock + delta + (t - _clock) * minf(1.0, delta * 2.0)
+	_frame += 1
+	var far: float = 95.0 * [1.0, 1.4, 1.9, 2.5][Net.gfx]
+	var me: Node3D = world.local_player()
+	for c: Crowd in crowds:
+		var d := Vector2(eye.x - c.center.x, eye.z - c.center.z).length()
+		if d > far + c.reach:
+			if c.shown:
+				_hide(c)
+			continue
+		if not c.shown:
+			c.shown = true
+			if c.length > 0.0 and c.bend.is_empty():
+				_feel(c)
+		for i in range(c.people.size() - 1, -1, -1):
+			var p: Person = c.people[i]
+			p.clock += delta
+			if p.state == DOWN:
+				p.lag += p.speed * delta
+				if p.pet != null and p.pet.visible:
+					p.pet.act("scared")
+					p.pet.step(delta)
+				_fly_off(p, delta)
+				continue
+			var dist := eye.distance_to(p.at) if not p.fresh else 0.0
+			var every := 1 if dist < 45.0 else (3 if dist < 90.0 else 6)
+			if every > 1 and (_frame + i) % every != 0 and not p.fresh:
+				continue
+			_move(p, delta * every, dist, far, me, cam)
+
+
+func _hide(c: Crowd) -> void:
+	c.shown = false
+	for p: Person in c.people:
+		if p.state == DOWN:
+			c.shown = true
+			continue
+		p.node.visible = false
+		p.fresh = true
+		p.away = Vector3.ZERO
+		p.mood_t = 0.0
+		p.panic = 0.0
+		if p.pet != null:
+			p.pet.visible = false
+		if p.line != null:
+			p.line.visible = false
+		if p.balloon != null:
+			p.balloon.visible = false
+
+
+func _move(p: Person, delta: float, dist: float, far: float, me: Node3D, cam: Camera3D) -> void:
+	var f := p.node
+	# standing for a moment, running for their life, or just walking
+	var busy := p.mood_t > 0.0 or p.leap_t > 0.0
+	p.go = move_toward(p.go, 0.0 if busy or p.wait else 1.0, delta * 3.5)
+	var run := 0.0
+	if p.panic > 0.0 and not busy:
+		p.panic -= delta
+		run = 4.3 * float(f.size)
+		p.go = 1.0
+	p.lag += p.speed * delta * (1.0 - p.go)
+	if run > 0.0:
+		p.lag -= (run - p.speed) * delta
+	var base := p.spot
+	if p.path:
+		base = _sample(p.crowd, p.s0 + (_clock * p.speed - p.lag) * p.dir, p.side * p.dir)
+	if p.leap_t > 0.0:
+		p.away += p.leap * delta
+		p.leap_t -= delta
+	elif p.away != Vector3.ZERO and p.mood_t <= 0.0 and p.errand == "":
+		p.away = p.away.move_toward(Vector3.ZERO, maxf(1.25, run) * delta)
+	if p.errand != "":
+		_errand(p, delta, dist, cam)
+	if p.mood == "guard" and p.mood_t > 0.0:
+		_fight(p, delta, base, me)
+	var to := base + p.away
+	var step := to - p.at
+	step.y = 0.0
+	var l := step.length()
+	if p.fresh or l > 3.0 + 8.0 * delta:
+		p.fresh = false
+		p.at = to
+		if p.path:
+			var ahead := _sample(p.crowd, p.s0 + (_clock * p.speed - p.lag + 0.6) * p.dir, p.side * p.dir) - to
+			p.yaw = atan2(-ahead.x, -ahead.z)
+		else:
+			p.yaw = p.yaw0
+		if p.pet != null:
+			p.pet_at = to + Basis(Vector3.UP, p.yaw) * Vector3(0.45, 0, -0.7)
+			p.pet_yaw = p.yaw
+		l = 0.0
+		dist = cam.global_position.distance_to(to)
+	p.at = to
+	var seen := dist < far
+	if f.visible != seen:
+		f.visible = seen
+	if not seen:
+		if p.pet != null:
+			p.pet.visible = false
+			p.line.visible = false
+		if p.balloon != null:
+			p.balloon.visible = false
+			p.line.visible = false
+		return
+	var v := l / maxf(delta, 0.0001)
+	var y := p.lift if v < 0.3 and p.away.length_squared() < 0.04 else 0.0
+	if p.hop >= 0.0:
+		p.hop += delta
+		y += maxf(0.0, sin(p.hop * PI / 0.36)) * 0.30 if p.hop < 0.36 else 0.0
+		if p.hop > 0.36:
+			p.hop = -1.0
+	if p.leap_t > 0.0:
+		y += sin(clampf(p.leap_t / 0.5, 0.0, 1.0) * PI) * 0.35
+	if v > 0.22 and p.leap_t <= 0.0:
+		p.gone += l
+		p.yaw = lerp_angle(p.yaw, atan2(-step.x, -step.z), 1.0 - exp(-delta * (9.0 if v < 2.5 else 14.0)))
+		var g := p.gait
+		if p.panic > 0.0 or p.errand == "run":
+			g = "flee"
+		elif v > 2.3 and g != "run":
+			g = "run"
+		elif v < 0.55 and g != "old":
+			g = "old"
+		f.walk(g, p.gone)
+	else:
+		if p.leap_t > 0.0:
+			f.act("flail")
+		elif p.mood_t > 0.0:
+			f.act(p.mood)
+		elif p.path:
+			f.act("stand")
+		else:
+			if p.looks_about > 0.0 or p.chair != null or p.staff:
+				_at_home(p, delta, me)
+			f.act(p.pose)
+			p.yaw = lerp_angle(p.yaw, p.yaw0, 1.0 - exp(-delta * 6.0))
+		if (p.mood_t > 0.0 or p.leap_t > 0.0) and is_instance_valid(p.foe):
+			var w := p.foe.global_position - to
+			if p.mood in ["fist", "guard", "punch", "akimbo", "cross", "wave", "stand"] and w.length_squared() > 0.1:
+				p.yaw = lerp_angle(p.yaw, atan2(-w.x, -w.z), 1.0 - exp(-delta * 8.0))
+	if p.mood_t > 0.0 and p.leap_t <= 0.0:
+		p.mood_t -= delta
+		if p.mood_t <= 0.0:
+			_next_mood(p)
+	f.transform = Transform3D(Basis(Vector3.UP, p.yaw), to + Vector3(0, y, 0))
+	if p.tool != null:
+		p.tool.visible = p.mood_t <= 0.0 and p.leap_t <= 0.0
+	if dist < 20.0:
+		# they look at you, or at whoever they're with
+		var near := me != null and me.global_position.distance_squared_to(to) < 30.0
+		f.watching = me if near else (p.with_.node if p.with_ != null and p.with_.state != DOWN and fmod(p.clock, 9.0) < 5.5 else null)
+		if p.with_ != null and not near and f.talk <= 0.0 and randf() < delta * 0.25:
+			f.speak(randf_range(1.0, 3.2))
+	if p.pet != null:
+		_walk_dog(p, delta, dist)
+	elif p.balloon != null:
+		_hold_balloon(p, delta, dist)
+
+
+## Indoors: the staff greet whoever walks in, the customers look at one thing after another, and
+## nobody stays sitting on a chair that's gone.
+func _at_home(p: Person, delta: float, me: Node3D) -> void:
+	if p.chair_at != Vector3.ZERO and (not is_instance_valid(p.chair) or p.chair.global_position.distance_squared_to(p.chair_at) > 0.06):
+		p.chair = null
+		p.chair_at = Vector3.ZERO
+		p.lift = 0.0
+		p.pose = "stand"
+		p.looks_about = 4.0
+		p.mood = "scared"
+		p.mood_t = 1.4
+		p.node.open_wide(1.0)
+		return
+	if p.looks_about > 0.0:
+		p.looks_about -= delta
+		if p.looks_about <= 0.0:
+			p.looks_about = randf_range(5.0, 12.0)
+			p.pose = ["stand", "reach", "cross", "stand", "behind", "akimbo", "reach"][randi() % 7]
+			p.yaw0 += randf_range(-0.9, 0.9)
+	if p.staff and p.say_cd <= 0.0 and me != null and me.seat < 0 and me.global_position.distance_squared_to(p.at) < 20.0:
+		p.say_cd = 75.0
+		p.mood = "wave"
+		p.mood_t = 1.5
+		p.foe = me
+		_say(p, "ped_hello")
+
+
+func _next_mood(p: Person) -> void:
+	match p.mood:
+		"cower", "scared", "flail":
+			if p.cross > 0.0:
+				p.mood = "fist"
+				p.mood_t = 1.8
+				p.cross = 0.0
+				return
+	p.mood = ""
+
+
+func _walk_dog(p: Person, delta: float, dist: float) -> void:
+	var pet := p.pet
+	pet.visible = dist < 90.0
+	p.line.visible = dist < 32.0
+	if not pet.visible:
+		return
+	var side := Basis(Vector3.UP, p.yaw)
+	var want := p.at + side * Vector3(0.42 + 0.12 * sin(p.clock * 0.7), 0, -0.95 + 0.25 * sin(p.clock * 0.4))
+	var d := want - p.pet_at
+	d.y = 0.0
+	var v := clampf(d.length() * 2.6, 0.0, 6.0)
+	if d.length() > 6.0:
+		p.pet_at = want
+		v = 0.0
+	if d.length() < 0.16 and p.go < 0.3:
+		v = 0.0
+	p.pet_v = lerpf(p.pet_v, v, 1.0 - exp(-delta * 6.0))
+	if p.pet_v > 0.25 and d.length() > 0.02:
+		p.pet_at += d.normalized() * minf(p.pet_v * delta, d.length())
+		p.pet_gone += p.pet_v * delta
+		p.pet_yaw = lerp_angle(p.pet_yaw, atan2(-d.x, -d.z), 1.0 - exp(-delta * 7.0))
+		pet.walk(p.pet_gone, p.pet_v)
+	else:
+		pet.act("scared" if p.mood == "scared" or p.panic > 0.0 else ("sit" if fmod(p.clock, 14.0) > 5.0 else "sniff"))
+	pet.transform = Transform3D(Basis(Vector3.UP, p.pet_yaw), p.pet_at)
+	pet.watching = p.node.watching if p.node.watching != null else p.node
+	if dist < 45.0 or _frame % 3 == 0:
+		pet.step(delta if dist < 45.0 else delta * 3.0)
+	if near_dog(p, delta):
+		_woof(p)
+	if p.line.visible:
+		var f := p.node
+		var hand: Vector3 = f.global_transform * ((f.sk as Skeleton3D).get_bone_global_pose(Folk.HAND_R) * (Vector3(0, -0.07, 0) * float(f.size)))
+		var neck: Vector3 = pet.global_transform * (pet.sk as Skeleton3D).get_bone_global_pose(Folk.HEAD).origin
+		_stretch(p.line, hand, neck)
+
+
+## The balloon hangs back a little when they walk, and swings on when they stop.
+func _hold_balloon(p: Person, delta: float, dist: float) -> void:
+	var b := p.balloon
+	b.visible = dist < 110.0
+	p.line.visible = dist < 32.0
+	if not b.visible:
+		return
+	var f := p.node
+	var hand: Vector3 = f.global_transform * ((f.sk as Skeleton3D).get_bone_global_pose(Folk.HAND_R) * (Vector3(0, -0.07, 0) * float(f.size)))
+	var was := b.global_position
+	if was.distance_squared_to(hand) > 9.0:
+		b.global_position = hand + Vector3(0, 0.95, 0)
+		p.balloon_v = Vector3.ZERO
+		return
+	var dt := minf(delta, 0.05)
+	var wind := Vector3(sin(p.clock * 0.9) * 0.5, 0, cos(p.clock * 0.6) * 0.4)
+	p.balloon_v += (Vector3(0, 4.0, 0) + wind) * dt
+	p.balloon_v *= exp(-dt * 1.8)
+	var to := was + p.balloon_v * dt
+	var d := to - hand
+	if d.length() > 1.0:
+		to = hand + d.normalized()
+		p.balloon_v = (to - was) / maxf(dt, 0.001)
+	b.global_position = to
+	b.basis = Basis(Quaternion(Vector3.UP, (to - hand).normalized().slerp(Vector3.UP, 0.4)))
+	_stretch(p.line, hand, to - b.basis.y * 0.22)
+
+
+## Let go of: up, up and away.
+func _fly_off(p: Person, delta: float) -> void:
+	if p.balloon == null or not p.balloon.visible:
+		return
+	p.line.visible = false
+	p.balloon_v = p.balloon_v.lerp(Vector3(0.7, 2.4, 0.3), minf(1.0, delta))
+	p.balloon.global_position += p.balloon_v * delta
+
+
+# ------------------------------------------------------------------ what happens to them
+
+func _say(p: Person, group: String) -> void:
+	if world == null or world.get("voice") == null or p.kind == "":
+		return
+	if p.kind == "ped_mime":
+		group = "mime"           # silent outrage, in asterisks
+	elif OWN_LINES.has(p.kind) and group in ["ped_hit", "ped_thrown", "ped_bump", "ped_punch"] and randf() < 0.65 and world.voice.count(OWN_LINES[p.kind]) > 0:
+		group = OWN_LINES[p.kind]
+	world.voice.at(p.node, group, world.voice.pick(group), "Mime" if p.kind == "ped_mime" else "", Color("#FFE7BF"))
+
+
+## A horn nearby: those within earshot jump, and one of them has something to say.
+func on_honk(pos: Vector3) -> void:
+	var said := false
+	for p: Person in _near(pos, 14.0):
+		if p.state == DOWN or p.leap_t > 0.0:
+			continue
+		p.hop = 0.0
+		p.foe = _nearest_vehicle(p.at)
+		if p.path and p.mood_t <= 0.0:
+			if randf() < 0.4:
+				p.mood = "scared"
+				p.mood_t = 0.7
+				p.cross = 1.0 if randf() < 0.5 else 0.0
+			else:
+				p.lag -= 1.2 * p.speed      # a startled little hurry
+		if not said:
+			said = true
+			_say(p, "ped_honk")
+
+
+func _nearest_vehicle(at: Vector3) -> Node3D:
+	var best: Node3D = null
+	var d := 400.0
+	for v in world.vehicles:
+		if v != null and is_instance_valid(v) and (v as Node3D).global_position.distance_squared_to(at) < d:
+			d = (v as Node3D).global_position.distance_squared_to(at)
+			best = v
+	return best
+
+
+## Everybody within `r` of a place who's being shown.
+func _near(pos: Vector3, r: float) -> Array:
+	var out: Array = []
+	for c: Crowd in crowds:
+		if not c.shown or Vector2(pos.x - c.center.x, pos.z - c.center.z).length() > c.reach + r + 12.0:
+			continue
+		for p: Person in c.people:
+			if not p.fresh and p.at.distance_squared_to(pos) < r * r:
+				out.append(p)
+	return out
+
+
+## Something terrible at `pos`: those near it run, those who sit there duck.
+func scare(pos: Vector3, r: float, secs := 6.0) -> void:
+	for p: Person in _near(pos, r):
+		if p.state != ON:
+			continue
+		if p.path:
+			# away from it, whichever way round the block that is
+			var s := p.s0 + (_clock * p.speed - p.lag) * p.dir
+			var a := _sample(p.crowd, s + 2.0, 0.0).distance_squared_to(pos)
+			var b := _sample(p.crowd, s - 2.0, 0.0).distance_squared_to(pos)
+			_turn(p, 1.0 if a > b else -1.0)
+			p.panic = secs * randf_range(0.7, 1.2)
+			p.mood_t = 0.0
+		else:
+			p.mood = "cower"
+			p.mood_t = secs * randf_range(0.4, 0.8)
+		if randf() < 0.3:
+			p.node.open_wide(1.5)
+
+
+## Turns round without jumping to another place on the line.
+func _turn(p: Person, way: float) -> void:
+	if p.dir == way:
+		return
+	var s := p.s0 + (_clock * p.speed - p.lag) * p.dir
+	p.dir = way
+	p.s0 = s - (_clock * p.speed - p.lag) * way
+
+
+## Knocked over by something that came along at `vel` (m/s).
+## Something blew up at `at`: whoever's within `r` metres is thrown, everybody further off runs.
+func blast(at: Vector3, r: float, seed: int) -> void:
+	var said := false
+	for p: Person in _near(at, r):
+		if p.state == DOWN:
+			continue
+		var d := p.at + Vector3(0, 0.9, 0) - at
+		var k := clampf(1.0 - d.length() / r, 0.0, 1.0)
+		d.y = 0.0
+		p.hits += 1
+		knock(p, d.normalized() * lerpf(2.5, 11.0, k) + Vector3(0, lerpf(2.0, 7.0, k), 0), 3.0 + 6.0 * k, "", 2.4 + 2.0 * k)
+		if k > 0.35:
+			for g in p.node.find_children("*", "GeometryInstance3D", true, false):
+				(g as GeometryInstance3D).set_instance_shader_parameter("soot", 0.85)
+	scare(at, r * 5.0, 9.0)
+	for p: Person in _near(at, r * 2.6):
+		if not said and p.state == ON:
+			said = true
+			_say(p, "ped_boom")
+
+
+## The floor's gone from under whoever stood or sat in `where`: down they come, and wherever that is
+## they stay from now on.
+func floor_gone(where: AABB, vel: Vector3) -> void:
+	var said := false
+	for c: Crowd in crowds:
+		if c.people.is_empty() or Vector2(where.get_center().x - c.center.x, where.get_center().z - c.center.z).length() > c.reach + where.size.length() * 0.5 + 6.0:
+			continue
+		for p: Person in c.people:
+			if p.path or p.spot.y < 1.2 or not where.grow(0.35).has_point(p.spot + Vector3(0, 0.15, 0)):
+				continue
+			var at := p.spot
+			p.spot.y = 0.0
+			p.lift = 0.0
+			p.pose = "cower"
+			p.chair = null
+			if not c.shown or p.fresh:
+				continue
+			p.at = Vector3(at.x, p.at.y, at.z)
+			p.hits += 1
+			knock(p, vel + Vector3(randf_range(-0.8, 0.8), 0.6, randf_range(-0.8, 0.8)), randf_range(1.0, 3.0), "" if said else "ped_boom", 3.0)
+			said = true
+
+
+## Something heavy came down on whoever was in `where`.
+func crushed(where: AABB, vel: Vector3) -> void:
+	for p: Person in _near(where.get_center(), where.size.length() * 0.5 + 0.5):
+		if p.state != DOWN and where.grow(0.3).has_point(p.at + Vector3(0, 1.2, 0)):
+			p.hits += 1
+			knock(p, Vector3(vel.x * 0.4, 0.8, vel.z * 0.4), 2.0, "ped_hit", 2.6)
+
+
+func knock(p: Person, vel: Vector3, spin: float, group := "ped_hit", limp := 1.6) -> void:
+	if p.state == DOWN:
+		return
+	p.state = DOWN
+	p.leap_t = 0.0
+	p.mood_t = 0.0
+	if p.balloon != null and p.balloon.visible:
+		_bye_balloon(p)
+	p.node.visible = true
+	Ragdoll.drop(p.node, vel, spin, _up_again.bind(p), limp)
+	if group != "":
+		_say(p, group)
+	if world.sfx != null:
+		world.sfx.play_at("punch" if group == "ped_punch" else "bonk", p.at + Vector3(0, 0.9, 0), clampf(-6.0 + vel.length() * 0.5, -6.0, 3.0), randf_range(0.9, 1.25))
+	if p.pet != null:
+		_woof(p)
+
+
+## A dog has something to say to whoever comes close, now and then.
+func near_dog(p: Person, delta: float) -> bool:
+	_woof_cd -= delta
+	if _woof_cd > 0.0 or p.node.watching == null or not p.node.watching is CharacterBody3D or p.pet_at.distance_squared_to((p.node.watching as Node3D).global_position) > 9.0:
+		return false
+	_woof_cd = randf_range(5.0, 14.0)
+	return randf() < 0.6
+
+
+var _woof_cd := 3.0
+
+func _woof(p: Person) -> void:
+	p.pet.bark()
+	if world.sfx != null:
+		world.sfx.play_at("woof", (p.pet as Node3D).global_position + Vector3(0, 0.3, 0), -5.0, randf_range(0.9, 1.25))
+
+
+## (it's gone for good; the next one is a new one)
+func _bye_balloon(p: Person) -> void:
+	var b := p.balloon
+	var free := b.duplicate() as MeshInstance3D
+	add_child(free)
+	free.global_transform = b.global_transform
+	var tw := free.create_tween()
+	tw.tween_property(free, "position", free.position + Vector3(9.0, 42.0, 5.0), 16.0).set_trans(Tween.TRANS_SINE)
+	tw.tween_callback(free.queue_free)
+	b.visible = false
+	p.line.visible = false
+
+
+func _up_again(at: Vector3, yaw: float, p: Person) -> void:
+	if p.gone_for_good:
+		return
+	p.state = ON
+	p.yaw = yaw
+	var base := p.spot
+	if p.path:
+		base = _sample(p.crowd, p.s0 + (_clock * p.speed - p.lag) * p.dir, p.side * p.dir)
+	if at.y < -0.5 or at.distance_to(base) > 60.0:
+		at = base                # (fell off the quay: somebody fished them out)
+	p.away = at - base
+	p.away.y = 0.0
+	p.at = base + p.away
+	p.go = 0.0
+	p.mood = "cower"
+	p.mood_t = 0.9
+	p.panic = 0.0
+	if p.hits >= 2 and FIGHTERS.has(p.kind) == false:
+		p.panic = 6.0
+	p.hits = 0
+	p.cross = 1.0
+	if p.errand == "thrown":
+		p.errand = "angry"
+		p.clock = 0.0
+		p.mood_t = 0.8
+
+
+# ------------------------------------------------------------------ the physics of it
+
+func _physics_process(delta: float) -> void:
+	var t0 := Time.get_ticks_usec()
+	_do_physics_process(delta)
+	Net.slow(t0, "people tick", 6.0)
+
+
+func _do_physics_process(delta: float) -> void:
+	if world == null:
+		return
+	_tick += 1
+	# things flying through the air (their speed from where they were, so that guests see the same)
+	var flying: Array = []
+	if _item_prev.size() > 4 * maxi(1, world.items.size()):
+		_item_prev.clear()       # a restart replaced the items
+	for it in world.items:
+		if not is_instance_valid(it):
+			continue
+		var pos: Vector3 = it.global_position
+		var prev: Vector3 = _item_prev.get(it, pos)
+		_item_prev[it] = pos
+		var v := (pos - prev) / maxf(delta, 0.001)
+		if v.length() > 4.0 and v.length() < 40.0:
+			flying.append([pos, v, clampf(it.mass / 40.0, 0.25, 1.4)])
+	var cam := get_viewport().get_camera_3d()
+	var eye := cam.global_position if cam != null else Vector3.ZERO
+	# what could run somebody over
+	var danger: Array = []
+	for v in world.vehicles:
+		if v != null and is_instance_valid(v) and v.global_position.distance_squared_to(eye) < 10000.0:
+			var vel: Vector3 = v.linear_velocity
+			danger.append([v.global_transform, v.hull_c, v.hull_e, vel, Vector2(vel.x, vel.z).length(), v])
+	for w in get_tree().get_nodes_in_group("cars_moved"):
+		if w is RigidBody3D and not w.sleeping and w.linear_velocity.length() > 2.5 and w.global_position.distance_squared_to(eye) < 6400.0:
+			danger.append([w.global_transform, Vector3(0, 0.7, 0), Vector3(0.95, 0.75, 2.0), w.linear_velocity, w.linear_velocity.length(), w])
+	var me: Node3D = world.local_player()
+	for c: Crowd in crowds:
+		if not c.shown or Vector2(eye.x - c.center.x, eye.z - c.center.z).length() > c.reach + 60.0:
+			continue
+		for i in c.people.size():
+			var p: Person = c.people[i]
+			if p.state == DOWN or p.fresh or not p.node.visible:
+				continue
+			p.say_cd -= delta
+			var hit := false
+			for f in flying:
+				var d: Vector3 = f[0] - p.at
+				if d.y > -0.3 and d.y < 1.95 and d.x * d.x + d.z * d.z < 0.6:
+					var fv: Vector3 = f[1]
+					knock(p, Vector3(fv.x, 1.6, fv.z).limit_length(7.0) * float(f[2]) + Vector3(0, 0.8, 0), 4.0, "ped_thrown")
+					hit = true
+					break
+			if hit:
+				continue
+			for dg in danger:
+				if _run_over(p, dg):
+					hit = true
+					break
+			if hit or (_tick + i) % 3 != 0:
+				continue
+			_look_where(p, me)
+	_keep_off(me)
+
+
+## Is this one about to hit them? True if it just did.
+func _run_over(p: Person, dg: Array) -> bool:
+	var xf: Transform3D = dg[0]
+	var c: Vector3 = dg[1]
+	var e: Vector3 = dg[2]
+	var o := p.at - xf.origin
+	var reach := e.z + absf(c.z) + 1.0 + float(dg[4]) * 0.9
+	if o.x * o.x + o.z * o.z > reach * reach:
+		return false
+	var l := xf.basis.inverse() * o
+	var in_y: bool = l.y < c.y + e.y and l.y > c.y - e.y - 1.7
+	if absf(l.x - c.x) < e.x + 0.28 and absf(l.z - c.z) < e.z + 0.28 and in_y:
+		var vel: Vector3 = dg[3]
+		if float(dg[4]) > 2.0:
+			var up := clampf(float(dg[4]) * 0.32, 1.2, 6.0)
+			knock(p, Vector3(vel.x, 0, vel.z) * 1.12 + Vector3(0, up, 0), clampf(float(dg[4]) * 0.8, 2.0, 11.0), "ped_hit", 1.6 + float(dg[4]) * 0.06)
+			if world.has_method("on_person_hit"):
+				world.on_person_hit(p, dg[5], float(dg[4]))
+			return true
+		# (standing in it: they're squeezed out sideways)
+		var out := xf.basis.x * signf(l.x - c.x)
+		p.away += out * 0.05
+		return false
+	# coming their way, fast: jump!
+	var sp: float = dg[4]
+	if sp > 4.5 and p.leap_t <= 0.0 and p.mood_t <= 0.0:
+		var v: Vector3 = dg[3]
+		var dir := Vector3(v.x, 0, v.z) / sp
+		var along := o.dot(dir)
+		var side := dir.cross(Vector3.UP)
+		var off := o.dot(side)
+		if along > 0.0 and along < e.z + sp * 0.85 and absf(off) < e.x + 0.5:
+			p.foe = dg[5]
+			if randf() < 0.62:
+				var way := signf(off) if absf(off) > 0.1 else (1.0 if randf() < 0.5 else -1.0)
+				p.leap = side * way * 4.6
+				p.leap_t = 0.5
+				p.mood = "cower"
+				p.mood_t = 1.1
+				p.cross = 1.0
+				if p.say_cd <= 0.0:
+					p.say_cd = 5.0
+					_say(p, "ped_leap")
+			else:
+				p.mood = "scared"       # rabbit, headlights
+				p.mood_t = 1.4
+				p.cross = 1.0
+	return false
+
+
+## Somebody or something in the way: round them if there's room, else wait (and say so).
+func _look_where(p: Person, me: Node3D) -> void:
+	p.wait = false
+	if not p.path or p.mood_t > 0.0 or p.panic > 0.0:
+		return
+	var fwd := Vector3(-sin(p.yaw), 0, -cos(p.yaw))
+	for id in world.players:
+		var pl: Node3D = world.players[id]
+		if pl.seat >= 0:
+			continue
+		var d := pl.global_position - p.at
+		if absf(d.y) > 1.5:
+			continue
+		d.y = 0.0
+		var along := d.dot(fwd)
+		if along < 0.0 or along > 2.6:
+			continue
+		var off := d.dot(Vector3(-fwd.z, 0, fwd.x))      # + : to their right
+		if absf(off) > 0.75:
+			continue
+		if along < 0.85:
+			p.wait = true
+			if p.say_cd <= 0.0 and pl == me:
+				p.say_cd = 9.0
+				_say(p, "ped_bump")
+		# aside, where there's room (not into the wall)
+		var want := (-1.0 if off > 0.0 else 1.0) * (0.95 - absf(off))
+		p.away += Vector3(-fwd.z, 0, fwd.x) * want * 0.055
+	for v in world.vehicles:
+		if v == null or not is_instance_valid(v):
+			continue
+		var e: Vector3 = v.hull_e
+		var o: Vector3 = p.at + fwd * 0.9 - v.global_position
+		if o.length_squared() > (e.z + 4.0) * (e.z + 4.0):
+			continue
+		var l: Vector3 = v.global_basis.inverse() * o
+		if absf(l.x - v.hull_c.x) < e.x + 0.35 and absf(l.z - v.hull_c.z) < e.z + 0.35 and l.y > -1.7:
+			# parked across the pavement: about turn
+			p.wait = true
+			if p.say_cd <= 0.0:
+				p.say_cd = 7.0
+				_say(p, "ped_bump")
+				_turn(p, -p.dir)
+			return
+
+
+# ------------------------------------------------------------------ you can't walk through them
+
+var _posts: Array = []
+var _post_of: Dictionary = {}
+
+## The few nearest to the player are solid: capsules on the players' own layer.
+func _keep_off(me: Node3D) -> void:
+	if me == null or me.seat >= 0:
+		for b in _posts:
+			(b as Node3D).position.y = -50.0
+		return
+	if _posts.is_empty():
+		for i in 6:
+			var b := AnimatableBody3D.new()
+			b.sync_to_physics = false
+			b.collision_layer = 8
+			b.collision_mask = 0
+			var cs := CollisionShape3D.new()
+			var cap := CapsuleShape3D.new()
+			cap.radius = 0.24
+			cap.height = 1.6
+			cs.shape = cap
+			cs.position.y = 0.82
+			b.add_child(cs)
+			b.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+			add_child(b)
+			_posts.append(b)
+	var here := me.global_position
+	var close: Array = []
+	for p: Person in _near(here, 3.0):
+		if p.state != DOWN and p.node.visible:
+			close.append([p.at.distance_squared_to(here), p])
+	close.sort_custom(func(a, b): return a[0] < b[0])
+	var vel: Vector3 = me.velocity
+	vel.y = 0.0
+	for i in _posts.size():
+		var b: AnimatableBody3D = _posts[i]
+		if i >= close.size():
+			b.position.y = -50.0
+			continue
+		var p: Person = close[i][1]
+		b.global_position = p.at + Vector3(0, 0, 0)
+		var d := p.at - here
+		d.y = 0.0
+		var dist := d.length()
+		if dist < 0.72 and dist > 0.01:
+			d /= dist
+			var into := vel.dot(d)
+			if into > 4.6 and p.leap_t <= 0.0 and p.mood_t <= 0.0:
+				# run into at full tilt
+				knock(p, d * 3.0 + Vector3(0, 1.2, 0), 2.5, "ped_bump", 0.7)
+			elif into > 0.6:
+				p.away += d * minf(into, 1.6) * 0.012
+				p.wait = true
+				if p.say_cd <= 0.0:
+					p.say_cd = 8.0
+					_say(p, "ped_bump")
+
+
+# ------------------------------------------------------------------ fists
+
+## Who's in front of somebody, within arm's reach: their number, or -1.
+func in_front(from: Vector3, dir: Vector3, reach := 1.7) -> int:
+	var best := -1
+	var most := 0.55
+	dir.y = 0.0
+	dir = dir.normalized()
+	for p: Person in _near(from, reach):
+		if p.state == DOWN:
+			continue
+		var d := p.at - from
+		if absf(d.y) > 1.6:
+			continue
+		d.y = 0.0
+		var k := d.normalized().dot(dir) + (1.0 - d.length() / reach) * 0.4
+		if k > most:
+			most = k
+			best = p.id
+	return best
+
+
+## Everybody: number `id` takes a punch from `by` (a player).
+func punched(id: int, by: Node3D, dir: Vector3, hard := 1.0) -> void:
+	var p: Person = walkers[id] if id >= 0 and id < walkers.size() else others.get(id)
+	if p == null or p.fresh or p.state == DOWN:
+		return
+	p.hits += 1
+	p.foe = by
+	dir.y = 0.0
+	dir = dir.normalized()
+	if p.hits >= 2 or hard > 1.4 or p.kind in ["ped_kid", "ped_girl"]:
+		knock(p, dir * (3.2 * hard + 1.0) + Vector3(0, 2.2 * hard, 0), 4.0, "ped_punch", 2.2)
+		p.hits = 2
+		return
+	p.leap = dir * 2.4 * hard
+	p.leap_t = 0.22
+	_say(p, "ped_punch")
+	if FIGHTERS.has(p.kind):
+		p.mood = "guard"
+		p.mood_t = 6.0
+	else:
+		p.mood = "scared"
+		p.mood_t = 0.9
+		p.panic = 7.0
+		if p.path and by != null:
+			var s := p.s0 + (_clock * p.speed - p.lag) * p.dir
+			_turn(p, 1.0 if _sample(p.crowd, s + 2.0, 0.0).distance_squared_to(by.global_position) > _sample(p.crowd, s - 2.0, 0.0).distance_squared_to(by.global_position) else -1.0)
+
+
+## They square up to whoever hit them, step in, and hit back. (Everybody sees that; who gets hit
+## feels it on their own machine.)
+func _fight(p: Person, delta: float, base: Vector3, me: Node3D) -> void:
+	if not is_instance_valid(p.foe) or p.foe.get("seat") == null or int(p.foe.seat) >= 0:
+		p.mood_t = minf(p.mood_t, 0.3)
+		return
+	var d := p.foe.global_position - (base + p.away)
+	d.y = 0.0
+	var l := d.length()
+	if l > 7.0:
+		p.mood_t = minf(p.mood_t, 0.3)     # (they got away)
+		return
+	if l > 0.95:
+		p.away += d / l * minf(2.6 * delta, l - 0.95)
+	p.cross += delta
+	if l < 1.25 and p.cross > 1.25:
+		p.cross = 0.0
+		p.node.swing()
+		if world.sfx != null:
+			world.sfx.play_at("whoosh", p.at + Vector3(0, 1.2, 0), -6.0, randf_range(1.0, 1.3))
+		if p.foe == me and not me.stunned:
+			me.bonk(d / l * 3.4, 0.55)
+			world.sfx.play_at("punch", me.global_position + Vector3(0, 1.4, 0), 0.0, randf_range(0.9, 1.1))
+
+
+# ------------------------------------------------------------------ those who turn up
+
+## Somebody who wasn't there before: thrown out of their car, say. They pick themselves up, tell
+## you what they think, and run.
+func throw_out(id: int, kind: String, looks: int, xf: Transform3D, vel: Vector3, group: String, line: int, by: Node3D = null) -> Person:
+	if others.has(id):
+		_leave(others[id])
+	if extras == null:
+		extras = add_place(xf.origin, 10.0)
+	extras.shown = true
+	extras.center = xf.origin
+	extras.reach = 60.0
+	var p := _add(extras, kind, looks, id)
+	p.fresh = false
+	p.at = xf.origin
+	p.spot = xf.origin
+	p.spot.y = 0.0
+	p.yaw = xf.basis.get_euler().y
+	p.foe = by
+	p.errand = "thrown"
+	p.node.visible = true
+	p.node.transform = Transform3D(Basis(Vector3.UP, p.yaw), xf.origin)
+	p.node.act("drive")
+	p.node._apply(1.0, true)
+	p.state = DOWN
+	Ragdoll.drop(p.node, vel, 3.5, _up_again.bind(p), 0.8)
+	if group != "" and world.get("voice") != null:
+		world.voice.at(p.node, group, line, "Driver", Color("#FF9A8A"), true)
+	return p
+
+
+## One of those who come and go is off.
+func _leave(p: Person) -> void:
+	others.erase(p.id)
+	p.crowd.people.erase(p)
+	p.fresh = true
+	p.gone_for_good = true
+	for n in [p.node, p.pet, p.line, p.balloon]:
+		if n != null and is_instance_valid(n):
+			n.queue_free()
+
+
+func _errand(p: Person, delta: float, dist: float, cam: Camera3D) -> void:
+	match p.errand:
+		"angry":
+			if p.mood_t <= 0.0:
+				if p.clock < 3.4:
+					p.mood = "fist"
+					p.mood_t = 1.2
+				else:
+					p.errand = "run"
+					var d := p.at - (p.foe.global_position if is_instance_valid(p.foe) else cam.global_position)
+					d.y = 0.0
+					p.leap = d.normalized() if d.length() > 0.1 else Vector3.RIGHT
+					p.clock = 0.0
+		"run":
+			p.away += p.leap * 4.2 * delta
+			# out of sight, out of mind
+			var hidden := dist > 45.0 or (dist > 14.0 and cam.is_position_behind(p.at + Vector3(0, 1, 0)))
+			if p.clock > 3.0 and (hidden or p.clock > 25.0):
+				_leave(p)

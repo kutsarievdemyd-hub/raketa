@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+# exported games (too big for git; send the zip instead)
+build/
+tools/folk_raw/
+tools/car_raw/
+tools/tex_raw/
+godot/assets/textures/town_*.res
+tools/arch_raw/
+tools/isle_raw/
+tools/plant_raw/

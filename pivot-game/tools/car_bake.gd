@@ -1,0 +1,285 @@
+## Makes what the game loads of a car (assets/cars/<kind>.res) out of what make_cars.py modelled:
+##   cd pivot-game/godot; [ONLY=car_sedan,car_van] godot --headless --script ../tools/car_bake.gd
+extends SceneTree
+
+const Book = preload("res://scripts/car_book.gd")
+var Shade = load(ProjectSettings.globalize_path("res://").path_join("../tools/shade.gd"))
+## What a material is to shaders/car.gdshader, in tenths.
+const CODE := {"CarPaint": 0, "TaxiPaint": 0, "PolicePaint": 0, "SchoolPaint": 0, "FirePaint": 0, "TrashPaint": 0, "AmbulancePaint": 0, "IcePaint": 0, "CarPaint2": 1, "Headlight": 2, "TailLight": 3, "CarAmber": 4,
+	"TaxiSign": 5, "SirenRed": 6, "SirenBlue": 7,
+	"RailFire": 5, "NavRed": 5, "NavGreen": 5, "NavWhite": 5, "AirScreen": 5, "ScreenSky": 5, "ScreenGround": 5}
+const APART := ["WheelFL", "WheelFR", "WheelRL", "WheelRR", "SteeringWheel"]
+const HIDDEN := ["Engine"]
+const SHADES := ["CarPaint", "TaxiPaint", "PolicePaint", "SchoolPaint", "FirePaint", "TrashPaint", "AmbulancePaint", "IcePaint", "CarPaint2", "BigWhite", "Rubber",
+	"Waffle", "Strawberry", "Vanilla", "Chocolate", "BigRed"]
+## Of what flies or runs on rails, everything does but what's inside it.
+const INSIDE := ["CarGlass", "AirCabin", "AirCabin2", "AirSeal", "AirPort", "AirFloor", "AirCarpet", "AirWalnut", "AirCream", "AirGold", "AirNet", "AirScreen", "ScreenSky", "ScreenGround", "AirLime",
+	"CarSeat", "CarSeat2", "CarTrim", "AirCardboard", "AirCanvas", "NavRed", "NavGreen", "NavWhite", "SirenRed", "SirenBlue", "CarInner", "CarDark"]
+
+
+const INSIDE_RAIL := ["RailMint", "RailPanel", "RailFloor", "RailPlank", "RailBlanket", "RailPillow", "RailPaper", "RailFire", "RailLeather", "RailSeat", "RailLino", "RailSpring", "RailRock", "TaxiSign"]
+
+
+func _lies_inside(n: String) -> bool:
+	return n in INSIDE or INSIDE_RAIL.any(func(p: String) -> bool: return n.begins_with(p))
+
+
+func _init() -> void:
+	var raw := ProjectSettings.globalize_path("res://").path_join("../tools/car_raw")
+	var only := OS.get_environment("ONLY").split(",", false)
+	DirAccess.make_dir_recursive_absolute("res://assets/cars")
+	for f in DirAccess.get_files_at(raw):
+		var n := f.get_basename()
+		if f.get_extension() != "glb" or n.ends_with("_far") or (not only.is_empty() and not only.has(n)):
+			continue
+		_bake(raw, n)
+	quit()
+
+
+func _scene(path: String) -> Node3D:
+	var doc := GLTFDocument.new()
+	var st := GLTFState.new()
+	if doc.append_from_file(path, st) != OK:
+		push_error("can't read " + path)
+		return null
+	return doc.generate_scene(st, 30.0, false, false) as Node3D
+
+
+func _bake(raw: String, n: String) -> void:
+	var t := Time.get_ticks_msec()
+	var src := _scene(raw.path_join(n + ".glb"))
+	var b := Book.new()
+	b.kind = n
+	b.notes = JSON.parse_string(FileAccess.get_file_as_string(raw.path_join(n + ".json")))
+	var body := [_none(), _none()]
+	var stand := [_none(), _none()]
+	var shade := _none()
+	var machine := n.begins_with("air_") or n.begins_with("rail_")
+	var own: Array = b.notes.get("moving", APART)
+	var at := {}
+	for node in src.find_children("*", "Node3D", true, false):
+		var mesh: Mesh = null
+		if node is MeshInstance3D:
+			mesh = (node as MeshInstance3D).mesh
+		elif node is ImporterMeshInstance3D:
+			mesh = (node as ImporterMeshInstance3D).mesh.get_mesh()
+		if mesh == null:
+			continue
+		var place := _place(node, src)
+		var solid := _none()
+		var glass := _none()
+		for s in mesh.get_surface_count():
+			var m := mesh.surface_get_material(s) as BaseMaterial3D
+			_pour(glass if m.resource_name == "CarGlass" else solid, mesh.surface_get_arrays(s), m, String(node.name), place.origin.y, b)
+			if m.resource_name in SHADES or (machine and not _lies_inside(m.resource_name)):
+				var bit := _none()
+				_pour(bit, mesh.surface_get_arrays(s), m, "", 0.0, b)
+				if String(node.name).begins_with("Door") or String(node.name) in ["Hood", "Trunk"]:
+					_spread(bit, mesh.get_aabb(), 0.014)     # (no thread of light round a shut door)
+				_carry(shade, bit, place)
+		at[node] = b.parts.size()
+		var up: int = at.get(node.get_parent(), -1)
+		b.parts.append([String(node.name), up, node.transform, _whole(solid), _whole(glass)])
+		if String(node.name) in HIDDEN:
+			continue
+		var into: Array = stand if String(node.name) in own else body
+		_carry(into[0], solid, place)
+		_carry(into[1], glass, place)
+	b.body = _mesh([_whole(body[0]), _whole(body[1])])
+	b.stand = _mesh([_whole(stand[0])])
+	# its shadow: the skin (with holes where the windows are), the tyres and a plain floor
+	var floor_mesh := BoxMesh.new()
+	floor_mesh.size = Vector3(float(b.notes["w"]) - 0.12, 0.05, float(b.notes["l"]) - 0.3)
+	if not machine:
+		var fl := _none()
+		_pour(fl, floor_mesh.get_mesh_arrays(), StandardMaterial3D.new(), "", 0.0, b)
+		_carry(shade, fl, Transform3D(Basis(), Vector3(0, 0.3, 0)))
+	b.shadow = _shadow(shade, b)
+	src.free()
+	var fs := _scene(raw.path_join(n + "_far.glb"))
+	var far := _none()
+	for node in fs.find_children("*", "Node3D", true, false):
+		var mesh: Mesh = (node as ImporterMeshInstance3D).mesh.get_mesh() if node is ImporterMeshInstance3D else (node as MeshInstance3D).mesh if node is MeshInstance3D else null
+		if mesh == null:
+			continue
+		var place := _place(node, fs)
+		for s in mesh.get_surface_count():
+			var bit := _none()
+			_pour(bit, mesh.surface_get_arrays(s), mesh.surface_get_material(s) as BaseMaterial3D, "Far", 0.0, b)
+			_carry(far, bit, place)
+	fs.free()
+	b.far = _mesh([_whole(far)])
+	var err := ResourceSaver.save(b, "res://assets/cars/%s.res" % n, ResourceSaver.FLAG_COMPRESS)
+	var lods := ""
+	for l in RenderingServer.mesh_get_surface(b.shadow.get_rid(), 0).get("lods", []):
+		lods += " / %d" % ((l["index_data"] as PackedByteArray).size() / 6)
+	print("BAKED %-12s %d parts, %d + %d triangles, far %d, %d kB, %d ms, err %d, shadow %d%s" % [n, b.parts.size(), _tris(b.body), _tris(b.stand), _tris(b.far),
+		FileAccess.get_file_as_bytes("res://assets/cars/%s.res" % n).size() / 1024, Time.get_ticks_msec() - t, err, _tris(b.shadow), lods])
+
+
+## Two of them: one to stand next to, and one for across the street (no trim, plain drums for wheels).
+func _shadow(shade: Dictionary, b: Resource) -> ArrayMesh:
+	var w: Array = Shade.weld(shade["v"], shade["i"])
+	var pos: PackedVector3Array = w[0]
+	var near := PackedInt32Array()
+	var far := PackedInt32Array()
+	var drums := PackedInt32Array()
+	var wr: float = b.notes["wr"]
+	var wheels: Array = []
+	for p in b.parts:
+		if String(p[0]).begins_with("Wheel"):
+			wheels.append((p[2] as Transform3D).origin)
+	for e in b.notes.get("wheels", []):
+		if String(e[0]) != "":
+			wheels.append(Vector3(e[1], e[2], e[3]))
+	var extra := pos.duplicate()
+	for at in wheels:
+		Shade.drum(extra, drums, at, wr, 0.2 * wr / 0.3)
+	for e in Shade.pieces(pos, w[1]):
+		var box: AABB = e[0]
+		var size := box.size.length()
+		if size < 0.2:
+			continue
+		near.append_array(e[1])
+		var wheel := false
+		for at in wheels:
+			if box.get_center().distance_to(at) < 0.35 and absf(box.size.y - box.size.z) < wr * 0.2 and box.size.y < wr * 2.5:
+				wheel = true
+		if not wheel and size > 1.1:
+			far.append_array(e[1])
+	var a: Array = Shade.weld(pos, near, 0.012)
+	var c: Array = Shade.weld(pos, far, 0.05)
+	near = Shade.thin(a[0], a[1], 0.006)
+	far = Shade.thin(c[0], c[1], 0.04)
+	# all in one: the near one's corners, the far one's, the drums'
+	var all: PackedVector3Array = a[0].duplicate()
+	var k := all.size()
+	all.append_array(c[0])
+	for i in far.size():
+		far[i] += k
+	k = all.size() - pos.size()
+	all.append_array(extra.slice(pos.size()))
+	for i in drums:
+		far.append(i + k)
+	return Shade.build(all, near, {0.03: far})
+
+
+## Makes a panel `by` wider all round, in the two directions it's widest.
+func _spread(bit: Dictionary, box: AABB, by: float) -> void:
+	var mid := box.get_center()
+	var half := box.size * 0.5
+	var thin := box.size.min_axis_index()
+	var v: PackedVector3Array = bit["v"]
+	for i in v.size():
+		var p := v[i]
+		for k in 3:
+			if k != thin:
+				p[k] += by * clampf((p[k] - mid[k]) / maxf(half[k], 0.01), -1.0, 1.0)
+		v[i] = p
+	bit["v"] = v
+
+
+func _tris(m: ArrayMesh) -> int:
+	var n := 0
+	for s in m.get_surface_count():
+		n += m.surface_get_array_index_len(s) / 3
+	return n
+
+
+func _place(node: Node3D, root: Node) -> Transform3D:
+	var xf := node.transform
+	var up := node.get_parent()
+	while up != null and up != root:
+		if up is Node3D:
+			xf = (up as Node3D).transform * xf
+		up = up.get_parent()
+	return xf
+
+
+## Corners: [places, normals, colours, uv, uv2, triangles].
+func _none() -> Dictionary:
+	return {"v": PackedVector3Array(), "n": PackedVector3Array(), "c": PackedColorArray(), "u": PackedVector2Array(), "w": PackedVector2Array(), "i": PackedInt32Array()}
+
+
+## One of the model's surfaces, with what it's made of written into its corners.
+func _pour(into: Dictionary, a: Array, m: BaseMaterial3D, part: String, up: float, b: Resource) -> void:
+	var name := m.resource_name
+	var code: int = CODE.get(name, 10)
+	if name == "CarGlass":
+		code = 9
+	elif code == 2 and (part.begins_with("Tail") or part.begins_with("BumperR") or part.begins_with("Trunk")):
+		code = 8     # (the white bit of a tail lamp: that's for reversing)
+	if code == 0:
+		b.paint = m.albedo_color
+	elif code == 1:
+		b.paint2 = m.albedo_color
+	var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var base: int = into["v"].size()
+	var col := m.albedo_color
+	col.a = code / 10.0
+	var c := PackedColorArray()
+	c.resize(v.size())
+	c.fill(col)
+	var u := PackedVector2Array()
+	u.resize(v.size())
+	u.fill(Vector2(m.roughness, m.metallic))
+	var w := PackedVector2Array()
+	w.resize(v.size())
+	for i in v.size():
+		w[i] = Vector2(0.0, v[i].y + up)
+	into["v"].append_array(v)
+	into["n"].append_array(a[Mesh.ARRAY_NORMAL])
+	into["c"].append_array(c)
+	into["u"].append_array(u)
+	into["w"].append_array(w)
+	var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+	var out: PackedInt32Array = into["i"]
+	for i in idx:
+		out.append(base + i)
+	into["i"] = out
+
+
+func _carry(into: Dictionary, bit: Dictionary, xf: Transform3D) -> void:
+	var base: int = into["v"].size()
+	into["v"].append_array(xf * (bit["v"] as PackedVector3Array))
+	into["n"].append_array(Transform3D(xf.basis.orthonormalized(), Vector3.ZERO) * (bit["n"] as PackedVector3Array))
+	into["c"].append_array(bit["c"])
+	into["u"].append_array(bit["u"])
+	into["w"].append_array(bit["w"])
+	var out: PackedInt32Array = into["i"]
+	for i in bit["i"]:
+		out.append(base + i)
+	into["i"] = out
+
+
+## As Godot's own surface arrays (null: nothing there).
+func _whole(d: Dictionary) -> Variant:
+	if (d["v"] as PackedVector3Array).is_empty():
+		return null
+	var a := []
+	a.resize(Mesh.ARRAY_MAX)
+	a[Mesh.ARRAY_VERTEX] = d["v"]
+	a[Mesh.ARRAY_NORMAL] = d["n"]
+	a[Mesh.ARRAY_COLOR] = d["c"]
+	a[Mesh.ARRAY_TEX_UV] = d["u"]
+	a[Mesh.ARRAY_TEX_UV2] = d["w"]
+	a[Mesh.ARRAY_INDEX] = d["i"]
+	return a
+
+
+func _plain(d: Dictionary) -> Array:
+	var a := []
+	a.resize(Mesh.ARRAY_MAX)
+	a[Mesh.ARRAY_VERTEX] = d["v"]
+	a[Mesh.ARRAY_NORMAL] = d["n"]
+	a[Mesh.ARRAY_INDEX] = d["i"]
+	return a
+
+
+func _mesh(surfs: Array) -> ArrayMesh:
+	var im := ImporterMesh.new()
+	for a in surfs:
+		if a != null:
+			im.add_surface(Mesh.PRIMITIVE_TRIANGLES, a)
+	im.generate_lods(60.0, 25.0, [])
+	return im.get_mesh()

@@ -1,0 +1,869 @@
+## Materials, models and geometry helpers.
+extends RefCounted
+
+const Tones = preload("res://scripts/tones.gd")
+const Skins = preload("res://scripts/skins.gd")
+
+static var _mats: Dictionary = {}
+static var _scenes: Dictionary = {}
+
+
+static func model(name: String) -> Node3D:
+	var first := not _scenes.has(name)
+	if first:
+		_scenes[name] = load("res://assets/models/%s.glb" % name)
+	var ps: PackedScene = _scenes[name]
+	var root: Node3D = ps.instantiate()
+	if first:   # (every copy shares its materials)
+		for mi in root.find_children("*", "MeshInstance3D", true, false):
+			for s in (mi as MeshInstance3D).mesh.get_surface_count():
+				var m := (mi as MeshInstance3D).mesh.surface_get_material(s) as BaseMaterial3D
+				if m != null and m.resource_name in ["Windshield", "CarGlass"] and m.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+					clear_near(m)
+	return root
+
+
+## Glass to look out through: the closer it is to your eyes, the less there is of its tint and of
+## the sky in it. (From behind the wheel the whole street was in a blue haze.)
+static func clear_near(m: BaseMaterial3D, dist: float = 4.5) -> void:
+	m.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
+	m.distance_fade_min_distance = 0.0
+	m.distance_fade_max_distance = dist
+
+
+## Street things whose parts never move on their own. The city puts thousands of them down,
+## and a bench from Blender is a dozen meshes: drawn as they come, that's a dozen draw calls
+## (and as many shadow ones) per bench. `prop()` gives the same look as one mesh with one
+## surface per material, plus levels of detail for the far ones.
+## NOT here: anything whose parts something looks up by name (cars, bicycles, the truck...).
+const MERGED := {
+	"tree": 1, "bench": 1, "shop_awning": 1, "mailbox_blue": 1, "trash_can": 1, "news_box": 1,
+	"pallet_boxes": 1, "picket_fence": 1, "trash_bags": 1, "hydrant": 1, "shopping_cart": 1,
+	"bus_stop": 1, "gnome": 1, "water_tank": 1, "barrier": 1, "dumpster": 1, "porta_potty": 1,
+	"ac_unit": 1, "cone": 1, "gas_pump": 1, "cement_mixer": 1, "soccer_goal": 1, "pigeon": 1,
+	"fountain": 1, "street_lamp": 1, "traffic_light": 1, "stroller": 1, "plant": 1, "flamingo": 1,
+	"oil_drum": 1, "tyre_stack": 1, "parcels": 1, "pizza_boxes": 1, "suitcase": 1, "umbrella_stand": 1,
+	"container_blue": 1, "container_green": 1, "container_orange": 1, "container_red": 1,
+	"cactus": 1, "vending_machine": 1, "forklift": 1, "excavator": 1,
+	"crane": 1, "piano": 1, "couch": 1, "lamp": 1, "drum": 1, "coffee_table": 1, "coat_rack": 1,
+	"cat_tree": 1, "box": 1,
+}
+static var _merged: Dictionary = {}
+
+
+## `name`'s model as one mesh (see MERGED); anything else comes back as the plain model.
+static func prop(name: String) -> Node3D:
+	return folded(name) if MERGED.has(name) else model(name)
+
+
+## `name`'s model as one mesh, whatever it is: all its plain colours in one go (they're in the
+## vertices, see skins.gd), and only what's glass, or glows, or has a colour of its own per copy
+## besides. For things whose parts never move on their own.
+static func folded(name: String) -> Node3D:
+	var e: Array = _merged.get(name, [])
+	if e.is_empty():
+		var src := model(name)
+		var cols: Array = []
+		for g in src.find_children("*", "MeshInstance3D", true, false):
+			for s in (g as MeshInstance3D).mesh.get_surface_count():
+				var b := (g as MeshInstance3D).mesh.surface_get_material(s) as BaseMaterial3D
+				if b != null and not cols.has(b.albedo_color):
+					cols.append(b.albedo_color)
+		e = [merge_mesh(src), src.transform, cols]
+		src.free()
+		_merged[name] = e
+	var root := Node3D.new()
+	root.name = name
+	root.transform = e[1]
+	root.set_meta("cols", e[2])   # (what flies off it when it breaks)
+	add_merged(root, e[0])
+	return root
+
+
+## `mesh` under `root`, with its shadow cast by a twin of a single surface (see shadow_mesh).
+static func add_merged(root: Node3D, mesh: Mesh, shadow: Mesh = null) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.name = "Merged"
+	mi.mesh = mesh
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(mi)
+	var sh := MeshInstance3D.new()
+	sh.name = "Shadow"
+	sh.mesh = shadow if shadow != null else shadow_mesh(mesh)
+	sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	sh.lod_bias = 0.5   # (a shadow can do with half the detail)
+	sh.set_meta("no_dent", true)
+	root.add_child(sh)
+	return mi
+
+
+## What the lamps indoors cast shadows of: the walk-up, and whatever goes in and out of it.
+## (They'd draw half the town otherwise: all its balconies are one multimesh.)
+const INDOORS := 1 << 2
+
+static func indoors(root: Node) -> void:
+	for gi in root.find_children("*", "GeometryInstance3D", true, false):
+		gi.layers |= INDOORS
+	if root is GeometryInstance3D:
+		root.layers |= INDOORS
+
+
+static var _whole: Dictionary = {}   # model name -> its shadow in one piece
+
+## `root` (a copy of model `name` that keeps its parts) casts one shadow, not one per part.
+static func one_shadow(root: Node3D, name: String) -> void:
+	if not _whole.has(name):
+		_whole[name] = shadow_mesh(merge_mesh(root, [], false))
+	set_shadows(root, false)
+	var sh := MeshInstance3D.new()
+	sh.name = "Shadow"
+	sh.mesh = _whole[name]
+	sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	sh.lod_bias = 0.5
+	sh.set_meta("no_dent", true)
+	root.add_child(sh)
+
+
+## Shadow-only meshes, one surface each, of everything in `parts`: [[mesh, transform], ...].
+## `off`: how far (m) it may stray from the real thing.
+static func shadow_of(parts: Array, off: float) -> MeshInstance3D:
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var idx := PackedInt32Array()
+	for p in parts:
+		var mesh: Mesh = p[0]
+		var xf: Transform3D = p[1]
+		var nb := Transform3D(xf.basis.inverse().transposed(), Vector3.ZERO)
+		var flip := xf.basis.determinant() < 0.0
+		for s in mesh.get_surface_count():
+			var a := mesh.surface_get_arrays(s)
+			var base := verts.size()
+			var pv: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+			verts.append_array(xf * pv)
+			norms.append_array(nb * (a[Mesh.ARRAY_NORMAL] as PackedVector3Array))
+			var pi: PackedInt32Array = a[Mesh.ARRAY_INDEX] if a[Mesh.ARRAY_INDEX] != null else PackedInt32Array(range(pv.size()))
+			var at := idx.size()
+			idx.resize(at + pi.size())
+			for i in range(0, pi.size() - 2, 3):
+				idx[at + i] = base + pi[i]
+				idx[at + i + 1] = base + (pi[i + 2] if flip else pi[i + 1])
+				idx[at + i + 2] = base + (pi[i + 1] if flip else pi[i + 2])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_INDEX] = idx
+	if _shadow_mat == null:
+		_shadow_mat = StandardMaterial3D.new()
+		_shadow_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var mi := MeshInstance3D.new()
+	mi.mesh = _thinned(arrays, off, _shadow_mat)
+	mi.material_override = _shadow_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	return mi
+
+
+## `gi` casts no shadow from now on (a shadow twin has nothing else to do, so it goes).
+static func no_shadow(gi: GeometryInstance3D) -> void:
+	if gi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
+		gi.free()
+	else:
+		gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+static var _shadow_meshes: Dictionary = {}   # mesh id -> its shadow twin
+static var _shadow_mat: StandardMaterial3D
+
+## All of `mesh` that blocks light (so not the glass), as one surface: into the shadow maps it
+## goes in one draw, where the mesh itself would take one per material, in every cascade.
+static func shadow_mesh(mesh: Mesh) -> ArrayMesh:
+	var id := mesh.get_instance_id()
+	if _shadow_meshes.has(id):
+		return _shadow_meshes[id]
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var idx := PackedInt32Array()
+	for s in mesh.get_surface_count():
+		var mat := mesh.surface_get_material(s) as BaseMaterial3D
+		if mat != null and mat.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+			continue
+		var a := mesh.surface_get_arrays(s)
+		var base := verts.size()
+		verts.append_array(a[Mesh.ARRAY_VERTEX])
+		norms.append_array(a[Mesh.ARRAY_NORMAL])
+		var pi: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+		var at := idx.size()
+		idx.resize(at + pi.size())
+		for i in pi.size():
+			idx[at + i] = base + pi[i]
+	if _shadow_mat == null:
+		_shadow_mat = StandardMaterial3D.new()
+		_shadow_mat.cull_mode = BaseMaterial3D.CULL_DISABLED  # (as the models': thin things cast from both sides)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_INDEX] = idx
+	var out := _thinned(arrays, 0.012, _shadow_mat)
+	_shadow_meshes[id] = out
+	return out
+
+
+## A mesh of `arrays` whose finest level is the one that's off by `off` metres at most. (With a
+## centimetre a car's shadow takes half its triangles, a pedestrian's an eighth, and it's all
+## drawn again for every cascade.)
+static func _thinned(arrays: Array, off: float, mat: Material) -> ArrayMesh:
+	var im := ImporterMesh.new()
+	im.add_surface(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, mat)
+	im.generate_lods(60.0, 25.0, [])
+	var lods := {}
+	for l in im.get_surface_lod_count(0):
+		if im.get_surface_lod_size(0, l) <= off:
+			arrays[Mesh.ARRAY_INDEX] = im.get_surface_lod_indices(0, l)
+		else:
+			lods[im.get_surface_lod_size(0, l)] = im.get_surface_lod_indices(0, l)
+	im = ImporterMesh.new()
+	im.add_surface(Mesh.PRIMITIVE_TRIANGLES, arrays, [], lods, mat)
+	return im.get_mesh()
+
+
+## `mesh` (with other materials on some of its surfaces: `over`) with its plain colours in one go.
+static func fold_mesh(mesh: Mesh, over: Array = [], lods: bool = true) -> ArrayMesh:
+	var root := Node3D.new()
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	for s in over.size():
+		if over[s] != null:
+			mi.set_surface_override_material(s, over[s])
+	root.add_child(mi)
+	var out := merge_mesh(root, [], lods, true)
+	root.free()
+	return out
+
+
+## What comes in different colours, copy by copy (city.gd paints it): not to be merged with the rest.
+const DYED := ["Leaf", "Leaf2", "AwnA", "AwnB"]
+
+## Models often carry the same material several times over (one per part they were built
+## from): equal for equal looks.
+static func _same_look(m: Material) -> Variant:
+	if m == null:
+		return 0
+	var b := m as BaseMaterial3D
+	if b == null:
+		return m.get_instance_id()
+	var tex := ""
+	for k in [BaseMaterial3D.TEXTURE_ALBEDO, BaseMaterial3D.TEXTURE_NORMAL, BaseMaterial3D.TEXTURE_ROUGHNESS, BaseMaterial3D.TEXTURE_METALLIC, BaseMaterial3D.TEXTURE_EMISSION]:
+		var t := b.get_texture(k)
+		tex += "%d," % (t.get_instance_id() if t != null else 0)
+	return "%s|%s|%.3f|%.3f|%s|%.2f|%d|%d|%s" % [b.resource_name, b.albedo_color.to_html(), b.metallic, b.roughness,
+		b.emission.to_html() if b.emission_enabled else "-", b.emission_energy_multiplier, b.transparency, b.cull_mode, tex]
+
+
+## Every visible mesh under `src` (which needn't be in the tree) as one mesh in `src`'s frame:
+## one surface per material, with levels of detail. `fold`: material name -> [group, roughness,
+## metallic (, alpha)], for the ones whose colours can go into the vertices of one shared surface.
+static func merge_mesh(src: Node3D, skip: Array = [], lods: bool = true, dyed_too: bool = false) -> ArrayMesh:
+	var groups := {}     # material id -> [material, [[arrays, transform, colour, look], ...]]
+	var order: Array = []
+	for node in src.find_children("*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		if mi.mesh == null or not mi.visible or mi.name in skip:
+			continue
+		var xf := mi.transform
+		var shown := true
+		var n := mi.get_parent()
+		while n != null and n != src:
+			if n is Node3D:
+				shown = shown and (n as Node3D).visible
+				xf = (n as Node3D).transform * xf
+			n = n.get_parent()
+		if not shown:
+			continue
+		for s in mi.mesh.get_surface_count():
+			if mi.mesh.surface_get_primitive_type(s) != Mesh.PRIMITIVE_TRIANGLES:
+				continue
+			var mat: Material = mi.get_surface_override_material(s)
+			if mat == null:
+				mat = mi.material_override
+			if mat == null:
+				mat = mi.mesh.surface_get_material(s)
+			var id: Variant = _same_look(mat)
+			var tint: Variant = null
+			var look := 0
+			var code: Array = Skins.code(mat) if mat is BaseMaterial3D and (dyed_too or not mat.resource_name in DYED) else []
+			if not code.is_empty():
+				id = "town%s" % code[2]
+				tint = code[0]
+				look = int(code[1]) & 0xFFFFFF     # (clean: it may get about, and dirt goes by the spot)
+				mat = Skins.town(code[2])
+			elif mat != null and mat.has_meta("town"):
+				id = "town%s" % (mat == Skins.town(true))
+			if not groups.has(id):
+				groups[id] = [mat, []]
+				order.append(id)
+			groups[id][1].append([mi.mesh.surface_get_arrays(s), xf, tint, look])
+	var im := ImporterMesh.new()
+	for id in order:
+		var mat: Material = groups[id][0]
+		var parts: Array = groups[id][1]
+		var want_uv := false
+		var want_col := false
+		var want_tan := true
+		for p in parts:
+			var a: Array = p[0]
+			want_uv = (want_uv or a[Mesh.ARRAY_TEX_UV] != null) and p[2] == null   # (plain colours need neither)
+			want_col = want_col or a[Mesh.ARRAY_COLOR] != null or p[2] != null
+			want_tan = want_tan and a[Mesh.ARRAY_TANGENT] != null and p[2] == null
+		var verts := PackedVector3Array()
+		var norms := PackedVector3Array()
+		var tans := PackedFloat32Array()
+		var uvs := PackedVector2Array()
+		var cols := PackedColorArray()
+		var looks := PackedInt32Array()
+		var idx := PackedInt32Array()
+		for p in parts:
+			var a: Array = p[0]
+			var xf: Transform3D = p[1]
+			var base := verts.size()
+			var pv: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+			var count := pv.size()
+			verts.append_array(xf * pv)
+			var nb := xf.basis.inverse().transposed()
+			var uniform := xf.basis.get_scale().is_equal_approx(Vector3.ONE)
+			if a[Mesh.ARRAY_NORMAL] != null:
+				var pn: PackedVector3Array = Transform3D(nb, Vector3.ZERO) * (a[Mesh.ARRAY_NORMAL] as PackedVector3Array)
+				if not uniform:
+					for i in pn.size():
+						pn[i] = pn[i].normalized()
+				norms.append_array(pn)
+			else:
+				var up := PackedVector3Array()
+				up.resize(count)
+				up.fill(Vector3.UP)
+				norms.append_array(up)
+			if want_tan:
+				var pt: PackedFloat32Array = a[Mesh.ARRAY_TANGENT]
+				for i in count:
+					var t := (xf.basis * Vector3(pt[i * 4], pt[i * 4 + 1], pt[i * 4 + 2])).normalized()
+					tans.append(t.x)
+					tans.append(t.y)
+					tans.append(t.z)
+					tans.append(pt[i * 4 + 3])
+			if want_uv:
+				if a[Mesh.ARRAY_TEX_UV] != null:
+					uvs.append_array(a[Mesh.ARRAY_TEX_UV])
+				else:
+					var z := PackedVector2Array()
+					z.resize(count)
+					uvs.append_array(z)
+			if want_col:
+				if p[2] != null:
+					var c := PackedColorArray()
+					c.resize(count)
+					c.fill(p[2])
+					cols.append_array(c)
+					var l := PackedInt32Array()
+					l.resize(count)
+					l.fill(p[3])
+					looks.append_array(l)
+				elif a[Mesh.ARRAY_COLOR] != null:
+					cols.append_array(a[Mesh.ARRAY_COLOR])
+					if a[Mesh.ARRAY_CUSTOM0] != null:
+						looks.append_array((a[Mesh.ARRAY_CUSTOM0] as PackedByteArray).to_int32_array())
+				else:
+					var w := PackedColorArray()
+					w.resize(count)
+					w.fill(Color.WHITE)
+					cols.append_array(w)
+			var pi: PackedInt32Array
+			if a[Mesh.ARRAY_INDEX] != null:
+				pi = a[Mesh.ARRAY_INDEX]
+			else:
+				pi = PackedInt32Array(range(count))
+			var flip := xf.basis.determinant() < 0.0   # a mirrored part: keep its faces facing out
+			for t in range(0, pi.size() - 2, 3):
+				idx.append(base + pi[t])
+				idx.append(base + (pi[t + 2] if flip else pi[t + 1]))
+				idx.append(base + (pi[t + 1] if flip else pi[t + 2]))
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = verts
+		arrays[Mesh.ARRAY_NORMAL] = norms
+		if want_tan:
+			arrays[Mesh.ARRAY_TANGENT] = tans
+		if want_uv:
+			arrays[Mesh.ARRAY_TEX_UV] = uvs
+		if want_col:
+			arrays[Mesh.ARRAY_COLOR] = cols
+		if not looks.is_empty():
+			arrays[Mesh.ARRAY_CUSTOM0] = looks.to_byte_array()
+		arrays[Mesh.ARRAY_INDEX] = idx
+		im.add_surface(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, mat, mat.resource_name if mat != null else "",
+			Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+	if lods:
+		im.generate_lods(60.0, 25.0, [])
+	return im.get_mesh()
+
+
+## A textured surface, laid on in the world's own directions, so that boxes of any size tile nicely
+## and one wall goes on where another ends (shaders/town_body.gdshaderinc).
+## `tile`: how many metres one repeat of the texture covers. `more`: "grime" (how much weather and
+## street it has seen: 0 indoors), "rough" (times the texture's own), "thin" (seen from both sides),
+## "rides" (it's on something that moves), "own_uv" (the mesh says how it's laid on).
+static func surface(tex: String, tile: float = 2.0, tint: Color = Color.WHITE, more: Dictionary = {}) -> ShaderMaterial:
+	var key := "%s_%s_%s_%s" % [tex, tile, tint.to_html(), "" if more.is_empty() else str(more)]
+	if _mats.has(key):
+		return _mats[key]
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/surface_thin.gdshader" if more.has("thin") else "res://shaders/surface.gdshader")
+	Skins.outfit(m)
+	var sixteenths := clampf(roundf(tile * 16.0), 1.0, 255.0)     # (as finely as the merged town knows it)
+	var look := {"tex": tex, "tile": sixteenths / 16.0, "tint": tint, "metal": METALLIC.get(tex, 0.0),
+		"shine": SHINE.get(tex, MATTE), "rough": more.get("rough", 1.0), "grime": more.get("grime", 0.8)}
+	for k in look:
+		m.set_meta(k, look[k])
+	m.set_shader_parameter("layer", float(Skins.layer(tex) + (64 if more.has("slabs") else 0)))
+	m.set_shader_parameter("repeats", 16.0 / sixteenths)
+	m.set_shader_parameter("tint", tint)
+	m.set_shader_parameter("metal", look["metal"])
+	m.set_shader_parameter("shine", look["shine"])
+	m.set_shader_parameter("roughness", look["rough"])
+	m.set_shader_parameter("grime", look["grime"])
+	for k in ["thin", "rides", "own_uv", "slabs"]:     # (slabs: cast in pieces, for quays and the like)
+		if more.has(k):
+			m.set_meta(k, true)
+			if k != "thin" and k != "slabs":
+				m.set_shader_parameter(k, true)
+	_mats[key] = m
+	return m
+
+
+## The same surface indoors: no rain, no street.
+static func inside(tex: String, tile: float = 2.0, tint: Color = Color.WHITE) -> ShaderMaterial:
+	return surface(tex, tile, tint, {"grime": 0.0})
+
+
+## `m` (from surface()) for something that moves about: the texture goes along with it.
+static func riding(m: Material) -> Material:
+	if not m is ShaderMaterial or not m.has_meta("tex"):
+		return m
+	return surface(m.get_meta("tex"), m.get_meta("tile"), m.get_meta("tint"), {"rides": true, "grime": 0.15, "rough": m.get_meta("rough")})
+
+
+## `m` as it's seen from both sides.
+static func both_sides(m: Material) -> Material:
+	if m is ShaderMaterial and m.has_meta("tex"):
+		var more := {"thin": true, "grime": m.get_meta("grime"), "rough": m.get_meta("rough")}
+		for k in ["rides", "own_uv"]:
+			if m.has_meta(k):
+				more[k] = true
+		return surface(m.get_meta("tex"), m.get_meta("tile"), m.get_meta("tint"), more)
+	var b: BaseMaterial3D = m.duplicate()
+	b.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return b
+
+
+const METALLIC := {"metal": 0.55, "glass": 0.35}
+# How much sky the textured surfaces give back at a glance along them. Brick, tarmac, render and
+# shingles hardly any: with the usual 0.5 every roof and road went pale in the distance.
+const MATTE := 0.18
+const SHINE := {"metal": 0.5, "glass": 0.5, "tiles": 0.5, "wood": 0.35, "bathtile": 0.5, "parquet": 0.4, "marble": 0.5, "checker": 0.45}
+
+
+## What `m` is painted with (never mind the texture).
+static func colour(m: Material) -> Color:
+	if m is BaseMaterial3D:
+		return (m as BaseMaterial3D).albedo_color
+	if m != null and m.has_meta("tint"):
+		return m.get_meta("tint")
+	return Color(0.8, 0.78, 0.74)
+
+
+## The colour `m` is on the whole (its texture's average, or just its colour).
+static func tone(m: Material) -> Color:
+	var c := colour(m)
+	if m != null and m.has_meta("tex"):
+		c *= Tones.OF.get(m.get_meta("tex"), Color.WHITE) as Color
+	return Color(minf(c.r, 1.0), minf(c.g, 1.0), minf(c.b, 1.0))
+
+
+## Does `m` keep light out all over, and stay where it is? (Then something plain can cast its shadow.)
+static func opaque(m: Material) -> bool:
+	if m is ShaderMaterial:
+		return m.has_meta("tex")
+	return m == null or m is BaseMaterial3D and (m as BaseMaterial3D).transparency == BaseMaterial3D.TRANSPARENCY_DISABLED
+
+
+static func flat(c: Color, rough: float = 0.7, metal: float = 0.0) -> StandardMaterial3D:
+	var key := "flat_%s_%s_%s" % [c.to_html(), rough, metal]
+	if _mats.has(key):
+		return _mats[key]
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.roughness = rough
+	m.metallic = metal
+	_mats[key] = m
+	return m
+
+
+static func glow(c: Color, energy: float = 2.0) -> StandardMaterial3D:
+	var key := "glow_%s_%s" % [c.to_html(), energy]
+	if _mats.has(key):
+		return _mats[key]
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.emission_enabled = true
+	m.emission = c
+	m.emission_energy_multiplier = energy
+	_mats[key] = m
+	return m
+
+
+## A lamp's glass, or a pane over a door with the light on behind it: it glows at night only
+## (by day it's just glass). set_night() switches them all.
+static var _lamps: Array = []
+static var _night := false
+
+static func lamp(c: Color, energy: float = 1.6, by_day: Color = Color("#D9DEDF")) -> StandardMaterial3D:
+	var key := "lamp_%s_%s_%s" % [c.to_html(), energy, by_day.to_html()]
+	if _mats.has(key):
+		return _mats[key]
+	var m := StandardMaterial3D.new()
+	m.roughness = 0.15
+	m.emission_enabled = true
+	m.emission = c
+	m.set_meta("lamp", [c, energy, by_day])
+	_mats[key] = m
+	_lamps.append(m)
+	_switch(m)
+	return m
+
+
+static func set_night(on: bool) -> void:
+	_night = on
+	for m in _lamps:
+		_switch(m)
+
+
+static func _switch(m: StandardMaterial3D) -> void:
+	var l: Array = m.get_meta("lamp")
+	m.albedo_color = l[0] if _night else l[2]
+	m.emission_energy_multiplier = float(l[1]) * (1.0 if _night else 0.05)
+
+
+static var _round_cache: Dictionary = {}
+
+
+## What a mesh's surface is made of. Asking the mesh itself means fetching it back from the card,
+## which has to stop for that: so whoever makes a mesh here notes it down (see note_arrays).
+static var _arrays: Dictionary = {}     # mesh id -> [its surfaces' arrays]
+static var _kept: Array = []            # (those meshes: an id must not come round again)
+
+static func arrays_of(mesh: Mesh, s: int) -> Array:
+	var id := mesh.get_instance_id()
+	if not _arrays.has(id):
+		var all: Array = []
+		if mesh is BoxMesh:
+			all.append(_sharp_box((mesh as BoxMesh).size))
+		else:
+			for k in mesh.get_surface_count():
+				all.append(mesh.surface_get_arrays(k))
+		_arrays[id] = all
+		_kept.append(mesh)
+	return _arrays[id][s]
+
+
+static func note_arrays(mesh: Mesh, arrays: Array) -> void:
+	_arrays[mesh.get_instance_id()] = [arrays]
+	_kept.append(mesh)
+
+
+static func _sharp_box(size: Vector3) -> Array:
+	return _bevelled(size * 0.5, 0.0)
+
+
+## A box of half size `h` whose edges and corners are cut off at `r`. The normals stay the faces',
+## so across a cut edge the light turns the corner softly: it looks rounded, with 44 triangles
+## (12 if there's nothing to cut off).
+static func _bevelled(h: Vector3, r: float) -> Array:
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var idx := PackedInt32Array()
+	# four corners a face: which = face * 4 + (u > 0) + 2 * (v > 0)
+	for n in 3:
+		var ua := (n + 1) % 3
+		var va := (n + 2) % 3
+		for sgn: float in [-1.0, 1.0]:
+			var fn := Vector3.ZERO
+			fn[n] = sgn
+			var base := verts.size()
+			for k in 4:
+				var v := Vector3.ZERO
+				v[n] = sgn * h[n]
+				v[ua] = (h[ua] - r) * (1.0 if k & 1 else -1.0)
+				v[va] = (h[va] - r) * (1.0 if k & 2 else -1.0)
+				verts.append(v)
+				norms.append(fn)
+				uvs.append(Vector2(v[ua], v[va]))
+			_quad(idx, verts, base, base + 1, base + 3, base + 2)
+	if r > 0.0:
+		var face := func(n: int, s: Vector3) -> int:
+			var ua := (n + 1) % 3
+			var va := (n + 2) % 3
+			return (n * 2 + (1 if s[n] > 0.0 else 0)) * 4 + (1 if s[ua] > 0.0 else 0) + (2 if s[va] > 0.0 else 0)
+		# the twelve edges: along `e`, between the faces of the other two axes
+		for e in 3:
+			var p := (e + 1) % 3
+			var q := (e + 2) % 3
+			for k in 4:
+				var s := Vector3.ONE
+				s[p] = 1.0 if k & 1 else -1.0
+				s[q] = 1.0 if k & 2 else -1.0
+				var a := s
+				a[e] = -1.0
+				var b := s
+				b[e] = 1.0
+				_quad(idx, verts, face.call(p, a), face.call(p, b), face.call(q, b), face.call(q, a))
+		for k in 8:
+			var s := Vector3(1.0 if k & 1 else -1.0, 1.0 if k & 2 else -1.0, 1.0 if k & 4 else -1.0)
+			_tri(idx, verts, face.call(0, s), face.call(1, s), face.call(2, s))
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = idx
+	return arrays
+
+
+## (whichever way round has it facing out: the middle of these boxes is the middle of the world)
+static func _tri(idx: PackedInt32Array, v: PackedVector3Array, a: int, b: int, c: int) -> void:
+	if (v[b] - v[a]).cross(v[c] - v[a]).dot(v[a] + v[b] + v[c]) > 0.0:
+		var t := b
+		b = c
+		c = t
+	idx.append(a)
+	idx.append(b)
+	idx.append(c)
+
+
+static func _quad(idx: PackedInt32Array, v: PackedVector3Array, a: int, b: int, c: int, d: int) -> void:
+	_tri(idx, v, a, b, c)
+	_tri(idx, v, a, c, d)
+
+
+## A box with softly rounded edges and corners (radius `r`), so nothing looks like a raw cube.
+## `seg` 1: the edges are just cut off, which looks nearly the same for a tenth of the triangles.
+static func rounded_box(size: Vector3, r: float, seg: int = 1) -> Mesh:
+	var key := "%.3f_%.3f_%.3f_%.3f_%d" % [size.x, size.y, size.z, r, seg]
+	if _round_cache.has(key):
+		return _round_cache[key]
+	var h := size * 0.5
+	r = minf(r, minf(h.x, minf(h.y, h.z)) * 0.95)
+	if seg <= 1:
+		var arr := _bevelled(h, r)
+		var out := ArrayMesh.new()
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		out.set_meta("box", [size, r])
+		note_arrays(out, arr)
+		_round_cache[key] = out
+		return out
+	var lists: Array = []
+	for a in 3:
+		var l: Array = [-h[a]]
+		for k in range(1, seg + 1):
+			l.append(-h[a] + r * k / float(seg))
+		for k in range(seg, -1, -1):
+			l.append(h[a] - r * k / float(seg))
+		lists.append(l)
+	var inner := h - Vector3(r, r, r)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var base := 0
+	for n in 3:
+		var ua := (n + 1) % 3
+		var va := (n + 2) % 3
+		for sgn in [-1.0, 1.0]:
+			var fn := Vector3.ZERO
+			fn[n] = sgn
+			var lu: Array = lists[ua]
+			var lv: Array = lists[va]
+			for j in lv.size():
+				for i in lu.size():
+					var v := Vector3.ZERO
+					v[n] = sgn * h[n]
+					v[ua] = lu[i]
+					v[va] = lv[j]
+					var c := v.clamp(-inner, inner)
+					var d := v - c
+					var nrm := fn
+					var pos := v
+					if d.length() > 0.00001:
+						nrm = d.normalized()
+						pos = c + nrm * r
+					st.set_normal(nrm)
+					st.set_uv(Vector2(lu[i], lv[j]))
+					st.add_vertex(pos)
+			var w: int = lu.size()
+			for j in lv.size() - 1:
+				for i in w - 1:
+					var a0 := base + j * w + i
+					var a1 := a0 + 1
+					var b0 := a0 + w
+					var b1 := b0 + 1
+					# Godot front faces are clockwise as seen from outside
+					if sgn > 0:
+						st.add_index(a0); st.add_index(b0); st.add_index(a1)
+						st.add_index(a1); st.add_index(b0); st.add_index(b1)
+					else:
+						st.add_index(a0); st.add_index(a1); st.add_index(b0)
+						st.add_index(a1); st.add_index(b1); st.add_index(b0)
+			base += lu.size() * lv.size()
+	st.generate_tangents()
+	var mesh := st.commit()
+	mesh.set_meta("box", [size, r])
+	_round_cache[key] = mesh
+	return mesh
+
+
+## A rounded box with its middle taken out (a plinth round a building): one mesh, four sides
+## `wall` thick. A solid one would show its top inside any room broken into the building.
+static func ring_box(parent: Node, pos: Vector3, size: Vector3, wall: float, m: Material) -> MeshInstance3D:
+	var key := "ring_%.3f_%.3f_%.3f_%.3f" % [size.x, size.y, size.z, wall]
+	var mesh: Mesh = _round_cache.get(key)
+	if mesh == null:
+		var st := SurfaceTool.new()
+		var r := clampf(minf(wall, size.y) * 0.3, 0.015, 0.09)
+		var fb := rounded_box(Vector3(size.x, size.y, wall), r)
+		var lr := rounded_box(Vector3(wall, size.y, size.z - wall * 2.0 + 0.04), r)
+		for k in 4:
+			var at := Vector3(0, 0, (size.z - wall) * 0.5) if k < 2 else Vector3((size.x - wall) * 0.5, 0, 0)
+			st.append_from(fb if k < 2 else lr, 0, Transform3D(Basis(), at if k % 2 == 0 else -at))
+		mesh = st.commit()
+		_round_cache[key] = mesh
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = m
+	mi.position = pos
+	parent.add_child(mi)
+	return mi
+
+
+## `r`: the radius of its edges (by itself it follows the size; 0 is sharp, for pieces of one wall).
+static func mesh_box(parent: Node, pos: Vector3, size: Vector3, m: Material, b: Basis = Basis(), r: float = -1.0) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var smallest := minf(size.x, minf(size.y, size.z))
+	if smallest >= 0.04 and r != 0.0:
+		mi.mesh = rounded_box(size, r if r > 0.0 else clampf(smallest * 0.3, 0.015, 0.09))
+	else:
+		var bm := BoxMesh.new()
+		bm.size = size
+		mi.mesh = bm
+	mi.material_override = m
+	mi.transform = Transform3D(b, pos)
+	parent.add_child(mi)
+	return mi
+
+
+static func shape_box(body: Node, pos: Vector3, size: Vector3, b: Basis = Basis()) -> CollisionShape3D:
+	var cs := CollisionShape3D.new()
+	var sh := BoxShape3D.new()
+	sh.size = size
+	cs.shape = sh
+	cs.transform = Transform3D(b, pos)
+	body.add_child(cs)
+	return cs
+
+
+## A static, visible box (walls, floors, steps).
+static func solid(parent: Node, pos: Vector3, size: Vector3, m: Material, b: Basis = Basis(), visible: bool = true, r: float = -1.0) -> StaticBody3D:
+	var sb := StaticBody3D.new()
+	sb.transform = Transform3D(b, pos)
+	shape_box(sb, Vector3.ZERO, size)
+	if visible and m != null:
+		mesh_box(sb, Vector3.ZERO, size, m, Basis(), r)
+	parent.add_child(sb)
+	return sb
+
+
+## Static box spanning from corner a to corner b (min/max), handy for room shells.
+static func block(parent: Node, a: Vector3, b: Vector3, m: Material, r: float = -1.0) -> StaticBody3D:
+	var lo := Vector3(minf(a.x, b.x), minf(a.y, b.y), minf(a.z, b.z))
+	var hi := Vector3(maxf(a.x, b.x), maxf(a.y, b.y), maxf(a.z, b.z))
+	return solid(parent, (lo + hi) * 0.5, hi - lo, m, Basis(), true, r)
+
+
+static func label(parent: Node, pos: Vector3, text: String, font_size: int = 48, c: Color = Color.WHITE, billboard: bool = true) -> Label3D:
+	var l := Label3D.new()
+	l.text = text
+	l.font = load("res://scripts/ui.gd").label_font()
+	l.font_size = font_size
+	l.outline_size = int(font_size / 4.0)
+	l.modulate = c
+	l.outline_modulate = Color(0.08, 0.1, 0.15)
+	l.pixel_size = 0.005
+	l.position = pos
+	if billboard:
+		l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	else:
+		l.double_sided = false   # (lettering on a wall or a board: no mirror writing from behind)
+	parent.add_child(l)
+	return l
+
+
+## Recolors every surface of a model whose material is named `mat_name`.
+static func recolor(root: Node, mat_name: String, c: Color) -> void:
+	for mi in root.find_children("*", "MeshInstance3D", true, false):
+		var mesh: Mesh = mi.mesh
+		if mesh == null:
+			continue
+		for i in mesh.get_surface_count():
+			var sm := mesh.surface_get_material(i)
+			if sm != null and sm.resource_name == mat_name:
+				var copy: StandardMaterial3D = sm.duplicate()
+				copy.albedo_color = c
+				mi.set_surface_override_material(i, copy)
+
+
+static func set_shadows(root: Node, on: bool) -> void:
+	for gi in root.find_children("*", "GeometryInstance3D", true, false):
+		if gi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
+			gi.visible = on   # (a shadow twin)
+			continue
+		gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+## Online: a guest's copy of something the host moves goes exactly where it's put. (The axes a body
+## is locked on stay locked when it's kinematic, too: the guests' train stood skew across the
+## rails, and Karen never turned round.)
+static func follow(b: RigidBody3D) -> void:
+	b.freeze = true
+	b.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+	for axis in [PhysicsServer3D.BODY_AXIS_LINEAR_X, PhysicsServer3D.BODY_AXIS_LINEAR_Y, PhysicsServer3D.BODY_AXIS_LINEAR_Z,
+			PhysicsServer3D.BODY_AXIS_ANGULAR_X, PhysicsServer3D.BODY_AXIS_ANGULAR_Y, PhysicsServer3D.BODY_AXIS_ANGULAR_Z]:
+		b.set_axis_lock(axis, false)
+
+
+## Something the physics moves, 60 times a second: it's drawn in between as well, so it glides on
+## a screen that shows 144 pictures a second. Call it once the thing is where it belongs. What's
+## inside goes along with it; a part that's animated every frame (a wheel) is its own business.
+static func smooth(b: Node3D) -> void:
+	b.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON
+	for ch in b.get_children():
+		if ch is Node3D and ch.physics_interpolation_mode == Node.PHYSICS_INTERPOLATION_MODE_INHERIT:
+			ch.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	if b.is_inside_tree():
+		b.reset_physics_interpolation()
+
+
+## Where something is on the screen right now (its global_transform is where the last step of the
+## physics left it: up to half a metre further on, in a fast car).
+static func shown(n: Node3D) -> Transform3D:
+	return n.get_global_transform_interpolated()
+
+
+## Camera3D.unproject_position() with the camera where it really is this frame.
+static func on_screen(cam: Camera3D, p: Vector3) -> Vector2:
+	return cam.unproject_position(cam.global_transform * shown(cam).affine_inverse() * p)

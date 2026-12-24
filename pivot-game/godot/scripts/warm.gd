@@ -1,0 +1,203 @@
+## Gets things ready before anybody needs them. The first time something's used it has to come off
+## the disk and be put together (a shop's furniture, a car's doors, the clothes on somebody's back),
+## and that's a stutter in the middle of a chase. So the files are fetched in the background from
+## the moment the game starts; they're put together one at a time while you're in the menu, and
+## whatever's left behind the loading card. A child of Net.
+## The lists: `PIVOT_LOOK=opening PIVOT_WARM_LIST=1` prints them. What isn't in them just gets
+## loaded when it's first used, as before.
+extends Node
+
+const Art = preload("res://scripts/art.gd")
+const Folk = preload("res://scripts/folk.gd")
+const Cars = preload("res://scripts/cars.gd")
+const CarModel = preload("res://scripts/car_model.gd")
+const Interiors = preload("res://scripts/interiors.gd")
+const Fx = preload("res://scripts/fx.gd")
+const Burst = preload("res://scripts/burst.gd")
+const Planes = preload("res://scripts/planes.gd")
+const Arch = preload("res://scripts/arch.gd")
+
+## What the streets and the walk-up are made of: wanted straight away, for the town behind the menu.
+const RAIL := ["rail_engine", "rail_boxcar", "rail_caboose", "rail_railcar", "rail_tank", "rail_hopper", "rail_flat", "rail_steam"]
+const TOWN := ["traffic_light", "pigeon", "tree", "bench", "trash_can", "street_lamp", "hydrant", "bicycle", "mailbox_blue", "trash_bags",
+	"shop_awning", "water_tank", "ac_unit", "news_box", "dumpster", "bus_stop", "picket_fence", "fountain", "sign_park", "crane",
+	"excavator", "porta_potty", "container_blue", "cement_mixer", "pallet_boxes", "cone", "barrier", "shopping_cart", "wall_clock",
+	"soccer_goal", "drum", "gas_pump", "gnome", "piano", "box", "couch", "lamp", "container_red", "container_orange", "container_green",
+	"forklift", "sign_skate", "sign_wheel", "sign_lake", "sign_works", "sign_yard", "mailboxes", "sign_ooo", "plant", "radiator",
+	"painting", "ceiling_lamp", "tv_stand", "ceiling_fan", "doormat_lobby", "notice_board", "shoes", "photo_frames", "light_switch",
+	"doormat_karen", "doormat_higgins", "extinguisher", "armchair", "bookshelf", "grandfather_clock", "coffee_table", "coat_rack",
+	"cat_tree", "curtains", "concierge_desk", "stroller", "exit_sign", "intercom", "wall_sconce", "fuse_box", "door_leaf",
+	"door_sign_sleep", "security_cam", "umbrella_stand", "kitchenette", "cuckoo_clock", "embroidery", "cat_shelf", "mirror_oval",
+	"wall_calendar", "cat_bed", "truck", "manhole", "manhole_round", "valve_lid", "drain"]
+## What's behind the other doors, and what a job may bring.
+const ROOMS := ["banana", "fireplace", "nightstand", "dining_table", "dining_chair", "sideboard", "bookshelf", "aquarium", "embroidery",
+	"photo_frames", "painting", "wall_clock", "light_switch", "curtains", "radiator", "ceiling_lamp", "sink_unit", "stove", "washing_machine",
+	"cafe_table", "shelf_wall", "wall_calendar", "bed_single", "teddy", "school_desk", "grandfather_clock", "globe", "dresser", "kitchenette",
+	"fridge", "vending_machine", "water_cooler", "notice_board", "hat_wall", "armchair", "security_cam", "bread_shelf", "display_case",
+	"shop_counter", "cake", "cafe_chair", "menu_cafe", "wet_floor", "umbrella_stand", "cooker", "steel_sink", "prep_table", "drinks_fridge",
+	"goods_shelf", "extinguisher", "toilet", "basin", "mirror_oval", "towel_rail", "hand_dryer", "mop_bucket", "filing_cabinet", "whiteboard",
+	"office_desk", "office_chair", "menu_food", "salon_station", "barber_chair", "shop_shelf", "mirror", "step_ladder", "fuse_box",
+	"mailboxes", "intercom", "bicycle", "elevator", "shoes", "wall_sconce", "arcade", "pool_table", "jukebox", "stool", "moose_head",
+	"tv_flat", "bathtub", "laundry_basket", "harp", "drum_kit", "amp", "guitar", "tepee", "meeting_table", "copier", "concierge_desk",
+	"lockers", "bed", "wardrobe", "writing_desk", "coffee_machine", "mannequin", "clothes_rack", "parcels", "gondola", "tv_stand",
+	"cuckoo_clock", "pallet_rack", "oil_drum", "fruit_stand", "vase", "flamingo", "tool_chest", "tyre_stack", "sign_ooo", "weight_bench",
+	"dumbbell_rack", "treadmill", "disco_ball", "lava_lamp", "mattress", "cat_bed", "rocking_chair", "easel", "chandelier", "altar", "pew",
+	"side_table_phone", "gears", "booth", "ceiling_fan", "turnout_rack", "hose_reel", "bunk", "trophy", "blackboard", "canteen_table",
+	"atm", "suitcase", "luggage_cart", "popcorn", "rope_post", "exit_sign", "cinema_seats", "knitting_basket", "departure_board", "check_in",
+	"shower", "organ", "pizza_boxes"]
+
+var _todo: Array[Callable] = []
+var _all := 1
+var _shown := false       # the shaders have had their look round
+
+
+func _ready() -> void:
+	if not Net.automated():
+		gather()
+
+
+## Asks for all the files, and notes what's to be made of them.
+func gather() -> void:
+	for n in TOWN:
+		ResourceLoader.load_threaded_request("res://assets/models/%s.glb" % n)
+	var arch := ResourceLoader.list_directory("res://assets/arch")
+	for f in arch:
+		if f.ends_with(".res"):
+			_ask("res://assets/arch/" + f)
+	for k in Planes.KINDS:
+		_ask("res://assets/cars/%s.res" % k)
+	for k in Cars.KINDS:
+		_ask("res://assets/cars/%s.res" % k)
+	for k in RAIL:
+		_ask("res://assets/cars/%s.res" % k)
+	for n in ROOMS:
+		ResourceLoader.load_threaded_request("res://assets/models/%s.glb" % n)
+	for f in ResourceLoader.list_directory("res://assets/folk"):
+		if f.ends_with(".res"):
+			_ask("res://assets/folk/" + f)
+			_todo.append(_person.bind(f.get_basename()))
+	for f in arch:
+		if f.ends_with(".res"):
+			_todo.append(Arch.book.bind(f.get_basename()))
+	for k in Planes.KINDS:
+		_todo.append(CarModel.book_of.bind(k))
+	for k in Cars.KINDS:
+		_todo.append(CarModel.book_of.bind(k))
+	for k in RAIL:
+		_todo.append(CarModel.book_of.bind(k))
+	for n in ROOMS:
+		_todo.append(_furniture.bind(n))
+	_all = _todo.size()
+	set_process(true)
+
+
+func _ask(path: String) -> void:
+	if ResourceLoader.exists(path):
+		ResourceLoader.load_threaded_request(path)
+
+
+static func _person(k: String) -> void:
+	Folk.book(k)
+
+
+static func _furniture(n: String) -> void:
+	if ResourceLoader.exists("res://assets/models/%s.glb" % n):
+		Interiors.model_aabb(n)
+		Art.folded(n).free()
+
+
+## In the menu: one thing a frame, so that nobody notices.
+func _process(_delta: float) -> void:
+	if _todo.is_empty():
+		set_process(false)
+	elif not Net.covered():
+		work(2.0)
+
+
+## Works for (about) so many milliseconds. True when there's nothing left to do.
+func work(ms: float) -> bool:
+	var t := Time.get_ticks_usec()
+	while not _todo.is_empty():
+		_todo.pop_front().call()
+		if Time.get_ticks_usec() - t > ms * 1000.0:
+			break
+	return _todo.is_empty()
+
+
+func done() -> float:
+	return 1.0 - float(_todo.size()) / maxf(_all, 1.0)
+
+
+## How many programs the graphics card has been given so far.
+static func compiled() -> int:
+	var n := 0
+	for k in [RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_CANVAS, RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_MESH,
+			RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_SURFACE, RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_DRAW,
+			RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_SPECIALIZATION]:
+		n += RenderingServer.get_rendering_info(k)
+	return n
+
+
+## Behind the card: a look in every direction from where the player stands, with one of everything
+## that comes and goes (dust, splinters, fire, a car in pieces) in front of the camera, till the
+## graphics card has nothing new to learn. The first time that's a second or two; after that
+## it knows everything.
+func look_round(world: Node3D, most: float) -> void:
+	if world == null or DisplayServer.get_name() == "headless":
+		return
+	var vp := get_viewport()
+	var was := vp.get_camera_3d()
+	if was == null:
+		return
+	var from := was.global_position
+	var cam := Camera3D.new()
+	cam.far = was.far
+	cam.fov = 85.0
+	world.add_child(cam)
+	cam.global_position = from
+	cam.current = true
+	var show: Node3D = null
+	if not _shown:
+		show = Node3D.new()
+		world.add_child(show)
+		_parade(show, from + Vector3(0, 0, -6.0))
+	var t0 := Time.get_ticks_msec()
+	var n := compiled()
+	var calm := 0
+	var i := 0
+	while (i < 8 or calm < 5) and Time.get_ticks_msec() - t0 < most * 1000.0:
+		if not is_instance_valid(cam) or not is_instance_valid(world):
+			return
+		cam.rotation = Vector3(-0.12, -PI * 0.5 * (i % 4), 0)
+		if show != null:
+			show.global_position = Vector3.ZERO
+			show.rotation = Vector3.ZERO
+		await get_tree().process_frame
+		var m := compiled()
+		calm = calm + 1 if m == n else 0
+		n = m
+		i += 1
+		Net.step(0.95 + 0.04 * minf(i / 12.0, 1.0))
+	if is_instance_valid(show):
+		show.queue_free()
+	_shown = true
+	if is_instance_valid(was):
+		was.current = true
+	if is_instance_valid(cam):
+		cam.queue_free()
+
+
+## One of everything that isn't there at the start.
+func _parade(root: Node3D, at: Vector3) -> void:
+	Fx.dust(root, at)
+	Fx.shards(root, at, [Color.WHITE, Color.RED], 4, 0.1)
+	Fx.fluff(root, at, 4)
+	Fx.splash(root, at)
+	Fx.steam(root, at)
+	Fx.splinters(root, at, Color("#B08050"), 4)
+	Fx.balls(root, at, [Color.WHITE], 3)
+	Fx.scuff(root, at + Vector3(0, -1.2, 0), Vector3.UP, 0.3)
+	Burst.glass(root, Transform3D(Basis(), at), Vector2(1, 1), Vector3(0, 0, 1))
+	var car: Node3D = Cars.model("car", Color.WHITE)
+	root.add_child(car)
+	car.global_position = at + Vector3(2.5, -1.4, -2.0)

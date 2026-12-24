@@ -1,0 +1,6 @@
+{"bpm": 125.5, "key": "G", "length": 65.6, "seed": 11, "tune": "a", "band": {"clar": 114, "xylo": 12},
+ "cues": [{"t": 0.0, "part": "intro"}, {"t": 3.825, "part": "verse", "bar": 0}, {"t": 13.386, "part": "groove", "bar": 5},
+          {"t": 22.948, "part": "groove2", "bar": 10}, {"t": 28.685, "part": "groove", "bar": 13}, {"t": 32.51, "part": "groove2", "bar": 15},
+          {"t": 42.072, "part": "groove", "bar": 20}, {"t": 47.809, "part": "groove2", "bar": 23}, {"t": 53.546, "part": "build", "bar": 26},
+          {"t": 55.458, "part": "stop"}, {"t": 57.849, "part": "tada"}, {"t": 59.761, "part": "lite"},
+          {"t": 61.673, "part": "sting"}]}

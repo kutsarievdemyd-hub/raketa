@@ -1,0 +1,219 @@
+## Makes what the game loads of the big things (assets/arch/<name>.res) out of what make_airport.py
+## and the like modelled (tools/arch_raw):
+##   cd pivot-game/godot; [ONLY=ap_tower] godot --headless --script ../tools/arch_bake.gd
+extends SceneTree
+
+const Book = preload("res://scripts/arch_book.gd")
+const Skins = preload("res://scripts/skins.gd")
+const Art = preload("res://scripts/art.gd")
+const SORTS := ["town", "thin", "lights", "dark", "clear"]
+var Shade = load(ProjectSettings.globalize_path("res://").path_join("../tools/shade.gd"))
+
+
+func _init() -> void:
+	var raw := ProjectSettings.globalize_path("res://").path_join("../tools/arch_raw")
+	var only := OS.get_environment("ONLY").split(",", false)
+	DirAccess.make_dir_recursive_absolute("res://assets/arch")
+	for f in DirAccess.get_files_at(raw):
+		var n := f.get_basename()
+		if f.get_extension() == "glb" and (only.is_empty() or only.has(n)):
+			_bake(raw, n)
+	quit()
+
+
+func _bake(raw: String, n: String) -> void:
+	var t := Time.get_ticks_msec()
+	var doc := GLTFDocument.new()
+	var st := GLTFState.new()
+	if doc.append_from_file(raw.path_join(n + ".glb"), st) != OK:
+		push_error("can't read " + n)
+		return
+	var src := doc.generate_scene(st, 30.0, false, false) as Node3D
+	var info: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(raw.path_join(n + ".json")))
+	var b := Book.new()
+	b.kind = n
+	b.lights = info["lights"]
+	b.spots = info["spots"]
+	var walks := {}
+	var meshes := {}
+	for node in src.find_children("*", "Node3D", true, false):
+		var mesh: Mesh = null
+		if node is MeshInstance3D:
+			mesh = (node as MeshInstance3D).mesh
+		elif node is ImporterMeshInstance3D:
+			mesh = (node as ImporterMeshInstance3D).mesh.get_mesh()
+		if mesh == null:
+			continue
+		var nm := String(node.name)
+		if nm.begins_with("WALK_"):
+			var v := PackedVector3Array()
+			for s in mesh.get_surface_count():
+				var a := mesh.surface_get_arrays(s)
+				for i in a[Mesh.ARRAY_INDEX]:
+					v.append((a[Mesh.ARRAY_VERTEX] as PackedVector3Array)[i])
+			walks[nm.trim_prefix("WALK_")] = v
+		else:
+			meshes[nm] = [mesh, (node as Node3D).transform]
+	var all := {}
+	var shade := {"v": PackedVector3Array(), "i": PackedInt32Array()}
+	for nm: String in info["parts"]:
+		var how: Dictionary = info["parts"][nm]
+		var sort := {}
+		var at := Transform3D()
+		if meshes.has(nm):
+			at = meshes[nm][1]
+			var mesh: Mesh = meshes[nm][0]
+			for s in mesh.get_surface_count():
+				_pour(sort, mesh.surface_get_arrays(s), mesh.surface_get_material(s).resource_name)
+		else:
+			push_warning("%s: part %s has nothing to it" % [n, nm])
+		var p := {"name": nm, "at": at.origin, "made": how.get("made", "metal"), "sorts": PackedStringArray(), "boxes": []}
+		for k in ["fixed", "on", "spec", "turns", "ghost"]:
+			if how.has(k):
+				p[k] = how[k]
+		for e in how["boxes"]:
+			p["boxes"].append([Transform3D(Basis(Quaternion(e[3], e[4], e[5], e[6]).normalized()), Vector3(e[0], e[1], e[2])), Vector3(e[7], e[8], e[9])])
+		if walks.has(nm):
+			p["walk"] = walks[nm]
+		var arrays: Array = []
+		for s in SORTS:
+			if sort.has(s):
+				p["sorts"].append(s)
+				arrays.append(_arrays(sort[s], s))
+				if not how.has("turns"):       # (what turns is drawn on its own)
+					_carry(all, s, sort[s], at)
+				if s != "clear" and s != "lights" and not how.has("turns"):
+					var base: int = shade["v"].size()
+					shade["v"].append_array(at * (sort[s]["v"] as PackedVector3Array))
+					var si: PackedInt32Array = shade["i"]
+					for i in sort[s]["i"]:
+						si.append(base + i)
+					shade["i"] = si
+		p["mesh"] = _mesh(arrays, p["sorts"])
+		var box := AABB()
+		for k in arrays.size():
+			for i in 1:
+				var ab := _bounds(arrays[k][Mesh.ARRAY_VERTEX])
+				box = ab if k == 0 else box.merge(ab)
+		p["box"] = box
+		b.parts.append(p)
+	src.free()
+	var whole: Array = []
+	b.sorts = PackedStringArray()
+	for s in SORTS:
+		if all.has(s):
+			b.sorts.append(s)
+			whole.append(_arrays(all[s], s))
+	b.whole = _mesh(whole, b.sorts)
+	if not (shade["i"] as PackedInt32Array).is_empty():
+		var w: Array = Shade.weld(shade["v"], shade["i"], 0.004)
+		# (thin()'s error is a share of the whole thing's size: in metres, please. A roof 90 m long
+		# lay in its own shadow because that share was a metre.)
+		var big: float = maxf(_bounds(w[0]).get_longest_axis_size(), 1.0)
+		b.shadow = Shade.build(w[0], Shade.thin(w[0], w[1], 0.10 / big), {0.35: Shade.thin(w[0], w[1], 0.35 / big), 1.0: Shade.thin(w[0], w[1], 1.0 / big)})
+	var path := "res://assets/arch/%s.res" % n
+	var err := ResourceSaver.save(b, path, ResourceSaver.FLAG_COMPRESS)
+	var lods := ""
+	for s in b.whole.get_surface_count():
+		lods += "  %s %d" % [b.sorts[s], b.whole.surface_get_array_index_len(s) / 3]
+		for l in RenderingServer.mesh_get_surface(b.whole.get_rid(), s).get("lods", []):
+			lods += "/%d" % ((l["index_data"] as PackedByteArray).size() / (12 if b.whole.surface_get_array_len(s) > 65536 else 6))
+	print("BAKED %-16s %d parts,%s, shadow %d, %d kB, %d ms, err %d" % [n, b.parts.size(), lods, b.shadow.surface_get_array_index_len(0) / 3 if b.shadow != null else 0,
+		FileAccess.get_file_as_bytes(path).size() / 1024, Time.get_ticks_msec() - t, err])
+
+
+func _bounds(v: PackedVector3Array) -> AABB:
+	var ab := AABB(v[0], Vector3.ZERO)
+	for p in v:
+		ab = ab.expand(p)
+	return ab
+
+
+## What a material's name says (arch_kit.py): [sort, colour (its alpha: how rough), the four bytes
+## town.gdshader goes by or what a lamp is by day, a lamp's uv].
+func _said(m: String) -> Array:
+	var w := m.split("_")
+	match w[0]:
+		"T":
+			var c := Color("#" + w[3])
+			c.a = float(w[4])
+			return ["thin" if w[-1] == "thin" else "town", c,
+				Skins._pack(Skins.layer(w[1]), float(w[2]), Art.METALLIC.get(w[1], 0.0), Art.SHINE.get(w[1], Art.MATTE), float(w[5]), false), Vector2.ZERO]
+		"F":
+			var c := Color("#" + w[1])
+			c.a = float(w[2])
+			return ["thin" if w[-1] == "thin" else "town", c, Skins._pack(Skins.PLAIN, 1.0, float(w[3]), 0.5, 0.35, false), Vector2.ZERO]
+		"G", "L", "B":
+			var c := Color("#" + w[1])
+			c.a = clampf(float(w[2]) / 8.0, 0.0, 1.0)
+			var day := Color("#" + w[3]) if w[0] == "L" else Color("#" + w[1])
+			return ["lights", c, day.to_abgr32(), Vector2(0.0 if w[0] == "G" else 1.0 if w[0] == "L" else float(w[3]), float(w[4]) if w[0] == "B" else 0.0)]
+		"W":
+			return [w[1], Color.WHITE, 0, Vector2.ZERO]
+	push_warning("what's %s made of?" % m)
+	return ["town", Color("#FF00FF"), Skins._pack(Skins.PLAIN, 1.0, 0.0, 0.5, 0.0, false), Vector2.ZERO]
+
+
+func _pour(sort: Dictionary, a: Array, m: String) -> void:
+	var said := _said(m)
+	if not sort.has(said[0]):
+		sort[said[0]] = {"v": PackedVector3Array(), "n": PackedVector3Array(), "c": PackedColorArray(), "k": PackedInt32Array(), "u": PackedVector2Array(), "i": PackedInt32Array()}
+	var d: Dictionary = sort[said[0]]
+	var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var base: int = d["v"].size()
+	d["v"].append_array(v)
+	d["n"].append_array(a[Mesh.ARRAY_NORMAL])
+	var c := PackedColorArray()
+	c.resize(v.size())
+	c.fill(said[1])
+	d["c"].append_array(c)
+	var k := PackedInt32Array()
+	k.resize(v.size())
+	k.fill(said[2])
+	d["k"].append_array(k)
+	var u := PackedVector2Array()
+	u.resize(v.size())
+	u.fill(said[3])
+	d["u"].append_array(u)
+	var out: PackedInt32Array = d["i"]
+	for i in a[Mesh.ARRAY_INDEX]:
+		out.append(base + i)
+	d["i"] = out
+
+
+func _carry(all: Dictionary, s: String, d: Dictionary, xf: Transform3D) -> void:
+	if not all.has(s):
+		all[s] = {"v": PackedVector3Array(), "n": PackedVector3Array(), "c": PackedColorArray(), "k": PackedInt32Array(), "u": PackedVector2Array(), "i": PackedInt32Array()}
+	var to: Dictionary = all[s]
+	var base: int = to["v"].size()
+	to["v"].append_array(xf * (d["v"] as PackedVector3Array))
+	to["n"].append_array(Transform3D(xf.basis, Vector3.ZERO) * (d["n"] as PackedVector3Array))
+	for k in ["c", "k", "u"]:
+		to[k].append_array(d[k])
+	var out: PackedInt32Array = to["i"]
+	for i in d["i"]:
+		out.append(base + i)
+	to["i"] = out
+
+
+func _arrays(d: Dictionary, s: String) -> Array:
+	var a := []
+	a.resize(Mesh.ARRAY_MAX)
+	a[Mesh.ARRAY_VERTEX] = d["v"]
+	a[Mesh.ARRAY_NORMAL] = d["n"]
+	if s in ["town", "thin", "lights"]:
+		a[Mesh.ARRAY_COLOR] = d["c"]
+		a[Mesh.ARRAY_CUSTOM0] = (d["k"] as PackedInt32Array).to_byte_array()
+	if s == "lights":
+		a[Mesh.ARRAY_TEX_UV] = d["u"]
+	a[Mesh.ARRAY_INDEX] = d["i"]
+	return a
+
+
+func _mesh(surfs: Array, sorts: PackedStringArray) -> ArrayMesh:
+	var im := ImporterMesh.new()
+	for k in surfs.size():
+		im.add_surface(Mesh.PRIMITIVE_TRIANGLES, surfs[k], [], {}, null, sorts[k],
+			Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT if surfs[k][Mesh.ARRAY_CUSTOM0] != null else 0)
+	im.generate_lods(60.0, 25.0, [])
+	return im.get_mesh()
