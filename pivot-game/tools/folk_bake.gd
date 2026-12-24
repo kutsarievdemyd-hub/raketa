@@ -2,6 +2,8 @@
 ##   cd pivot-game/godot; [ONLY=ped_business,karen] godot --headless --script ../tools/folk_bake.gd
 extends SceneTree
 
+var Shade = load(ProjectSettings.globalize_path("res://").path_join("../tools/shade.gd"))
+
 
 func _init() -> void:
 	var raw := ProjectSettings.globalize_path("res://").path_join("../tools/folk_raw")
@@ -45,14 +47,27 @@ func _init() -> void:
 		var fm := _mesh(_only(a, im.get_surface_lod_indices(0, far)), n + "_far").get_mesh()
 		fm.resource_name = n + "_far"
 		mesh.set_meta("far", fm)
+		var w: Array = Shade.weld(a[Mesh.ARRAY_VERTEX], a[Mesh.ARRAY_INDEX])
+		var bones := PackedInt32Array()
+		var weights := PackedFloat32Array()
+		for i in w[2]:
+			for j in 4:
+				bones.append(a[Mesh.ARRAY_BONES][i * 4 + j])
+				weights.append(a[Mesh.ARRAY_WEIGHTS][i * 4 + j])
+		var near: PackedInt32Array = Shade.thin(w[0], w[1], 0.009)
+		var away: PackedInt32Array = Shade.thin(w[0], w[1], 0.03)
+		var shade: ArrayMesh = Shade.build(w[0], near, {0.024: away}, {Mesh.ARRAY_BONES: bones, Mesh.ARRAY_WEIGHTS: weights})
+		shade.resource_name = n + "_shade"
+		mesh.set_meta("shade", shade)
 		mesh.set_meta("bones", head["bones"])
 		mesh.set_meta("folk", head["meta"])
 		# (the box grows with the arms: somebody lying down or waving is still in it)
 		var b := mesh.get_aabb()
 		mesh.custom_aabb = AABB(b.get_center() - Vector3(1.1, 1.1, 1.1), Vector3(2.2, 2.2, 2.2))
 		fm.custom_aabb = mesh.custom_aabb
+		shade.custom_aabb = mesh.custom_aabb
 		var err := ResourceSaver.save(mesh, "res://assets/folk/%s.res" % n, ResourceSaver.FLAG_COMPRESS)
-		print("BAKED %-14s %d verts %d tris, far %d verts, lods %s, %d kB, %d ms, err %d" % [n, nv, nt, fm.surface_get_array_len(0), ", ".join(lods),
+		print("BAKED %-14s %d verts %d tris, far %d verts, shadow %d / %d tris, lods %s, %d kB, %d ms, err %d" % [n, nv, nt, fm.surface_get_array_len(0), near.size() / 3, away.size() / 3, ", ".join(lods),
 			FileAccess.get_file_as_bytes("res://assets/folk/%s.res" % n).size() / 1024, Time.get_ticks_msec() - t, err])
 	quit()
 

@@ -3,7 +3,7 @@
 extends SceneTree
 
 const Book = preload("res://scripts/car_book.gd")
-const Art = preload("res://scripts/art.gd")
+var Shade = load(ProjectSettings.globalize_path("res://").path_join("../tools/shade.gd"))
 ## What a material is to shaders/car.gdshader, in tenths.
 const CODE := {"CarPaint": 0, "TaxiPaint": 0, "PolicePaint": 0, "SchoolPaint": 0, "FirePaint": 0, "TrashPaint": 0, "AmbulancePaint": 0, "IcePaint": 0, "CarPaint2": 1, "Headlight": 2, "TailLight": 3, "CarAmber": 4,
 	"TaxiSign": 5, "SirenRed": 6, "SirenBlue": 7}
@@ -80,7 +80,7 @@ func _bake(raw: String, n: String) -> void:
 	var fl := _none()
 	_pour(fl, floor_mesh.get_mesh_arrays(), StandardMaterial3D.new(), "", 0.0, b)
 	_carry(shade, fl, Transform3D(Basis(), Vector3(0, 0.3, 0)))
-	b.shadow = Art._thinned(_plain(shade), 0.014, null)
+	b.shadow = _shadow(shade, b)
 	src.free()
 	var fs := _scene(raw.path_join(n + "_far.glb"))
 	var far := _none()
@@ -97,8 +97,54 @@ func _bake(raw: String, n: String) -> void:
 	b.far = _mesh([_whole(far)])
 	var err := ResourceSaver.save(b, "res://assets/cars/%s.res" % n, ResourceSaver.FLAG_COMPRESS)
 	var lods := ""
-	print("BAKED %-12s %d parts, %d + %d triangles, shadow %d, far %d, %d kB, %d ms, err %d%s" % [n, b.parts.size(), _tris(b.body), _tris(b.stand), _tris(b.shadow), _tris(b.far),
-		FileAccess.get_file_as_bytes("res://assets/cars/%s.res" % n).size() / 1024, Time.get_ticks_msec() - t, err, lods])
+	for l in RenderingServer.mesh_get_surface(b.shadow.get_rid(), 0).get("lods", []):
+		lods += " / %d" % ((l["index_data"] as PackedByteArray).size() / 6)
+	print("BAKED %-12s %d parts, %d + %d triangles, far %d, %d kB, %d ms, err %d, shadow %d%s" % [n, b.parts.size(), _tris(b.body), _tris(b.stand), _tris(b.far),
+		FileAccess.get_file_as_bytes("res://assets/cars/%s.res" % n).size() / 1024, Time.get_ticks_msec() - t, err, _tris(b.shadow), lods])
+
+
+## Two of them: one to stand next to, and one for across the street (no trim, plain drums for wheels).
+func _shadow(shade: Dictionary, b: Resource) -> ArrayMesh:
+	var w: Array = Shade.weld(shade["v"], shade["i"])
+	var pos: PackedVector3Array = w[0]
+	var near := PackedInt32Array()
+	var far := PackedInt32Array()
+	var drums := PackedInt32Array()
+	var wr: float = b.notes["wr"]
+	var wheels: Array = []
+	for p in b.parts:
+		if String(p[0]).begins_with("Wheel"):
+			wheels.append((p[2] as Transform3D).origin)
+	var extra := pos.duplicate()
+	for at in wheels:
+		Shade.drum(extra, drums, at, wr, 0.2 * wr / 0.3)
+	for e in Shade.pieces(pos, w[1]):
+		var box: AABB = e[0]
+		var size := box.size.length()
+		if size < 0.2:
+			continue
+		near.append_array(e[1])
+		var wheel := false
+		for at in wheels:
+			if box.get_center().distance_to(at) < 0.35 and absf(box.size.y - box.size.z) < wr * 0.2 and box.size.y < wr * 2.5:
+				wheel = true
+		if not wheel and size > 1.1:
+			far.append_array(e[1])
+	var a: Array = Shade.weld(pos, near, 0.012)
+	var c: Array = Shade.weld(pos, far, 0.05)
+	near = Shade.thin(a[0], a[1], 0.006)
+	far = Shade.thin(c[0], c[1], 0.04)
+	# all in one: the near one's corners, the far one's, the drums'
+	var all: PackedVector3Array = a[0].duplicate()
+	var k := all.size()
+	all.append_array(c[0])
+	for i in far.size():
+		far[i] += k
+	k = all.size() - pos.size()
+	all.append_array(extra.slice(pos.size()))
+	for i in drums:
+		far.append(i + k)
+	return Shade.build(all, near, {0.03: far})
 
 
 ## Makes a panel `by` wider all round, in the two directions it's widest.

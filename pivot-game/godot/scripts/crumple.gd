@@ -607,7 +607,7 @@ static func _take_apart(surfs: Array) -> Array:
 			var g: int = find.call(idx[t])
 			if not groups.has(g):
 				groups[g] = PackedInt32Array()
-			(groups[g] as PackedInt32Array).append_array(PackedInt32Array([idx[t], idx[t + 1], idx[t + 2]]))
+			groups[g].append_array(PackedInt32Array([idx[t], idx[t + 1], idx[t + 2]]))     # (with a cast it'd be a copy that grows)
 		for g in groups:
 			var tris: PackedInt32Array = groups[g]
 			var map := {}

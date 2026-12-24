@@ -76,6 +76,7 @@ var sk: Skeleton3D
 var mi: MeshInstance3D
 var near_mesh: Mesh
 var far_mesh: Mesh
+var shade: MeshInstance3D    # what its shadow is made with
 var size := 1.0
 var stoop := 0.0
 var girth := 0.0             # how far out the arms hang (radians)
@@ -138,7 +139,7 @@ static func book(k: String) -> Dictionary:
 		var p: Array = bones[i][2]
 		at.append(Vector3(p[0], p[1], p[2]))
 		skin.add_bind(i, Transform3D(Basis(), -(at[i] as Vector3)))
-	var b := {"mesh": mesh, "far": far, "skin": skin, "at": at, "meta": mesh.get_meta("folk")}
+	var b := {"mesh": mesh, "far": far, "shade": mesh.get_meta("shade", null), "skin": skin, "at": at, "meta": mesh.get_meta("folk")}
 	_books[k] = b
 	return b
 
@@ -181,12 +182,45 @@ func _setup(k: String, looks: int) -> void:
 	mi.set_meta("no_dent", true)
 	sk.add_child(mi)
 	mi.skeleton = NodePath("..")
+	if b["shade"] != null:
+		# (a silhouette casts the shadow: nobody counts the buttons on it)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var sh := MeshInstance3D.new()
+		shade = sh
+		sh.name = "Shade"
+		sh.mesh = b["shade"]
+		sh.skin = b["skin"]
+		sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		sh.set_meta("no_dent", true)
+		sk.add_child(sh)
+		sh.skeleton = NodePath("..")
+		if not k.begins_with("mover"):
+			# (a dozen dots high, by then; your friends you can always see)
+			mi.visibility_range_end = 180.0
+			mi.visibility_range_end_margin = 8.0
+			sh.visibility_range_end = 80.0
+			sh.visibility_range_end_margin = 4.0
 	_seed = float(looks % 977) * 0.731
 	_t = _seed * 3.0
 	_next = 1.0 + fposmod(_seed, 3.0)
 	dye(looks)
 	_q = (pose("stand")[0] as Array).duplicate()
 	_apply(1.0, true)
+
+
+## Out of sight, but its shadow stays where it was (your own, when you look out of its eyes).
+func seen(on: bool) -> void:
+	if shade != null:
+		mi.visible = on
+	else:
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if on else GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+
+
+func no_shadow() -> void:
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if shade != null:
+		shade.free()
+		shade = null
 
 
 func _enter_tree() -> void:

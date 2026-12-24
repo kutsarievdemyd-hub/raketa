@@ -61,6 +61,17 @@ func _setup(k: String, looks: int) -> void:
 	mi.set_meta("no_dent", true)
 	sk.add_child(mi)
 	mi.skeleton = NodePath("..")
+	if b["shade"] != null:
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var sh := MeshInstance3D.new()
+		sh.name = "Shade"
+		sh.mesh = b["shade"]
+		sh.skin = b["skin"]
+		sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		sh.visibility_range_end = 60.0
+		sh.set_meta("no_dent", true)
+		sk.add_child(sh)
+		sh.skeleton = NodePath("..")
 	_leg = (at[Folk.HIPS] as Vector3).y
 	_t = float(looks % 311) * 0.77
 	set_meta("bubble_h", _leg + 0.55)

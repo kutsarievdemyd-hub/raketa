@@ -125,7 +125,7 @@ func setup(w: Node, id: int, nm: String, col: Color, pos: Vector3, face_yaw: flo
 	if is_local:
 		own = _mover(col)
 		own.headless()
-		own.mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		own.no_shadow()
 
 	head = Node3D.new()
 	head.position = Vector3(0, EYE, 0)
@@ -719,7 +719,7 @@ func _update_model(delta: float) -> void:
 	var seated: bool = seat >= 0 and vehicle != null
 	if not is_local:
 		_face_yaw = yaw
-	model.mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if eyes_only else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	model.seen(not eyes_only)
 	if own != null:
 		own.visible = eyes_only
 	if _swing >= 0.0:
