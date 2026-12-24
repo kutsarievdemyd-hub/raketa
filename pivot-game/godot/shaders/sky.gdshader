@@ -1,109 +1,84 @@
-// The sky: a clean blue gradient, a soft sun, and puffy cartoon clouds lit from the sun's
-// side. At night: deep blue, stars and a moon. No TIME here on purpose (the sky also lights
-// the world, and a moving sky would have to be re-baked every frame).
+// The sky: the air's own colours and the clouds are worked out beforehand (tools/make_sky.py, half
+// an octahedron each: straight up is in the middle, the horizon runs along the edges); here they're
+// lit, put together with the sun or the moon and the stars, and turned ever so slowly.
+// Nothing here depends on TIME: the sky lights the world too, and would have to be baked again
+// every frame. The clouds' drift comes in through a global, which the bake doesn't look at.
 shader_type sky;
 render_mode use_debanding;
 
-uniform vec3 top_color : source_color = vec3(0.12, 0.38, 0.86);
-uniform vec3 mid_color : source_color = vec3(0.40, 0.64, 0.95);
-uniform vec3 horizon_color : source_color = vec3(0.84, 0.90, 0.97);
-uniform vec3 ground_color : source_color = vec3(0.50, 0.58, 0.68);
-uniform vec3 cloud_light : source_color = vec3(1.0, 0.99, 0.96);
-uniform vec3 cloud_shade : source_color = vec3(0.62, 0.70, 0.86);
-uniform float cloud_cover : hint_range(0.0, 1.0) = 0.46;
-uniform float cloud_scale = 0.9;
-uniform vec2 cloud_offset = vec2(3.7, 1.3);
-uniform float sun_glow = 0.55;
+uniform sampler2D air : filter_linear, repeat_disable, hint_default_black;
+uniform sampler2D clouds : filter_linear_mipmap, repeat_disable, hint_default_black;   // sunlit, in the shade, how dense, how near
+uniform sampler2D moon : source_color, filter_linear_mipmap, repeat_disable, hint_default_transparent;
+uniform vec3 air_light = vec3(1.0);
+uniform vec3 sunlit = vec3(0.92, 0.85, 0.75);
+uniform vec3 shade = vec3(0.27, 0.36, 0.52);
+uniform vec3 sun_color = vec3(1.0, 0.9, 0.74);
+uniform vec3 ground = vec3(0.20, 0.19, 0.17);
 uniform float night = 0.0;
-uniform vec3 moon_dir = vec3(-0.35, 0.55, -0.75);
+global uniform float sky_clock;
 
-float hash2(vec2 p) {
-	p = fract(p * vec2(123.34, 456.21));
-	p += dot(p, p + 45.32);
-	return fract(p.x * p.y);
+vec2 spot(vec3 d) {
+	vec3 p = d / (abs(d.x) + abs(d.y) + abs(d.z));
+	return vec2(p.x + p.z, p.x - p.z) * 0.5 + 0.5;
 }
 
-float hash3(vec3 p) {
-	p = fract(p * 0.3183099 + vec3(0.1, 0.2, 0.3));
-	p *= 17.0;
-	return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+vec4 hash4(vec3 p) {
+	vec4 q = fract(vec4(p.xyzx) * vec4(0.1031, 0.1030, 0.0973, 0.1099));
+	q += dot(q, q.wzxy + 33.33);
+	return fract((q.xxyz + q.yzzw) * q.zywx);
 }
 
-float vnoise(vec2 p) {
-	vec2 i = floor(p);
-	vec2 f = fract(p);
-	vec2 u = f * f * (3.0 - 2.0 * f);
-	return mix(mix(hash2(i), hash2(i + vec2(1.0, 0.0)), u.x),
-		mix(hash2(i + vec2(0.0, 1.0)), hash2(i + vec2(1.0, 1.0)), u.x), u.y);
-}
-
-float fbm(vec2 p) {
-	float v = 0.0;
-	float a = 0.5;
-	for (int i = 0; i < 5; i++) {
-		v += a * vnoise(p);
-		p = p * 2.07 + vec2(17.1, 9.2);
-		a *= 0.5;
-	}
-	return v;
-}
-
-// cloud density at a point on the cloud layer: big puffy shapes, a little detail on the edges
-float clouds(vec2 uv) {
-	float big = fbm(uv * 0.55);
-	float detail = fbm(uv * 2.3 + vec2(big * 1.4));
-	float d = big * 0.78 + detail * 0.32;
-	return smoothstep(1.0 - cloud_cover, 1.0 - cloud_cover + 0.16, d);
+// a fine net over the sky, with a star in some of its meshes
+vec3 stars(vec3 d, float wink) {
+	vec3 a = abs(d);
+	vec3 q = a.x > a.y && a.x > a.z ? vec3(d.yz / a.x, sign(d.x)) : a.y > a.z ? vec3(d.xz / a.y, 3.0) : vec3(d.xy / a.z, 5.0 + sign(d.z));
+	vec2 g = q.xy * 62.0;
+	vec2 c = floor(g);
+	vec4 h = hash4(vec3(c, q.z * 17.0));
+	vec2 off = g - c - 0.2 - 0.6 * h.xy;
+	float big = max(0.0, h.z - 0.62) / 0.38;
+	float bright = 0.05 + pow(big, 7.0) * 2.6;
+	float s = exp(-dot(off, off) * mix(900.0, 330.0, big)) * bright * step(0.62, h.z);
+	s *= 0.82 + 0.18 * sin(wink * (2.0 + 5.0 * h.w) + h.x * 40.0);
+	return mix(vec3(0.72, 0.82, 1.0), vec3(1.0, 0.86, 0.68), h.w * h.w) * s;
 }
 
 void sky() {
 	vec3 d = normalize(EYEDIR);
-	float y = d.y;
-	vec3 col;
-	if (y >= 0.0) {
-		float t = sqrt(y);
-		col = mix(horizon_color, mid_color, smoothstep(0.0, 0.3, t));
-		col = mix(col, top_color, smoothstep(0.3, 1.0, t));
-	} else {
-		col = mix(horizon_color, ground_color, smoothstep(0.0, 0.25, -y));
-	}
+	vec3 up = normalize(vec3(d.x, max(d.y, 0.004), d.z));
+	vec3 low = texture(air, spot(normalize(vec3(d.x, max(d.y, 0.0) * 0.4 + 0.035, d.z)))).rgb * air_light;
+	vec3 col = texture(air, spot(up)).rgb * air_light;
 	vec3 sd = LIGHT0_ENABLED ? LIGHT0_DIRECTION : vec3(0.0, 1.0, 0.0);
-	vec3 lc = LIGHT0_ENABLED ? LIGHT0_COLOR : vec3(1.0);
-	float sdot = max(dot(d, sd), 0.0);
-	// the sun: a soft disc and a warm glow around it (the moon at night, see below)
-	if (night < 0.5) {
-		col += lc * pow(sdot, 6.0) * sun_glow * 0.35;
-		col += lc * pow(sdot, 64.0) * sun_glow * 0.6;
-		col = mix(col, vec3(1.0, 0.98, 0.92) * 3.0, smoothstep(0.9993, 0.9996, sdot));
+	float s = max(dot(d, sd), 0.0);
+	vec4 c;
+	if (AT_CUBEMAP_PASS) {
+		c = textureLod(clouds, spot(up), 3.0);
 	} else {
-		// stars: a scatter of points, brighter towards the top
-		vec3 p = d * 260.0;
-		float h = hash3(floor(p));
-		vec3 f = fract(p) - 0.5;
-		float star = step(0.9965, h) * smoothstep(0.38, 0.0, length(f)) * smoothstep(0.02, 0.3, y);
-		col += vec3(0.9, 0.93, 1.0) * star * (0.6 + 0.6 * hash3(floor(p) + 3.1));
-		float m = max(dot(d, normalize(moon_dir)), 0.0);
-		col += vec3(0.55, 0.62, 0.85) * pow(m, 24.0) * 0.35;
-		col = mix(col, vec3(0.95, 0.95, 0.88) * 1.6, smoothstep(0.99965, 0.9998, m));
+		float t = 0.32 * sin(sky_clock * 0.0026);
+		vec2 r = vec2(cos(t), sin(t));
+		c = texture(clouds, spot(normalize(vec3(up.x * r.x - up.z * r.y, up.y, up.x * r.y + up.z * r.x))));
 	}
-	// clouds on a flat layer high up (less detail where the sky is only a reflection)
-	if (y > 0.0) {
-		vec2 uv = d.xz / (y + 0.1) * cloud_scale + cloud_offset;
-		float c = clouds(uv);
-		if (c > 0.0) {
-			// light comes from the sun's side: if the cloud is thicker towards the sun, this
-			// bit is in its shadow
-			vec2 toward = normalize(sd.xz + vec2(0.0001)) * 0.12;
-			float c2 = clouds(uv + toward);
-			float shade = clamp((c2 - c) * 1.6 + 0.35, 0.0, 1.0);
-			shade = smoothstep(0.2, 0.8, shade);
-			vec3 cc = mix(cloud_light, cloud_shade, shade);
-			if (night < 0.5) {
-				cc += lc * pow(sdot, 10.0) * 0.35 * (1.0 - c * 0.5);  // a silver lining near the sun
-			}
-			float fade = smoothstep(0.0, 0.14, y);
-			col = mix(col, cc, c * fade * 0.96);
+	float open = 1.0 - c.b;
+	if (night < 0.5) {
+		// the sun: a disc with a soft glare round it
+		col += sun_color * (pow(s, 900.0) * 1.2 + pow(s, 90.0) * 0.16 + pow(s, 14.0) * 0.05) * (0.35 + 0.65 * open);
+		if (!AT_CUBEMAP_PASS) {
+			col += sun_color * smoothstep(0.99990, 0.99994, s) * 26.0 * open * open;
 		}
+	} else if (!AT_CUBEMAP_PASS) {
+		vec3 side = normalize(cross(sd, vec3(0.0, 1.0, 0.0)));
+		vec2 m = vec2(dot(d, side), dot(d, cross(side, sd))) / 0.030;
+		vec4 disc = s > 0.9 && max(abs(m.x), abs(m.y)) < 1.0 ? textureLod(moon, m * vec2(0.5, -0.5) + 0.5, 0.0) : vec4(0.0);
+		col += stars(d, sky_clock) * smoothstep(0.02, 0.35, d.y) * (1.0 - disc.a);
+		col = mix(col, disc.rgb * vec3(2.1, 2.05, 1.9), disc.a);
+	}
+	vec3 lit = 4.0 * c.r * c.r * sunlit + 1.25 * c.g * shade;
+	col = col * open + lit * c.a + low * c.b * (1.0 - c.a);
+	if (AT_CUBEMAP_PASS) {
+		// (what lies below lights things from beneath)
+		col = mix(col, ground, smoothstep(0.02, -0.12, d.y));
+	} else {
+		col = mix(col, low, smoothstep(0.012, -0.002, d.y));
 	}
 	COLOR = col;
 }

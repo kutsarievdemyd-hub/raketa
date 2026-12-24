@@ -165,7 +165,7 @@ func _build() -> void:
 	fill.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	nav.add_child(fill)
 	var quit := _button("Quit", "Tab")
-	quit.pressed.connect(func(): get_tree().quit())
+	quit.pressed.connect(func(): Net.quit_game())
 	nav.add_child(quit)
 	var vsep := ColorRect.new()
 	vsep.color = Color(TEXT, 0.1)

@@ -14,8 +14,8 @@ const MUTED := Color("#6B7380")
 const ACCENT := Color("#2BB3A3")
 const ACCENT_DARK := Color("#1F8C80")
 
-const RES_STEPS := [1.0, 0.85, 0.7, 0.5]
-const RES_NAMES := ["100%", "85%", "70%", "50%"]
+const RES_STEPS := [0.0, 1.0, 0.85, 0.7, 0.5]      # (0: by itself, see pace.gd)
+const RES_NAMES := ["Auto", "100%", "85%", "70%", "50%"]
 
 
 static func flat(fill: Color, radius: int = 12, border: int = 0, border_col: Color = Color.TRANSPARENT) -> StyleBoxFlat:
@@ -325,14 +325,18 @@ static func build(sfx: Node, in_game: bool, music: AudioStreamPlayer = null) -> 
 		if Engine.get_main_loop() != null:
 			(Engine.get_main_loop() as SceneTree).call_group("world", "apply_gfx"))
 	hint(v, "Low runs on anything. Medium suits most laptops. High: thick grass, far shadows, reflections. Ultra adds sunbeams and bounce light (a strong desktop card). Grass and draw distance change from the next job.")
-	var ri := RES_STEPS.find(snappedf(Net.render_scale, 0.05))
-	if ri < 0:
-		ri = 0
+	var ri := 0
+	if not Net.auto_res:
+		for i in range(1, RES_STEPS.size()):
+			if ri == 0 or absf(RES_STEPS[i] - Net.render_scale) < absf(RES_STEPS[ri] - Net.render_scale):
+				ri = i
 	segmented(v, "Resolution", RES_NAMES, ri, sfx, func(i):
-		Net.render_scale = RES_STEPS[i]
+		Net.auto_res = i == 0
+		if i > 0:
+			Net.render_scale = RES_STEPS[i]
 		Net.apply_video()
 		Net.save_settings())
-	hint(v, "Below 100% the game draws fewer pixels and sharpens them back up (AMD FSR): the quickest way to more FPS on a laptop.")
+	hint(v, "Auto watches your graphics card and draws as many pixels as it can manage smoothly, sharpened back up (AMD FSR). Pick a number to fix it yourself.")
 
 	v.add_child(label("Game", 24, TEXT, UI.title()))
 	check(v, "Street chatter (what passers-by say, in bubbles)", Net.subtitles, func(on):

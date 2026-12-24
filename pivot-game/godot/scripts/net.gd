@@ -3,6 +3,8 @@
 ## the host (peer 1) simulates furniture and NPCs; every player moves their own mover.
 extends Node
 
+const Pace = preload("res://scripts/pace.gd")
+
 signal session_started
 signal session_failed(reason: String)
 signal session_ended(reason: String)
@@ -31,8 +33,12 @@ var subtitles: bool = true
 ## graphics quality: 0 low, 1 medium, 2 high, 3 ultra (Settings; --low or PIVOT_GFX override it)
 var gfx: int = 2
 const GFX_NAMES := ["Low", "Medium", "High", "Ultra"]
-## the 3D picture is drawn at this share of the window's pixels and sharpened back up (FSR)
+## the 3D picture is drawn at this share of the window's pixels and sharpened back up (FSR);
+## by itself (pace.gd) unless the player picks a size
+var auto_res: bool = true
+var auto_step: int = -1         # where pace.gd left off
 var render_scale: float = 1.0
+var pace: Node = null
 var vsync: bool = true
 var show_fps: bool = false
 ## what Dot from dispatch has already taught this player (she only explains things once)
@@ -55,6 +61,7 @@ func _ready() -> void:
 	# the physics runs 60 times a second and a laptop's screen draws 144 pictures or more: what moves
 	# with the physics is drawn in between (Art.smooth turns it on for each of those things)
 	get_tree().root.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	get_tree().auto_accept_quit = false
 	_args = OS.get_cmdline_user_args()
 	_setup_input()
 	_load_settings()
@@ -518,18 +525,25 @@ func _load_settings() -> void:
 		tutorial = c.get_value("player", "tutorial", tutorial)
 		gfx = clampi(int(c.get_value("video", "quality", gfx)), 0, GFX_NAMES.size() - 1)
 		render_scale = clampf(float(c.get_value("video", "render_scale", render_scale)), 0.5, 1.0)
+		auto_res = bool(c.get_value("video", "auto_res", auto_res))
+		auto_step = int(c.get_value("video", "auto_step", auto_step))
 		vsync = bool(c.get_value("video", "vsync", vsync))
 		show_fps = bool(c.get_value("video", "show_fps", show_fps))
 		fullscreen = bool(c.get_value("video", "fullscreen", fullscreen))
 	if not automated():
 		set_fullscreen(fullscreen)
-		apply_video()
 	# tests run on a software renderer: keep them quick unless they're there to take pictures
 	if has_arg("--low") or (has_arg("--autotest") and not has_arg("--look") and not has_arg("--menushot")):
 		gfx = 0
 	if OS.get_environment("PIVOT_GFX") != "":
 		gfx = clampi(OS.get_environment("PIVOT_GFX").to_int(), 0, GFX_NAMES.size() - 1)
 	apply_audio()
+	if DisplayServer.get_name() != "headless":
+		pace = Pace.new()
+		pace.name = "Pace"
+		add_child(pace)
+		if not automated():
+			apply_video()
 
 
 func apply_audio() -> void:
@@ -541,10 +555,36 @@ func apply_video() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if vsync else DisplayServer.VSYNC_DISABLED)
+	if not auto_res:
+		set_scale(render_scale)
+	if pace != null:
+		pace.start(auto_res)
+
+
+func set_scale(k: float) -> void:
 	var vp := get_tree().root
-	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if render_scale < 0.99 else Viewport.SCALING_3D_MODE_BILINEAR
-	vp.scaling_3d_scale = render_scale
+	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if k < 0.99 else Viewport.SCALING_3D_MODE_BILINEAR
+	vp.scaling_3d_scale = k
 	vp.fsr_sharpness = 0.35
+	# (the textures as sharp as at full size)
+	vp.texture_mipmap_bias = log(k) / log(2.0) * 0.75 if k < 0.99 else 0.0
+
+
+## Out of the game, at once: the engine's own tidying up can take its time, or never come to an
+## end (its worker threads wait for each other now and then), and leave a frozen window behind.
+func quit_game() -> void:
+	save_settings()
+	if multiplayer.multiplayer_peer is ENetMultiplayerPeer:
+		multiplayer.multiplayer_peer.close()
+		await get_tree().process_frame
+	if OS.has_feature("template") and not automated():
+		OS.kill(OS.get_process_id())
+	get_tree().quit()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		quit_game()
 
 
 ## Fullscreen is a borderless window over the whole screen; windowed always fits on the screen
@@ -590,6 +630,8 @@ func save_settings() -> void:
 	c.set_value("video", "fullscreen", DisplayServer.window_get_mode() in [DisplayServer.WINDOW_MODE_FULLSCREEN, DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN])
 	c.set_value("video", "quality", gfx)
 	c.set_value("video", "render_scale", render_scale)
+	c.set_value("video", "auto_res", auto_res)
+	c.set_value("video", "auto_step", auto_step)
 	c.set_value("video", "vsync", vsync)
 	c.set_value("video", "show_fps", show_fps)
 	c.save(SETTINGS)

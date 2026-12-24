@@ -40,11 +40,11 @@ func _ready() -> void:
 	# Settings > Show FPS: a small counter at the top, out of the way of the cards
 	_fps_label = Label.new()
 	_fps_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	_fps_label.offset_left = -80
-	_fps_label.offset_right = 80
-	_fps_label.offset_top = 6
+	_fps_label.offset_left = -330
+	_fps_label.offset_right = 330
+	_fps_label.offset_top = 4
 	_fps_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_fps_label.add_theme_font_size_override("font_size", 18)
+	_fps_label.add_theme_font_size_override("font_size", 14)
 	_fps_label.add_theme_color_override("font_color", Color(1, 1, 1, 0.9))
 	_fps_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
 	_fps_label.add_theme_constant_override("outline_size", 6)
@@ -105,7 +105,7 @@ func _show_pause_main() -> void:
 	if multiplayer.is_server():
 		specs.append(["Restart job", _restart, "Seg"])
 	specs.append(["Leave to menu", _leave, "Seg"])
-	specs.append(["Quit game", func(): get_tree().quit(), "Seg"])
+	specs.append(["Quit game", func(): Net.quit_game(), "Seg"])
 	for spec in specs:
 		var b := SettingsUI.button(spec[0], spec[2], world.sfx if world != null else null)
 		b.custom_minimum_size = Vector2(0, 52)
@@ -230,7 +230,7 @@ func _process(delta: float) -> void:
 		_fps_t -= delta
 		if _fps_t <= 0.0:
 			_fps_t = 0.25
-			_fps_label.text = "%d FPS" % Engine.get_frames_per_second()
+			_fps_label.text = Net.pace.report() if Net.pace != null else "%d FPS" % Engine.get_frames_per_second()
 	queue_redraw()
 
 

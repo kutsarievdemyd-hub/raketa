@@ -40,6 +40,7 @@ const HOLE_PEOPLE := {
 const SHOP_ROOMS := ["bakery", "cafe", "restaurant", "salon", "laundry", "boutique", "furniture", "books", "store",
 	"supermarket", "convenience", "gym", "dance", "garage"]
 const City = preload("res://scripts/city.gd")
+const Heaven = preload("res://scripts/heaven.gd")
 const Shells = preload("res://scripts/shells.gd")
 const Smash = preload("res://scripts/smash.gd")
 const Folk = preload("res://scripts/folk.gd")
@@ -173,6 +174,7 @@ func _ready() -> void:
 var _env: Environment
 var _sun: DirectionalLight3D
 var _sky_mat: ShaderMaterial
+var hour := "day"                   # what the sky's like: day, gold or night (heaven.gd)
 
 
 func _environment() -> void:
@@ -180,7 +182,7 @@ func _environment() -> void:
 	_env = env
 	env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
-	_sky_mat = sky_material()
+	_sky_mat = Heaven.material()
 	sky.sky_material = _sky_mat
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
@@ -221,12 +223,6 @@ func _environment() -> void:
 	add_child(sun)
 	_sun = sun
 	apply_gfx()
-
-
-static func sky_material() -> ShaderMaterial:
-	var m := ShaderMaterial.new()
-	m.shader = load("res://shaders/sky.gdshader")
-	return m
 
 
 ## Settings > Graphics: what the effects cost. High is for a real graphics card; the tests
@@ -280,33 +276,16 @@ func apply_gfx() -> void:
 	_draw_k = k
 
 
-## Day, or the "night" twist: moonlight, a dark blue sky, glowing windows and headlights.
-func _time_of_day(night: bool) -> void:
+## A clear day, a golden evening, or a night (see heaven.gd), with the town's lights to go with it.
+func _time_of_day(kind: String) -> void:
+	hour = kind
 	if _env == null:
 		return
-	_sky_mat.set_shader_parameter("night", 1.0 if night else 0.0)
-	_sky_mat.set_shader_parameter("top_color", Color("#050B26") if night else Color("#1F62DB"))
-	_sky_mat.set_shader_parameter("mid_color", Color("#0E1A44") if night else Color("#5B97EE"))
-	_sky_mat.set_shader_parameter("horizon_color", Color("#2A3563") if night else Color("#D6E5F5"))
-	_sky_mat.set_shader_parameter("ground_color", Color("#141A30") if night else Color("#8496AE"))
-	_sky_mat.set_shader_parameter("cloud_light", Color("#3A4670") if night else Color("#FFFDF6"))
-	_sky_mat.set_shader_parameter("cloud_shade", Color("#1C2445") if night else Color("#A3B5D6"))
-	_sky_mat.set_shader_parameter("cloud_cover", 0.36 if night else 0.46)
-	_env.ambient_light_energy = 0.30 if night else 0.42
-	_env.ambient_light_color = Color("#8EA2E8") if night else Color("#FFE2C4")
-	_env.tonemap_exposure = 1.5 if night else 1.15
-	_env.glow_intensity = 1.1 if night else 0.6
-	# (by day only real highlights glow: white awnings and signs in the sun used to burn out)
-	_env.glow_bloom = 0.22 if night else 0.02
-	_env.glow_hdr_threshold = 1.0 if night else 1.6
-	_env.fog_light_color = Color("#1E2648") if night else Color("#D3E1F2")
-	_env.fog_density = 0.0019 if night else 0.0005
-	_sun.light_color = Color("#A8BCFF") if night else Color("#FFD9A8")
-	_sun.light_energy = 0.55 if night else 2.5
-	_sun.rotation_degrees = Vector3(-48.0, 70.0, 0.0) if night else Vector3(-32.0, 145.0, 0.0)
-	City.set_daylight(0.0 if night else 1.0)
-	Art.set_night(night)
-	Cars.night(night)
+	Heaven.paint(_sky_mat, kind)
+	Heaven.light(_env, _sun, kind)
+	City.set_daylight(Heaven.KINDS[kind]["daylight"])
+	Art.set_night(kind == "night")
+	Cars.night(kind == "night")
 
 
 func _build_level() -> void:
@@ -358,9 +337,8 @@ func _build_level() -> void:
 	truck.home = truck.global_transform
 	vehicles = [truck]
 	_hijack_log.clear()
-	var night := Jobs.has_twist(job, "night")
-	_time_of_day(night)
-	truck.headlights(night)
+	_time_of_day(Heaven.of_job({} if free_roam else job, 0 if free_roam else job_id))
+	truck.headlights(hour != "day")
 	if free_roam:
 		_free_roam_fleet(host)
 
@@ -1013,7 +991,6 @@ func exit_spot(seat: int, v = null) -> Vector3:
 ## all there to take out too (every peer builds them, in this order).
 func _free_roam_fleet(host: bool) -> void:
 	var tr: Dictionary = anchors.get("transport", {})
-	var night := Jobs.has_twist(job, "night")
 	for k in ["ship", "train", "plane"]:
 		var hub: String = {"ship": "port", "train": "station", "plane": "airport"}[k]
 		if not tr.has(hub):
@@ -1034,7 +1011,7 @@ func _free_roam_fleet(host: bool) -> void:
 		level_root.add_child(v)
 		v.place(dock["pos"], dock["yaw"])
 		v.home = v.global_transform
-		v.headlights(night)
+		v.headlights(hour != "day")
 		vehicles.append(v)
 
 
@@ -1147,7 +1124,7 @@ func _make_stolen(a: Array) -> void:
 		yaw += PI
 	v.place(xf.origin + Vector3(0, 0.06, 0), yaw)
 	v.home = v.global_transform
-	v.headlights(Jobs.has_twist(job, "night"))
+	v.headlights(hour != "day")
 	vehicles[vi] = v
 	if src == "traffic":
 		_flee(int(a[5]), String(a[1]), xf, int(a[6]) if a.size() > 6 else 0)
@@ -2285,6 +2262,7 @@ func _in_apartment(it) -> bool:
 
 func _process(delta: float) -> void:
 	_shake = maxf(0.0, _shake - delta * 1.2)
+	Heaven.drift(Net.now())
 	var eye := get_viewport().get_camera_3d()
 	if eye != null:
 		Folk.tick(delta, eye.global_position, Engine.get_process_frames())
