@@ -174,3 +174,31 @@ void compare(const float *v, const float *nr, int nv, const int *ia, const int *
 		free(g);
 	}
 }
+
+// Who is in the way of some pieces of the real one (`no`: a number from 0 to nw - 1 for those that are asked
+// about, -1 for the rest): by[no * np + b] is how many of its pixels piece b of the thin one has instead.
+void cover(const float *v, int nv, const int *ia, const int *pa, int ma, const int *ib, const int *pb, int mb, const float *col, int np, const int *no, int nw,
+		const float *dirs, int nd, float px, int *by) {
+	float c[3];
+	float r = around(v, nv, c) + px * 2.f;
+	int size = (int)(2.f * r / px) + 2;
+#pragma omp parallel
+	{
+		Pic p = pic(size), q = pic(size);
+#pragma omp for schedule(dynamic, 1)
+		for (int d = 0; d < nd; d++) {
+			draw(v, ia, ma, dirs + d * 3, px, r, c, size, &p, 0);
+			draw(v, ib, mb, dirs + d * 3, px, r, c, size, &q, 0);
+			for (int i = 0; i < size * size; i++) {
+				int a = p.who[i], b = q.who[i];
+				if (a < 0 || b < 0 || no[pa[a]] < 0 || q.depth[i] < p.depth[i] - 5e-4f) continue;      // (what's behind it isn't in its way)
+				const float *ca = col + pa[a] * 3, *cb = col + pb[b] * 3;
+				if (fabsf(ca[0] - cb[0]) + fabsf(ca[1] - cb[1]) + fabsf(ca[2] - cb[2]) <= .3f) continue;
+#pragma omp atomic
+				by[no[pa[a]] * np + pb[b]]++;
+			}
+		}
+		drop(p);
+		drop(q);
+	}
+}

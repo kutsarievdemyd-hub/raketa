@@ -24,10 +24,15 @@ const LOOSE := {
 	"RoofBox": [7.5, 30.0], "Ladder": [6.0, 25.0], "Cone": [4.2, 12.0], "Awning": [4.0, 5.0], "StopArm": [3.4, 3.0],
 	"Spoiler": [4.5, 5.0], "TaxiSign": [3.6, 1.5], "Siren": [4.8, 4.0], "RoofRails": [8.0, 4.0], "Antenna": [5.0, 0.3], "Exhaust": [8.5, 7.0],
 	"WheelFL": [12.5, 16.0], "WheelFR": [12.5, 16.0], "WheelRL": [12.5, 16.0], "WheelRR": [12.5, 16.0],
+	# (a removal truck has some more; its box only goes when it blows up)
+	"Visor": [6.5, 6.0], "FlapL": [5.0, 2.0], "FlapR": [5.0, 2.0], "Horns": [7.0, 2.0], "BoxRoof": [99.0, 60.0], "Attic": [99.0, 45.0],
 }
+## Two wheels behind one another: one of them stays on, whatever hits it.
+const TWINS := {"WheelRL": "WheelML", "WheelML": "WheelRL", "WheelRR": "WheelMR", "WheelMR": "WheelRR"}
 ## What casts a shadow once it's in pieces (the rest lies on these).
 const CASTS := ["Body", "Roof", "Hood", "Trunk", "DoorFL", "DoorFR", "DoorRL", "DoorRR", "BumperF", "BumperR", "WheelFL", "WheelFR", "WheelRL", "WheelRR", "Spoiler", "Junk",
-	"DoorFR2", "DoorMR", "DoorMR2", "DoorB", "DoorB2", "RoofBox", "Ladder", "Cone", "Awning"]
+	"DoorFR2", "DoorMR", "DoorMR2", "DoorB", "DoorB2", "RoofBox", "Ladder", "Cone", "Awning",
+	"WheelML", "WheelMR", "BoxRoof", "Attic", "Ramp", "Visor"]
 const LAMPS := ["HeadlightL", "HeadlightR", "TailLightL", "TailLightR", "BumperFL", "BumperFR", "BumperRL", "BumperRR"]
 
 static var _books := {}
@@ -144,6 +149,11 @@ func _setup(k: String, col: Variant, rolling: bool) -> void:
 		wheel_names = (book.notes.get("wheels", []) as Array).filter(func(e): return String(e[0]) != "").map(func(e): return String(e[0]))
 		loose = book.notes.get("loose", {})
 		huge = clampf(maxf(maxf(float(book.notes["l"]), float(book.notes["w"])), float(book.notes["roof"])) / 5.0, 1.0, 5.0)
+	else:
+		wheel_names = book.notes.get("wheel_names", WHEELS)
+		if book.notes.has("loose"):
+			loose = LOOSE.duplicate()
+			loose.merge(book.notes["loose"], true)
 	colour = col if col != null else book.paint
 	_look["paint"] = colour
 	_look["paint2"] = book.paint2
@@ -153,6 +163,9 @@ func _setup(k: String, col: Variant, rolling: bool) -> void:
 	_look["finish"] = [Vector4(0.42, 0.3, 1.0, 0.0), Vector4(0.02, 0.36, 0.9, 0.0), Vector4(0.36, 0.28, 1.0, 0.0), Vector4(0.3, 0.3, 1.0, 0.35)][h % 4]
 	if machine:
 		_look["finish"] = Vector4(0.02, 0.46, 0.45, 0.0)     # (big smooth wings: a car's shine would blind you)
+	elif book.notes.has("finish"):
+		var f: Array = book.notes["finish"]
+		_look["finish"] = Vector4(f[0], f[1], f[2], f[3])
 	_look["state"] = Vector4(0.0, 0.0, 0.12, float(h % 97))
 	_bit("Merged", book.body, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
 	var sh := _bit("Shadow", book.shadow, GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY)
@@ -201,7 +214,7 @@ func _whole_part(n: String, made: Dictionary) -> Node3D:
 		xf = (e[2] as Transform3D) * xf
 		up = int(e[1])
 	var mi := _part(n, on, xf)
-	if machine and mi != null:
+	if (machine or n == "Ramp") and mi != null:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	made[n] = mi
 	return mi
@@ -221,11 +234,12 @@ func _part(n: String, on: Node3D, under := Transform3D.IDENTITY) -> MeshInstance
 	if n in wheel_names:
 		var k := wheel_names.find(n)
 		var own: Array = book.notes["wheels"][k] if machine else []
-		wheels.append([mi, mi.transform, bool(own[5]) if machine else n.begins_with("WheelF"), k, float(own[4]) if machine else float(book.notes["wr"])])
+		var r: float = own[4] if machine else book.notes["radii"][k] if book.notes.has("radii") else book.notes["wr"]
+		wheels.append([mi, mi.transform, bool(own[5]) if machine else n.begins_with("WheelF"), k, r])
 	elif n == "SteeringWheel":
 		steering = mi
 		steering_at = mi.transform
-	if machine:
+	if machine or n == "Ramp":
 		movers[n] = [mi, mi.transform]
 	return mi
 
@@ -314,17 +328,18 @@ func set_range(dist: float, margin := 6.0) -> void:
 # ---------------------------------------------------------------- wheels
 
 ## Rolls the wheels to `angle` (radians round the axle), turns the front ones by `steer` and puts
-## each as far up its arch as its spring is pressed in (`lifts`, metres, in the order of WHEELS).
+## each as far up its arch as its spring is pressed in (`lifts`, metres, in the order of wheel_names).
 func roll(angle: float, steer := 0.0, lifts: Array = []) -> void:
 	_spin = angle
-	var turn := Basis(Vector3.RIGHT, -angle)
-	var front := Basis(Vector3.UP, -steer) * turn
+	var wr: float = book.notes["wr"]
 	for e in wheels:
 		var n: Node3D = e[0]
 		if not is_instance_valid(n) or n.has_meta("detached"):
 			continue
 		var sits: Transform3D = e[1]
-		var b := (front if e[2] else turn) * sits.basis
+		# (a car's smaller wheels go round more often)
+		var turn := Basis(Vector3.RIGHT, -(angle if machine else fposmod(angle * wr / float(e[4]), TAU)))
+		var b := (Basis(Vector3.UP, -steer) * turn if e[2] else turn) * sits.basis
 		if n.has_meta("bent_by"):
 			b = (n.get_meta("bent_by") as Basis) * b
 		n.transform = Transform3D(b, sits.origin + (Vector3(0, lifts[e[3]], 0) if lifts.size() > 3 else Vector3.ZERO))
@@ -512,8 +527,9 @@ func knock(on: Node3D, p: Vector3, push: Vector3, dv: float, seed: int, vel: Vec
 	var radius := clampf(0.55 + dv * 0.085, 0.65, 1.75) * (1.0 + (huge - 1.0) * 0.3 if not book.notes.has("burner") else 0.6)
 	var dir := push.normalized()
 	var half: float = book.notes["l"] * 0.5
-	var nose := p.z < -half + 0.75
-	var tail := p.z > half - 0.75
+	var mid: float = book.notes.get("mid", 0.0)      # (a truck's origin isn't in its middle)
+	var nose := p.z < mid - half + 0.75
+	var tail := p.z > mid + half - 0.75
 	var skip := ["Wheel", "SteeringWheel", "Pane", "Antenna", "Wipers", "Junk"]
 	if not (nose and push.length() > 0.13):
 		skip.append("Engine")
@@ -522,7 +538,7 @@ func knock(on: Node3D, p: Vector3, push: Vector3, dv: float, seed: int, vel: Vec
 	if machine:
 		skip = ["Gear", "Leg", "SteeringWheel", "Pane", "Fan", "Axle"]
 	wide = maxf(0.0, minf(wide, 1.4) - radius * 0.3)
-	Crumple.dent(self, on, p, push, radius, skip, seed, Vector3(0, 0.6, 0), wide)
+	Crumple.dent(self, on, p, push, radius, skip, seed, Vector3(0, 0.6, mid), wide)
 	var across := Crumple._across(push) * wide
 	out["glass"] = Crumple.knock_glass(panes, on, p, dv, seed, vel)
 	for n in LAMPS:
@@ -543,11 +559,13 @@ func knock(on: Node3D, p: Vector3, push: Vector3, dv: float, seed: int, vel: Vec
 			c = Vector3(clampf(p.x, -0.6, 0.6), c.y, c.z)     # (it's as wide as the car)
 		var e := dv - maxf(0.0, _off(c if not machine else _spot(b, on, p), p, across) - radius * 0.55) * 7.0
 		var need: float = loose[n][0]
+		if TWINS.has(n) and book.index.has(TWINS[n]) and bit(TWINS[n]) == null:
+			need = 99.0
 		if e > need and luck < clampf((e - need) / (need * 0.55) + 0.25, 0.0, 0.92):
 			if n in wheel_names:
 				out["wheels"].append(wheel_names.find(n))
 			out["gone"].append(n)
-			var away := Vector3(signf(c.x) * (0.8 if absf(c.x) > 0.4 else 0.1), 0.5 + 0.5 * turn, signf(c.z) * 0.6 if nose or tail else 0.0) - dir * 0.6
+			var away := Vector3(signf(c.x) * (0.8 if absf(c.x) > 0.4 else 0.1), 0.5 + 0.5 * turn, signf(c.z - mid) * 0.6 if nose or tail else 0.0) - dir * 0.6
 			shed(n, on, vel * 0.75 + on.global_basis * away.normalized() * lerpf(1.6, 4.2, turn) * clampf(e / 8.0, 0.6, 1.8))
 			continue
 		if HINGES.has(n) and not ajar.has(n) and e > need * 0.4 and e > 4.0:
@@ -591,7 +609,7 @@ func burn_out(on: Node3D, late := false, seed := 0) -> void:
 		var up := rng.randf()
 		if b == null:
 			continue
-		var often: float = {"Hood": 1.0, "Trunk": 0.9, "DoorFL": 0.7, "DoorFR": 0.7, "DoorRL": 0.5, "DoorRR": 0.5, "WheelFL": 0.35, "WheelFR": 0.35, "WheelRL": 0.35, "WheelRR": 0.35}.get(n, 0.8)
+		var often: float = 0.35 if n.begins_with("Wheel") else {"Attic": 0.4, "Hood": 1.0, "Trunk": 0.9, "DoorFL": 0.7, "DoorFR": 0.7, "DoorRL": 0.5, "DoorRR": 0.5}.get(n, 0.8)
 		if luck > often:
 			if HINGES.has(n):
 				swing(n, lerpf(0.3, 1.2, up), 0.0 if late else 0.12)

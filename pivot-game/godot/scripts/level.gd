@@ -424,29 +424,6 @@ static func _ceiling_lamp(root: Node3D, pos: Vector3) -> void:
 	root.add_child(l)
 
 
-static func _truck(root: Node3D) -> void:
-	# truck parked with its open back toward the building
-	var t := Art.model("truck")
-	t.position = Vector3(2.0, 0, 8.5)
-	t.rotation.y = PI
-	root.add_child(t)
-	var c := Vector3(2.0, 0, 8.5)
-	var W := 2.3
-	var L := 4.4
-	Art.solid(root, c + Vector3(0, 0.75, 0), Vector3(W, 0.12, L), null, Basis(), false)  # cargo floor (top 0.81)
-	Art.solid(root, c + Vector3(-W / 2, 1.95, 0), Vector3(0.1, 2.4, L), null, Basis(), false)
-	Art.solid(root, c + Vector3(W / 2, 1.95, 0), Vector3(0.1, 2.4, L), null, Basis(), false)
-	Art.solid(root, c + Vector3(0, 1.95, L / 2), Vector3(W, 2.4, 0.1), null, Basis(), false)
-	Art.solid(root, c + Vector3(0, 3.15, 0), Vector3(W + 0.1, 0.1, L + 0.1), null, Basis(), false)
-	Art.solid(root, c + Vector3(0, 1.4, L / 2 + 1.0), Vector3(W, 1.9, 1.8), null, Basis(), false)  # cab
-	Art.solid(root, c + Vector3(0, 0.4, 0), Vector3(W, 0.7, L), null, Basis(), false)  # chassis
-	# ramp: from the cargo floor edge (z=6.3, y=0.81) down to the road (z~4.3)
-	var ang := atan2(0.81, 2.0)
-	var b := Basis(Vector3.RIGHT, -ang)
-	var mid := Vector3(2.0, 0.405, 6.3 - 1.0)
-	Art.solid(root, mid - b.y * 0.06, Vector3(1.6, 0.12, 2.2), null, b, false)
-
-
 static func _lights(root: Node3D) -> void:
 	var specs := [
 		[Vector3(-1.0, 2.7, -4.0), 7.0, Color("#FFD8A8"), true],

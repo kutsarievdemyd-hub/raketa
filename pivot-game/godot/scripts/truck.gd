@@ -11,6 +11,7 @@ const Fx = preload("res://scripts/fx.gd")
 const Crumple = preload("res://scripts/crumple.gd")
 const Smash = preload("res://scripts/smash.gd")
 const Crash = preload("res://scripts/crash.gd")
+const CarModel = preload("res://scripts/car_model.gd")
 
 const W := 2.3
 const L := 4.4
@@ -34,6 +35,7 @@ const HINGE := Vector3(0, FLOOR_Y, L / 2)
 
 ## Physics wheels (local): front pair steers, rear pair drives. The model has a tandem
 ## of two rear axles (z 0.55 and 1.55); physics treats them as one axle in the middle.
+## (tools/make_mover.py is where the model's from, tools/car_bake.gd where it's baked.)
 const WHEELS := [
 	Vector3(-1.05, 0.45, -3.2), Vector3(1.05, 0.45, -3.2),
 	Vector3(-1.05, 0.45, 1.05), Vector3(1.05, 0.45, 1.05),
@@ -65,8 +67,11 @@ var frame_delta := Transform3D.IDENTITY
 var _prev_xform: Transform3D
 
 var net_xform: Transform3D
-var _wheel_nodes: Array = []   # [node, base transform, is_front]
 var _spin := 0.0
+var _lifts: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]   # how far up its arch each of the model's wheels is
+var wheel_off := [false, false, false, false]         # physics wheels it has lost (at the back: both of a side)
+var _lost := 0                                         # wheels that have come off
+var _ramp_seen := RAMP_OPEN                            # the model's ramp, between the physics' steps
 # dashboard toys that swing with the truck's motion: [node, angle (x,z), angular vel, stiffness, damping, length]
 var _toys: Array = []
 var _toy_prev_vel := Vector3.ZERO
@@ -204,7 +209,7 @@ func setup(w: Node, host: bool) -> void:
 		_ramp_pivot.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON
 
 
-## The truck itself: its model and shapes, the cargo box, the lights and the ramp.
+## The truck itself: its model and shapes, the lights and the ramp.
 func _build() -> void:
 	mass = 1800.0
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
@@ -216,6 +221,7 @@ func _build() -> void:
 	physics_material_override = pm
 
 	_dress()
+	_add_toys()
 	for body in [self, _proxy]:
 		Art.shape_box(body, Vector3(0, 0.75, 0), Vector3(W, 0.12, L))
 		Art.shape_box(body, Vector3(-W / 2, 1.95, 0), Vector3(0.1, 2.4, L))
@@ -228,7 +234,7 @@ func _build() -> void:
 	_tailgate = Art.shape_box(self, Vector3(0, FLOOR_Y + 1.2, L / 2 + 0.05), Vector3(W, 2.4, 0.08))
 	_tailgate_proxy = Art.shape_box(_proxy, Vector3(0, FLOOR_Y + 1.2, L / 2 + 0.05), Vector3(W, 2.4, 0.08))
 
-	_add_exhaust()
+	_add_exhaust(Vector3(-0.52, 0.34, 2.6))
 	# a dome light in the cargo box, so you can see what you're strapping down
 	var dome := OmniLight3D.new()
 	dome.light_color = Color("#FFE9C7")
@@ -237,40 +243,21 @@ func _build() -> void:
 	dome.shadow_enabled = false
 	dome.position = Vector3(0, 2.9, 0.2)
 	add_child(dome)
-	Art.mesh_box(self, Vector3(0, 3.07, 0.2), Vector3(0.35, 0.04, 0.2), Art.glow(Color("#FFF4DC"), 1.2))
-
-	_line_cargo_box()
 	# headlights: dark by day, on for night jobs
-	for sx in [-0.78, 0.78]:
-		_add_headlight(Vector3(sx, 1.05, -4.25), sx < 0.0)
-	_make_ramp(Art.flat(Color("#C9CED6"), 0.35, 0.7), 6, 0.38)
+	for sx in [-0.8, 0.8]:
+		_add_headlight(Vector3(sx, 1.02, -4.25), sx < 0.0, 32.0, false)
+	_ramp_collider()
 
 
-## Its looks: the model with its wheels, and the toys in the cab.
+## Its looks: the model, in one piece till the first knock.
 func _dress() -> void:
-	model = Art.model("truck")
+	model = CarModel.make("truck_movers", null, true)
+	model.set_range(220.0)
 	add_child(model)
-	_plain_shadow()
-	_wheel_nodes.clear()
-	for n in ["WheelF_L", "WheelF_R", "WheelM_L", "WheelM_R", "WheelR_L", "WheelR_R"]:
-		var wn: Node3D = model.find_child(n, true, false)
-		if wn != null:
-			_wheel_nodes.append([wn, wn.transform, n.begins_with("WheelF")])
-	_steering_wheel = model.find_child("SteeringWheel", true, false)
-	if _steering_wheel != null:
-		_steering_base = _steering_wheel.transform
-		grip_r = 0.2
-	_panes.clear()
-	for n in ["Windshield", "SideWindow", "SideWindow_001"]:
-		var g := model.find_child(n, true, false) as MeshInstance3D
-		if g != null:
-			g.set_meta("far", 3.4 if n == "Windshield" else 5.8)
-			_panes.append(g)
-	_toys.clear()
-	_add_toys()
+	_steering_wheel = model.steering
+	_steering_base = model.steering_at
+	grip_r = 0.2
 
-
-var _panes: Array = []       # the windows of the cab
 
 ## Nobody can drive behind a windscreen that's white all over: whoever's at the wheel knocks it out.
 func _knock_out(panes: Array, seed: int) -> void:
@@ -297,13 +284,15 @@ func mend() -> void:
 	dents = 0.0
 	hurt = 0.0
 	limp = 0.0
+	wheel_off = [false, false, false, false]
+	_lost = 0
 	_steaming = 0
 	_damage_shown = crashes
 	_lights_out = [false, false]
 	_dress()
 	model.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	for t in _toys:
-		(t[0] as Node3D).physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON
+		(t[0] as Node3D).visible = true
 	_apply_lights()
 
 
@@ -318,58 +307,19 @@ func burn_out(late := false, seed := 0) -> void:
 	_apply_lights()
 	if kind != "truck":
 		return
-	var rng := RandomNumberGenerator.new()
-	rng.seed = seed
-	var parent := get_parent()
-	for nm in ["Windshield", "SideWindow", "SideWindow_001"]:
-		var g := model.find_child(nm, true, false) as MeshInstance3D
-		if g != null:
-			g.visible = false
-			g.set_meta("gone", true)
-	for g in [["Hood"], ["Door"], ["Door_001"], ["Bumper", "PlateF", "PlateText"], ["RearBumper"], ["Visor"], ["Step"], ["Step_001"], ["MudFlap"], ["MudFlap_001"], ["Ladder"],
-			["MirrorHead", "MirrorGlass", "MirrorArm", "Mirror"], ["MirrorHead_001", "MirrorGlass_001", "MirrorArm_001", "Mirror_001"], ["CargoRoof"]]:
-		var luck := rng.randf()
-		var up := rng.randf()
-		var parts: Array = []
-		for nm in g[0].split(",") if g.size() == 1 else g:
-			var n := model.find_child(nm, true, false) as Node3D
-			if n != null and not n.has_meta("detached"):
-				parts.append(n)
-		if parts.is_empty() or luck > 0.85:
-			continue
-		var c := _part_center(parts[0])
-		if late:
-			for n in parts:
-				n.visible = false
-				n.set_meta("detached", true)
-			continue
-		var piece: Node3D = parts[0] if parts.size() == 1 else _group(parts, c)
-		var out := Vector3(signf(c.x) * (1.0 if absf(c.x) > 0.4 else 0.2) + luck - 0.4, 1.1 + up * 1.4, signf(c.z + 1.0) * 0.8)
-		if parts.size() > 1:
-			piece.remove_meta("detached")
-		Crumple.detach(piece, parent, global_basis * out.normalized() * lerpf(6.0, 12.0, up), {"CargoRoof": 60.0, "Hood": 20.0, "Door": 25.0, "Door_001": 25.0}.get(String(g[0]), 6.0), 60.0)
-	var m := ShaderMaterial.new()
-	m.shader = load("res://shaders/burnt.gdshader")
-	for g in model.find_children("*", "MeshInstance3D", true, false):
-		(g as MeshInstance3D).material_override = m
-	if not late:
-		var tw := model.create_tween()
-		tw.tween_method(func(h: float) -> void: m.set_shader_parameter("glow", h), 0.85, 0.0, 22.0)
-	else:
-		m.set_shader_parameter("glow", 0.0)
+	model.burn_out(self, late, seed)
+	_steering_wheel = model.steering
+	_count_wheels()
+	for t in _toys:
+		(t[0] as Node3D).visible = false
 
 
-## The parts that make the truck's shadow. The other eighty (lamps, handles, lettering, seals,
-## slats) lie on these and only cost: every caster is drawn again for every shadow map it's in.
-const CASTS := ["ChassisRail", "CargoRoof", "CargoWallL", "CargoWallR", "CargoFloor", "CargoFront", "CabRoof", "CabFloor",
-	"CabBack", "Attic", "Hood", "Visor", "CornerPost", "Bumper", "RearBumper", "Ladder", "Dash", "Seat", "SeatBack", "Door",
-	"SideGuard", "Fender", "GrilleBack", "FuelTank", "BatteryBox", "APillar", "BPillar", "MirrorHead", "MirrorArm",
-	"SteeringWheel", "Step", "WheelF_L", "WheelF_R", "WheelM_L", "WheelM_R", "WheelR_L", "WheelR_R"]
-
-func _plain_shadow() -> void:
-	for g in model.find_children("*", "MeshInstance3D", true, false):
-		if not String(g.name).get_slice("_00", 0) in CASTS:
-			(g as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+## Which of its physics wheels still have a wheel on.
+func _count_wheels() -> void:
+	if not model.pieces:
+		return
+	var on := func(n: String) -> bool: return model.bit(n) != null
+	wheel_off = [not on.call("WheelFL"), not on.call("WheelFR"), not on.call("WheelRL") and not on.call("WheelML"), not on.call("WheelRR") and not on.call("WheelMR")]
 
 
 ## A headlight (a spot that's dark by day) and its glowing lens.
@@ -402,6 +352,10 @@ func _make_ramp(m: Material, slats: int, slat_gap: float) -> void:
 	Art.mesh_box(_ramp_pivot, Vector3(0, -0.04, ramp_size.y * 0.5), Vector3(ramp_size.x, 0.08, ramp_size.y), m)
 	for i in slats:
 		Art.mesh_box(_ramp_pivot, Vector3(0, 0.005, 0.3 + i * slat_gap), Vector3(ramp_size.x - 0.26, 0.02, 0.05), Art.flat(Color("#8E949C"), 0.5, 0.6))
+	_ramp_collider()
+
+
+func _ramp_collider() -> void:
 	_ramp_body = AnimatableBody3D.new()
 	_ramp_body.sync_to_physics = false
 	_ramp_body.top_level = true
@@ -575,10 +529,11 @@ func _do_physics_process(delta: float) -> void:
 			_sunk = 0.0
 	if ramp_fits_ground and _ramp_pivot != null and ramp_open:
 		_fit_ramp()
-	if _ramp_pivot != null:
+	if _ramp_shape != null:
 		var target := ramp_open_angle if ramp_open else ramp_closed_angle
 		ramp_angle = move_toward(ramp_angle, target, delta * 2.2)
-		_ramp_pivot.transform = ramp_frame * Transform3D(Basis(Vector3.RIGHT, ramp_angle), Vector3.ZERO)
+		if _ramp_pivot != null:
+			_ramp_pivot.transform = ramp_frame * Transform3D(Basis(Vector3.RIGHT, ramp_angle), Vector3.ZERO)
 		_ramp_shape.disabled = ramp_angle < ramp_open_angle - 0.05
 		if _tailgate != null:
 			_tailgate.disabled = ramp_angle > ramp_closed_angle + 0.3
@@ -673,15 +628,16 @@ func _drive(state: PhysicsDirectBodyState3D) -> void:
 	var hits: Array = []
 	for i in WHEELS.size():
 		var wl: Vector3 = WHEELS[i]
+		var wr := WHEEL_R if not wheel_off[i] else WHEEL_R * 0.45   # (down on the hub)
 		var mount := xf * (wl + Vector3(0, SUSP_MAX - 0.15, 0))
-		var q := PhysicsRayQueryParameters3D.create(mount, mount - up * (SUSP_MAX + WHEEL_R), 1 | 2)
+		var q := PhysicsRayQueryParameters3D.create(mount, mount - up * (SUSP_MAX + wr), 1 | 2)
 		q.exclude = _ray_exclude
 		var hit := space.intersect_ray(q)
 		if hit.is_empty():
 			_comp[i] = 0.0
 			hits.append(null)
 			continue
-		var spring_len: float = mount.distance_to(hit["position"]) - WHEEL_R
+		var spring_len: float = mount.distance_to(hit["position"]) - wr
 		_comp[i] = SUSP_MAX - spring_len
 		hits.append([hit["position"], mount, _carrier(hit["collider"]), ICE if (hit["collider"] as Object).has_meta("ice") else MU])
 	for i in WHEELS.size():
@@ -707,6 +663,11 @@ func _drive(state: PhysicsDirectBodyState3D) -> void:
 		var lat_k := LAT_K * (0.3 if (handbrake and not front) else 1.0)
 		var f_lat := -v_side * lat_k
 		var f_long := -v_fwd * 25.0
+		if wheel_off[i]:
+			# metal on tarmac: it drags, and it neither steers nor drives
+			f_long = -signf(v_fwd) * minf(load * 0.5, absf(v_fwd) * mass * 0.25 / dt)
+			state.apply_force(side * f_lat * 0.35 + fwd * f_long, p - xf.origin)
+			continue
 		if not front:
 			if throttle > 0.0 and speed < MAX_SPEED * (1.0 - limp * 0.5):
 				f_long += throttle * ENGINE * 0.5 * (1.0 - limp) * (1.0 if _rough <= 0.0 else 0.15)
@@ -765,7 +726,7 @@ func _contacts(state: PhysicsDirectBodyState3D) -> void:
 
 ## How much of its engine it has lost by now.
 func wear() -> float:
-	return clampf((dents - 0.5) * 0.4, 0.0, 0.35)
+	return clampf((dents - 0.5) * 0.4, 0.0, 0.35) + 0.05 * _lost
 
 
 ## The point on the outside of the truck (local) in direction `d` from its middle.
@@ -784,77 +745,106 @@ func into_hull(p: Vector3) -> Vector3:
 
 # ---------------------------------------------------------------- visuals
 
+static var _made := {}       # small things made in code: name -> their one mesh
+static var _tints: StandardMaterial3D
+
+## Something small out of several bits, as one mesh with its colours in the corners.
+static func _one(key: String, make: Callable) -> MeshInstance3D:
+	if not _made.has(key):
+		if _tints == null:
+			_tints = StandardMaterial3D.new()
+			_tints.vertex_color_use_as_albedo = true
+			_tints.vertex_color_is_srgb = true
+			_tints.roughness = 0.65
+		var src: Node3D = make.call()
+		var m := Art.merge_mesh(src, [], false)
+		src.free()
+		for s in m.get_surface_count():
+			m.surface_set_material(s, _tints)
+		_made[key] = m
+	var mi := MeshInstance3D.new()
+	mi.mesh = _made[key]
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visibility_range_end = 14.0
+	return mi
+
+
+static func _turned(on: Node3D, m: PrimitiveMesh, col: Color, at: Vector3) -> void:
+	var mi := MeshInstance3D.new()
+	mi.mesh = m
+	mi.material_override = Art.flat(col, 0.7)
+	mi.position = at
+	on.add_child(mi)
+
+
 ## A pine-tree air freshener under the roof and a bobblehead mover on the dashboard.
 func _add_toys() -> void:
 	# air freshener: pivot at the roof, hangs down
 	var hang := Node3D.new()
-	hang.position = Vector3(0.3, 2.2, -3.95)
+	hang.position = Vector3(0.3, 2.22, -3.8)
 	hang.scale = Vector3.ONE * 0.6
-	model.add_child(hang)
-	var string_m := Art.flat(Color("#F4F1EA"), 0.9)
-	Art.mesh_box(hang, Vector3(0, -0.09, 0), Vector3(0.006, 0.18, 0.006), string_m)
-	var tree := MeshInstance3D.new()
-	var pm := PrismMesh.new()
-	pm.size = Vector3(0.09, 0.14, 0.008)
-	tree.mesh = pm
-	tree.material_override = Art.flat(Color("#2FA35B"), 0.8)
-	tree.position = Vector3(0, -0.25, 0)
-	hang.add_child(tree)
-	Art.mesh_box(hang, Vector3(0, -0.335, 0), Vector3(0.018, 0.03, 0.008), Art.flat(Color("#7A4A2B"), 0.8))
+	add_child(hang)
+	hang.add_child(_one("freshener", func() -> Node3D:
+		var on := Node3D.new()
+		Art.mesh_box(on, Vector3(0, -0.09, 0), Vector3(0.006, 0.18, 0.006), Art.flat(Color("#F4F1EA"), 0.9), Basis(), 0.0)
+		for k in 3:
+			var pm := PrismMesh.new()
+			pm.size = Vector3(0.062 + 0.018 * k, 0.07, 0.008)
+			_turned(on, pm, Color("#2FA35B").darkened(0.08 * k), Vector3(0, -0.21 - 0.042 * k, 0))
+		Art.mesh_box(on, Vector3(0, -0.342, 0), Vector3(0.018, 0.03, 0.008), Art.flat(Color("#7A4A2B"), 0.8), Basis(), 0.0)
+		return on))
 	_toys.append([hang, Vector2.ZERO, Vector2.ZERO, 30.0, 0.6, 0.25])
 	# bobblehead: a little mover with a big head on a spring
 	var base := Node3D.new()
-	base.position = Vector3(0.62, 1.5, -3.85)
+	base.position = Vector3(0.8, 1.325, -3.8)
 	base.scale = Vector3.ONE * 0.75
-	model.add_child(base)
-	var body := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.radial_segments = 16
-	cm.rings = 1
-	cm.top_radius = 0.022
-	cm.bottom_radius = 0.03
-	cm.height = 0.07
-	body.mesh = cm
-	body.material_override = Art.flat(Color("#FF8A3D"), 0.6)
-	body.position = Vector3(0, 0.035, 0)
-	base.add_child(body)
+	add_child(base)
+	base.add_child(_one("bobble", func() -> Node3D:
+		var on := Node3D.new()
+		var cm := CylinderMesh.new()
+		cm.radial_segments = 16
+		cm.rings = 1
+		cm.top_radius = 0.022
+		cm.bottom_radius = 0.03
+		cm.height = 0.07
+		_turned(on, cm, Color("#2E6BFF"), Vector3(0, 0.035, 0))
+		var foot := CylinderMesh.new()
+		foot.radial_segments = 16
+		foot.rings = 1
+		foot.top_radius = 0.036
+		foot.bottom_radius = 0.038
+		foot.height = 0.008
+		_turned(on, foot, Color("#26282E"), Vector3(0, 0.004, 0))
+		return on))
 	var neck := Node3D.new()
 	neck.position = Vector3(0, 0.075, 0)
 	base.add_child(neck)
-	var head := MeshInstance3D.new()
-	var sm := SphereMesh.new()
-	sm.radial_segments = 20
-	sm.rings = 10
-	sm.radius = 0.04
-	sm.height = 0.08
-	head.mesh = sm
-	head.material_override = Art.flat(Color("#F2C9A0"), 0.6)
-	head.position = Vector3(0, 0.04, 0)
-	neck.add_child(head)
-	var cap := MeshInstance3D.new()
-	var cap_m := SphereMesh.new()
-	cap_m.radial_segments = 20
-	cap_m.rings = 6
-	cap_m.radius = 0.042
-	cap_m.height = 0.042
-	cap_m.is_hemisphere = true
-	cap.mesh = cap_m
-	cap.material_override = Art.flat(Color("#2E6BFF"), 0.6)
-	cap.position = Vector3(0, 0.055, 0)
-	neck.add_child(cap)
-	for sx in [-1, 1]:
-		# eyes on the driver's side
-		Art.mesh_box(head, Vector3(sx * 0.014, 0.008, 0.037), Vector3(0.008, 0.012, 0.004), Art.flat(Color("#1B1F2A"), 0.5))
+	neck.add_child(_one("bobble head", func() -> Node3D:
+		var on := Node3D.new()
+		var sm := SphereMesh.new()
+		sm.radial_segments = 20
+		sm.rings = 10
+		sm.radius = 0.04
+		sm.height = 0.08
+		_turned(on, sm, Color("#F2C9A0"), Vector3(0, 0.04, 0))
+		var cap := SphereMesh.new()
+		cap.radial_segments = 20
+		cap.rings = 6
+		cap.radius = 0.042
+		cap.height = 0.042
+		cap.is_hemisphere = true
+		_turned(on, cap, Color("#2E5AAC"), Vector3(0, 0.055, 0))
+		for sx in [-1, 1]:
+			# eyes on the driver's side
+			Art.mesh_box(on, Vector3(sx * 0.014, 0.048, 0.037), Vector3(0.008, 0.012, 0.004), Art.flat(Color("#1B1F2A"), 0.5), Basis(), 0.0)
+		return on))
 	# inverted: a stiff spring holding the head up
 	_toys.append([neck, Vector2.ZERO, Vector2.ZERO, 140.0, 0.25, -0.08])
 
 
 var _exhaust: GPUParticles3D
 
-func _add_exhaust(at := Vector3(-0.85, 0.42, L / 2 + 0.22), _dir := Vector3(0, 0.4, 1), big := 1.0) -> void:
-	if kind == "truck":
-		var pipe := Art.mesh_box(self, Vector3(-0.85, 0.42, L / 2 + 0.05), Vector3(0.09, 0.09, 0.3), Art.flat(Color("#55585E"), 0.4, 0.6))
-		pipe.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+func _add_exhaust(at: Vector3, _dir := Vector3(0, 0.4, 1), big := 1.0) -> void:
 	if world == null or world.get("boom") == null:
 		return
 	_exhaust = world.boom.plume("fumes", self, at, int(20 + big * 6.0), 1.4 + big * 0.4, big)
@@ -1030,20 +1020,17 @@ func _do_process(delta: float) -> void:
 
 ## The wheels turning, the steering wheel, the exhaust and the engine's sound.
 func _animate(delta: float) -> void:
-	_spin += speed * delta / WHEEL_R
-	for e in _wheel_nodes:
-		var n: Node3D = e[0]
-		var base: Transform3D = e[1]
-		# roll around the axle (the truck's x axis), steer around the vertical: both in the
-		# truck's frame, so the wheel model's own rotation can't tip the spin axis over
-		var roll := Basis(Vector3.RIGHT, -_spin)
-		if e[2]:
-			roll = Basis(Vector3.UP, -steer) * roll  # same way the physics turns them
-		# wheels follow the springs: 0.15 m is the resting compression
-		var k: int = (0 if e[2] else 2) + (0 if base.origin.x < 0.0 else 1)
-		var lift := clampf(float(_comp[k]) - 0.15, -0.15, 0.06) if is_host else 0.0
-		n.transform = Transform3D(roll * base.basis, base.origin + Vector3(0, lift, 0))
-	if _steering_wheel != null:
+	if kind == "truck":
+		_spin += speed * delta / 0.42
+		for i in 6:
+			# wheels follow the springs: 0.15 m is the resting compression (the two behind one another share one)
+			var x: float = _comp[i if i < 4 else i - 2]
+			_lifts[i] = lerpf(_lifts[i], clampf(x - 0.15, -0.15, 0.06) if is_host else 0.0, minf(1.0, delta * 25.0))
+		model.roll(_spin, steer, _lifts)
+		_ramp_seen = move_toward(_ramp_seen, ramp_angle, delta * 2.6)
+		model.turn("Ramp", Basis(Vector3.RIGHT, _ramp_seen))
+		_show_lights(delta)
+	if _steering_wheel != null and is_instance_valid(_steering_wheel):
 		_steering_wheel.transform = _steering_base * Transform3D(Basis(Vector3.UP, -steer * wheel_turn), Vector3.ZERO)
 	var driving := driver() != 0
 	if _exhaust != null:
@@ -1051,6 +1038,28 @@ func _animate(delta: float) -> void:
 		_exhaust.speed_scale = 1.0 + absf(throttle) * 0.9
 		_exhaust.amount_ratio = 0.4 + absf(throttle) * 0.6
 	_sound_engine(delta, driving)
+
+
+## Brake lights, the reversing light and the indicators.
+func _show_lights(delta: float, siren := false) -> void:
+	var there := driver() != 0 and not burnt
+	var back := throttle < 0.0 and speed < 0.6
+	model.lights(there and not back and (throttle < 0.0 or handbrake or (throttle == 0.0 and absf(speed) < 0.3)), there and back, _blink(delta) if there else 0, siren)
+
+
+var _blinks := 0
+var _blink_t := 0.0
+
+## The indicators: on when it's turning off somewhere, and for a moment after.
+func _blink(delta: float) -> int:
+	if absf(steer) > 0.3 and absf(speed) < 9.0 and absf(speed) > 0.5:
+		_blinks = 1 if steer < 0.0 else 2
+		_blink_t = 0.8
+	else:
+		_blink_t -= delta
+		if _blink_t <= 0.0:
+			_blinks = 0
+	return _blinks
 
 
 func _sound_engine(delta: float, driving: bool) -> void:
@@ -1148,80 +1157,51 @@ func unflip() -> void:
 func _show_damage(level: int) -> void:
 	if level == 4 and kind == "truck":
 		# the "repair": duct tape, crossed, on both sides
-		for sx in [-1.0, 1.0]:
-			for k in [-1.0, 1.0]:
-				Art.mesh_box(model, Vector3(sx * (W / 2 + 0.07), 1.6, 0.6), Vector3(0.02, 0.12, 1.2), Art.flat(Color("#B8BEC6"), 0.8), Basis(Vector3.RIGHT, 0.6 * sx * k))
+		var tape := _one("tape", func() -> Node3D:
+			var on := Node3D.new()
+			for sx in [-1.0, 1.0]:
+				for k in [-1.0, 1.0]:
+					Art.mesh_box(on, Vector3(sx * 1.222, 1.75, 0.6), Vector3(0.012, 0.12, 1.2), Art.flat(Color("#B8BEC6") if k < 0.0 else Color("#AEB4BD"), 0.8), Basis(Vector3.RIGHT, 0.6 * sx * k), 0.0)
+			return on)
+		tape.set_meta("no_dent", true)
+		tape.visibility_range_end = 90.0
+		var holder := Node3D.new()        # (what's a mesh on the model itself goes when it comes apart)
+		holder.name = "Tape"
+		holder.add_child(tape)
+		model.add_child(holder)
 	elif level >= 6:
 		model.rotation.z = clampf(model.rotation.z + randf_range(-0.01, 0.01), -0.03, 0.03)  # the frame is bent now
 
 
-const LIGHTS := ["Headlight", "Headlight_001", "TurnSignal", "TurnSignal_001", "TailLight", "TailLight_001", "RearSignal", "RearSignal_001"]
-## Bits that can come off: [nodes (moved as one piece), chance, mass].
-const PARTS := [
-	[["Bumper", "PlateF", "PlateText"], 0.7, 25.0],
-	[["RearBumper"], 0.6, 20.0],
-	[["MirrorHead", "MirrorGlass", "MirrorArm", "Mirror"], 0.85, 3.0],
-	[["MirrorHead_001", "MirrorGlass_001", "MirrorArm_001", "Mirror_001"], 0.85, 3.0],
-	[["MudFlap"], 0.5, 2.0],
-	[["MudFlap_001"], 0.5, 2.0],
-	[["Step"], 0.35, 4.0],
-	[["Step_001"], 0.35, 4.0],
-]
-
-
 ## Every peer: a crash dents the truck at `p` (truck-local), pushing the panels by `push`
-## (local; its length is how deep). Big ones also break lights, crack the windshield and
-## knock the bumper or a mirror off. `seed`: every peer loses the same bits.
+## (local; its length is how deep). What comes off, which lamps go and what happens to the glass
+## is the model's business. `seed`: every peer loses the same bits.
 func dent(p: Vector3, push: Vector3, radius: float, dv: float, seed: int, wide := 0.0) -> void:
 	if model == null:
 		return
-	var rng := RandomNumberGenerator.new()
-	rng.seed = seed
-	Crumple.dent(model, self, p, push * 1.2, radius, ["Wheel", "SteeringWheel", "Column", "Cup", "FuzzyDie", "Seat"], seed, hull_c, maxf(0.0, minf(wide, 1.15) - radius * 0.3))
 	dents += push.length()
 	var parent := get_parent()
 	var at := global_transform * p
-	if not _panes.is_empty():
-		var worst: int = Crumple.knock_glass(_panes, self, p, dv, seed, linear_velocity)
-		var noise = get_tree().get_first_node_in_group("sfx")
-		if worst > 0 and noise != null:
-			noise.play_at("shatter", global_transform * Vector3(0, 1.8, -3.9), -8.0 + 4.0 * worst, 1.4 - 0.15 * worst)
-		_knock_out(_panes, seed)
+	var sfx = get_tree().get_first_node_in_group("sfx")
+	if kind == "truck":
+		var did: Dictionary = model.knock(self, p, push * 1.2, dv, seed, linear_velocity if is_host else seen_velocity, wide)
+		_steering_wheel = model.steering
+		_lost += (did["wheels"] as Array).size()
+		_count_wheels()
+		if (did["dark"] as Array).has(true):
+			for i in 2:
+				_lights_out[i] = _lights_out[i] or did["dark"][i]
+			_apply_lights()
+		if sfx != null:
+			if int(did["glass"]) > 0:
+				sfx.play_at("shatter", global_transform * Vector3(0, 1.8, -3.9), -8.0 + 4.0 * int(did["glass"]), 1.4 - 0.15 * int(did["glass"]))
+			if not (did["gone"] as Array).is_empty():
+				sfx.play_at("clang", at, -2.0, 0.85 + 0.3 * fposmod(seed * 0.137, 1.0))
+		_knock_out(model.panes, seed)
+	else:
+		Crumple.dent(model, self, p, push * 1.2, radius, ["Wheel", "SteeringWheel", "Seat"], seed, hull_c, maxf(0.0, minf(wide, 1.15) - radius * 0.3))
 	Fx.shards(parent, at, [Color("#2E5AAC"), Color("#C9CED6"), Color("#FFF6D8")], 6 + mini(int(dv), 10), 0.07, 3.0)
 	Fx.dust(parent, at - Vector3(0, 0.3, 0), 0.8 + dv * 0.08)
-	var sfx = get_tree().get_first_node_in_group("sfx")
-	# lights near the hit pop
-	for nm in LIGHTS:
-		var l := model.find_child(nm, true, false) as MeshInstance3D
-		if l == null or l.has_meta("broken") or _part_center(l).distance_to(p) > radius * 0.9:
-			continue
-		l.set_meta("broken", true)
-		l.material_override = Art.flat(Color("#3A3D44"), 0.3)
-		var head: bool = nm.begins_with("Headlight")
-		Fx.shards(parent, l.global_position, [Color("#FFF7D6") if head else Color("#E63946"), Color("#FFFFFF")], 6, 0.04, 2.5)
-		if head:
-			_lights_out[0 if nm == "Headlight" else 1] = true
-			_apply_lights()
-	# bits come off
-	if dv > 6.0:
-		var vel := linear_velocity if is_host else Vector3.ZERO
-		for g in PARTS:
-			var parts: Array = []
-			for nm in g[0]:
-				var n := model.find_child(nm, true, false) as Node3D
-				if n != null and not n.has_meta("detached"):
-					parts.append(n)
-			if parts.is_empty():
-				continue
-			var c := _part_center(parts[0])
-			var roll := rng.randf()
-			if c.distance_to(p) > radius + 0.3 or roll > float(g[1]) * clampf((dv - 5.0) / 4.0, 0.3, 1.0):
-				continue
-			var piece: Node3D = parts[0] if parts.size() == 1 else _group(parts, c)
-			var away := global_basis * Vector3(signf(c.x) * 0.6, 0.7, signf(c.z + 1.0) * 0.8).normalized()
-			Crumple.detach(piece, parent, vel * 0.6 + away * rng.randf_range(2.0, 4.0), g[2], 60.0)
-			if sfx != null:
-				sfx.play_at("clang", global_transform * c, -3.0, rng.randf_range(0.9, 1.2))
 	# it's had enough: steam from the front (what has a petrol tank does worse than that: boom.gd)
 	if kind == "truck" or kind == "car":
 		return
@@ -1232,77 +1212,6 @@ func dent(p: Vector3, push: Vector3, radius: float, dv: float, seed: int, wide :
 		_steaming = 2
 		Fx.steam(self, steam_spots[1])
 		Fx.steam(self, steam_spots[2])
-
-
-## The middle of a part, in the truck's frame.
-func _part_center(n: Node3D) -> Vector3:
-	if n is MeshInstance3D and (n as MeshInstance3D).mesh != null:
-		return to_local(n.global_transform * (n as MeshInstance3D).get_aabb().get_center())
-	return to_local(n.global_position)
-
-
-## Several nodes that come off as one piece (a mirror: head, glass and arm).
-func _group(parts: Array, centre: Vector3) -> Node3D:
-	var g := Node3D.new()
-	g.name = String(parts[0].name) + "Piece"
-	model.add_child(g)
-	g.global_transform = Transform3D(global_basis, global_transform * centre)
-	for n in parts:
-		(n as Node).reparent(g, true)
-		n.set_meta("detached", true)
-	return g
-
-
-func _bend(node_prefix: String, rot: Vector3) -> void:
-	for n in model.find_children(node_prefix + "*", "Node3D", true, false):
-		n.rotation += rot
-		break
-
-
-## The inside of the cargo box: plywood floor, wooden rub rails, tie-down tracks and
-## a stack of moving blankets in the front corner (it's a movers' truck, after all).
-func _line_cargo_box() -> void:
-	var ply := Art.surface("wood", 1.6, Color(0.98, 0.9, 0.78), {"rides": true, "grime": 0.2, "rough": 1.6})
-	var inner := W / 2 - 0.06
-	Art.mesh_box(self, Vector3(0, FLOOR_Y + 0.006, -0.02), Vector3(W - 0.14, 0.012, L - 0.16), ply)
-	var slat := Art.surface("wood", 1.2, Color(0.76, 0.6, 0.46), {"rides": true, "grime": 0.2, "rough": 1.5})
-	var track := Art.flat(Color("#5B6169"), 0.4, 0.7)
-	for side in [-1.0, 1.0]:
-		var x: float = side * inner
-		for k in 4:
-			Art.mesh_box(self, Vector3(x - side * 0.015, FLOOR_Y + 0.3 + k * 0.42, -0.05), Vector3(0.03, 0.15, L - 0.3), slat)
-		# a steel tie-down track with a row of slots
-		Art.mesh_box(self, Vector3(x - side * 0.02, FLOOR_Y + 1.98, -0.05), Vector3(0.025, 0.11, L - 0.3), track)
-		var slots := MultiMesh.new()
-		slots.transform_format = MultiMesh.TRANSFORM_3D
-		var sb := BoxMesh.new()
-		sb.size = Vector3(0.01, 0.05, 0.1)
-		slots.mesh = sb
-		slots.instance_count = 16
-		for i in 16:
-			slots.set_instance_transform(i, Transform3D(Basis(), Vector3(x - side * 0.035, FLOOR_Y + 1.98, -L / 2 + 0.35 + i * 0.25)))
-		var smi := MultiMeshInstance3D.new()
-		smi.multimesh = slots
-		smi.material_override = Art.flat(Color("#1E2126"), 0.8)
-		smi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(smi)
-	# folded blue moving blankets, slightly messy
-	var blanket := Art.riding(Art.surface("fabric", 0.6, Color("#4A6FA5")))
-	for b in 4:
-		var bb := Basis(Vector3.UP, randf_range(-0.12, 0.12))
-		Art.mesh_box(self, Vector3(-inner + 0.42 + randf_range(-0.03, 0.03), FLOOR_Y + 0.05 + b * 0.09, -L / 2 + 0.4), Vector3(0.75, 0.085, 0.55), blanket, bb)
-	var roll := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.radial_segments = 24
-	cm.rings = 1
-	cm.top_radius = 0.06
-	cm.bottom_radius = 0.06
-	cm.height = 1.6
-	roll.mesh = cm
-	roll.material_override = Art.flat(Color("#C9B79C"), 0.9)  # a roll of bubble wrap's sad cousin: brown paper
-	roll.position = Vector3(inner - 0.15, FLOOR_Y + 0.8, -L / 2 + 0.2)
-	roll.rotation = Vector3(0.0, 0.0, 0.12)
-	add_child(roll)
 
 
 var _lights_on := false

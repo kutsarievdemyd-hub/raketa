@@ -19,7 +19,7 @@ const Smash = preload("res://scripts/smash.gd")
 const Crumple = preload("res://scripts/crumple.gd")
 
 ## What the streets and the walk-up are made of: wanted straight away, for the town behind the menu.
-const RAIL := ["rail_engine", "rail_boxcar", "rail_caboose", "rail_railcar", "rail_tank", "rail_hopper", "rail_flat", "rail_steam"]
+const RAIL := ["rail_engine", "rail_boxcar", "rail_caboose", "rail_railcar", "rail_tank", "rail_hopper", "rail_flat", "rail_steam", "truck_movers"]
 const TOWN := ["traffic_light", "pigeon", "tree", "bench", "trash_can", "street_lamp", "hydrant", "bicycle", "mailbox_blue", "trash_bags",
 	"shop_awning", "water_tank", "ac_unit", "news_box", "dumpster", "bus_stop", "picket_fence", "fountain", "sign_park", "crane",
 	"excavator", "porta_potty", "container_blue", "cement_mixer", "pallet_boxes", "cone", "barrier", "shopping_cart", "wall_clock",
@@ -29,7 +29,7 @@ const TOWN := ["traffic_light", "pigeon", "tree", "bench", "trash_can", "street_
 	"doormat_karen", "doormat_higgins", "extinguisher", "armchair", "bookshelf", "grandfather_clock", "coffee_table", "coat_rack",
 	"cat_tree", "curtains", "concierge_desk", "stroller", "exit_sign", "intercom", "wall_sconce", "fuse_box", "door_leaf",
 	"door_sign_sleep", "security_cam", "umbrella_stand", "kitchenette", "cuckoo_clock", "embroidery", "cat_shelf", "mirror_oval",
-	"wall_calendar", "cat_bed", "truck", "manhole", "manhole_round", "valve_lid", "drain"]
+	"wall_calendar", "cat_bed", "manhole", "manhole_round", "valve_lid", "drain"]
 var _todo: Array[Callable] = []
 var _all := 1
 var _shown := false       # the shaders have had their look round

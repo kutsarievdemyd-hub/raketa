@@ -1,11 +1,12 @@
 ## The little pictures on the loading card: the truck (without its wheels), a wheel, and whoever's
 ## waiting for it. Needs a renderer: run it as a scene, OUT=/some/dir says where to.
-##   xvfb-run -a godot --rendering-method forward_plus res://../tools/card_art.tscn  (see card.sh)
+##   a scene with one Node that has this script on it, run with --rendering-method forward_plus
 extends Node
 
 const Art = preload("res://scripts/art.gd")
 const Folk = preload("res://scripts/folk.gd")
 const Pet = preload("res://scripts/pet.gd")
+const CarModel = preload("res://scripts/car_model.gd")
 
 var out := OS.get_environment("OUT")
 
@@ -75,13 +76,12 @@ func _take(vp: SubViewport, file: String) -> void:
 
 func _truck() -> void:
 	var vp := _stage(Vector2i(1200, 640))
-	var t := Art.model("truck")
+	var t := CarModel.make("truck_movers", null, true)
 	vp.add_child(t)
-	for n in ["WheelF_L", "WheelF_R", "WheelM_L", "WheelM_R", "WheelR_L", "WheelR_R"]:
-		var w := t.find_child(n, true, false) as Node3D
-		if w != null:
-			print("WHEEL ", n, " at ", w.position)
-			w.visible = false
+	t.turn("Ramp", Basis(Vector3.RIGHT, -PI * 0.5))
+	for w in t.wheels:
+		print("WHEEL ", (w[0] as Node3D).position, " r ", w[4])
+		w[0].visible = false
 	# (their couch didn't fit)
 	var c := Art.model("couch")
 	c.position = Vector3(0.1, 3.62, 0.5)
@@ -99,12 +99,12 @@ func _truck() -> void:
 
 func _wheel() -> void:
 	var vp := _stage(Vector2i(256, 256))
-	var t := Art.model("truck")
+	var t := CarModel.make("truck_movers", null, true)
 	vp.add_child(t)
-	var w := t.find_child("WheelF_R", true, false) as Node3D
+	var w: Node3D = t.wheels[1][0]
 	var at := w.global_position
-	for g in t.find_children("*", "GeometryInstance3D", true, false):
-		if not w.is_ancestor_of(g) and g != w:
+	for g in t.get_children():
+		if g != w:
 			g.visible = false
 	_camera(vp, at + Vector3(20 if at.x > 0 else -20, 0, 0), at, 1.12)
 	await _take(vp, "wheel.png")

@@ -7,7 +7,6 @@
 ## down over the gap. Walk about in it (or on it) while it goes: it takes you along.
 extends "res://scripts/truck.gd"
 
-const CarModel = preload("res://scripts/car_model.gd")
 
 ## What's coupled to what, front to back: [kind, where its middle is, which way round it is (1, -1; 0: whichever puts its door on the platform's side)]
 const CONSISTS := {

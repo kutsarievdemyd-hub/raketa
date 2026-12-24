@@ -26,7 +26,6 @@ var c_engine := 0.0
 var c_brake := 0.0
 var c_reverse := 8.0
 var c_alat := Vector2(6.0, 12.0)   # how hard it may corner: slow, fast (m/s²)
-var c_gone := [false, false, false, false]   # wheels it has lost
 var _wheel_vis: Array = []         # (the bicycle's) [node, base transform, front?]
 var _lean := 0.0
 var _pedal := 0.0
@@ -66,13 +65,16 @@ func _build_car() -> void:
 	pm.friction = 0.5
 	pm.bounce = 0.05
 	physics_material_override = pm
-	if _given != null:
+	if _given != null and _given.pieces:
 		model = _given
 		model.rolls = true
 		model.transform = Transform3D.IDENTITY
-		model.apart()
 	else:
-		model = Cars.model(car_kind, paint)
+		model = Cars.proxy(car_kind, paint, true)
+		if _given != null:
+			# (nothing the matter with it: the same again, with wheels that turn)
+			model.tint(_given._tint)
+			_given.queue_free()
 	model.set_range(220.0)
 	add_child(model)
 	_steering_wheel = model.steering
@@ -89,7 +91,7 @@ func _build_car() -> void:
 		var n: String = model.WHEELS[i]
 		var at: Vector3 = (model.book.parts[model.book.index[n]][2] as Transform3D).origin
 		c_wheels.append(Vector3(at.x, c_wheel_r, at.z))
-		c_gone[i] = model.bit(n) == null
+		wheel_off[i] = model.pieces and model.bit(n) == null
 	# springs that hold it at 0.15 m, damped a bit firmer than the truck's
 	c_susp = 0.3
 	c_spring = mass * 9.8 / (4.0 * 0.15)
@@ -199,7 +201,7 @@ func can_exit() -> bool:
 
 
 func wear() -> float:
-	return minf(0.7, super() + 0.2 * c_gone.count(true))
+	return minf(0.7, super() + 0.2 * wheel_off.count(true))
 
 
 ## On a bicycle you lean with it, and hold the handlebars.
@@ -244,7 +246,7 @@ func _drive(state: PhysicsDirectBodyState3D) -> void:
 	var hits: Array = []
 	for i in c_wheels.size():
 		var wl: Vector3 = c_wheels[i]
-		var wr := c_wheel_r if not c_gone[i] else c_wheel_r * 0.45   # (down on the hub)
+		var wr := c_wheel_r if not wheel_off[i] else c_wheel_r * 0.45   # (down on the hub)
 		var mount := xf * (wl + Vector3(0, c_susp - 0.15, 0))
 		var q := PhysicsRayQueryParameters3D.create(mount, mount - up * (c_susp + wr), 1 | 2)
 		q.exclude = _ray_exclude
@@ -279,7 +281,7 @@ func _drive(state: PhysicsDirectBodyState3D) -> void:
 		var lat := c_lat * (0.25 if (handbrake and not front) else 1.0)
 		var f_lat := -v_side * lat
 		var f_long := -v_fwd * c_roll
-		if c_gone[i]:
+		if wheel_off[i]:
 			# metal on tarmac: it drags, and it neither steers nor drives
 			f_lat *= 0.35
 			f_long = -signf(v_fwd) * minf(load * 0.5, absf(v_fwd) * mass * 0.25 / dt)
@@ -313,7 +315,6 @@ func _drive(state: PhysicsDirectBodyState3D) -> void:
 		state.apply_torque(tilt * mass * 30.0 - state.angular_velocity * Vector3(1, 0, 1) * mass * 2.0)
 
 
-var _lifts := [0.0, 0.0, 0.0, 0.0]
 var _airbag: Node3D
 
 func _animate(delta: float) -> void:
@@ -322,9 +323,7 @@ func _animate(delta: float) -> void:
 		for i in 4:
 			_lifts[i] = lerpf(_lifts[i], clampf(float(_comp[i]) - 0.15, -0.12, 0.11) if is_host else 0.0, minf(1.0, delta * 25.0))
 		model.roll(_spin, steer, _lifts)
-		var there := driver() != 0 and not burnt
-		var back := throttle < 0.0 and speed < 0.6
-		model.lights(there and not back and (throttle < 0.0 or handbrake or (throttle == 0.0 and absf(speed) < 0.3)), there and back, _blink(delta) if there else 0, siren != null)
+		_show_lights(delta, siren != null)
 	for e in _wheel_vis:
 		var n: Node3D = e[0]
 		if not is_instance_valid(n) or n.has_meta("detached"):
@@ -367,21 +366,6 @@ func wail(on: bool) -> void:
 		siren = Cars.siren(self)
 
 
-var _blinks := 0
-var _blink_t := 0.0
-
-## The indicators: on when it's turning off somewhere, and for a moment after.
-func _blink(delta: float) -> int:
-	if absf(steer) > 0.3 and absf(speed) < 9.0 and absf(speed) > 0.5:
-		_blinks = 1 if steer < 0.0 else 2
-		_blink_t = 0.8
-	else:
-		_blink_t -= delta
-		if _blink_t <= 0.0:
-			_blinks = 0
-	return _blinks
-
-
 ## A knock (every peer, from the same seed): panels, bits, lamps and glass are the model's
 ## business; what that does to the driving is ours.
 func dent(p: Vector3, push: Vector3, radius: float, dv: float, seed: int, wide := 0.0) -> void:
@@ -395,9 +379,10 @@ func dent(p: Vector3, push: Vector3, radius: float, dv: float, seed: int, wide :
 	var parent := get_parent()
 	var at := global_transform * p
 	var did: Dictionary = model.knock(self, p, push * 1.3, dv, seed, linear_velocity if is_host else seen_velocity, wide)
+	_steering_wheel = model.steering
 	dents += push.length()
 	for i in did["wheels"]:
-		c_gone[i] = true
+		wheel_off[i] = true
 		limp = minf(0.6, limp + 0.2)
 	if (did["dark"] as Array).has(true):
 		for i in 2:
@@ -448,8 +433,9 @@ func burn_out(late := false, seed := 0) -> void:
 	if bike:
 		return
 	model.burn_out(self, late, seed)
+	_steering_wheel = model.steering
 	for i in 4:
-		c_gone[i] = model.bit(model.WHEELS[i]) == null
+		wheel_off[i] = model.bit(model.WHEELS[i]) == null
 	_lights_out = [true, true]
 	_apply_lights()
 	if _airbag != null:
@@ -467,10 +453,10 @@ func mend() -> void:
 	dents = 0.0
 	hurt = 0.0
 	limp = 0.0
-	c_gone = [false, false, false, false]
+	wheel_off = [false, false, false, false]
 	_damage_shown = crashes
 	_lights_out = [false, false]
-	model = Cars.model(car_kind, paint)
+	model = Cars.proxy(car_kind, paint, true)
 	model.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	model.set_range(220.0)
 	add_child(model)

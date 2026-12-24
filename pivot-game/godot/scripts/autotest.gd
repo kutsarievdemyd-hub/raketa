@@ -2791,8 +2791,9 @@ func _look_vis() -> void:
 			print("VIS   %-96s %6d inst %6d surf %6d shadow %6d ktri" % [str(k).left(96), by[k][0], by[k][1], by[k][2], by[k][3] / 1000])
 
 
-## PIVOT_LOOK=cpu: how long the scripts take a tick and a frame, and which ones take it (each
-## kind switched off in turn). Runs without a renderer.
+## PIVOT_LOOK=cpu (headless, with --fixed-fps 60: then nothing waits for the clock): what a tick and
+## a frame cost, all in all and script by script (each is stopped for a moment, and what's saved
+## against the moments before and after is its share). PIVOT_AT=x,y,z puts you somewhere else.
 func _look_cpu() -> void:
 	var first := _Clock.new()
 	var last := _Clock.new()
@@ -2803,6 +2804,9 @@ func _look_cpu() -> void:
 	last.first = first
 	add_child(first)
 	add_child(last)
+	if OS.get_environment("PIVOT_AT") != "":
+		var a := OS.get_environment("PIVOT_AT").split_floats(",")
+		_put(world.local_player(), Vector3(a[0], a[1], a[2]), null)
 	await _frames(150)
 	var kinds := {}
 	var stack: Array = [world]
@@ -2813,23 +2817,42 @@ func _look_cpu() -> void:
 		var sc: Script = nd.get_script()
 		if sc != null and nd != self and (nd.is_processing() or nd.is_physics_processing()):
 			var path := sc.resource_path.get_file()
+			if path == "":
+				path = "(%s)" % String(nd.name).rstrip("0123456789@")
 			if not kinds.has(path):
 				kinds[path] = []
 			kinds[path].append([nd, nd.is_processing(), nd.is_physics_processing()])
-	await last.measure(self, 120)
-	var base: Vector3 = await last.measure(self, 120)
-	print("CPU scripts %.2f ms a tick, physics %.2f ms a tick, scripts %.2f ms a frame; moving bodies %d" % [base.x, base.z, base.y,
+	var n := 40
+	await last.measure(self, n)
+	var base: Array = await last.measure(self, 120)
+	print("CPU all of it %.2f ms: scripts %.2f ms a tick, physics %.2f ms a tick, scripts %.2f ms a frame; moving bodies %d" % [base[3], base[0], base[2], base[1],
 		Performance.get_monitor(Performance.PHYSICS_3D_ACTIVE_OBJECTS)])
+	var rows: Array = []
+	base = await last.measure(self, n)
 	for k in kinds:
 		for e in kinds[k]:
 			(e[0] as Node).set_process(false)
 			(e[0] as Node).set_physics_process(false)
-		var now: Vector3 = await last.measure(self, 60)
-		print("CPU   %-18s x%-4d %6.2f ms a tick %6.2f ms a frame" % [k, kinds[k].size(), base.x - now.x, base.y - now.y])
+		var now: Array = await last.measure(self, n)
 		for e in kinds[k]:
 			if is_instance_valid(e[0]):
 				(e[0] as Node).set_process(e[1])
 				(e[0] as Node).set_physics_process(e[2])
+		var then: Array = await last.measure(self, n)
+		var s: Array = range(4).map(func(q): return (base[q] + then[q]) * 0.5 - now[q])
+		rows.append([s[0] + s[1], k, kinds[k].size(), s[0], s[1], s[3]])
+		base = then
+	rows.sort_custom(func(a, b): return a[0] > b[0])
+	for r in rows:
+		print("CPU   %-22s x%-4d %6.2f ms a tick %6.2f ms a frame, all in all %6.2f" % [r[1], r[2], r[3], r[4], r[5]])
+	# and with none of them
+	for k in kinds:
+		for e in kinds[k]:
+			if is_instance_valid(e[0]):
+				(e[0] as Node).set_process(false)
+				(e[0] as Node).set_physics_process(false)
+	base = await last.measure(self, 120)
+	print("CPU without scripts %.2f ms: %.2f a tick, physics %.2f, %.2f a frame" % [base[3], base[0], base[2], base[1]])
 
 
 ## PIVOT_LOOK=smooth (headless, with --max-fps 144): does what's drawn glide? Speeds from one
@@ -3084,6 +3107,7 @@ class _Clock extends Node:
 	var ticks: Array = []
 	var frames: Array = []
 	var steps: Array = []
+	var wholes: Array = []
 	var _done := 0
 
 	func _physics_process(_d: float) -> void:
@@ -3100,13 +3124,20 @@ class _Clock extends Node:
 				steps.append(first.frame_at - _done)   # (the physics step comes right after the scripts' tick)
 				_done = 0
 
-	func measure(who: Node, n: int) -> Vector3:
+	## [scripts a tick, scripts a frame, the physics' step, everything: from one tick to the next] in ms.
+	func measure(who: Node, n: int) -> Array:
 		ticks.clear()
 		frames.clear()
 		steps.clear()
+		wholes.clear()
+		var was := 0
 		for i in n:
 			await who.get_tree().physics_frame
-		return Vector3(_mid(ticks), _mid(frames), _mid(steps))
+			var now := Time.get_ticks_usec()
+			if was > 0:
+				wholes.append(now - was)
+			was = now
+		return [_mid(ticks), _mid(frames), _mid(steps), _mid(wholes)]
 
 	func _mid(a: Array) -> float:
 		if a.is_empty():
@@ -7120,11 +7151,11 @@ func _drive_probe() -> void:
 				var b: Basis = truck.global_basis
 				var v: Vector3 = truck.linear_velocity
 				var side_v := v.dot(b.x)
-				var wl = truck._wheel_nodes[0][0] if not truck._wheel_nodes.is_empty() else null
+				var wl = truck.model.wheels[0][0] if not truck.model.wheels.is_empty() else null
 				var wheel_dir := 0.0
 				if wl != null:
 					# the wheel's rolling direction in the truck's frame (+ = pointing right)
-					var ax: Vector3 = (wl.transform.basis * (truck._wheel_nodes[0][1] as Transform3D).basis.inverse()) * Vector3.RIGHT
+					var ax: Vector3 = (wl.transform.basis * (truck.model.wheels[0][1] as Transform3D).basis.inverse()) * Vector3.RIGHT
 					wheel_dir = rad_to_deg(asin(clampf(ax.normalized().z, -1, 1)))
 				print("DP t %.2f spd %.1f yawrate %+.2f roll %+.1f pitch %+.1f sideslip %+.2f steer %+.2f wheelsRight %+.1f grounded %d y %.2f" % [
 					t, truck.speed, truck.angular_velocity.y, rad_to_deg(asin(clampf(b.x.y, -1, 1))), rad_to_deg(asin(clampf(-b.z.y, -1, 1))),

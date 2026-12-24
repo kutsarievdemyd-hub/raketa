@@ -34,10 +34,9 @@ static func clear_near(m: BaseMaterial3D, dist: float = 4.5) -> void:
 static var _merged: Dictionary = {}
 
 
-## `name`'s model as one mesh (a bench from Blender is a dozen of them), except where somebody looks
-## for its parts by name.
+## A thing for the town: one mesh (a bench from Blender is a dozen of them).
 static func prop(name: String) -> Node3D:
-	return model(name) if name == "truck" else folded(name)
+	return folded(name)
 
 
 ## `name`'s model as one mesh, whatever it is: all its plain colours in one go (they're in the

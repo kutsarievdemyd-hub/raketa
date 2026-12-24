@@ -41,6 +41,7 @@ const TAPE_RED := Color("#D9413A")
 const GOLD := Color("#FFC93C")
 const ROAD := 74.0                   # how high the road along the bottom is
 const TRUCK := 250.0                 # how long the truck is on it
+const FRONT_R := 0.42                # (m) the wheel in the picture
 const WORDS := 208.0                 # and how high above it the words are (the truck goes by below)
 const PICS := "res://assets/ui/load"
 
@@ -102,9 +103,10 @@ func _ready() -> void:
 	_truck = Node2D.new()
 	_card.add_child(_truck)
 	_body = _sprite("truck", 0.36, _truck)
-	for z in [-3.2, 0.55, 1.55]:
+	for z in [-3.2, 0.55, 1.55]:      # (as in the model's notes: where they are, how big)
 		var w := _sprite("wheel", 1.0, _truck)
 		w.set_meta("z", z)
+		w.set_meta("r", FRONT_R if z < 0.0 else 0.36)
 		_wheels.append(w)
 	_card.resized.connect(_lay)
 	visible = false
@@ -187,7 +189,7 @@ func _move() -> void:
 	_truck.position = Vector2(x, _card.size.y - ROAD * 0.4 + sin(gone * 0.06) * 0.7)
 	_body.position.y = -2.75 * _metre() + sin(gone * 0.11) * 1.1
 	for s in _wheels:
-		s.rotation = gone / _wheel_r()
+		s.rotation = gone / (float(s.get_meta("r")) * _metre())
 	# (the picture creeps closer all the while)
 	_pic.scale = Vector2.ONE * (1.03 + 0.05 * _k)
 	var now := 0
@@ -205,10 +207,6 @@ func _metre() -> float:
 	return TRUCK / 8.35      # (the truck's a bit over eight metres long)
 
 
-func _wheel_r() -> float:
-	return 0.45 * _metre()
-
-
 ## Where everything goes, for this size of window.
 func _lay() -> void:
 	var sz := _card.size
@@ -219,9 +217,10 @@ func _lay() -> void:
 	_body.scale = Vector2(k, k)
 	_body.position = Vector2(0, -2.75 * m)
 	for s in _wheels:
-		var wk: float = 1.12 * m / s.texture.get_height()
+		var r: float = s.get_meta("r")
+		var wk: float = 1.12 * m / s.texture.get_height() * r / FRONT_R
 		s.scale = Vector2(wk, wk)
-		s.position = Vector2(-float(s.get_meta("z")) * m, -0.45 * m)
+		s.position = Vector2(-float(s.get_meta("z")) * m, -r * m)
 	# (the client's: 2.25 m, its middle at 1.05 m)
 	for s in [_client, _glad]:
 		var ck: float = 2.25 * m * 1.55 / s.texture.get_height()

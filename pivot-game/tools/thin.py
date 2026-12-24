@@ -97,6 +97,19 @@ def compare(pos, nor, ta, pa, tb, pb, col, px, tell, n=64):
 	return res
 
 
+def cover(pos, ta, pa, tb, pb, col, no, px, n=64):
+	"""For the pieces with a number in `no` (-1: not this one): how many of their pixels each piece of the thin one has instead."""
+	d = ways(n)
+	k = len(col)
+	nw = int(no.max()) + 1
+	by = np.zeros((nw, k), np.int32)
+	a = [np.ascontiguousarray(x, np.int32) for x in (ta, pa, tb, pb, no)]
+	p, c = (np.ascontiguousarray(x, np.float32) for x in (pos, col))
+	_lib().cover(_p(p, ctypes.c_float), len(p), _p(a[0], ctypes.c_int), _p(a[1], ctypes.c_int), len(ta), _p(a[2], ctypes.c_int), _p(a[3], ctypes.c_int), len(tb),
+		_p(c, ctypes.c_float), k, _p(a[4], ctypes.c_int), nw, _p(d, ctypes.c_float), len(d), ctypes.c_float(px), _p(by, ctypes.c_int))
+	return by
+
+
 def weld(pos, grid=0.0004):
 	"""Corners in the same spot: (which spot each is in, a corner of each spot)."""
 	q = np.round(pos / grid).astype(np.int64)
@@ -228,6 +241,7 @@ def levels(pos, nor, col, key, tri, errs, px=0.0, say=False, more=None):
 	tone = np.array([col[p.t[0, 0]] for p in all_], np.float32)
 	real = np.concatenate([p.t for p in all_])
 	real_no = np.concatenate([np.full(len(p.t), i) for i, p in enumerate(all_)])
+	wide = np.array([(p.p.max(0) - p.p.min(0)).max() for p in all_])
 	out = []
 	for e in errs:
 		off = np.full(len(all_), e)
@@ -247,6 +261,13 @@ def levels(pos, nor, col, key, tri, errs, px=0.0, say=False, more=None):
 			bad = (lost + wrong > (0.03 if e < 0.03 else 0.012) * shown + few) & (off > 0.0)
 			if more is not None and e < 0.01:
 				bad |= (gone > 0.55 * shown) & (shown > 24) & (off > 0.0)      # (one letter of a word)
+			elif more is None:
+				# (writing on a wall: a letter that has gone comes back, and so does the wall if it has moved in front of it)
+				left = (gone > 0.08 * shown) & (shown > 24) & (wide > 3.0 * e)
+				if left.any():
+					no = np.where(left, np.cumsum(left) - 1, -1)
+					by = cover(vp, real, real_no, ids, ids_no, tone, no, dot, 64 if e < 0.03 else 110)
+					bad |= (left & (gone > 0.4 * shown) | (by > 0.08 * shown[left][:, None]).any(0)) & (off > 0.0)
 			if say:
 				print("off %.3f turn %d: %d triangles, %d of %d pieces told apart, %.2f%% of the pixels" % (e, turn, len(ids), bad.sum(), len(all_), 100.0 * lost.sum() / max(shown.sum(), 1)))
 			if not bad.any():

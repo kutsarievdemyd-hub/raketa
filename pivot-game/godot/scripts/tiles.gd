@@ -113,6 +113,8 @@ static func lay(root: Node3D, k: float, batches: Dictionary) -> void:
 			Net.step(0.66 + 0.08 * at / jobs.size())
 		var q: Vector4i = j["q"]
 		var w: Array = j["out"]
+		if (w[0][Mesh.ARRAY_VERTEX] as PackedVector3Array).is_empty():
+			continue      # (nothing but manhole lids: there's nothing of them to see from that far)
 		var mi: MeshInstance3D
 		match j["how"]:
 			0, 1:
