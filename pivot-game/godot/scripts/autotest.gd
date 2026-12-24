@@ -2355,6 +2355,8 @@ func _look_tris() -> void:
 		"cab": [tb * Vector3(-0.5, 1.75, -2.95), tb * Vector3(-0.5, 1.6, -40.0), 75.0],
 		"flat": [Vector3(-11.6, 5.1, -9.6), Vector3(-6.0, 3.8, -2.5), 75.0],
 		"port": [Vector3(-12.0, 6.0, 372.0), Vector3(80.0, 7.0, 394.0), 70.0],
+		"old_town": [Vector3(-93.0, 1.7, -46.0), Vector3(-93.0, 1.7, 14.0), 75.0],
+		"avenue": [Vector3(150.0, 2.2, City.ROAD_Z[6] + 2.5), Vector3(300.0, 2.0, City.ROAD_Z[6] + 2.5), 75.0],
 	}
 	if OS.get_environment("PIVOT_TRIS_LAND") != "":
 		spots = {
@@ -2494,6 +2496,67 @@ func _census(root: Node) -> void:
 	print("CENSUS shadow-casting geometry %d, geometry with no visibility range %d, shadowed omni/spot lights %d, multimesh instances %d" % [casters, no_range, shadowed_lights, mm_inst])
 
 
+## PIVOT_LOOK=left: what the town still draws one by one, and why nothing gathered it up.
+func _look_left() -> void:
+	var by := {}
+	var stack: Array = [world]
+	while not stack.is_empty():
+		var nd: Node = stack.pop_back()
+		for ch in nd.get_children():
+			stack.append(ch)
+		if not nd is MeshInstance3D or (nd as MeshInstance3D).mesh == null or not (nd as MeshInstance3D).is_visible_in_tree():
+			continue
+		var mi := nd as MeshInstance3D
+		if mi.name.begins_with("Town"):
+			continue
+		var why := ""
+		if mi.has_meta("keep"):
+			why += "keep "
+		if mi.has_meta("smash"):
+			why += "smash "
+		if mi.has_meta("bit"):
+			why += "bit "
+		if mi.has_meta("landmark"):
+			why += "landmark "
+		if not mi.get_groups().is_empty():
+			why += "group "
+		if mi.get_child_count() > 0:
+			why += "parent "
+		if mi.get_script() != null:
+			why += "script "
+		var up: Node = mi.get_parent()
+		var path := ""
+		while up != null and up != world:
+			if up.get_script() != null:
+				path = (up.get_script() as Script).resource_path.get_file().get_basename() + "/" + path
+				if not "in-script" in why:
+					why += "in-script "
+			elif not String(up.name).begins_with("@"):
+				path = String(up.name).rstrip("0123456789") + "/" + path
+			else:
+				path = up.get_class().left(4) + "/" + path
+			up = up.get_parent()
+		var mat: Material = mi.material_override if mi.material_override != null else mi.get_active_material(0)
+		var mk := "?"
+		if mat != null:
+			mk = mat.resource_name if mat.resource_name != "" else String(mat.get_meta("tex")) if mat.has_meta("tex") else mat.get_class().left(8)
+			if mat is ShaderMaterial and (mat as ShaderMaterial).shader != null:
+				mk = (mat as ShaderMaterial).shader.resource_path.get_file().get_basename()
+		var ab := mi.global_transform.basis.get_scale().abs() * mi.mesh.get_aabb().size
+		var big := maxf(ab.x, maxf(ab.y, ab.z))
+		var key := "%s | %s | %s | %s| r%d %s" % [path.left(70), mi.mesh.get_class() if mi.mesh.resource_path == "" else mi.mesh.resource_path.get_file().left(30), mk.left(24), why, int(mi.visibility_range_end),
+			"casts" if mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON else "only shadow" if mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY else ""]
+		if not by.has(key):
+			by[key] = [0, 0.0, {}, mi.global_position]
+		by[key][0] += 1
+		by[key][1] += big
+		by[key][2][mi.mesh.get_instance_id()] = true
+	var keys: Array = by.keys()
+	keys.sort_custom(func(a, b): return by[a][0] > by[b][0])
+	for k in keys.slice(0, int(OS.get_environment("PIVOT_N")) if OS.has_environment("PIVOT_N") else 90):
+		print("LEFT %5d  %4d meshes  %5.1f m  %s  (%d, %d, %d)" % [by[k][0], (by[k][2] as Dictionary).size(), by[k][1] / by[k][0], k, by[k][3].x, by[k][3].y, by[k][3].z])
+
+
 ## PIVOT_LOOK=vis: what a few typical views draw, by what it is (no renderer needed: in the
 ## camera's frustum and within its draw distance). PIVOT_VIS_SPOT=cab,old_town,flat,roof
 ## PIVOT_VIS_SHADOW=1: the shadow casters all round instead, as far as the shadows go.
@@ -2608,8 +2671,17 @@ func _look_vis() -> void:
 					what = mesh.resource_name if mesh.resource_name != "" else (sm.resource_name if sm != null and sm.resource_name != "" else (sm.get_class() if sm != null else mesh.get_class()))
 				key = "%s %s" % [gi.get_class().replace("Instance3D", ""), what]
 				if OS.get_environment("PIVOT_VIS_DETAIL") != "":
-					var pn := String(gi.get_parent().name).rstrip("0123456789_@")
-					key += " <%s>%s%s%s %s" % [pn.left(14), " keep" if gi.has_meta("keep") else "", " smash" if gi.has_meta("smash") else "",
+					# (the names above it that somebody gave it)
+					var pn := ""
+					var up: Node = gi
+					while up != null and up != world:
+						var un := String(up.name).rstrip("0123456789_")
+						if not un.begins_with("@") and un != "" and un != "Level":
+							pn = un.left(12) + ("/" + pn if pn != "" else "")
+						elif up.get_script() != null:
+							pn = (up.get_script() as Script).resource_path.get_file().get_basename() + ("/" + pn if pn != "" else "")
+						up = up.get_parent()
+					key += " <%s>%s%s%s %s" % [pn.left(40), " keep" if gi.has_meta("keep") else "", " smash" if gi.has_meta("smash") else "",
 						" kids" if gi.get_child_count() > 0 else "", mesh.get_class() if mesh != null else ""]
 					var sz := (gi.get_aabb().size * gi.global_transform.basis.get_scale()).length()
 					key += " " + ("big" if sz > 20.0 else ("mid" if sz > 6.0 else "small"))
@@ -2631,8 +2703,8 @@ func _look_vis() -> void:
 		var col := 3 if OS.get_environment("PIVOT_VIS_TRIS") != "" else 1   # (sorted by triangles, or by surfaces)
 		keys.sort_custom(func(x, y): return by[x][col] > by[y][col])
 		print("VIS %s: %d instances, %d surfaces, %d casting shadows, %d k triangles" % [name, tot[0], tot[1], tot[2], tot[3] / 1000])
-		for k in keys.slice(0, 32):
-			print("VIS   %-48s %6d inst %6d surf %6d shadow %6d ktri" % [str(k).left(48), by[k][0], by[k][1], by[k][2], by[k][3] / 1000])
+		for k in keys.slice(0, 32 if OS.get_environment("PIVOT_N") == "" else int(OS.get_environment("PIVOT_N"))):
+			print("VIS   %-96s %6d inst %6d surf %6d shadow %6d ktri" % [str(k).left(96), by[k][0], by[k][1], by[k][2], by[k][3] / 1000])
 
 
 ## PIVOT_LOOK=cpu: how long the scripts take a tick and a frame, and which ones take it (each

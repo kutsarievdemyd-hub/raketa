@@ -9,6 +9,10 @@ const CODE := {"CarPaint": 0, "TaxiPaint": 0, "PolicePaint": 0, "SchoolPaint": 0
 	"TaxiSign": 5, "SirenRed": 6, "SirenBlue": 7,
 	"RailFire": 5, "NavRed": 5, "NavGreen": 5, "NavWhite": 5, "AirScreen": 5, "ScreenSky": 5, "ScreenGround": 5}
 const APART := ["WheelFL", "WheelFR", "WheelRL", "WheelRR", "SteeringWheel"]
+## How far off its real shape (metres) a car may be from a few steps away, from across the street and
+## from further down it (thin.py; a pixel is 1.3 mm wide a metre away on a full HD screen).
+const OFF := [0.007, 0.018, 0.04]
+const OFF_BIG := [0.012, 0.035, 0.09, 0.22]      # (a plane shows its own self from a good deal further off)
 const HIDDEN := ["Engine"]
 const SHADES := ["CarPaint", "TaxiPaint", "PolicePaint", "SchoolPaint", "FirePaint", "TrashPaint", "AmbulancePaint", "IcePaint", "CarPaint2", "BigWhite", "Rubber",
 	"Waffle", "Strawberry", "Vanilla", "Chocolate", "BigRed"]
@@ -56,6 +60,7 @@ func _bake(raw: String, n: String) -> void:
 	var shade := _none()
 	var machine := n.begins_with("air_") or n.begins_with("rail_")
 	var own: Array = b.notes.get("moving", APART)
+	var off: Array = OFF_BIG if machine else OFF
 	var at := {}
 	for node in src.find_children("*", "Node3D", true, false):
 		var mesh: Mesh = null
@@ -80,13 +85,15 @@ func _bake(raw: String, n: String) -> void:
 		at[node] = b.parts.size()
 		var up: int = at.get(node.get_parent(), -1)
 		b.parts.append([String(node.name), up, node.transform, _whole(solid), _whole(glass)])
+		if String(node.name) in own and b.parts[-1][3] != null:
+			b.parts[-1].append(_levels(b.parts[-1][3], off, 0.008))      # (it turns on every car that drives)
 		if String(node.name) in HIDDEN:
 			continue
 		var into: Array = stand if String(node.name) in own else body
 		_carry(into[0], solid, place)
 		_carry(into[1], glass, place)
-	b.body = _mesh([_whole(body[0]), _whole(body[1])])
-	b.stand = _mesh([_whole(stand[0])])
+	b.body = _mesh([_whole(body[0]), _whole(body[1])], off, 0.012)
+	b.stand = _mesh([_whole(stand[0])], off, 0.012)
 	# its shadow: the skin (with holes where the windows are), the tyres and a plain floor
 	var floor_mesh := BoxMesh.new()
 	floor_mesh.size = Vector3(float(b.notes["w"]) - 0.12, 0.05, float(b.notes["l"]) - 0.3)
@@ -108,13 +115,22 @@ func _bake(raw: String, n: String) -> void:
 			_pour(bit, mesh.surface_get_arrays(s), mesh.surface_get_material(s) as BaseMaterial3D, "Far", 0.0, b)
 			_carry(far, bit, place)
 	fs.free()
-	b.far = _mesh([_whole(far)])
+	b.far = _mesh([_whole(far)], [0.05, 0.12, 0.3])
 	var err := ResourceSaver.save(b, "res://assets/cars/%s.res" % n, ResourceSaver.FLAG_COMPRESS)
 	var lods := ""
 	for l in RenderingServer.mesh_get_surface(b.shadow.get_rid(), 0).get("lods", []):
 		lods += " / %d" % ((l["index_data"] as PackedByteArray).size() / 6)
-	print("BAKED %-12s %d parts, %d + %d triangles, far %d, %d kB, %d ms, err %d, shadow %d%s" % [n, b.parts.size(), _tris(b.body), _tris(b.stand), _tris(b.far),
-		FileAccess.get_file_as_bytes("res://assets/cars/%s.res" % n).size() / 1024, Time.get_ticks_msec() - t, err, _tris(b.shadow), lods])
+	print("BAKED %-12s %d parts, %d kB, %d ms, err %d, shadow %d%s, body%s, stand%s, far%s" % [n, b.parts.size(),
+		FileAccess.get_file_as_bytes("res://assets/cars/%s.res" % n).size() / 1024, Time.get_ticks_msec() - t, err, _tris(b.shadow), lods, _said(b.body), _said(b.stand), _said(b.far)])
+
+
+func _said(m: ArrayMesh) -> String:
+	var t := ""
+	for s in m.get_surface_count():
+		t += " | %d" % (m.surface_get_array_index_len(s) / 3)
+		for l in RenderingServer.mesh_get_surface(m.get_rid(), s).get("lods", []):
+			t += "/%d" % ((l["index_data"] as PackedByteArray).size() / (12 if m.surface_get_array_len(s) > 65535 else 6))
+	return t
 
 
 ## Two of them: one to stand next to, and one for across the street (no trim, plain drums for wheels).
@@ -161,7 +177,12 @@ func _shadow(shade: Dictionary, b: Resource) -> ArrayMesh:
 	all.append_array(extra.slice(pos.size()))
 	for i in drums:
 		far.append(i + k)
-	return Shade.build(all, near, {0.03: far})
+	var a2 := []
+	a2.resize(Mesh.ARRAY_MAX)
+	a2[Mesh.ARRAY_VERTEX] = all
+	a2[Mesh.ARRAY_INDEX] = far
+	var plain: Dictionary = _levels(a2, [0.09])      # (from further down the street: a box will do)
+	return Shade.build(all, near, {0.03: far} if plain.is_empty() else {0.03: far, 0.09: plain.values()[0]})
 
 
 ## Makes a panel `by` wider all round, in the two directions it's widest.
@@ -276,10 +297,66 @@ func _plain(d: Dictionary) -> Array:
 	return a
 
 
-func _mesh(surfs: Array) -> ArrayMesh:
+func _mesh(surfs: Array, off: Array, px := 0.0) -> ArrayMesh:
 	var im := ImporterMesh.new()
 	for a in surfs:
 		if a != null:
-			im.add_surface(Mesh.PRIMITIVE_TRIANGLES, a)
-	im.generate_lods(60.0, 25.0, [])
+			im.add_surface(Mesh.PRIMITIVE_TRIANGLES, a, [], _levels(a, off, px))
 	return im.get_mesh()
+
+
+## {metres off: its triangles}, as Godot wants its levels of detail. `px`: what nobody can see from
+## outside goes (looked for in pictures with pixels that big; 0: it all stays).
+func _levels(a: Array, off: Array, px := 0.0) -> Dictionary:
+	var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var n := v.size()
+	var ix: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+	var key := PackedInt32Array()
+	key.resize(n)
+	var tone := PackedVector3Array()
+	tone.resize(n)
+	if a[Mesh.ARRAY_COLOR] != null:
+		var col: PackedColorArray = a[Mesh.ARRAY_COLOR]
+		var uv: PackedVector2Array = a[Mesh.ARRAY_TEX_UV]
+		var had := {}
+		for i in n:
+			var k := [col[i], uv[i]]
+			if not had.has(k):
+				had[k] = had.size()
+			key[i] = had[k]
+			tone[i] = Vector3(col[i].r, col[i].g, col[i].b)
+	var nr: PackedVector3Array = a[Mesh.ARRAY_NORMAL] if a[Mesh.ARRAY_NORMAL] != null else PackedVector3Array()
+	nr.resize(n)
+	var dir := OS.get_temp_dir() if OS.get_environment("THIN_TMP") == "" else OS.get_environment("THIN_TMP")
+	var from := dir.path_join("thin_%d_in.bin" % OS.get_process_id())
+	var to := dir.path_join("thin_%d_out.bin" % OS.get_process_id())
+	var f := FileAccess.open(from, FileAccess.WRITE)
+	f.store_buffer(PackedInt32Array([off.size()]).to_byte_array())
+	f.store_buffer(PackedFloat32Array(off).to_byte_array())
+	f.store_buffer(PackedFloat32Array([px]).to_byte_array())
+	f.store_buffer(PackedInt32Array([n, ix.size()]).to_byte_array())
+	f.store_buffer(v.to_byte_array())
+	f.store_buffer(nr.to_byte_array())
+	f.store_buffer(tone.to_byte_array())
+	f.store_buffer(key.to_byte_array())
+	f.store_buffer(ix.to_byte_array())
+	f.close()
+	var said: Array = []
+	if OS.execute("python3", [ProjectSettings.globalize_path("res://").path_join("../tools/thin.py"), from, to], said, true) != 0:
+		push_error("thin.py: " + "".join(said))
+		return {}
+	if OS.has_environment("SAY"):
+		print("".join(said))
+	var got := FileAccess.get_file_as_bytes(to).to_int32_array()
+	DirAccess.remove_absolute(from)
+	DirAccess.remove_absolute(to)
+	var out := {}
+	var at := 0
+	var last := ix.size()
+	for e in off:
+		var m := got[at]
+		if m > 0 and m < last * 0.85:      # (hardly any better: not worth the memory)
+			out[float(e)] = got.slice(at + 1, at + 1 + m)
+			last = m
+		at += 1 + m
+	return out

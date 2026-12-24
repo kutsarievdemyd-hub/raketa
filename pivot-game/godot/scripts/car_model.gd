@@ -110,7 +110,7 @@ static func book_of(k: String) -> Resource:
 		var m := ArrayMesh.new()
 		for j in [3, 4]:
 			if e[j] != null:
-				m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, e[j])
+				m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, e[j], [], e[5] if j == 3 and e.size() > 5 else {})
 				var mat: Material = solid() if j == 3 else glass()
 				m.surface_set_material(m.get_surface_count() - 1, mat)
 				surfs.append([e[j], mat])
