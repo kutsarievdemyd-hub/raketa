@@ -78,6 +78,7 @@ var truck
 ## Everything drivable: [0] is the job's truck (boat, train, plane); free roam adds the rest of
 ## the fleet and whatever the crew takes off the street. Same index on every peer (null = gone).
 var vehicles: Array = []
+var riding: Dictionary = {}      # mover -> the seat of a ride they're in (ride_seat.gd; those aren't vehicles)
 var carriers: Array = []         # what goes round by the clock and takes along whoever's in it (carrier.gd)
 var free_roam := false
 var _hijack_log: Array = []      # host: every car taken so far (a late joiner gets them too)
@@ -265,6 +266,8 @@ func apply_gfx() -> void:
 		# MSAA keeps edges clean; SMAA instead of FXAA, which smeared the textures
 		vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_2X, Viewport.MSAA_4X][q]
 		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if q == 0 else Viewport.SCREEN_SPACE_AA_SMAA
+	if vp != null and OS.has_environment("PIVOT_NO_MSAA"):
+		vp.msaa_3d = Viewport.MSAA_DISABLED      # (the software renderer works out hidden pixels too when it's on)
 	if OS.has_environment("PIVOT_FAST_FX"):
 		# (tests on a software renderer: this preset's geometry and shadows, none of the screen effects)
 		_env.ssil_enabled = false
@@ -321,7 +324,8 @@ func _build_level() -> void:
 	level_root.add_child(shells)
 	shells.adopt(anchors["walkup"])
 	carriers.clear()
-	for k in ["traffic", "air", "woods", "lift", "skiers"]:
+	riding.clear()
+	for k in ["traffic", "air", "woods", "lift", "skiers", "park"]:
 		if anchors.has(k):
 			anchors[k].world = self
 			if (anchors[k] as Node).has_method("carry"):
@@ -794,6 +798,8 @@ func _server_add_player(id: int) -> void:
 				b[3] = hv.global_transform
 			b[6] = -1  # (no one yells twice)
 			_s_event.rpc_id(id, "hijack", b)
+		for r in riding:
+			_s_event.rpc_id(id, "seat", [r, 1, _index_of(riding[r])])
 		street.catch_up(id)
 		_fleet_all_until = Time.get_ticks_msec() * 0.001 + 3.0
 		if not results.is_empty():
@@ -816,6 +822,8 @@ func _on_player_left(id: int) -> void:
 			if k == 0:
 				v.throttle = 0.0
 				v.steer_input = 0.0
+	if riding.has(id):
+		_event_all("seat", [id, -1, _index_of(riding[id])])
 	_despawn(id)
 	for peer in _ready_peers:
 		_s_despawn.rpc_id(peer, id)
@@ -900,6 +908,9 @@ func _do_interact(id: int) -> void:
 		return
 	var p = players[id]
 	var cur = vehicle_of(id)
+	if cur != null and cur.kind == "ride":
+		leave_ride(id)
+		return
 	if cur != null:
 		var seat: int = cur.seat_of(id)
 		if not cur.can_exit():
@@ -940,6 +951,13 @@ func _do_interact(id: int) -> void:
 				best_d = d
 				best = v
 				best_i = i
+	if best == null and anchors.has("park"):
+		var s = anchors["park"].seat_near(pos)
+		if s != null:
+			p.release(false)
+			_event_all("seat", [id, 1, _index_of(s)])
+			_event_all("sfx", ["clink", s.door_position(1), -6.0, 0.8, 0.0])
+			return
 	if best != null:
 		p.release(false)
 		best.seats[best_i] = id
@@ -960,11 +978,35 @@ func vehicle_of(id: int):
 	for v in vehicles:
 		if v != null and v.seats.has(id):
 			return v
-	return null
+	return riding.get(id)
 
+
+## (the seats of the rides count from here on)
+const RIDES := 1000
 
 func _vehicle_at(i: int):
+	if i >= RIDES:
+		var all: Array = anchors["park"].seats if anchors.has("park") else []
+		return all[i - RIDES] if i - RIDES < all.size() else null
 	return vehicles[i] if i >= 0 and i < vehicles.size() else null
+
+
+func _index_of(v) -> int:
+	return RIDES + int(v.number) if v.kind == "ride" else vehicles.find(v)
+
+
+## Host: off a ride. Beside it while it stands; otherwise with whatever speed it's got.
+func leave_ride(id: int, thrown := false) -> void:
+	var s = riding.get(id)
+	if s == null or not players.has(id):
+		return
+	var out: Vector3 = s.way_out()
+	var v: Vector3 = Vector3.ZERO if s.open and not thrown else s.vel
+	var face := wrapf(players[id].yaw + PlayerScript._yaw_of(s.global_basis), -PI, PI)
+	_event_all("seat", [id, -1, _index_of(s)])
+	_event_to(id, "teleport", [out, face])
+	if v.length() > 1.5:
+		_event_to(id, "bonk", [v, clampf(v.length() * 0.12, 0.6, 3.0)])
 
 
 ## Where a mover lands getting out: on the ground by their own door; if that's blocked (a wall,
@@ -1271,7 +1313,7 @@ func _c_seat() -> void:
 
 func _do_seat(id: int) -> void:
 	var v = vehicle_of(id)
-	if v == null or v.seats.size() < 2:
+	if v == null or v.seats.size() < 2 or v.kind == "ride":
 		return
 	var cur: int = v.seat_of(id)
 	var n: int = v.seats.size()
@@ -1892,6 +1934,11 @@ func _s_event(ev: String, args: Array) -> void:
 				sv.seats[was] = 0
 			if sv != null and int(args[1]) >= 0:
 				sv.seats[int(args[1])] = int(args[0])
+			if sv != null and sv.kind == "ride":
+				if int(args[1]) >= 0:
+					riding[int(args[0])] = sv
+				else:
+					riding.erase(int(args[0]))
 			# (only for coming and going: whoever changes seats climbs over)
 			if sv != null and sv.kind == "car" and (was < 0) != (int(args[1]) < 0):
 				sv.model.use_door(was if was >= 0 else int(args[1]))

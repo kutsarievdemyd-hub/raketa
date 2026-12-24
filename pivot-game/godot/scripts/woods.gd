@@ -4,6 +4,8 @@
 ## Where everything stands was worked out beforehand (tools/make_isles.py): the same for every player.
 extends Node3D
 
+const Art = preload("res://scripts/art.gd")
+
 const Isle = preload("res://scripts/isle.gd")
 const PlantBook = preload("res://scripts/plant_book.gd")
 const Skins = preload("res://scripts/skins.gd")
@@ -529,7 +531,7 @@ static var _hulls := {}
 static func _hull_of(kind: StringName) -> PackedVector3Array:
 	if not _hulls.has(kind):
 		var seen := {}
-		for p in (plants().meshes[kind][1] as Mesh).surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+		for p in Art.fetch(plants().meshes[kind][1] as Mesh, 0)[Mesh.ARRAY_VERTEX]:
 			seen[(p as Vector3).snapped(Vector3.ONE * 0.05)] = true
 		_hulls[kind] = PackedVector3Array(seen.keys())
 	return _hulls[kind]

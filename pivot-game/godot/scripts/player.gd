@@ -53,6 +53,8 @@ var vehicle = null            # what they're sitting in (null: on foot)
 var prompt_vehicle = null     # what the E prompt is about (near_truck_prompt)
 var _steal: Dictionary = {}   # free roam: the car or bicycle within reach
 var _steal_t := -1.0
+var _ride = null             # the seat of a ride within reach
+var _ride_t := -1.0
 var _chase_yaw := 0.0         # chase camera: smoothed heading behind the car
 var _chase_pos := Vector3.INF
 var _was_in = null
@@ -168,7 +170,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_look_t = Time.get_ticks_msec() * 0.001
 		yaw -= event.relative.x * Net.mouse_sensitivity
 		pitch = clampf(pitch - event.relative.y * Net.mouse_sensitivity, deg_to_rad(-85), deg_to_rad(85))
-	elif event.is_action_pressed("view") and seat >= 0:
+	elif event.is_action_pressed("view") and seat >= 0 and vehicle != null and vehicle.kind != "ride":
 		flip_view()
 	elif event.is_action_pressed("pull"):
 		hold_dist = clampf(hold_dist + 0.2, 1.1, REACH)
@@ -181,14 +183,7 @@ func _physics_process(delta: float) -> void:
 	seat = vehicle.seat_of(peer_id) if vehicle != null else -1
 	_shape.disabled = seat >= 0
 	if vehicle != _was_in:
-		_was_in = vehicle
-		_jumped = true
-		if vehicle != null and (vehicle.chase_cam or chasing()):
-			# into a car off the street: start looking the way it points
-			yaw = _yaw_of(vehicle.global_basis)
-			pitch = -0.08
-			_chase_pos = Vector3.INF
-		_settle = 0.5 if vehicle != null and not chasing() else 0.0
+		_changed_seats()
 	_sync_held_exception()
 	if is_local:
 		_local_physics(delta)
@@ -196,9 +191,29 @@ func _physics_process(delta: float) -> void:
 		_remote_physics(delta)
 
 
+## In or out of something just now.
+func _changed_seats() -> void:
+	_was_in = vehicle
+	_jumped = true
+	if vehicle != null and vehicle.kind == "ride":
+		# (on a ride you look about you from where the seat points, whichever way up that is just then)
+		yaw = wrapf(yaw - _yaw_of(vehicle.global_basis), -PI, PI)
+	elif vehicle != null and (vehicle.chase_cam or chasing()):
+		# into a car off the street: start looking the way it points
+		yaw = _yaw_of(vehicle.global_basis)
+		pitch = -0.08
+		_chase_pos = Vector3.INF
+	_settle = 0.5 if vehicle != null and not chasing() else 0.0
+
+
+## Which way it points, for looking about in it.
+static func _heading(v) -> float:
+	return 0.0 if v.kind == "ride" else _yaw_of(v.global_basis)
+
+
 ## Watching the vehicle you're in from behind, rather than from the seat?
 func chasing() -> bool:
-	return is_local and seat >= 0 and vehicle != null \
+	return is_local and seat >= 0 and vehicle != null and vehicle.kind != "ride" \
 		and bool(vehicle.chase_cam) != bool(_other_view.get(vehicle.chase_cam, false))
 
 
@@ -254,6 +269,8 @@ func _local_physics(delta: float) -> void:
 		vehicle = world.vehicle_of(peer_id)
 		seat = vehicle.seat_of(peer_id) if vehicle != null else -1
 		_shape.disabled = seat >= 0
+		if vehicle != _was_in and vehicle != null:
+			_changed_seats()
 	var truck = vehicle
 
 	# sitting in the truck: steer it instead of walking
@@ -261,7 +278,7 @@ func _local_physics(delta: float) -> void:
 		yaw += _yaw_of(truck.frame_delta.basis)
 		if _settle > 0.0:
 			_settle -= delta
-			yaw = lerp_angle(yaw, _yaw_of(truck.global_basis), minf(1.0, delta * 9.0))
+			yaw = lerp_angle(yaw, _heading(truck), minf(1.0, delta * 9.0))
 			pitch = lerpf(pitch, -0.06, minf(1.0, delta * 9.0))
 		var st: Transform3D = truck.seat_transform(seat)
 		global_position = st.origin - Vector3(0, EYE, 0)
@@ -468,6 +485,14 @@ func near_truck_prompt() -> String:
 				best_d = d
 				prompt_vehicle = v
 				res = "enter_driver" if i == 0 else "enter_passenger"
+	if res == "" and world.anchors.has("park"):
+		var t := Time.get_ticks_msec() * 0.001
+		if t - _ride_t > 0.1:
+			_ride_t = t
+			_ride = world.anchors["park"].seat_near(global_position)
+		if _ride != null and is_instance_valid(_ride) and _ride.vacant():
+			prompt_vehicle = _ride
+			return "enter_ride"
 	if res != "" or not world.free_roam:
 		return res
 	# (a lot of cars about: looked up a few times a second, not every frame)
@@ -680,7 +705,7 @@ func _update_camera(delta: float) -> void:
 	_chase_pos = Vector3.INF
 	if seat >= 0 and v != null:
 		# in the cab the view tilts with the truck (as it is on the screen; yaw is from the last step)
-		head.global_basis = Art.shown(v).basis.orthonormalized() * Basis(Vector3.UP, yaw - _yaw_of(v.global_basis)) * Basis(Vector3.RIGHT, pitch)
+		head.global_basis = (v.rider_frame() if v.kind == "ride" else Art.shown(v)).basis.orthonormalized() * Basis(Vector3.UP, yaw - _heading(v)) * Basis(Vector3.RIGHT, pitch)
 		want_fov = 78.0 + clampf(absf(v.speed) - 8.0, 0.0, 12.0) * 0.8
 		jitter += _wobbly(_shake_t * 11.0) * clampf(absf(v.speed) / 18.0, 0.0, 1.0) * 0.003
 	camera.transform = Transform3D(Basis(), jitter)
@@ -765,10 +790,12 @@ func _update_model(delta: float) -> void:
 		# in a seat the body goes with the vehicle (it leans with a bicycle), wherever the eyes look
 		k = vehicle.rider_scale
 		var p: String = "ride" if vehicle.kind == "bike" else ("drive" if seat == 0 else "along")
+		if vehicle.kind == "ride":
+			p = "whee" if vehicle.speed > 11.0 else "sit"
 		model.act(p)
 		model.twist = 0.0
 		_aside = 0.0
-		var looks := clampf(wrapf(_face_yaw - _yaw_of(vehicle.global_basis), -PI, PI), -1.1, 1.1) if not eyes_only else 0.0
+		var looks := clampf(wrapf(_face_yaw - _heading(vehicle), -PI, PI), -1.1, 1.1) if not eyes_only else 0.0
 		model.nod = clampf(pitch, -0.5, 0.4) if not eyes_only else 0.0
 		model.glance(looks)
 		at = vehicle.rider_frame() * Transform3D(Basis.from_scale(Vector3.ONE * k), (vehicle.seat_spots[seat] as Vector3) - Folk.eyes_in(p) * k)

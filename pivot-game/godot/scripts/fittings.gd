@@ -30,10 +30,8 @@ static func glass_mat() -> StandardMaterial3D:
 static func _weld(key: String, parts: Callable) -> ArrayMesh:
 	if _meshes.has(key):
 		return _meshes[key]
-	var by := {}
+	var list: Array = []
 	for p in parts.call():
-		if not by.has(p[2]):
-			by[p[2]] = SurfaceTool.new()
 		var size: Vector3 = p[1]
 		var small := minf(size.x, minf(size.y, size.z))
 		var r: float = p[3] if p.size() > 3 else minf(small * 0.25, 0.012)
@@ -43,12 +41,8 @@ static func _weld(key: String, parts: Callable) -> ArrayMesh:
 			m.size = size
 		else:
 			m = Art.rounded_box(size, r, 1)
-		(by[p[2]] as SurfaceTool).append_from(m, 0, Transform3D(p[4] if p.size() > 4 else Basis(), p[0]))
-	var am := ArrayMesh.new()
-	for m in by:
-		(by[m] as SurfaceTool).commit(am)
-		am.surface_set_material(am.get_surface_count() - 1, m)
-	am = Art.fold_mesh(am, [], false)
+		list.append([m, 0, Transform3D(p[4] if p.size() > 4 else Basis(), p[0]), p[2]])
+	var am := Art.merge_parts(list, false)
 	_meshes[key] = am
 	return am
 

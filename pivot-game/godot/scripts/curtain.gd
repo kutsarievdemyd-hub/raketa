@@ -67,6 +67,7 @@ var _t := 0.0
 
 func _init() -> void:
 	layer = 119
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF   # (no ticks go by while a town is built)
 
 
 func _ready() -> void:
@@ -184,7 +185,7 @@ func _move() -> void:
 	var x := lerpf(from, to, _k)
 	var gone := x - from
 	_truck.position = Vector2(x, _card.size.y - ROAD * 0.4 + sin(gone * 0.06) * 0.7)
-	_body.position.y = -TRUCK * 0.273 + sin(gone * 0.11) * 1.1
+	_body.position.y = -2.75 * _metre() + sin(gone * 0.11) * 1.1
 	for s in _wheels:
 		s.rotation = gone / _wheel_r()
 	# (the picture creeps closer all the while)

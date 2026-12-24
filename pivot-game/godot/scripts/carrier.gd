@@ -4,7 +4,7 @@
 extends Node3D
 
 var world: Node = null
-var cars: Array = []              # [the body, the room in it (AABB), how it moved in the last step]
+var cars: Array = []              # [the body, the room in it (AABB), how it moved in the last step(, how far from its origin that room reaches, squared)]
 var reach := AABB()               # nobody who isn't in here can be in one of them
 
 
@@ -13,7 +13,7 @@ func carry(p: Vector3) -> Variant:
 		return null
 	for c in cars:
 		var b: Node3D = c[0]
-		if b != null and b.position.distance_squared_to(p) < 60.0 and (c[1] as AABB).has_point(b.transform.affine_inverse() * p):
+		if b != null and b.position.distance_squared_to(p) < (float(c[3]) if c.size() > 3 else 60.0) and (c[1] as AABB).has_point(b.transform.affine_inverse() * p):
 			return c[2]
 	return null
 

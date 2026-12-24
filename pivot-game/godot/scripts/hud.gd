@@ -1214,7 +1214,7 @@ func _draw_truck(sz: Vector2, c: Vector2, me, _now: float) -> void:
 	var info: Dictionary = truck.hud_info()
 	var bold := UI.bold()
 	var title := UI.title()
-	var labels := {"enter_driver": info["enter"], "enter_passenger": "ride along", "flip": "flip it back",
+	var labels := {"enter_driver": info["enter"], "enter_passenger": "ride along", "enter_ride": info["enter"], "flip": "flip it back",
 		"steal": "take the car", "steal_bike": "ride the bike"}
 	if pr == "steal" and Planes.has(me._steal.get("kind", "")):
 		labels["steal"] = "take the " + String(Planes.KINDS[me._steal["kind"]]["name"])
@@ -1243,9 +1243,12 @@ func _draw_truck(sz: Vector2, c: Vector2, me, _now: float) -> void:
 		if me.seat == 0:
 			keys = (info["keys"] as Array).duplicate()
 			keys.append(["H", info["horn"]])
-		if truck.seats.size() > 1:
-			keys.append(["C", "other seat"])
-		keys.append(["V", "camera"])
+		if truck.kind == "ride":
+			keys = [["E", "get off" if truck.open else "jump off"]]
+		else:
+			if truck.seats.size() > 1:
+				keys.append(["C", "other seat"])
+			keys.append(["V", "camera"])
 		_key_row(Vector2(c.x, sz.y - 30), keys, _cards_right + 18.0)
 
 

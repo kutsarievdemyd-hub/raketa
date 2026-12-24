@@ -12,6 +12,7 @@ const AirTraffic = preload("res://scripts/air_traffic.gd")
 const Woods = preload("res://scripts/woods.gd")
 const Lift = preload("res://scripts/lift.gd")
 const Skiers = preload("res://scripts/skiers.gd")
+const Park = preload("res://scripts/park.gd")
 const People = preload("res://scripts/people.gd")
 const Fx = preload("res://scripts/fx.gd")
 const Birds = preload("res://scripts/birds.gd")
@@ -248,6 +249,10 @@ static func build(root: Node3D) -> Dictionary:
 	root.add_child(skiers)
 	skiers.setup()
 	Net.step(0.847, "lift")
+	var park := Park.new()
+	root.add_child(park)
+	park.setup(c["park"])
+	Net.step(0.849, "rides")
 	# newspapers blowing down the sidewalks
 	var lit := Litter.new()
 	lit.name = "Litter"
@@ -313,8 +318,11 @@ static func build(root: Node3D) -> Dictionary:
 		_people_round(c, ppl, r, 1 + (prng3.randi() % 2), prng3)
 	Airport.people(c, ppl)
 	ppl.settle(c["seats"])
+	prng3.seed = 6464
+	for w in c["walks"]:
+		ppl.add_way(w, 9, prng3, "lava")
 	Net.step(0.86, "people")
-	return {"markers": c["markers"], "houses": c["houses"], "traffic": tr, "air": air, "woods": woods, "lift": lift, "skiers": skiers, "people": ppl, "shops": c["shop_windows"], "bendables": c["bendables"],
+	return {"markers": c["markers"], "houses": c["houses"], "traffic": tr, "air": air, "woods": woods, "lift": lift, "skiers": skiers, "park": park, "people": ppl, "shops": c["shop_windows"], "bendables": c["bendables"],
 		"buildings": c["buildings"], "landmarks": c["landmark_spots"], "transport": c["transport"], "isle_houses": c["isle_houses"], "main_houses": c["main_houses"]}
 
 
@@ -546,7 +554,7 @@ static func _instance_pass(root: Node) -> void:
 			st.append_from(src, 0, inv * (e[1] as Transform3D))
 			var id := src.get_instance_id()
 			if not index_len.has(id):
-				index_len[id] = (src.surface_get_arrays(0)[Mesh.ARRAY_INDEX] as PackedInt32Array).size()
+				index_len[id] = (Art.fetch(src, 0)[Mesh.ARRAY_INDEX] as PackedInt32Array).size()
 			if (e[0] as Node).has_meta("bit"):
 				bits.append([(e[0] as Node).get_meta("bit"), at_ix, index_len[id]])
 			at_ix += index_len[id]
@@ -923,7 +931,7 @@ const KNOCKABLE := {
 	"cone": 2.0, "barrier": 10.0, "trash_bags": 6.0, "hydrant": 90.0, "plant": 7.0,
 	"coffee_table": 14.0, "coat_rack": 6.0, "cat_tree": 9.0,
 	"shopping_cart": 18.0, "porta_potty": 70.0, "gas_pump": 150.0, "pallet_boxes": 40.0, "stroller": 12.0,
-	"gnome": 6.0, "piano": 230.0, "couch": 45.0, "lamp": 5.0, "box": 7.0, "drum": 5.0,
+	"gnome": 6.0, "vase": 2.0, "piano": 230.0, "couch": 45.0, "lamp": 5.0, "box": 7.0, "drum": 5.0,
 	"hay_bale": 18.0, "hay_round": 210.0, "milk_churn": 14.0, "wheelbarrow": 15.0, "mailbox_farm": 14.0, "bbq": 11.0,
 	"slalom_red": 2.0, "slalom_blue": 2.0, "sledge": 7.0, "fire_bowl": 24.0,
 	"sign_works": 16.0, "sign_yard": 3.0, "sign_park": 48.0, "sign_lake": 48.0, "sign_wheel": 48.0, "sign_skate": 48.0,

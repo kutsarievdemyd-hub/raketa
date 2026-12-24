@@ -11,11 +11,12 @@ const Art = preload("res://scripts/art.gd")
 const Folk = preload("res://scripts/folk.gd")
 const Cars = preload("res://scripts/cars.gd")
 const CarModel = preload("res://scripts/car_model.gd")
-const Interiors = preload("res://scripts/interiors.gd")
 const Fx = preload("res://scripts/fx.gd")
 const Burst = preload("res://scripts/burst.gd")
 const Planes = preload("res://scripts/planes.gd")
 const Arch = preload("res://scripts/arch.gd")
+const Smash = preload("res://scripts/smash.gd")
+const Crumple = preload("res://scripts/crumple.gd")
 
 ## What the streets and the walk-up are made of: wanted straight away, for the town behind the menu.
 const RAIL := ["rail_engine", "rail_boxcar", "rail_caboose", "rail_railcar", "rail_tank", "rail_hopper", "rail_flat", "rail_steam"]
@@ -29,23 +30,6 @@ const TOWN := ["traffic_light", "pigeon", "tree", "bench", "trash_can", "street_
 	"cat_tree", "curtains", "concierge_desk", "stroller", "exit_sign", "intercom", "wall_sconce", "fuse_box", "door_leaf",
 	"door_sign_sleep", "security_cam", "umbrella_stand", "kitchenette", "cuckoo_clock", "embroidery", "cat_shelf", "mirror_oval",
 	"wall_calendar", "cat_bed", "truck", "manhole", "manhole_round", "valve_lid", "drain"]
-## What's behind the other doors, and what a job may bring.
-const ROOMS := ["banana", "fireplace", "nightstand", "dining_table", "dining_chair", "sideboard", "bookshelf", "aquarium", "embroidery",
-	"photo_frames", "painting", "wall_clock", "light_switch", "curtains", "radiator", "ceiling_lamp", "sink_unit", "stove", "washing_machine",
-	"cafe_table", "shelf_wall", "wall_calendar", "bed_single", "teddy", "school_desk", "grandfather_clock", "globe", "dresser", "kitchenette",
-	"fridge", "vending_machine", "water_cooler", "notice_board", "hat_wall", "armchair", "security_cam", "bread_shelf", "display_case",
-	"shop_counter", "cake", "cafe_chair", "menu_cafe", "wet_floor", "umbrella_stand", "cooker", "steel_sink", "prep_table", "drinks_fridge",
-	"goods_shelf", "extinguisher", "toilet", "basin", "mirror_oval", "towel_rail", "hand_dryer", "mop_bucket", "filing_cabinet", "whiteboard",
-	"office_desk", "office_chair", "menu_food", "salon_station", "barber_chair", "shop_shelf", "mirror", "step_ladder", "fuse_box",
-	"mailboxes", "intercom", "bicycle", "elevator", "shoes", "wall_sconce", "arcade", "pool_table", "jukebox", "stool", "moose_head",
-	"tv_flat", "bathtub", "laundry_basket", "harp", "drum_kit", "amp", "guitar", "tepee", "meeting_table", "copier", "concierge_desk",
-	"lockers", "bed", "wardrobe", "writing_desk", "coffee_machine", "mannequin", "clothes_rack", "parcels", "gondola", "tv_stand",
-	"cuckoo_clock", "pallet_rack", "oil_drum", "fruit_stand", "vase", "flamingo", "tool_chest", "tyre_stack", "sign_ooo", "weight_bench",
-	"dumbbell_rack", "treadmill", "disco_ball", "lava_lamp", "mattress", "cat_bed", "rocking_chair", "easel", "chandelier", "altar", "pew",
-	"side_table_phone", "gears", "booth", "ceiling_fan", "turnout_rack", "hose_reel", "bunk", "trophy", "blackboard", "canteen_table",
-	"atm", "suitcase", "luggage_cart", "popcorn", "rope_post", "exit_sign", "cinema_seats", "knitting_basket", "departure_board", "check_in",
-	"shower", "organ", "pizza_boxes"]
-
 var _todo: Array[Callable] = []
 var _all := 1
 var _shown := false       # the shaders have had their look round
@@ -70,8 +54,7 @@ func gather() -> void:
 		_ask("res://assets/cars/%s.res" % k)
 	for k in RAIL:
 		_ask("res://assets/cars/%s.res" % k)
-	for n in ROOMS:
-		ResourceLoader.load_threaded_request("res://assets/models/%s.glb" % n)
+	_ask(Art.PROPS)
 	for f in ResourceLoader.list_directory("res://assets/folk"):
 		if f.ends_with(".res"):
 			_ask("res://assets/folk/" + f)
@@ -85,8 +68,11 @@ func gather() -> void:
 		_todo.append(CarModel.book_of.bind(k))
 	for k in RAIL:
 		_todo.append(CarModel.book_of.bind(k))
-	for n in ROOMS:
-		_todo.append(_furniture.bind(n))
+	_todo.append(Art.props)
+	for n in Smash.bendable():
+		_todo.append(_metal.bind(n))
+	for k in ["glass", "brick", "wood", "chunk"]:
+		_todo.append(Burst._mesh.bind(k))
 	_all = _todo.size()
 	set_process(true)
 
@@ -100,10 +86,13 @@ static func _person(k: String) -> void:
 	Folk.book(k)
 
 
-static func _furniture(n: String) -> void:
-	if ResourceLoader.exists("res://assets/models/%s.glb" % n):
-		Interiors.model_aabb(n)
-		Art.folded(n).free()
+## What a dent needs to know of a thing (it has to come back from the card: not in the middle of a crash).
+static func _metal(n: String) -> void:
+	if not ResourceLoader.exists("res://assets/models/%s.glb" % n):
+		return
+	for m: Node3D in [Art.prop(n), Art.folded(n)]:
+		Crumple.learn_all(m)
+		m.free()
 
 
 ## In the menu: one thing a frame, so that nobody notices.

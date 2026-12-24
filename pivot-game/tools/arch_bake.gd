@@ -143,6 +143,8 @@ func _said(m: String) -> Array:
 			var c := Color("#" + w[1])
 			c.a = float(w[2])
 			return ["thin" if w[-1] == "thin" else "town", c, Skins._pack(Skins.PLAIN, 1.0, float(w[3]), 0.5, 0.35, false), Vector2.ZERO]
+		"V":
+			return ["lights", Color(1.0, 0.35, 0.05, clampf(float(w[1]) / 8.0, 0.0, 1.0)), 0, Vector2(4.0, 0.0)]
 		"G", "L", "B":
 			var c := Color("#" + w[1])
 			c.a = clampf(float(w[2]) / 8.0, 0.0, 1.0)

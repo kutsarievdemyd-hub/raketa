@@ -2233,6 +2233,107 @@ func _look_perf() -> void:
 	print("PERF nodes %d  static mem %.0f MB  video mem %.0f MB" % [Performance.get_monitor(Performance.OBJECT_NODE_COUNT), Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0, Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0])
 
 
+## PIVOT_LOOK=passes (start the engine with --gpu-profile): how long each pass of a picture takes, with
+## everything there and then without one sort of thing after another (sorted by the shader it's drawn with).
+## PIVOT_AT="x,y,z,tx,ty,tz[,fov];...", PIVOT_BY=shader|name, PIVOT_N frames each.
+func _look_passes() -> void:
+	world.hud.visible = false
+	var rd := RenderingServer.get_rendering_device()
+	var n := maxi(1, OS.get_environment("PIVOT_N").to_int())
+	var by: String = OS.get_environment("PIVOT_BY")
+	for at in OS.get_environment("PIVOT_AT").split(";", false):
+		var q := at.split_floats(",")
+		_shoot_cam(Vector3(q[0], q[1], q[2]), Vector3(q[3], q[4], q[5]), q[6] if q.size() > 6 else 70.0)
+		await _frames(6)
+		var all: Dictionary = await _passes(rd, n)
+		print("PASSES at %s" % at)
+		print("PASSES %-34s %s" % ["everything", _pass_text(all)])
+		if by == "none":
+			continue
+		var groups := {}
+		var stack: Array = [get_tree().root]
+		while not stack.is_empty():
+			var nd: Node = stack.pop_back()
+			stack.append_array(nd.get_children())
+			if not nd is GeometryInstance3D or not (nd as Node3D).is_visible_in_tree():
+				continue
+			var key := ""
+			if by == "name":
+				key = String(nd.name).rstrip("0123456789")
+			else:
+				var m: Material = nd.material_override
+				if m == null and nd is MeshInstance3D and nd.mesh != null and nd.mesh.get_surface_count() > 0:
+					m = nd.get_active_material(0)
+				elif m == null and nd is MultiMeshInstance3D and nd.multimesh != null and nd.multimesh.mesh != null:
+					m = nd.multimesh.mesh.surface_get_material(0)
+				key = (m as ShaderMaterial).shader.resource_path.get_file() if m is ShaderMaterial and m.shader != null else "standard" if m != null else "none"
+				if m is BaseMaterial3D and m.transparency != 0:
+					key = "standard, alpha %d" % m.transparency
+			if not groups.has(key):
+				groups[key] = []
+			groups[key].append(nd)
+		var rows: Array = []
+		if OS.has_environment("PIVOT_ONLY"):
+			for key in groups.keys():
+				if not key in OS.get_environment("PIVOT_ONLY").split(","):
+					groups.erase(key)
+		# PIVOT_ALONE=1: each sort all by itself (quicker, and nothing hides behind anything)
+		var alone := OS.has_environment("PIVOT_ALONE")
+		for key in groups if alone else []:
+			for g in groups[key]:
+				g.visible = false
+		if alone:
+			await _frames(2)
+			all = await _passes(rd, n)
+			print("PASSES %-34s %s" % ["nothing", _pass_text(all)])
+		for key in groups:
+			for g in groups[key]:
+				if is_instance_valid(g):
+					g.visible = alone
+			await _frames(1)
+			var now: Dictionary = await _passes(rd, n)
+			for g in groups[key]:
+				if is_instance_valid(g):
+					g.visible = not alone
+			var d := {}
+			for k in all:
+				d[k] = float(all[k]) - float(now.get(k, 0.0)) if not alone else maxf(0.0, float(now.get(k, 0.0)) - float(all[k]))
+			rows.append([d, "%s x%d" % [key, groups[key].size()]])
+			print("PASS one %-34s %s" % [rows[-1][1], _pass_text(d)])
+		rows.sort_custom(func(a, b): return _pass_sum(a[0]) > _pass_sum(b[0]))
+		for r in rows.slice(0, 24):
+			print("PASSES %-34s %s" % [String(r[1]).left(34), _pass_text(r[0])])
+
+
+func _pass_sum(d: Dictionary) -> float:
+	var s := 0.0
+	for k in d:
+		s += d[k]
+	return s
+
+
+func _pass_text(d: Dictionary) -> String:
+	var out := "sum %7.0f |" % _pass_sum(d)
+	for k in d:
+		if absf(d[k]) > 15.0:
+			out += " %s %.0f," % [String(k).replace("Render ", "").replace("Process ", "").replace(" Pass", "").left(18), d[k]]
+	return out
+
+
+func _passes(rd: RenderingDevice, n: int) -> Dictionary:
+	var out := {}
+	await RenderingServer.frame_post_draw
+	for i in n:
+		await RenderingServer.frame_post_draw
+		var c := rd.get_captured_timestamps_count()
+		for k in range(0, c - 1):
+			var nm := rd.get_captured_timestamp_name(k)
+			if nm.begins_with("<") or nm.begins_with(">"):
+				continue
+			out[nm] = float(out.get(nm, 0.0)) + (rd.get_captured_timestamp_gpu_time(k + 1) - rd.get_captured_timestamp_gpu_time(k)) / 1000000.0 / n
+	return out
+
+
 ## PIVOT_LOOK=tris: what the triangles of a view belong to. Hides one sort of thing after another
 ## and reads the card's counters. PIVOT_AT="x,y,z,tx,ty,tz" (or the spots' names of `perf`).
 func _look_tris() -> void:
@@ -2651,6 +2752,7 @@ func _look_hitch() -> void:
 			if all:
 				break
 		print("WARM asked in %d ms, all ready in %d ms, the longest one %d ms" % [w1 - w0, Time.get_ticks_msec() - w0, worst])
+	Art.watch = true
 	await _rsecs(2.0)
 	await _hitch("standing still", 2.0)
 	# a car from the traffic
@@ -5365,6 +5467,116 @@ func _look_ski() -> void:
 ## PIVOT_LOOK=lift (--freeroam): somebody walks into a cabin at the bottom, rides to the top and walks
 ## out; then a pylon's knocked down with them on the way. On a screen: pictures from inside instead,
 ## PIVOT_TIMES=seconds after getting in.
+## PIVOT_LOOK=rides: sits down in every ride of the park and goes once round. With a screen: pictures from
+## the seats, PIVOT_SEAT="coaster:1@30,44[/yaw,pitch];tower:0@35" (which seat, when on the shared clock).
+func _look_rides() -> void:
+	var p = world.local_player()
+	var pk = world.anchors["park"]
+	if DisplayServer.get_name() != "headless":
+		var n := 0
+		_fp(true)
+		for e in OS.get_environment("PIVOT_SEAT").split(";", false):
+			var a := e.split("@")
+			var w := a[0].split(":")
+			var b := a[1].split("/")
+			var s = pk._of[w[0]][int(w[1])]
+			if p.seat >= 0:
+				world.leave_ride(p.peer_id)
+				await get_tree().physics_frame
+			for r in pk.riders:
+				if r[1] == s:
+					(r[0] as Node3D).visible = false
+			world._event_all("seat", [p.peer_id, 1, world._index_of(s)])
+			for t in b[0].split_floats(","):
+				world.time = t - 0.12
+				for q in 8:
+					await get_tree().physics_frame
+				p.yaw = 0.0
+				p.pitch = 0.0
+				if b.size() > 1:
+					p.yaw = b[1].split_floats(",")[0]
+					p.pitch = b[1].split_floats(",")[1]
+				p._settle = 0.0
+				await _frames(3)
+				await _shot("ride_%02d_%s.png" % [n, w[0]])
+				n += 1
+		return
+	var only := OS.get_environment("PIVOT_RIDE")
+	for ride: String in ["carousel", "tower", "swings", "ship", "wheel", "coaster"]:
+		if only != "" and not only.split(",").has(ride):
+			continue
+		var s = null
+		for tries in 60 * 130:
+			await get_tree().physics_frame
+			for e in pk._of[ride]:
+				if e.vacant() and (ride != "ship" or e.position.x < -0.5):
+					s = e
+			if s != null:
+				break
+		_check("%s: stands, with a free seat" % ride, s != null, "at %.0f s" % world.time)
+		if s == null:
+			continue
+		_put(p, s.way_out() + Vector3(0, 0.1, 0), null)
+		await _secs(0.5)
+		var pr: String = p.near_truck_prompt()
+		var stood: Vector3 = p.global_position
+		p.test_interact = true
+		await _secs(0.2)
+		_check("%s: one can sit down" % ride, p.seat == 1 and p.vehicle != null and p.vehicle.ride == ride, "prompt '%s', stood at %s" % [pr, stood])
+		if p.seat != 1:
+			continue
+		s = p.vehicle
+		var off := 0.0
+		var top := 0.0
+		var high := 0.0
+		var low := 999.0
+		var felt := 0.0
+		var a := Vector3.INF
+		var va := Vector3.INF
+		var t0: float = world.time
+		var left := false
+		for i in 60 * 140:
+			await get_tree().physics_frame
+			var q: Vector3 = s.seat_transform(1).origin
+			off = maxf(off, (p.global_position + Vector3(0, p.EYE, 0)).distance_to(q))
+			high = maxf(high, q.y)
+			low = minf(low, q.y)
+			if a != Vector3.INF:
+				var v := (q - a) * 60.0
+				top = maxf(top, v.length())
+				if va != Vector3.INF:
+					felt = maxf(felt, ((v - va) * 60.0 + Vector3(0, 9.81, 0)).length() / 9.81)
+				va = v
+			a = q
+			left = left or not s.open
+			if left and s.open:
+				break
+		_check("%s: once round" % ride, left and s.open and off < 0.02, "%.0f s, %.1f m/s at most, %.1f … %.1f m high, %.1f g at worst, eyes off the seat by %.3f m" % [world.time - t0, top, low, high, felt, off])
+		p.test_interact = true
+		await _secs(1.2)
+		_check("%s: off again, on one's feet" % ride, p.seat < 0 and p.is_on_floor(), "at %s" % p.global_position)
+	if only != "" and not only.split(",").has("jump"):
+		return
+	# and off it at full speed
+	var s = null
+	for e in pk._of["coaster"]:
+		if int(e.seats[1]) == 0:
+			s = e
+	world.time = (pk._round + pk.WAITS) * 3.0 + pk.WAITS + 26.0
+	await _secs(0.3)
+	world._event_all("seat", [p.peer_id, 1, world._index_of(s)])
+	for i in 60 * 80:
+		await get_tree().physics_frame
+		if s.speed > 24.0:
+			break
+	var v0: float = s.vel.length()
+	p.test_interact = true
+	await _secs(0.1)
+	var v1: float = p.velocity.length()
+	await _secs(9.0)
+	_check("coaster: jumping off at full speed", p.seat < 0 and v1 > 12.0 and p.is_on_floor() and p.global_position.y > -1.0, "%.0f m/s, thrown with %.0f, lies at %s" % [v0, v1, p.global_position])
+
+
 func _look_lift() -> void:
 	var p = world.local_player()
 	var l = world.anchors["lift"]
@@ -8112,7 +8324,7 @@ func _look_opening() -> void:
 		await _frames(1)
 		print("WARM folded ", Art._merged.keys())
 		print("WARM scenes ", Art._scenes.keys())
-		print("WARM boxes ", load("res://scripts/interiors.gd")._aabbs.keys())
+		print("WARM boxes ", Art._boxes.keys())
 	for turn in 2:
 		var mine: Array = rows.filter(func(r): return r[0] == turn)
 		mine.sort_custom(func(a, b): return a[5] > b[5])

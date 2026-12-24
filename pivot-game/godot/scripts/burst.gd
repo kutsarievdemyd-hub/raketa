@@ -70,6 +70,8 @@ func _process(delta: float) -> void:
 
 
 static func _mesh(kind: String) -> Mesh:
+	if not kind in ["glass", "brick", "wood"]:
+		kind = "chunk"
 	if _meshes.has(kind):
 		return _meshes[kind]
 	var m: Mesh
@@ -84,14 +86,18 @@ static func _mesh(kind: String) -> Mesh:
 			m = _slab_of(PackedVector2Array([Vector2(-0.5, -0.5), Vector2(0.38, -0.5), Vector2(0.5, 0.2), Vector2(0.3, 0.5), Vector2(-0.42, 0.44)]), 0.5)
 		_:
 			# a lump: a ball knocked about
-			var s := SphereMesh.new()
-			s.radius = 0.5
-			s.height = 1.0
-			s.radial_segments = 6
-			s.rings = 3
-			var a := s.surface_get_arrays(0)
-			var vs: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
-			var ix: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+			var vs := PackedVector3Array()
+			var ix := PackedInt32Array()
+			for j in 5:
+				for i in 7:
+					var up := PI * j / 4.0
+					vs.append(Vector3(sin(TAU * i / 6.0) * sin(up), cos(up), cos(TAU * i / 6.0) * sin(up)) * 0.5)
+					if j > 0 and i > 0:
+						var k := j * 7 + i
+						if j > 1:
+							ix.append_array([k - 8, k - 7, k - 1])
+						if j < 4:
+							ix.append_array([k - 7, k, k - 1])
 			var st := SurfaceTool.new()
 			st.begin(Mesh.PRIMITIVE_TRIANGLES)
 			st.set_smooth_group(-1)

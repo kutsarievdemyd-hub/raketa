@@ -59,6 +59,7 @@ const KINDS := {
 ## Loose things (already rigid bodies) that break when something sends them off this fast
 ## (m/s): [speed, pieces], or [speed, "dent"] for metal ones, which bend instead.
 const LOOSE := {
+	"vase": [2.2, Vector3i(2, 3, 2)],
 	"bench": [7.0, Vector3i(3, 1, 1)],
 	"cone": [5.0, Vector3i(1, 2, 1)],
 	"barrier": [6.0, Vector3i(3, 1, 1)],
@@ -732,6 +733,18 @@ static func _burst(world: Node, parent: Node, e: Dictionary, copy: Node3D, xf: T
 			_sfx(world, "crash", mid, 4.0, 0.8)
 
 
+## The small things that bend when they're hit: their shape has to be known by then (warm.gd).
+static func bendable() -> Array:
+	var out: Array = []
+	for k in KINDS:
+		if KINDS[k][0] == "shove":
+			out.append(k)
+	for k in LOOSE:
+		if LOOSE[k][1] is String:
+			out.append(k)
+	return out
+
+
 ## Shoved along, with a dent where it was hit.
 static func _shove(world: Node, parent: Node, e: Dictionary, copy: Node3D, xf: Transform3D, vel: Vector3) -> void:
 	var kind: String = e["kind"]
@@ -846,7 +859,7 @@ static func knocked(world: Node, b: RigidBody3D, kind: String, other: Node, v: f
 				boom.get_tree().create_timer(randf_range(0.5, 1.3)).timeout.connect(func() -> void:
 					if is_instance_valid(boom) and boom.is_inside_tree():
 						boom.set_off("", at, 1.15))
-		"gnome":
+		"gnome", "vase":
 			# glazed pottery: in a lot of little pieces
 			Fx.shards(parent, at, cols, 16, 0.045, 3.5)
 			_sfx(world, "shatter", at, 0.0, randf_range(1.15, 1.35))

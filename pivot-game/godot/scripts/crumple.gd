@@ -77,7 +77,7 @@ static func learn(m: Mesh) -> Array:
 	if not _arrays.has(m):
 		var a: Array = []
 		for s in m.get_surface_count():
-			a.append([m.surface_get_arrays(s), m.surface_get_material(s)])
+			a.append([Art.fetch(m, s), m.surface_get_material(s)])
 		_arrays[m] = a
 	return _arrays[m]
 

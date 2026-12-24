@@ -58,6 +58,11 @@ def B(col, energy=3.0, how="blink", when=0.0):
     return mat("B_%s_%g_%d_%g" % (c, energy, 3 if how == "flash" else 2, when), "#" + c, 0.5, emit="#" + c)
 
 
+def V(energy=1.0):
+    """Lava: it creeps, with a crust that tears and closes."""
+    return mat("V_%g" % energy, "#FF5A10", 0.6, emit="#FF5A10")
+
+
 def W(kind="clear"):
     """Glass: "clear" (you look in and out), "dark" (a pane with the sky in it: nothing behind it)."""
     m = mat("W_" + kind, "#9CC4DC" if kind == "clear" else "#223344", 0.05, 0.3)

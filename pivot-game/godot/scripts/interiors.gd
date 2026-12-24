@@ -357,47 +357,8 @@ static func _flat(root: Node3D, pos: Vector3, size: Vector3, m: Material) -> Mes
 
 # ------------------------------------------------------------------ placing things
 
-## A model's bounding box (cached per model), at its own origin. Where a mesh is turned (not by
-## a quarter turn) the box is taken from its vertices: the box of a turned box is much too big.
 static func model_aabb(model: String) -> AABB:
-	if _aabbs.has(model):
-		return _aabbs[model]
-	var m := Art.model(model)
-	var lo := Vector3(INF, INF, INF)
-	var hi := Vector3(-INF, -INF, -INF)
-	for mi in m.find_children("*", "MeshInstance3D", true, false):
-		var mesh: Mesh = (mi as MeshInstance3D).mesh
-		if mesh == null:
-			continue
-		var xf := Transform3D.IDENTITY
-		var p: Node = mi
-		while p != m and p != null:
-			xf = (p as Node3D).transform * xf
-			p = p.get_parent()
-		if _square(xf.basis) or not mesh is ArrayMesh:
-			var ab: AABB = xf * mesh.get_aabb()
-			lo = lo.min(ab.position)
-			hi = hi.max(ab.end)
-			continue
-		for si in mesh.get_surface_count():
-			var verts: PackedVector3Array = mesh.surface_get_arrays(si)[Mesh.ARRAY_VERTEX]
-			for v in verts:
-				var wv: Vector3 = xf * v
-				lo = lo.min(wv)
-				hi = hi.max(wv)
-	m.free()
-	var box := AABB(lo, hi - lo) if lo.x <= hi.x else AABB(Vector3(-0.3, 0, -0.3), Vector3(0.6, 0.6, 0.6))
-	_aabbs[model] = box
-	return box
-
-
-## A basis that only swaps and scales the axes (its box is still tight).
-static func _square(b: Basis) -> bool:
-	for c in [b.x, b.y, b.z]:
-		var v: Vector3 = (c as Vector3).abs()
-		if v.length() > 0.0 and maxf(v.x, maxf(v.y, v.z)) < v.length() * 0.9999:
-			return false
-	return true
+	return Art.model_box(model)
 
 
 ## How much room a model takes on the floor when turned by `yaw`: (along x, along z).

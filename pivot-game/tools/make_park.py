@@ -1,4 +1,4 @@
-"""LAVALAND, the amusement park at the foot of the volcano: the rides (see arch_kit.py; scripts/rides.gd makes them go)
+"""LAVALAND, the amusement park at the foot of the volcano: the rides (see arch_kit.py; scripts/park.gd makes them go)
 
     cd pivot-game/tools; ONLY=vp_wheel blender -b --python make_park.py
 What turns or swings is a model of its own, its origin where it's hung up; the floor of a gondola, a deck
@@ -22,12 +22,12 @@ PINK = F("#F26CA7", 0.45)
 BLACK = F("#1E2024", 0.75)
 TYRE = F("#25272B", 0.95)
 PLANK = T("planks", 2.4, "#A8794E", grime=0.4)
-CARD = T("cardboard", 1.4, "#D2A56C", grime=0.3)
-CARD2 = T("cardboard", 1.4, "#B98A52", grime=0.3)
+CARD = T("cardboard", 1.4, "#F2D9B4", grime=0.3)
+CARD2 = T("cardboard", 1.4, "#D9BC90", grime=0.3)
 TAPE = F("#E8D9A8", 0.35)
 BASALT = T("basalt", 4.0, "#6A5C5C", grime=0.6)
-LAVA = G("#FF6A1E", 2.6)
-LAVA2 = G("#FFC23A", 3.2)
+LAVA = V(1.0)
+LAVA2 = V(1.5)
 PAVE = T("paving", 3.0, "#D8CCB8", grime=0.4)
 GOLD = F("#E9B83A", 0.25, 0.6)
 MIRR = F("#DCE8EE", 0.08, 0.9)
@@ -78,7 +78,14 @@ def sign_box(a, name, txt, at, w, h, size, m=RED, txtm=None, face=(0, 1), deep=0
     txtm = txtm or L("#FFF0C8", 1.6, "#FFF4DC")
     o = [box((w, deep, h), (0, 0, 0), m, bevel=0.04, segments=2), box((w - 0.16, deep + 0.02, h - 0.16), (0, 0, 0), F("#7A1E1A" if m is RED else "#1C2C44", 0.5), bevel=0.02, segments=1)]
     for s in ((1, -1) if double else (1,)):
-        o.append(letters(txt, (0, s * (deep / 2 + 0.012), 0.0 if not sub else h * 0.12), size, txtm, face=(0, s), extrude=0.018))
+        q = letters(txt, (0, 0, 0), size, txtm, face=(0, s), extrude=0.018)
+        # (too long for its board: a bit narrower)
+        q.data.transform(q.matrix_world)
+        q.matrix_world = Matrix.Identity(4)
+        wide = max(abs(v.co.x) for v in q.data.vertices) * 2
+        k = min(1.0, (w - 0.36) / wide)
+        q.data.transform(Matrix.Translation((0, s * (deep / 2 + 0.012), 0.0 if not sub else h * 0.12)) @ Matrix.Diagonal((k, 1, (1 + k) / 2, 1)))
+        o.append(q)
         if sub:
             o.append(words(sub, (0, s * (deep / 2 + 0.018), -h * 0.30), size * 0.32, WHITE, face=(0, s)))
         n = max(4, int(w / 0.42))

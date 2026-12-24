@@ -62,6 +62,9 @@ static func prop(name: String) -> Node3D:
 static func folded(name: String) -> Node3D:
 	var e: Array = _merged.get(name, [])
 	if e.is_empty():
+		e = _from_book(name)
+		_merged[name] = e
+	if e.is_empty():
 		var src := model(name)
 		var cols: Array = []
 		for g in src.find_children("*", "MeshInstance3D", true, false):
@@ -69,15 +72,93 @@ static func folded(name: String) -> Node3D:
 				var b := (g as MeshInstance3D).mesh.surface_get_material(s) as BaseMaterial3D
 				if b != null and not cols.has(b.albedo_color):
 					cols.append(b.albedo_color)
-		e = [merge_mesh(src), src.transform, cols]
+		e = [merge_mesh(src), src.transform, cols, null]
 		src.free()
 		_merged[name] = e
 	var root := Node3D.new()
 	root.name = name
 	root.transform = e[1]
 	root.set_meta("cols", e[2])   # (what flies off it when it breaks)
-	add_merged(root, e[0])
+	add_merged(root, e[0], e[3])
 	return root
+
+
+const PROPS := "res://assets/props.res"
+static var _book: Resource = null
+static var _number := {}               # name -> which one it is in there
+static var unbaked := false            # (tools/prop_bake.gd: never mind what was baked before)
+
+## What tools/prop_bake.gd made of `name`: [mesh, transform, colours, shadow], or nothing.
+static func _from_book(name: String) -> Array:
+	if not props().has(name):
+		return []
+	var i: int = _number[name]
+	return [_book.meshes[i], _book.roots[i], Array(_book.cols[i]), _book.shadows[i]]
+
+
+## Which small things are ready made: name -> number.
+static func props() -> Dictionary:
+	if _book == null and not unbaked and ResourceLoader.exists(PROPS):
+		_book = load(PROPS)
+		if _shadow_mat == null:
+			_shadow_mat = StandardMaterial3D.new()
+			_shadow_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		for i in _book.names.size():
+			_number[_book.names[i]] = i
+			var mesh: ArrayMesh = _book.meshes[i]
+			for s in mesh.get_surface_count():
+				if _book.looks[i][s] != "":
+					mesh.surface_set_material(s, Skins.town(_book.looks[i][s] == "thin"))
+			for s in _book.shadows[i].get_surface_count():
+				_book.shadows[i].surface_set_material(s, _shadow_mat)
+			_shadow_meshes[mesh.get_instance_id()] = _book.shadows[i]
+			_boxes[_book.names[i]] = _book.boxes[i]
+	return _number
+
+
+static var _boxes := {}
+
+## A model's bounding box, at its own origin. Where a mesh is turned (not by a quarter turn) the box
+## is taken from its vertices: the box of a turned box is much too big.
+static func model_box(name: String) -> AABB:
+	if not _boxes.has(name) and props().is_empty():
+		pass
+	if _boxes.has(name):
+		return _boxes[name]
+	var m := model(name)
+	var lo := Vector3(INF, INF, INF)
+	var hi := Vector3(-INF, -INF, -INF)
+	for mi in m.find_children("*", "MeshInstance3D", true, false):
+		var mesh: Mesh = (mi as MeshInstance3D).mesh
+		if mesh == null:
+			continue
+		var xf := Transform3D.IDENTITY
+		var p: Node = mi
+		while p != m and p != null:
+			xf = (p as Node3D).transform * xf
+			p = p.get_parent()
+		if _square(xf.basis) or not mesh is ArrayMesh:
+			var ab: AABB = xf * mesh.get_aabb()
+			lo = lo.min(ab.position)
+			hi = hi.max(ab.end)
+			continue
+		for si in mesh.get_surface_count():
+			for v in fetch(mesh, si)[Mesh.ARRAY_VERTEX]:
+				var wv: Vector3 = xf * (v as Vector3)
+				lo = lo.min(wv)
+				hi = hi.max(wv)
+	m.free()
+	_boxes[name] = AABB(lo, hi - lo) if lo.x <= hi.x else AABB(Vector3(-0.3, 0, -0.3), Vector3(0.6, 0.6, 0.6))
+	return _boxes[name]
+
+
+## A basis that only swaps and scales the axes (its box is still tight).
+static func _square(b: Basis) -> bool:
+	for c in [b.x, b.y, b.z]:
+		var v: Vector3 = (c as Vector3).abs()
+		if v.length() > 0.0 and maxf(v.x, maxf(v.y, v.z)) < v.length() * 0.9999:
+			return false
+	return true
 
 
 ## `mesh` under `root`, with its shadow cast by a twin of a single surface (see shadow_mesh).
@@ -136,7 +217,7 @@ static func shadow_of(parts: Array, off: float) -> MeshInstance3D:
 		var nb := Transform3D(xf.basis.inverse().transposed(), Vector3.ZERO)
 		var flip := xf.basis.determinant() < 0.0
 		for s in mesh.get_surface_count():
-			var a := mesh.surface_get_arrays(s)
+			var a := fetch(mesh, s)
 			var base := verts.size()
 			var pv: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
 			verts.append_array(xf * pv)
@@ -187,7 +268,7 @@ static func shadow_mesh(mesh: Mesh) -> ArrayMesh:
 		var mat := mesh.surface_get_material(s) as BaseMaterial3D
 		if mat != null and mat.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
 			continue
-		var a := mesh.surface_get_arrays(s)
+		var a := fetch(mesh, s)
 		var base := verts.size()
 		verts.append_array(a[Mesh.ARRAY_VERTEX])
 		norms.append_array(a[Mesh.ARRAY_NORMAL])
@@ -288,21 +369,38 @@ static func merge_mesh(src: Node3D, skip: Array = [], lods: bool = true, dyed_to
 				mat = mi.material_override
 			if mat == null:
 				mat = mi.mesh.surface_get_material(s)
-			var id: Variant = _same_look(mat)
-			var tint: Variant = null
-			var look := 0
-			var code: Array = Skins.code(mat) if mat is BaseMaterial3D and (dyed_too or not mat.resource_name in DYED) else []
-			if not code.is_empty():
-				id = "town%s" % code[2]
-				tint = code[0]
-				look = int(code[1]) & 0xFFFFFF     # (clean: it may get about, and dirt goes by the spot)
-				mat = Skins.town(code[2])
-			elif mat != null and mat.has_meta("town"):
-				id = "town%s" % (mat == Skins.town(true))
-			if not groups.has(id):
-				groups[id] = [mat, []]
-				order.append(id)
-			groups[id][1].append([mi.mesh.surface_get_arrays(s), xf, tint, look])
+			_put_in(groups, order, mi.mesh, s, xf, mat, dyed_too)
+	return _merged_of(groups, order, lods)
+
+
+## The same of a list of pieces: [[mesh, which surface, where it goes, its material], ...].
+static func merge_parts(list: Array, lods: bool = true) -> ArrayMesh:
+	var groups := {}
+	var order: Array = []
+	for e in list:
+		_put_in(groups, order, e[0], e[1], e[2], e[3], true)
+	return _merged_of(groups, order, lods)
+
+
+static func _put_in(groups: Dictionary, order: Array, mesh: Mesh, s: int, xf: Transform3D, mat: Material, dyed_too: bool) -> void:
+	var id: Variant = _same_look(mat)
+	var tint: Variant = null
+	var look := 0
+	var code: Array = Skins.code(mat) if mat is BaseMaterial3D and (dyed_too or not mat.resource_name in DYED) else []
+	if not code.is_empty():
+		id = "town%s" % code[2]
+		tint = code[0]
+		look = int(code[1]) & 0xFFFFFF     # (clean: it may get about, and dirt goes by the spot)
+		mat = Skins.town(code[2])
+	elif mat != null and mat.has_meta("town"):
+		id = "town%s" % (mat == Skins.town(true))
+	if not groups.has(id):
+		groups[id] = [mat, []]
+		order.append(id)
+	groups[id][1].append([fetch(mesh, s), xf, tint, look])
+
+
+static func _merged_of(groups: Dictionary, order: Array, lods: bool) -> ArrayMesh:
 	var im := ImporterMesh.new()
 	for id in order:
 		var mat: Material = groups[id][0]
@@ -568,10 +666,28 @@ static func arrays_of(mesh: Mesh, s: int) -> Array:
 			all.append(_sharp_box((mesh as BoxMesh).size))
 		else:
 			for k in mesh.get_surface_count():
-				all.append(mesh.surface_get_arrays(k))
+				all.append(fetch(mesh, k))
 		_arrays[id] = all
 		_kept.append(mesh)
 	return _arrays[id][s]
+
+
+## The same, but not kept if it wasn't known.
+static func fetch(mesh: Mesh, s: int) -> Array:
+	var id := mesh.get_instance_id()
+	if _arrays.has(id):
+		return _arrays[id][s]
+	if mesh is BoxMesh:
+		return _sharp_box((mesh as BoxMesh).size)
+	if watch:
+		var who := []
+		for f in get_stack().slice(1, 7):
+			who.append("%s:%d" % [String(f["source"]).get_file().trim_suffix(".gd"), f["line"]])
+		print("READ BACK %s [%s] from %s" % [mesh.resource_path if mesh.resource_path != "" else mesh.get_class(), mesh.surface_get_name(s) if mesh is ArrayMesh else "", " < ".join(who)])
+	return mesh.surface_get_arrays(s)
+
+
+static var watch := false      # (tests: say so whenever something has to be fetched from the card)
 
 
 static func note_arrays(mesh: Mesh, arrays: Array) -> void:

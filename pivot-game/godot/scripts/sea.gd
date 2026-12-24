@@ -13,6 +13,9 @@ static func material(chart: Image) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	var box: Rect2 = chart.get_meta("box")
 	m.shader = load("res://shaders/water.gdshader")
+	# (after everything else: it goes on under the town and beyond the horizon, and whatever stands in
+	# front of it must have been drawn by then, or all of it gets worked out for nothing)
+	m.render_priority = 100
 	m.set_shader_parameter("waves", load("res://assets/textures/waves.png"))
 	m.set_shader_parameter("foam", load("res://assets/textures/foam.png"))
 	m.set_shader_parameter("coast", ImageTexture.create_from_image(chart))

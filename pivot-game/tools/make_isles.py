@@ -12,6 +12,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np
 
+import coaster
+import park_plan
 from isle_kit import *
 
 PREVIEW = os.environ.get("ISLE_PREVIEW")
@@ -344,8 +346,14 @@ def volcano():
         a.H -= 3.2 * ch * smooth(0, 30, ss + 20)
         a.lava = np.maximum(a.lava, smooth(w0 + 0.8, w0 - 1.0, dd + wob))
     a.pad((620, 596, 884, 792), 0.0, 60)
-    a.road([(700, 792), (664, 850), (640, 930), (668, 1020), (740, 1090), (850, 1124), (950, 1114), (1030, 1086), (1092, 1036), (1128, 960), (1122, 870), (1076, 780), (1000, 716), (930, 690), (884, 688)],
-           "Hot Foot Rd", 3.8, 0.085, ends=(0.02, 0.02))
+    a.road(park_plan.RING, "Hot Foot Rd", 3.8, 0.085, closed=True, ends=(0.02, 0.02))
+    # LAVALAND: nothing grows on its paths, under its rides or its roller coaster's legs
+    trod = smooth(1.3, -0.4, park_plan.off(X, Z, True))
+    a.yards = {"gravel": trod}
+    a.keep = np.maximum(a.keep, smooth(2.6, 0.9, np.minimum(park_plan.off(X, Z, True), park_plan.taken(X, Z))))
+    way = coaster.way()["p"]
+    dd, ss, _ = a.near(way[:, [0, 2]], 12)
+    a.keep = np.maximum(a.keep, smooth(6.5, 4.0, dd) * smooth(14.0, 10.0, np.interp(ss, np.arange(len(way)) * 0.5, way[:, 1]) - a.H))
     a.lay(np.array([(1060, 742), (1078, 730)], float), np.array([a.at(a.H, 1070, 736)] * 2), 12, 10, 0.0)
     a.spots.update({"park": [752, 0, 694], "crater": [vx, 78, vz], "temple": [1070, float(a.at(a.H, 1070, 736)), 736]})
     cover(a, woods=lambda: np.clip(smooth(74, 40, a.H) * smooth(20, 70, d), 0, 1) * (1 - a.lava), hot=True)
@@ -361,6 +369,15 @@ def volcano():
     a.plant({"palm_a": 0.5, "jungle_b": 1.0}, free * (1 - F) * np.clip(1 - ash * 1.6, 0, 1) * 0.10, 8.0, (0.7, 1.1))
     a.plant({"jungle_c": 1.0, "banana_a": 0.8, "fern_a": 1.1, "bloom_a": 0.4}, free * np.clip(1 - ash * 1.3, 0, 1) * (F * 0.5 + 0.10), 2.9, (0.7, 1.35), wide=36)
     a.plant({"dead_a": 1.0, "stump_a": 0.4}, free * smooth(0.25, 0.7, ash) * smooth(96, 60, H) * 0.30, 7.5, (0.55, 1.0), tint=0.05)
+    # the park's lawns: palms, bananas and flowers, thickest inside the roller coaster's bends and along the fence
+    e = park_plan.EDGE
+    inside = np.minimum(np.minimum(X - e[0], e[2] - X), np.minimum(Z - e[1], e[3] - Z))
+    g = smooth(1.0, 2.5, inside) * (1 - a.keep) * smooth(-3.5, -1.0, 40 - H)
+    wild = np.clip(smooth(806, 822, X) * smooth(676, 690, Z) + smooth(8, 3, inside) * 0.7 + 0.25, 0, 1)
+    a.plant({"palm_a": 1.0, "palm_b": 0.9, "palm_c": 0.7}, g * (0.16 + 0.5 * wild), 5.4, (0.7, 1.1), sink=0.03)
+    a.plant({"jungle_b": 1.0}, g * wild * 0.35 * smooth(6, 9, inside), 8.0, (0.55, 0.8), sink=0.05)
+    a.plant({"banana_a": 0.8, "fern_a": 1.0, "bloom_a": 1.3}, g * (0.22 + 0.5 * wild), 2.6, (0.7, 1.2), wide=20)
+    a.plant({"bloom_a": 1.0, "daisy_a": 1.6, "poppy_a": 1.2}, g * smooth(0.0, 0.3, noise(X, Z, 22, 3, 0.5, 341)) * 0.8, 1.6, (0.8, 1.2), wide=30)
     a.plant({"rock_a": 1.0, "rock_b": 0.8, "rock_c": 0.9, "rock_d": 1.0}, (1 - a.keep) * (1 - a.town) * (1 - a.lava) * smooth(-3.6, -2.0, H) * (ash * 0.16 + smooth(0.6, 1.1, s) * 0.3 + a.rocky * smooth(14, 4, d) * smooth(-14, -4, d) * 0.8 + 0.012), 5.4, (0.6, 1.7), sink=0.15, tilt=0.14, tint=0.05)
     return a
 

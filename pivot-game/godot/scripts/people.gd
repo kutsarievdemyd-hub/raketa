@@ -52,6 +52,8 @@ const TOWN_CROWD := {
 	"snow": {"ped_tourist": 4, "ped_hair": 2, "ped_parent": 2, "ped_girl": 2, "ped_kid": 2, "ped_lady": 2, "ped_grandpa": 2, "ped_dog": 1, "ped_courier": 1, "ped_chef": 1, "ped_punk": 1},
 	"cove": {"ped_fisher": 5, "ped_farmer": 2, "ped_grandpa": 3, "ped_granny": 2, "ped_tourist": 2, "ped_dog": 2, "ped_kid": 1, "ped_girl": 1, "ped_nun": 1,
 		"ped_worker": 1, "ped_teacher": 1, "ped_lady": 1},
+	"lava": {"ped_tourist": 5, "ped_kid": 4, "ped_girl": 4, "ped_parent": 4, "ped_hair": 2, "ped_beach": 2, "ped_punk": 1, "ped_student": 2, "ped_lady": 2, "ped_skater": 1, "ped_granny": 1, "ped_grandpa": 1,
+		"ped_nun": 1, "ped_mime": 1, "ped_police": 1, "ped_dog": 1},
 	"palm": {"ped_beach": 5, "ped_tourist": 4, "ped_lady": 2, "ped_jogger": 2, "ped_skater": 1, "ped_girl": 1, "ped_kid": 1, "ped_waiter": 1, "ped_pilot": 1,
 		"ped_steward": 1, "ped_parent": 1, "ped_courier": 1},
 }
@@ -199,6 +201,32 @@ func add_loop(block: Rect2, count: int, rng: RandomNumberGenerator, sort := "cit
 			q.side = 0.33
 			p.with_ = q
 			q.with_ = p
+
+
+## People walking along a way that ends where it begins: [[where, ...], ...].
+func add_way(way: Array, count: int, rng: RandomNumberGenerator, town: String) -> void:
+	var c := Crowd.new()
+	var box := AABB(way[0][0], Vector3.ZERO)
+	for e in way:
+		c.pts.append(e[0])
+		box = box.expand(e[0])
+	c.pts.append(c.pts[0])
+	c.center = box.get_center()
+	c.reach = box.size.length() * 0.5
+	c.cum.append(0.0)
+	for i in range(1, c.pts.size()):
+		c.cum.append(c.cum[i - 1] + c.pts[i].distance_to(c.pts[i - 1]))
+	c.length = c.cum[c.cum.size() - 1]
+	crowds.append(c)
+	for k in count:
+		var p := _add(c, pick(TOWN_CROWD[town], rng), rng.randi())
+		var pace: Array = PACE.get(p.kind, [1.15, 1.55, "walk"])
+		p.path = true
+		p.speed = rng.randf_range(pace[0], pace[1]) * 0.85
+		p.gait = pace[2] if pace[2] != "run" else "walk"
+		p.s0 = (k + rng.randf()) / count * c.length
+		p.dir = 1.0 if rng.randf() < 0.5 else -1.0
+		p.side = rng.randf_range(-0.9, 0.9)
 
 
 ## Somebody at a place: `pose` as in Folk.POSES; `chat` puts them with whoever came before.
