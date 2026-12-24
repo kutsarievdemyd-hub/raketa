@@ -595,6 +595,17 @@ const LINES := {
 		"Lovely car. Whose is it? No, don't tell me.",
 		"I'm turning the radio down so I can't hear the sirens."
 	],
+	"air_around": [
+		"That airliner went round again because of you. Two hundred people say hi.",
+		"Tower would like the runway back. Tower is using the capital letters.",
+		"You're standing on a runway. It's the long flat bit with the planes on it.",
+		"They're circling till you move. They have peanuts. They can wait."
+	],
+	"air_down": [
+		"Did something just fall out of the sky? Was it ours? Say it wasn't ours.",
+		"The tower has stopped using words. It's just one long vowel now.",
+		"That was somebody's flight. They're going to miss their connection."
+	],
 	"fr_air": [
 		"That has wings. Do any of you have a licence? No? Super.",
 		"Tower is asking who is on the runway. I said 'the weather'.",

@@ -2908,6 +2908,249 @@ func _look_lamps() -> void:
 
 ## PIVOT_LOOK=census: what the 60 000 meshes are. Groups every mesh instance by the model (or
 ## builder) it belongs to, with how many cast shadows and how many sit in smashable props.
+## Somebody takes the airliner that waits at the end of the runway; one plane flies into another; an
+## explosion under a helicopter.
+func _look_airhit() -> void:
+	var air = world.anchors["air"]
+	var p = world.local_player()
+	_fp(true)
+	# taking one
+	var f = air.flyers[0]
+	f.leg = "land"
+	f.t0 = world.time - f.legs["land"]["way"].secs - 2.0
+	f.then = []
+	f.asked = false
+	_put(p, Vector3(-306.0, 0.2, 268.0), Vector3(-300, 1.5, 268.0))
+	world.truck.place(Vector3(-330, 0.5, 150), 0.0)      # (so that it has to wait)
+	await _secs(1.0)
+	print("AIRHIT it stands at %s, near %.0f, people %d" % [f.body.global_position, f.near, f.who.size()])
+	_put(p, f.body.global_transform * (Planes.door("air_liner") + Vector3(0, 0.3, 0)), f.body.global_position + Vector3(0, 1.5, 0))
+	await _secs(0.4)
+	print("AIRHIT I stand at %s; there is %s" % [p.global_position, str(world.steal_candidate(p.global_position)).left(120)])
+	p.test_interact = true
+	await _secs(0.8)
+	var v = world.vehicle_of(1)
+	_check("somebody takes the airliner that waits to go", v != null and v.kind == "plane" and v.plane_kind == "air_liner" and f.body == null, str(v))
+	await _secs(2.5)
+	if v != null:
+		_check("it stands still", v.linear_velocity.length() < 0.5 and v.crashes == 0 and v.is_upright(), "v %s crashes %d" % [v.linear_velocity, v.crashes])
+	p.test_interact = true
+	await _secs(0.4)
+	world.time += 170.0
+	await _secs(0.5)
+	_check("after a while there's a new one", f.body != null)
+	# one into the other
+	for who in [[3, "tour", 20.0], [7, "round", 40.0], [9, "round", 30.0], [1, "far", 6.0], [11, "", 0.0]]:
+		f = air.flyers[who[0]]
+		if f.body == null:
+			print("AIRHIT %s is gone" % f.kind)
+			continue
+		var at := Vector3.ZERO
+		if who[1] != "":
+			f.leg = who[1]
+			f.t0 = world.time - float(who[2])
+			f.then = []
+			at = f.legs[f.leg]["way"].at(float(who[2]) + 1.0).origin
+		else:
+			await _frames(2)
+			at = f.body.global_position + Vector3(0, 1.0, 0)
+		var pl = null
+		for w in world.vehicles:
+			if w != null and w.kind == "plane" and w.plane_kind == "air_freighter":
+				pl = w
+		var b0: Basis = f.body.global_transform.basis
+		pl.place(at - b0.x * 40.0 + Vector3(0, 0.5, 0), atan2(-b0.x.x, -b0.x.z))
+		pl.linear_velocity = b0.x * 40.0
+		pl.power = 1.0
+		_put(p, Vector3(at.x, 0.2, at.z) + Vector3(30, 0, 0), null)
+		p.global_position = at + Vector3(60, 0, 40)
+		var down: Node3D = null
+		for i in 150:
+			await get_tree().physics_frame
+			p.velocity = Vector3.ZERO
+			p.global_position = at + Vector3(60, 0, 40)
+			if f.body == null:
+				break
+		_check("%s: they collide in the air" % f.kind, f.body == null, "plane %s flyer %s" % [pl.global_position, f.body.global_position if f.body != null else Vector3.ZERO])
+		for b in get_tree().get_nodes_in_group("planes"):
+			if b.name.begins_with("Down_" + f.kind):
+				down = b
+		if down == null:
+			continue
+		var tell := ""
+		for i in 14:
+			tell += " %s/%.0f" % [str(down.global_position.snapped(Vector3.ONE)), down.linear_velocity.length()]
+			await _secs(1.0)
+			if not is_instance_valid(down):
+				tell += " (gone)"
+				break
+		print("AIRHIT %s falls:%s" % [f.kind, tell])
+		if is_instance_valid(down):
+			print("AIRHIT   damage %.0f, stage %s; ours: at %s, crashes %d, hurt %.0f" % [down.damage, str(world.boom.stages.get("s%d" % (world.street.WRECK + 600 + f.id), "?")) if "stages" in world.boom else "?", pl.global_position, pl.crashes, pl.hurt])
+	# an explosion below one
+	f = air.flyers[8]
+	f.leg = "round"
+	f.t0 = world.time - 30.0
+	await _frames(2)
+	_put(p, Vector3(20, 0.2, 20), null)
+	p.global_position = f.body.global_position + Vector3(20, 0, 20)
+	await _frames(2)
+	air.blast(f.body.global_position + Vector3(1.0, -5.0, 0), 14.0)
+	await _frames(2)
+	_check("a blast brings down a helicopter", f.body == null)
+	print("AIRHIT DONE")
+
+
+## Pictures of what flies about: PIVOT_SKY="flyer,leg,secs into it,x,y,z[,fov[,look at dx,dy,dz]];..." (the
+## camera beside it: x to its right, y up, z behind it), or with an @ before the x a place on the map.
+func _look_skies() -> void:
+	var air = world.anchors["air"]
+	world.hud.visible = false
+	world.local_player().visible = false
+	var k := 0
+	for spec in OS.get_environment("PIVOT_SKY").split(";", false):
+		var part := spec.split(",")
+		var f = air.flyers[int(part[0])]
+		var from: float = world.time - float(part[2])
+		var there := part[3].begins_with("@")
+		var v := Vector3(float(part[3].trim_prefix("@")), float(part[4]), float(part[5]))
+		if f.legs.is_empty():
+			f.drift[4] = float(part[2]) - world.time
+		else:
+			f.leg = part[1]
+			f.t0 = from
+			f.then = []
+		f.near = 0.0
+		var cam := Vector3.ZERO
+		# (it goes on flying while the picture's taken: the camera goes along)
+		for i in 7:
+			var xf: Transform3D = f.body.global_transform
+			if not f.legs.is_empty():
+				xf = f.legs[f.leg]["way"].at(world.time - f.t0)
+			var flat := Transform3D(Basis(Vector3.UP, xf.basis.get_euler().y), xf.origin)
+			cam = v if there else flat * v
+			var to := Vector3(0, 1.8, 0)
+			if part.size() > 9:
+				to = Vector3(float(part[7]), float(part[8]), float(part[9]))
+			_shoot_cam(cam, flat * to if part.size() <= 9 or not there else to, float(part[6]) if part.size() > 6 else 60.0)
+			await _frames(1)
+		print("SKY %d %s %s at %s, near %.0f" % [k, f.kind, f.leg, str(f.body.global_position.snapped(Vector3.ONE)), f.near])
+		await _shot("sky_%02d.png" % k)
+		k += 1
+
+
+## The traffic in the air: does anybody fly through a house, and does the runway work out?
+func _look_air() -> void:
+	var air = world.anchors["air"]
+	var space: PhysicsDirectSpaceState3D = world.get_world_3d().direct_space_state
+	var Pl = load("res://scripts/planes.gd")
+	var mine: Array[RID] = []
+	for f in air.flyers:
+		if f.body != null:
+			mine.append((f.body as CollisionObject3D).get_rid())
+	var total := 0.0
+	for f in air.flyers:
+		for leg: String in f.legs:
+			var w = f.legs[leg]["way"]
+			total += w.secs
+			var low := INF
+			var fast := 0.0
+			var hits := {}
+			var t := 0.0
+			var last: Vector3 = w.at(0.0).origin
+			var jump := 0.0
+			while t < w.secs:
+				var xf: Transform3D = w.at(t)
+				jump = maxf(jump, xf.origin.distance_to(last))
+				last = xf.origin
+				fast = maxf(fast, w.how(t).x)
+				low = minf(low, xf.origin.y)
+				for s in Pl.notes(f.kind)["shapes"]:
+					var b := BoxShape3D.new()
+					b.size = Vector3(s[3], s[4], s[5]) * 0.98
+					var q := PhysicsShapeQueryParameters3D.new()
+					q.shape = b
+					q.transform = xf * Transform3D(Basis(), Vector3(s[0], float(s[1]) + 0.06, s[2]))
+					q.collision_mask = 1
+					q.exclude = mine
+					for h in space.intersect_shape(q, 4):
+						var n: String = str(h["collider"].name) + " " + str(h["collider"].get_parent().name)
+						if not hits.has(n):
+							hits[n] = "%.1f s at %s" % [t, xf.origin.snapped(Vector3.ONE * 0.1)]
+				t += 0.4
+			print("AIRWAY %s %d %s: %.0f s, up to %.0f m/s, lowest %.1f, longest step %.1f, ends %s -> %s" % [f.kind, f.id, leg, w.secs, fast, low, jump, w.p[0].snapped(Vector3.ONE), w.p[w.p.size() - 1].snapped(Vector3.ONE)])
+			var after: String = f.legs[leg]["next"]
+			for to: String in ([after, "around"] if f.legs[leg].get("ask", "") == "land" else [after]):
+				var w2 = f.legs[to]["way"]
+				var gap: float = w.p[w.p.size() - 1].distance_to(w2.p[0])
+				var bend: float = (w.at(w.secs).basis.z).angle_to(w2.at(0.0).basis.z)
+				if gap > 0.3 or bend > 0.06:
+					print("FAIL %s: from %s to %s it jumps %.1f m, %.2f rad" % [f.kind, leg, to, gap, bend])
+			for n in hits:
+				print("FAIL %s %s flies through %s: %s" % [f.kind, leg, n, hits[n]])
+	print("AIRWAY all %.0f s" % total)
+	# the clock, run through a quarter of an hour
+	var was := {}
+	var landed := {}
+	var t1 := Time.get_ticks_usec()
+	var n1 := 0
+	for i in 9000:
+		world.time += 0.1
+		air._do_physics_process(0.1)
+		n1 += 1
+		for f in air.flyers:
+			if f.legs.size() > 1 and was.get(f.id, "") != f.leg:
+				was[f.id] = f.leg
+				if f.leg in ["land", "around"]:
+					landed[f.id] = landed.get(f.id, 0) + (1 if f.leg == "land" else 0)
+				if OS.get_environment("PIVOT_TELL") == "1":
+					print("AIR %.0f s: %s %d %s" % [world.time, f.kind, f.id, f.leg])
+	print("AIR %.0f us a tick; landings %s" % [float(Time.get_ticks_usec() - t1) / n1, str(landed)])
+	for f in air.flyers:
+		if f.legs.size() > 1:
+			_check("%s %d lands and leaves again (%d times in 15 minutes)" % [f.kind, f.id, landed.get(f.id, 0)], int(landed.get(f.id, 0)) >= 2)
+	# the movers' truck on the runway: whoever's coming in goes round again
+	world.truck.place(Vector3(-330, 0.5, 150), 0.0)
+	var arounds := 0
+	was.clear()
+	for i in 4000:
+		world.time += 0.1
+		air._do_physics_process(0.1)
+		for f in air.flyers:
+			if f.strip == "main" and was.get(f.id, "") != f.leg:
+				was[f.id] = f.leg
+				arounds += 1 if f.leg == "around" else 0
+				if f.leg in ["land", "off"] and i > 300:
+					print("FAIL: %s %s with a truck on the runway" % [f.kind, f.leg])
+	_check("with a truck on the runway they go round (%d)" % arounds, arounds >= 2)
+	_done()
+
+
+## How high the town goes, square by square (where can one fly?).
+func _look_tall() -> void:
+	var tall := {}
+	for n in world.level_root.find_children("*", "CollisionShape3D", true, false):
+		var cs := n as CollisionShape3D
+		if not cs.shape is BoxShape3D and not cs.shape is CylinderShape3D:
+			continue
+		var he := (cs.shape as BoxShape3D).size * 0.5 if cs.shape is BoxShape3D else Vector3(cs.shape.radius, cs.shape.height * 0.5, cs.shape.radius)
+		var ab: AABB = cs.global_transform * AABB(-he, he * 2.0)
+		if ab.end.y < 20.0 or ab.end.y > 400.0:
+			continue
+		for i in range(floori(ab.position.x / 60.0), floori(ab.end.x / 60.0) + 1):
+			for k in range(floori(ab.position.z / 60.0), floori(ab.end.z / 60.0) + 1):
+				var key := Vector2i(i, k)
+				tall[key] = maxf(float(tall.get(key, 0.0)), ab.end.y)
+	var xs: Array = tall.keys().map(func(q): return q.x)
+	var zs: Array = tall.keys().map(func(q): return q.y)
+	for k in range(zs.min(), zs.max() + 1):
+		var row := "TALL z %5d:" % (k * 60)
+		for i in range(xs.min(), xs.max() + 1):
+			row += "%5d" % int(tall.get(Vector2i(i, k), 0.0))
+		print(row)
+	print("TALL x from %d" % (int(xs.min()) * 60))
+
+
 func _look_census() -> void:
 	var by := {}
 	var stack: Array = [world]

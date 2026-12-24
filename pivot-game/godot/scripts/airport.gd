@@ -92,7 +92,7 @@ static func build(c: Dictionary) -> void:
 	_apron_life(c, rng)
 	_west(c, rng)
 	for p in [Vector3(-243.4, 0, -31.9), Vector3(-243.4, 0, -67.9), Vector3(-243.4, 0, 8.5), Vector3(-243.4, 0, -103.0), Vector3(-291.5, 0, 63.0),
-			Vector3(-251.5, 0, 138.4), Vector3(-251.0, 0, 185.0), Vector3(-252.6, 0, 240.0), Vector3(-252.6, 0, 272.5), Vector3(-290.5, 0, 295.0)]:
+			Vector3(-251.5, 0, 138.4), Vector3(-251.0, 0, 185.0), Vector3(-252.6, 0, 240.0), Vector3(-252.6, 0, 272.5), Vector3(-279.0, 0, 294.0)]:
 		Arch.put(c, "ap_mast", p, WEST)
 	for e in LINKS:
 		Arch.put(c, "ap_taxi", Vector3(-311.0, 0, float(e[0]) + (13.5 if float(e[0]) > 0.0 and float(e[0]) < 300.0 else 9.8 * (1.0 if float(e[0]) < 0.0 else -1.0))), WEST, {"far": 400.0})

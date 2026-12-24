@@ -126,6 +126,9 @@ func catch_up(id: int) -> void:
 	for it in world.items:
 		if it.strapped:
 			world._s_event.rpc_id(id, "strap", [it.item_id, true, false])
+	if world.anchors.has("air"):
+		for e in world.anchors["air"].news():
+			world._s_event.rpc_id(id, "air", e)
 	var tr = world.anchors.get("traffic")
 	if tr != null:
 		tr.tell_all()

@@ -43,6 +43,11 @@ func setup(m: Node3D, k: String) -> void:
 func hit(at: Vector3, dv_vec: Vector3, dv: float, seed := -1) -> void:
 	super(at, dv_vec, dv, seed)
 	alarm = 0.0
+	if dv > 13.0 * sqrt(tough) and no >= 0 and not burnt and is_inside_tree():
+		# fallen out of the sky: it doesn't take its time about it
+		var w = get_tree().get_first_node_in_group("world")
+		if w != null and w.get("boom") != null and w.multiplayer.is_server():
+			w.boom.light("s%d" % no, 3, 0.12)
 	if gravity_scale == 0.0 and (damage > 14.0 or burnt):
 		gravity_scale = 0.3       # (the gas is going)
 

@@ -8,6 +8,7 @@ const Airport = preload("res://scripts/airport.gd")
 const Art = preload("res://scripts/art.gd")
 const Folk = preload("res://scripts/folk.gd")
 const Traffic = preload("res://scripts/traffic.gd")
+const AirTraffic = preload("res://scripts/air_traffic.gd")
 const People = preload("res://scripts/people.gd")
 const Fx = preload("res://scripts/fx.gd")
 const Birds = preload("res://scripts/birds.gd")
@@ -219,6 +220,10 @@ static func build(root: Node3D) -> Dictionary:
 	arng.seed = 7473
 	tr.add_loop(Airport.LOOP, 3, arng)
 	Net.step(0.83, "traffic")
+	var air := AirTraffic.new()
+	root.add_child(air)
+	air.build()
+	Net.step(0.84, "air traffic")
 	# newspapers blowing down the sidewalks
 	var lit := Litter.new()
 	lit.name = "Litter"
@@ -285,7 +290,7 @@ static func build(root: Node3D) -> Dictionary:
 	Airport.people(c, ppl)
 	ppl.settle(c["seats"])
 	Net.step(0.86, "people")
-	return {"markers": c["markers"], "houses": c["houses"], "traffic": tr, "people": ppl, "shops": c["shop_windows"], "bendables": c["bendables"],
+	return {"markers": c["markers"], "houses": c["houses"], "traffic": tr, "air": air, "people": ppl, "shops": c["shop_windows"], "bendables": c["bendables"],
 		"buildings": c["buildings"], "landmarks": c["landmark_spots"], "transport": c["transport"], "isle_houses": c["isle_houses"], "main_houses": c["main_houses"]}
 
 

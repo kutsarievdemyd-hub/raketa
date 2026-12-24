@@ -47,6 +47,7 @@ const Shells = preload("res://scripts/shells.gd")
 const Smash = preload("res://scripts/smash.gd")
 const Folk = preload("res://scripts/folk.gd")
 const Traffic = preload("res://scripts/traffic.gd")
+const AirTraffic = preload("res://scripts/air_traffic.gd")
 
 enum State { PLAYING, WON, LOST }
 
@@ -318,8 +319,9 @@ func _build_level() -> void:
 	shells.world = self
 	level_root.add_child(shells)
 	shells.adopt(anchors["walkup"])
-	if anchors.has("traffic"):
-		anchors["traffic"].world = self
+	for k in ["traffic", "air"]:
+		if anchors.has(k):
+			anchors[k].world = self
 	if anchors.has("people"):
 		anchors["people"].world = self
 	var host: bool = multiplayer.is_server()
@@ -1040,6 +1042,11 @@ func steal_candidate(pos: Vector3) -> Dictionary:
 		if not car.is_empty():
 			best_d = r[1]
 			best = {"type": "traffic", "key": car["id"], "kind": car["kind"], "color": car["color"], "xform": (car["body"] as Node3D).global_transform}
+	if anchors.has("air"):
+		var r: Array = anchors["air"].near_one(pos, best_d)
+		if r[0] != null:
+			best_d = r[1]
+			best = {"type": "air", "key": r[0].id, "kind": r[0].kind, "color": r[0].col if r[0].col != null else Color.WHITE, "xform": r[0].body.global_transform}
 	for b in get_tree().get_nodes_in_group("parked_cars"):
 		var bp: Vector3 = (b as Node3D).global_position
 		var air: bool = b.kind.begins_with("air_")
@@ -1075,7 +1082,7 @@ func _hijack(id: int, c: Dictionary) -> void:
 	var p = players[id]
 	var vi := vehicles.size()
 	var col: Color = c["color"]
-	var line: int = voice.pick("carjacked") if c["type"] == "traffic" else -1
+	var line: int = voice.pick("carjacked") if c["type"] in ["traffic", "air"] else -1
 	var args := [vi, c["kind"], col.to_html(), c["xform"], c["type"], c["key"], line]
 	_hijack_log.append(args)
 	_event_all("hijack", args)
@@ -1124,6 +1131,9 @@ func _make_stolen(a: Array) -> void:
 			var tr = anchors.get("traffic")
 			if tr != null:
 				looks = tr.take_car(int(a[5]))
+		"air":
+			if anchors.has("air"):
+				looks = anchors["air"].take(int(a[5]))
 		"parked", "bike":
 			var group := "parked_cars" if src == "parked" else "bicycles"
 			for b in get_tree().get_nodes_in_group(group):
@@ -1155,7 +1165,7 @@ func _make_stolen(a: Array) -> void:
 	v.home = v.global_transform
 	v.headlights(hour != "day")
 	vehicles[vi] = v
-	if src == "traffic":
+	if src in ["traffic", "air"]:
 		_flee(int(a[5]), String(a[1]), xf, int(a[6]) if a.size() > 6 else 0)
 
 
@@ -1179,9 +1189,10 @@ func _flee(id: int, kind: String, xf: Transform3D, line: int) -> void:
 	var ppl = anchors.get("people")
 	if ppl == null:
 		return
-	var crew: Array = Traffic.crew_of(id, kind)
+	var air := Planes.has(kind)
+	var crew: Array = Traffic.crew_of(id, kind) if not air else anchors["air"].crew_of(id)
 	for i in crew.size():
-		var spot: Vector3 = Cars.door(kind, Traffic.seat_of(crew, i))
+		var spot: Vector3 = Cars.door(kind, Traffic.seat_of(crew, i)) if not air else Planes.door(kind, i)
 		var side := signf(spot.x)
 		var b := xf.basis.orthonormalized()
 		# (one after another out of the same door of a bus)
@@ -1190,7 +1201,7 @@ func _flee(id: int, kind: String, xf: Transform3D, line: int) -> void:
 		for p in players.values():
 			if by == null or p.global_position.distance_to(at) < by.global_position.distance_to(at):
 				by = p
-		ppl.throw_out(1000000 + id * 16 + i, crew[i][0], crew[i][1], Transform3D(b, at), b * Vector3(side * 3.0, 1.9, 0.6), "carjacked" if i == 0 else "", line, by)
+		ppl.throw_out((1000000 if not air else 1200000) + id * 16 + i, crew[i][0], crew[i][1], Transform3D(b, at), b * Vector3(side * 3.0, 1.9, 0.6), "carjacked" if i == 0 else "", line, by)
 
 
 ## Host: too many taken cars lying about: the oldest ones nobody is near go back to their owners.
@@ -1863,12 +1874,18 @@ func _s_event(ev: String, args: Array) -> void:
 			_make_stolen(args)
 			if String(args[4]) != "bike" and _hijacker_is_me(args):
 				Achievements.unlock("grand_theft")
+		"air":
+			if anchors.has("air"):
+				anchors["air"].told(int(args[0]), args[1], args[2])
 		"wreck":
-			var tr = anchors.get("traffic")
+			# (from a number on they're flyers)
+			var up := int(args[0]) >= AirTraffic.FROM
+			var tr = anchors.get("air" if up else "traffic")
+			var one := int(args[0]) - (AirTraffic.FROM if up else 0)
 			if tr != null and args.size() > 8:
-				tr.wreck(int(args[0]), args[1], args[2], args[3], args[4], args[5], args[6], args[7], _vehicle_at(int(args[8])))
+				tr.wreck(one, args[1], args[2], args[3], args[4], args[5], args[6], args[7], _vehicle_at(int(args[8])))
 			elif tr != null:
-				tr.wreck(int(args[0]), args[1])
+				tr.wreck(one, args[1])
 		"bump":
 			if anchors.get("traffic") != null:
 				anchors["traffic"].bump(int(args[0]), args[1], args[2], args[3], args[4])

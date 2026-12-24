@@ -78,11 +78,11 @@ func hurt(key: String, sum: float) -> void:
 		light(key, st)
 
 
-## Host: `key` burns this much from now on (3: it's going to go up).
-func light(key: String, stage: int) -> void:
+## Host: `key` burns this much from now on (3: it's going to go up, in so many seconds).
+func light(key: String, stage: int, secs := -1.0) -> void:
 	world._event_all("burn", [key, stage])
 	if stage >= 3 and _on.has(key):
-		_on[key]["t"] = randf_range(6.0, 9.0)
+		_on[key]["t"] = secs if secs >= 0.0 else randf_range(6.0, 9.0)
 
 
 func _physics_process(delta: float) -> void:
@@ -199,6 +199,8 @@ func set_off(key: String, at: Vector3, size: float) -> void:
 		world._truck_dent(3.0 + 12.0 * k, dir, near, v)
 		v.hurt += 34.0 * k * k
 		hurt("v%d" % i, v.hurt)
+	if world.anchors.has("air"):
+		world.anchors["air"].blast(at, r)
 	var tr = world.anchors.get("traffic")
 	if tr != null:
 		for car in tr.cars.duplicate():
