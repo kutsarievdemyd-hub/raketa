@@ -21,6 +21,8 @@ var _failed := false
 
 
 func _ready() -> void:
+	_quick = OS.get_environment("PIVOT_QUICK") != ""
+	print("TEST ready %d ms, %d frames drawn" % [Time.get_ticks_msec(), Engine.get_frames_drawn()])
 	await _frames(20)
 	if Net.has_arg("--trailer") or Net.has_arg("--trailer2") or Net.has_arg("--trailer3"):
 		await _trailer()
@@ -48,15 +50,20 @@ func _ready() -> void:
 
 func _frames(n: int) -> void:
 	if _quick:
-		RenderingServer.render_loop_enabled = false
+		_blind(true)
 	for i in n:
 		await get_tree().physics_frame
 	if _quick:
-		RenderingServer.render_loop_enabled = true
+		_blind(false)
 
 
-## (posed pictures: nothing gets drawn while the scene plays on its way to one)
+## (posed pictures: nothing gets drawn while the scene plays on its way to one: PIVOT_QUICK=1)
 var _quick := false
+
+func _blind(on: bool) -> void:
+	RenderingServer.render_loop_enabled = not on
+	get_viewport().disable_3d = on      # (the switch above doesn't always do it)
+
 
 func _secs(s: float) -> void:
 	await _frames(int(s * 60.0))
@@ -2106,10 +2113,12 @@ func _trailer_setup() -> void:
 ## Quick visual checks while building things: PIVOT_LOOK=truck|cars|city|stairs|flat|people
 ## Writes look_*.png into PIVOT_SHOTS_DIR.
 func _look() -> void:
+	print("LOOK begins %d ms, %d frames drawn" % [Time.get_ticks_msec(), Engine.get_frames_drawn()])
 	_trailer_setup()
 	_fp(false)
 	_try_env()
 	await _secs(0.5)
+	print("LOOK set up %d ms, %d frames drawn" % [Time.get_ticks_msec(), Engine.get_frames_drawn()])
 	# several at once (PIVOT_LOOK=perf,blink,cab): the world takes minutes to build in software
 	for what in OS.get_environment("PIVOT_LOOK").split(","):
 		if what == "truck" or what == "":
@@ -3073,6 +3082,146 @@ func _look_bump() -> void:
 			_check("a car rides along on the ship's deck", rel0.distance_to(rel1) < 1.5 and ship.global_position.distance_to(from) > 8.0,
 					"the ship went %.1f m, the car slid %.2f m; now at %s" % [ship.global_position.distance_to(from), rel0.distance_to(rel1), rel1])
 	print("BUMP DONE")
+
+
+## Two cars meet, tick by tick, from the side: how close do they get, and do they stay together?
+## PIVOT_TOUCH=head,side,rear,corner,traffic,wall (what), PIVOT_SPEED=12, PIVOT_WITH=car_sedan (or truck).
+func _look_touch() -> void:
+	var tr = world.anchors["traffic"]
+	var Crash = load("res://scripts/crash.gd")
+	var with: String = OS.get_environment("PIVOT_WITH") if OS.get_environment("PIVOT_WITH") != "" else "car_sedan"
+	var speed := float(OS.get_environment("PIVOT_SPEED")) if OS.get_environment("PIVOT_SPEED") != "" else 12.0
+	var what: String = OS.get_environment("PIVOT_TOUCH") if OS.get_environment("PIVOT_TOUCH") != "" else "head,side,rear,corner,traffic"
+	var parked: Array = get_tree().get_nodes_in_group("parked_cars")
+	var shots := DisplayServer.get_name() != "headless"
+	_blind(true)
+	_put(world.local_player(), Vector3(100, 0.1, 82), null)
+	var n := 0
+	for w in what.split(","):
+		var v = world.truck
+		if with != "truck":
+			v = load("res://scripts/car_vehicle.gd").new()
+			v.configure(with, Color("#E8C547"))
+			v.setup(world, true)
+			world.level_root.add_child(v)
+			world.vehicles.append(v)
+		var b: Node3D = null
+		var car: Dictionary = {}
+		var spot := Vector3(100, 0.05, 73.3)
+		var dir := Vector3(-1, 0, 0)
+		if w == "traffic":
+			for c in tr.cars:
+				var s: float = tr._s(c, world.time)
+				var a: Vector3 = tr._sample(c, s)
+				var f: Vector3 = tr._sample(c, s + 26.0)
+				if c["kind"] == "car_sedan" and a.distance_to(f) > 25.8 and a.length() < 260.0:
+					car = c
+					break
+			b = car["body"]
+			dir = b.global_basis.z
+			spot = b.global_position
+		elif w != "wall":
+			for q in parked:
+				if is_instance_valid(q) and q.kind == "car_sedan" and not q.has_meta("used"):
+					b = q
+					break
+			b.set_meta("used", true)
+			for c in tr.cars:
+				if (c["body"] as Node3D).global_position.distance_to(spot) < 40.0:
+					c["lag"] += 60.0
+			var yaw: float = {"head": -PI / 2, "rear": PI / 2, "side": 0.0, "corner": -PI / 2 + 0.5}.get(w, 0.0)
+			b.global_transform = Transform3D(Basis(Vector3.UP, yaw), spot + (Vector3(0, 0, 0.9) if w == "corner" else Vector3.ZERO))
+			b.reset_physics_interpolation()
+		if w == "wall":
+			var house: Dictionary = world.anchors["buildings"][int(OS.get_environment("PIVOT_WALL")) if OS.get_environment("PIVOT_WALL") != "" else 5]
+			var run := _run_up(house)
+			spot = run[0]
+			dir = -(run[1] as Vector3)
+		v.place(spot - dir * (speed * 0.75 + 5.0) + Vector3(0, 0.25, 0), atan2(-dir.x, -dir.z))
+		await get_tree().physics_frame
+		await _secs(0.5)
+		var side := dir.cross(Vector3.UP)
+		var mid := spot + Vector3(0, 0.75, 0)
+		await _frames(3)
+		_blind(true)
+		var t0 := Time.get_ticks_msec()
+		var from: Vector3 = v.global_position
+		v.linear_velocity = dir * speed
+		var seen := -1
+		var line := ""
+		for i in 160:
+			await get_tree().physics_frame
+			if car.is_empty() == false and not is_instance_valid(b):
+				b = tr.wrecks[tr.wrecks.size() - 1] if tr.wrecks.size() > 0 else null
+			var gap := INF
+			if b != null and is_instance_valid(b):
+				var qa: PackedVector2Array = Crash._lay(v.global_transform, Crash.plan_of(v))
+				var qb: PackedVector2Array = Crash._lay(b.global_transform, Crash.plan_of(b) if b is RigidBody3D else Crash.plan(car["kind"]))
+				gap = _apart_by(qa, qb)
+			elif w == "wall":
+				gap = (spot - (v.global_transform * Vector3(0, 0, -v.hull_e.z + v.hull_c.z))).dot(dir)
+			if gap < speed / 60.0 + 0.05 and seen < 0:
+				seen = i
+				line = "TOUCH %s %s %.0f m/s:" % [w, with, speed]
+			if seen >= 0:
+				if (i - seen) < 12 or (i - seen) % 10 == 0:
+					line += " %+.2f(%.1f|%.1f)" % [gap, v.linear_velocity.length(), b.linear_velocity.length() if b is RigidBody3D else 0.0]
+				if shots and i - seen < 14 and (i - seen) % 2 == 0 or shots and i - seen in [20, 40]:
+					mid = v.global_transform * Vector3(0, 0.75, -v.hull_e.z + v.hull_c.z)
+					_shoot_cam(mid + side * 6.4 + dir * -0.6 + Vector3(0, 1.1, 0), mid + dir * 0.4, 42.0)
+					await _snap("touch_%d_%s_%02d.png" % [n, w, i - seen])
+			if seen >= 0 and i - seen > 50:
+				break
+		print("TOUCH took %d ms" % (Time.get_ticks_msec() - t0))
+		print(line if line != "" else "TOUCH %s never got there (from %s to %s)" % [w, from, v.global_position])
+		n += 1
+		if with != "truck":
+			world.vehicles[world.vehicles.find(v)] = null
+			v.queue_free()
+		if b != null and is_instance_valid(b) and b is RigidBody3D:
+			b.global_position += Vector3(0, -60, 0)
+			b.freeze = true
+		await _frames(3)
+	_blind(false)
+	print("TOUCH DONE")
+
+
+## A picture of this very frame.
+func _snap(file: String) -> void:
+	_blind(false)
+	await RenderingServer.frame_post_draw
+	_blind(true)     # (nobody's looking till the next one)
+	var dir := OS.get_environment("PIVOT_SHOTS_DIR")
+	get_viewport().get_texture().get_image().save_png((dir if dir != "" else "user://") + "/" + file)
+
+
+## How far apart two outlines are (less than nothing: how deep they're in each other).
+static func _apart_by(a: PackedVector2Array, b: PackedVector2Array) -> float:
+	var in_ := Geometry2D.intersect_polygons(a, b)
+	if not in_.is_empty():
+		var least := INF
+		for q: PackedVector2Array in [a, b]:
+			for i in q.size():
+				var e := q[(i + 1) % q.size()] - q[i]
+				if e.length() < 0.02:
+					continue
+				var m := Vector2(e.y, -e.x).normalized()
+				for s: float in [1.0, -1.0]:
+					var most := -INF
+					var low := INF
+					for p in a:
+						most = maxf(most, p.dot(m * s))
+					for p in b:
+						low = minf(low, p.dot(m * s))
+					if most - low > 0.0:
+						least = minf(least, most - low)
+		return -least
+	var out := INF
+	for i in a.size():
+		for k in b.size():
+			var c := Geometry2D.get_closest_points_between_segments(a[i], a[(i + 1) % a.size()], b[k], b[(k + 1) % b.size()])
+			out = minf(out, c[0].distance_to(c[1]))
+	return out
 
 
 ## The job's own plane blows up far from home: a spare one, the crew and the cargo at the pickup again.

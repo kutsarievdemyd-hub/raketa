@@ -6,6 +6,7 @@
 extends Node
 
 const Smash = preload("res://scripts/smash.gd")
+const Crash = preload("res://scripts/crash.gd")
 
 const EVERY := 6       # ticks between updates (ten a second)
 const WRECK := 1000    # a wreck's number: this plus the one it had in the traffic
@@ -42,6 +43,22 @@ func add_wreck(id: int, body: RigidBody3D) -> void:
 func body_no(no: int) -> RigidBody3D:
 	var b = _bodies.get(no)
 	return b if b != null and is_instance_valid(b) else null
+
+
+## Every peer: something ran into car number `no`, or it into something (crash.gd): from `xf` on it goes at `vel`,
+## with a dent where it was hit.
+func shunt(no: int, xf: Transform3D, vel: Vector3, spin: Vector3, at: Vector3, n: Vector3, dv: float, deep: float, wide: float, seed: int) -> void:
+	var b = body_no(no)
+	if b == null:
+		return
+	if not multiplayer.is_server():
+		for v in world.vehicles:
+			if v != null and is_instance_valid(v):
+				Crash.disarm(v, b)
+		b.global_transform = xf
+	b.hit(at, n * dv, dv, seed, deep, wide)
+	b.shove(vel, spin)
+	b.add_to_group("cars_moved")
 
 
 ## Host: a street thing came down (see smash.gd).

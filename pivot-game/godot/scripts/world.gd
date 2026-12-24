@@ -45,6 +45,7 @@ const City = preload("res://scripts/city.gd")
 const Heaven = preload("res://scripts/heaven.gd")
 const Shells = preload("res://scripts/shells.gd")
 const Smash = preload("res://scripts/smash.gd")
+const Crash = preload("res://scripts/crash.gd")
 const Folk = preload("res://scripts/folk.gd")
 const Traffic = preload("res://scripts/traffic.gd")
 const AirTraffic = preload("res://scripts/air_traffic.gd")
@@ -1558,7 +1559,13 @@ func on_truck_crash(dv: float, pre: Vector3 = Vector3.ZERO, dvec: Vector3 = Vect
 	if dv > 7.0 and _crash_cd <= 0.0:
 		_crash_cd = 4.0
 		dispatch("crash")
-	_truck_dent(dv, dvec, at, v)
+	# (against a wall the nose goes in all by itself; and it's that much closer to the wall then)
+	var deep := clampf(Crash.give(dv) * (1.0 if v.kind == "car" else 0.6), 0.05, 0.62)
+	_truck_dent(dv, dvec, at, v, 0.0, deep)
+	if v.kind in ["car", "truck"]:
+		var to := -Vector3(dvec.x, 0, dvec.z)
+		if to.length() > dv * 0.7 and v.global_basis.y.y > 0.8:
+			v.global_position += to.normalized() * deep * 0.75
 	# what it ran into has a mark of it too
 	if obj is Node and v.mass > 500.0:
 		var idx := Smash.whose(obj)
@@ -1574,22 +1581,23 @@ func on_ploughed(v, dv: float, dvec: Vector3, at: Vector3, radius := 0.0) -> voi
 	_truck_dent(dv, dvec, at, v, radius)
 
 
-## Host: vehicle `v` and a car of the traffic ran into each other at `at` (traffic.gd): that
-## changed v's speed by `dv` along `dir`.
-func on_rammed(v, dv: float, dir: Vector3, at: Vector3) -> void:
+## Host: vehicle `v` and another car ran into each other at `at` (crash.gd): that changed v's speed by `dv`
+## along `dir`, and pushed its metal in by `deep`, `wide` to either side of there.
+func on_rammed(v, dv: float, dir: Vector3, at: Vector3, deep := -1.0, wide := 0.0) -> void:
 	_event_all("sfx", ["crunch" if v.kind != "bike" else "clang", at, clampf(-10.0 + dv * 2.0, -10.0, 4.0), randf_range(0.8, 1.1), minf(0.6, dv * 0.08)])
-	if dv < 1.0:
+	if dv < 0.6 and deep < 0.05:
 		return
 	v.crashes += 1
 	stats["crashes"] += 1
 	if dv > 4.0 and _crash_cd <= 0.0:
 		_crash_cd = 4.0
 		dispatch("crash")
-	_truck_dent(dv * 1.2 + 1.0, dir * dv, at, v)
+	_truck_dent(dv * 1.2 + 1.0, dir * maxf(dv, 0.01), at, v, 0.0, deep, wide)
 
 
-## Host: the vehicle gets a dent where it hit (every peer makes the same one).
-func _truck_dent(dv: float, dvec: Vector3, at: Vector3, v = null, radius := 0.0) -> void:
+## Host: the vehicle gets a dent where it hit (every peer makes the same one): `radius` round there, `deep` if
+## that's known, from something `wide` to either side.
+func _truck_dent(dv: float, dvec: Vector3, at: Vector3, v = null, radius := 0.0, deep := -1.0, wide := 0.0) -> void:
 	if v == null:
 		v = truck
 	if dvec == Vector3.ZERO:
@@ -1597,10 +1605,10 @@ func _truck_dent(dv: float, dvec: Vector3, at: Vector3, v = null, radius := 0.0)
 	var inv: Transform3D = v.global_transform.affine_inverse()
 	var push: Vector3 = (inv.basis * dvec).normalized()
 	var p: Vector3 = v.into_hull(inv * at) if at != Vector3.INF else v.hull_point(-push)
-	var depth := clampf((dv - 3.0) * 0.045, 0.05, 0.36)
+	var depth := clampf((dv - 3.0) * 0.045, 0.05, 0.36) if deep < 0.0 else maxf(deep, 0.03)
 	if radius <= 0.0:
 		radius = clampf(0.7 + dv * 0.06, 0.9, 1.6) * clampf(v.hull_e.x / 1.2, 0.6, 1.0)
-	_event_all("tdent", [p, push * depth, radius, dv, randi(), vehicles.find(v)])
+	_event_all("tdent", [p, push * depth, radius, dv, randi(), vehicles.find(v), maxf(deep, 0.0), wide])
 	v.limp = v.wear()
 	v.hurt += maxf(0.0, dv - 3.5)
 	boom.hurt("v%d" % vehicles.find(v), v.hurt)
@@ -1616,8 +1624,8 @@ func _truck_dent(dv: float, dvec: Vector3, at: Vector3, v = null, radius := 0.0)
 
 
 ## Host: something hit a car of the traffic hard: for everybody, it's a wreck now (Traffic.wreck).
-func wreck_traffic(id: int, xf: Transform3D, vel: Vector3, spin: Vector3, at: Vector3, n: Vector3, dv: float, seed: int, by = null) -> void:
-	_event_all("wreck", [id, xf, vel, spin, at, n, dv, seed, vehicles.find(by) if by != null else -1])
+func wreck_traffic(id: int, xf: Transform3D, vel: Vector3, spin: Vector3, at: Vector3, n: Vector3, dv: float, seed: int, by = null, deep := -1.0, wide := 0.0) -> void:
+	_event_all("wreck", [id, xf, vel, spin, at, n, dv, seed, vehicles.find(by) if by != null else -1, deep, wide])
 
 
 var _spare_t := -1.0      # host: how long till dispatch sends another truck
@@ -1964,10 +1972,14 @@ func _s_event(ev: String, args: Array) -> void:
 			var up := int(args[0]) >= AirTraffic.FROM
 			var tr = anchors.get("air" if up else "traffic")
 			var one := int(args[0]) - (AirTraffic.FROM if up else 0)
-			if tr != null and args.size() > 8:
+			if tr != null and args.size() > 10 and not up:
+				tr.wreck(one, args[1], args[2], args[3], args[4], args[5], args[6], args[7], _vehicle_at(int(args[8])), args[9], args[10])
+			elif tr != null and args.size() > 8:
 				tr.wreck(one, args[1], args[2], args[3], args[4], args[5], args[6], args[7], _vehicle_at(int(args[8])))
 			elif tr != null:
 				tr.wreck(one, args[1])
+		"shunt":
+			street.shunt(int(args[0]), args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8], args[9])
 		"bump":
 			if anchors.get("traffic") != null:
 				anchors["traffic"].bump(int(args[0]), args[1], args[2], args[3], args[4])
@@ -2015,7 +2027,10 @@ func _s_event(ev: String, args: Array) -> void:
 		"tdent":
 			var dvh = _vehicle_at(int(args[5]) if args.size() > 5 else 0)
 			if dvh != null:
-				dvh.dent(args[0], args[1], args[2], args[3], args[4])
+				var wide: float = args[7] if args.size() > 7 else 0.0
+				dvh.dent(args[0], args[1], args[2], args[3], args[4], wide)
+				if args.size() > 6 and dvh.kind in ["car", "truck"]:
+					Crash.fold(dvh, args[0], args[1], float(args[6]) * 0.9, [dvh._proxy])
 		"splash":
 			Fx.splash(level_root, args[0], args[1])
 			sfx.play_at("splash", args[0], -4.0 + 4.0 * float(args[1]), randf_range(0.85, 1.1))

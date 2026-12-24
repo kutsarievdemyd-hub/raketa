@@ -8,6 +8,7 @@ extends RigidBody3D
 const Cars = preload("res://scripts/cars.gd")
 const Fx = preload("res://scripts/fx.gd")
 const Art = preload("res://scripts/art.gd")
+const Crash = preload("res://scripts/crash.gd")
 
 var model: Node3D              # a CarModel
 var kind := "car"
@@ -78,7 +79,16 @@ func _do_physics_process(delta: float) -> void:
 	var dv := dv_vec.length()
 	if dv > 1.8 and _cd <= 0.0 and Engine.get_physics_frames() - _contact_frame <= 3 and _contact != Vector3.INF:
 		_cd = 0.3
-		hit(_contact, dv_vec, dv)
+		var deep := clampf((dv - 1.4) * 0.05, 0.04, 0.6)
+		hit(_contact, dv_vec, dv, -1, deep)
+		# (that's how far in the metal went, so that's how much closer to it it is now)
+		var to := -Vector3(dv_vec.x, 0, dv_vec.z)
+		if to.length() > dv * 0.7:
+			global_position += to.normalized() * deep * 0.75
+	if no >= 0 and linear_velocity.length() > 2.5 and Cars.KINDS.has(kind):
+		var w = get_tree().get_first_node_in_group("world")
+		if w != null and w.multiplayer.is_server():
+			Crash.sweep(w, self, delta)
 	if alarm > 0.0:
 		alarm -= delta
 		_beep -= delta
@@ -98,11 +108,12 @@ func shove(vel: Vector3, spin: Vector3) -> void:
 	linear_velocity = vel
 	angular_velocity = spin
 	_prev_vel = vel
-	_cd = 0.12
+	_cd = 0.3
 
 
-## Something hit this car at `at` (world) and changed its velocity by `dv_vec`.
-func hit(at: Vector3, dv_vec: Vector3, dv: float, seed := -1) -> void:
+## Something hit this car at `at` (world) and changed its velocity by `dv_vec`. `deep`: how far in the metal
+## goes, `wide`: how far that thing reached to either side.
+func hit(at: Vector3, dv_vec: Vector3, dv: float, seed := -1, deep := -1.0, wide := 0.0) -> void:
 	if model == null or not is_inside_tree():
 		return
 	hits += 1
@@ -111,8 +122,12 @@ func hit(at: Vector3, dv_vec: Vector3, dv: float, seed := -1) -> void:
 		add_to_group("cars_moved")  # traffic now looks out for it
 	if seed < 0:
 		seed = randi()
-	var push := (global_basis.inverse() * dv_vec).normalized() * clampf((dv - 1.4) * 0.07, 0.04, 0.58)
-	var did: Dictionary = model.knock(self, to_local(at), push, dv, seed, linear_velocity)
+	if deep < 0.0:
+		deep = clampf((dv - 1.4) * 0.05, 0.04, 0.6)
+	var way := (global_basis.inverse() * dv_vec).normalized()
+	# (it buckles unevenly: to be that short all over, it's hit that much harder)
+	var did: Dictionary = model.knock(self, to_local(at), way * clampf(deep * 1.25, 0.04, 0.72), dv, seed, linear_velocity, wide)
+	Crash.fold(self, to_local(at), way, deep * 0.9)
 	var parent := get_parent()
 	var sfx = _sfx()
 	if sfx != null:

@@ -384,7 +384,7 @@ func _blink(delta: float) -> int:
 
 ## A knock (every peer, from the same seed): panels, bits, lamps and glass are the model's
 ## business; what that does to the driving is ours.
-func dent(p: Vector3, push: Vector3, radius: float, dv: float, seed: int) -> void:
+func dent(p: Vector3, push: Vector3, radius: float, dv: float, seed: int, wide := 0.0) -> void:
 	if model == null:
 		return
 	if bike:
@@ -394,7 +394,7 @@ func dent(p: Vector3, push: Vector3, radius: float, dv: float, seed: int) -> voi
 		return
 	var parent := get_parent()
 	var at := global_transform * p
-	var did: Dictionary = model.knock(self, p, push * 1.35, dv, seed, linear_velocity if is_host else seen_velocity)
+	var did: Dictionary = model.knock(self, p, push * 1.3, dv, seed, linear_velocity if is_host else seen_velocity, wide)
 	dents += push.length()
 	for i in did["wheels"]:
 		c_gone[i] = true
@@ -460,6 +460,7 @@ func burn_out(late := false, seed := 0) -> void:
 func mend() -> void:
 	if bike:
 		return
+	Crash.unfold(self, [_proxy])
 	remove_child(model)
 	model.queue_free()
 	burnt = false

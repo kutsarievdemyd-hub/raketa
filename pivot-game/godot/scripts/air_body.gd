@@ -40,7 +40,7 @@ func setup(m: Node3D, k: String) -> void:
 
 
 ## (nobody ever put a car alarm in a balloon)
-func hit(at: Vector3, dv_vec: Vector3, dv: float, seed := -1) -> void:
+func hit(at: Vector3, dv_vec: Vector3, dv: float, seed := -1, _deep := -1.0, _wide := 0.0) -> void:
 	super(at, dv_vec, dv, seed)
 	alarm = 0.0
 	if dv > 13.0 * sqrt(tough) and no >= 0 and not burnt and is_inside_tree():

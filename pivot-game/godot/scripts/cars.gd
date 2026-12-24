@@ -6,6 +6,7 @@ extends RefCounted
 const Art = preload("res://scripts/art.gd")
 const CarBody = preload("res://scripts/car_body.gd")
 const CarModel = preload("res://scripts/car_model.gd")
+const Crash = preload("res://scripts/crash.gd")
 
 ## The lower body's box (width, its top, length); cab = the box round the glass house (width, top,
 ## length, centre z); mass in kg; wr = a wheel's radius; wb = from axle to axle. own: it keeps the
@@ -108,17 +109,19 @@ static func spin_wheels(m: Node3D, angle: float) -> void:
 	m.roll(angle)
 
 
-## Collision boxes for a car of `kind` (on `body`, in the car's own frame), `up` off the ground.
+## What the physics takes for a car of `kind` (on `body`, in the car's own frame), `up` off the ground:
+## up to the bonnet its outline as it is, round corners and all, and a box round the glass house.
 static func shapes(body: Node, kind: String, up := 0.0) -> void:
 	var k: Dictionary = spec(kind)
 	var top: float = k["body"]
 	var w: float = k["w"]
 	var l: float = k["l"]
+	var plan := Crash.plan(kind if KINDS.has(kind) else "car")
 	if k.has("bed"):
 		# (you can put things in the back of it, or sit there)
 		var b: Array = k["bed"]
 		var z0 := -l * 0.5
-		Art.shape_box(body, Vector3(0, (up + top) * 0.5, (z0 + float(b[0])) * 0.5), Vector3(w, top - up, float(b[0]) - z0))
+		_slab(body, Geometry2D.intersect_polygons(plan, PackedVector2Array([Vector2(-3, z0 - 1), Vector2(3, z0 - 1), Vector2(3, float(b[0])), Vector2(-3, float(b[0]))]))[0], up, top)
 		Art.shape_box(body, Vector3(0, (up + float(b[3])) * 0.5, (float(b[0]) + l * 0.5) * 0.5), Vector3(w, float(b[3]) - up, l * 0.5 - float(b[0])))
 		var side := w * 0.5 - float(b[2])
 		for sx in [-1.0, 1.0]:
@@ -126,9 +129,21 @@ static func shapes(body: Node, kind: String, up := 0.0) -> void:
 				Vector3(side, float(b[4]) - float(b[3]), l * 0.5 - float(b[0])))
 		Art.shape_box(body, Vector3(0, (float(b[3]) + float(b[4])) * 0.5, (float(b[1]) + l * 0.5) * 0.5), Vector3(float(b[2]) * 2.0, float(b[4]) - float(b[3]), l * 0.5 - float(b[1])))
 	else:
-		Art.shape_box(body, Vector3(0, (up + top) * 0.5, 0), Vector3(w, top - up, l))
+		_slab(body, plan, up, top)
 	var cab: Vector4 = k["cab"]
 	Art.shape_box(body, Vector3(0, (top + cab.y) * 0.5, cab.w), Vector3(cab.x, cab.y - top, cab.z))
+
+
+static func _slab(body: Node, plan: PackedVector2Array, y0: float, y1: float) -> void:
+	var pts := PackedVector3Array()
+	for p in plan:
+		pts.append(Vector3(p.x, y0, p.y))
+		pts.append(Vector3(p.x, y1, p.y))
+	var sh := ConvexPolygonShape3D.new()
+	sh.points = pts
+	var cs := CollisionShape3D.new()
+	cs.shape = sh
+	body.add_child(cs)
 
 
 ## A parked car: a sleeping rigid body (so the truck can shove it, dent it, flip it).

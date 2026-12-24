@@ -789,7 +789,7 @@ func wear() -> float:
 
 ## A knock (every peer, from the same seed): panels, wings, propellers and glass are the model's
 ## business; what that does to the flying is ours.
-func dent(p: Vector3, push: Vector3, radius: float, dv: float, seed: int) -> void:
+func dent(p: Vector3, push: Vector3, radius: float, dv: float, seed: int, _wide := 0.0) -> void:
 	if model == null:
 		return
 	var parent := get_parent()

@@ -10,6 +10,7 @@ const City = preload("res://scripts/city.gd")
 const Fx = preload("res://scripts/fx.gd")
 const Crumple = preload("res://scripts/crumple.gd")
 const Smash = preload("res://scripts/smash.gd")
+const Crash = preload("res://scripts/crash.gd")
 
 const W := 2.3
 const L := 4.4
@@ -287,6 +288,7 @@ func _knock_out(panes: Array, seed: int) -> void:
 
 ## As good as new (the wreck's towed away, and there's another one).
 func mend() -> void:
+	Crash.unfold(self, [_proxy])
 	if model != null:
 		remove_child(model)
 		model.queue_free()
@@ -959,11 +961,14 @@ func _skids(delta: float) -> void:
 ## Host: trees, lamp posts, fences, bus stops... in the way at speed give way (the guests hear
 ## which ones, see street.gd); the truck loses the speed it took to plough through.
 func _smash_sweep() -> void:
-	if world == null or not smashes or not is_host:
+	if world == null or not smashes:
 		return
-	var tr = world.anchors.get("traffic")
-	if tr != null and kind != "ship":
-		tr.ram(self, get_physics_process_delta_time())
+	if not is_host:
+		if kind in ["car", "truck"]:
+			Crash.sweep(world, self, get_physics_process_delta_time(), true)
+		return
+	if kind != "ship":
+		Crash.sweep(world, self, get_physics_process_delta_time())
 	var v := linear_velocity
 	var lost := Smash.sweep(world, global_transform, sweep_lo, sweep_hi, v, mass)
 	if lost > 0.0:
@@ -1164,12 +1169,12 @@ const PARTS := [
 ## Every peer: a crash dents the truck at `p` (truck-local), pushing the panels by `push`
 ## (local; its length is how deep). Big ones also break lights, crack the windshield and
 ## knock the bumper or a mirror off. `seed`: every peer loses the same bits.
-func dent(p: Vector3, push: Vector3, radius: float, dv: float, seed: int) -> void:
+func dent(p: Vector3, push: Vector3, radius: float, dv: float, seed: int, wide := 0.0) -> void:
 	if model == null:
 		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
-	Crumple.dent(model, self, p, push, radius, ["Wheel", "SteeringWheel", "Column", "Cup", "FuzzyDie", "Seat"], seed, hull_c)
+	Crumple.dent(model, self, p, push * 1.2, radius, ["Wheel", "SteeringWheel", "Column", "Cup", "FuzzyDie", "Seat"], seed, hull_c, maxf(0.0, minf(wide, 1.15) - radius * 0.3))
 	dents += push.length()
 	var parent := get_parent()
 	var at := global_transform * p

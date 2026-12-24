@@ -26,8 +26,9 @@ static var _scuffed := {}        # a paint -> the same with scuffs
 ## Meshes whose node (or parent) name starts with something in `skip` are left alone.
 ## Returns how many meshes will be bent.
 ## `mid`: roughly the middle of the thing, in the same space (sheet metal that's pushed along folds
-## up away from it).
-static func dent(root: Node3D, ref: Node3D, p: Vector3, push: Vector3, radius: float, skip: Array = [], seed: int = -1, mid := Vector3(0, 0.6, 0)) -> int:
+## up away from it). `wide`: what hit it was that wide to either side of `p` (another car's nose),
+## and all of that goes in as deep.
+static func dent(root: Node3D, ref: Node3D, p: Vector3, push: Vector3, radius: float, skip: Array = [], seed: int = -1, mid := Vector3(0, 0.6, 0), wide := 0.0) -> int:
 	if root == null or ref == null or not root.is_inside_tree():
 		return 0
 	if seed < 0:
@@ -46,8 +47,8 @@ static func dent(root: Node3D, ref: Node3D, p: Vector3, push: Vector3, radius: f
 		if skipped:
 			continue
 		var xf: Transform3D = ref_inv * mi.global_transform
-		var ab: AABB = xf * mi.get_aabb()
-		if not ab.grow(radius).has_point(p):
+		var ab: AABB = (xf * mi.get_aabb()).grow(radius)
+		if not (ab.has_point(p) or wide > 0.0 and ab.intersects_segment(p - _across(push) * wide, p + _across(push) * wide)):
 			continue
 		# (a thing no bigger than the dent goes with it in one piece, more or less)
 		parts.append([mi.get_instance_id(), learn(mi.mesh) if not mi.has_meta("bent") else [], xf])
@@ -55,7 +56,7 @@ static func dent(root: Node3D, ref: Node3D, p: Vector3, push: Vector3, radius: f
 	if parts.is_empty():
 		return 0
 	_lock.lock()
-	_jobs.append([parts, p, push, radius, seed, mid])
+	_jobs.append([parts, p, push, radius, seed, mid, wide])
 	var start := not _busy
 	_busy = true
 	_lock.unlock()
@@ -119,7 +120,7 @@ static func _work() -> void:
 			var had: Array = _bent.get(part[0], part[1])
 			if had.is_empty():
 				continue
-			var got := _bend(had, part[2], j[1], j[2], j[3], n, folds, j[5])
+			var got := _bend(had, part[2], j[1], j[2], j[3], n, folds, j[5], j[6])
 			if got.is_empty():
 				continue
 			_bent[part[0]] = got
@@ -164,15 +165,22 @@ static func _scuff(m: BaseMaterial3D) -> BaseMaterial3D:
 
 const FINE := 0.13           # metres: no edge near a hit is longer than this
 
+## Level, and square to the way it's pushed.
+static func _across(push: Vector3) -> Vector3:
+	return push.cross(Vector3.UP if absf(push.y) < 0.8 * push.length() else Vector3.RIGHT).normalized()
+
+
 ## One mesh, bent. `xf`: its place in the space `p` and `push` are in. [] if it wasn't touched.
-static func _bend(had: Array, xf: Transform3D, p: Vector3, push: Vector3, radius: float, n: FastNoiseLite, folds: FastNoiseLite, mid: Vector3) -> Array:
+static func _bend(had: Array, xf: Transform3D, p: Vector3, push: Vector3, radius: float, n: FastNoiseLite, folds: FastNoiseLite, mid: Vector3, wide := 0.0) -> Array:
 	var out: Array = []
 	var any := false
 	var inv := xf.affine_inverse()
 	var depth := push.length()
 	var dir := push / maxf(depth, 0.0001)
-	var side := dir.cross(Vector3.UP if absf(dir.y) < 0.8 else Vector3.RIGHT).normalized()
+	var side := _across(push)
 	var up := side.cross(dir)
+	var p0 := p - side * wide
+	var p1 := p + side * wide
 	n.frequency = 1.0 / radius * 1.3
 	folds.frequency = 1.0 / radius * 2.1
 	var r2 := radius * radius
@@ -185,7 +193,7 @@ static func _bend(had: Array, xf: Transform3D, p: Vector3, push: Vector3, radius
 		var near := false
 		for i in verts.size():
 			q[i] = xf * verts[i]
-		if not _touches(q, arr[Mesh.ARRAY_INDEX], p, r2):
+		if not _touches(q, arr[Mesh.ARRAY_INDEX], p, r2) and not (wide > 0.0 and (_touches(q, arr[Mesh.ARRAY_INDEX], p0, r2) or _touches(q, arr[Mesh.ARRAY_INDEX], p1, r2))):
 			out.append(s)
 			continue
 		# (packed arrays are handed round, not copied, and these belong to every car of the kind:
@@ -193,7 +201,7 @@ static func _bend(had: Array, xf: Transform3D, p: Vector3, push: Vector3, radius
 		for k in arr.size():
 			if arr[k] != null:
 				arr[k] = arr[k].duplicate()
-		_refine(arr, q, p, radius)
+		_refine(arr, q, p0, p1, radius)
 		verts = arr[Mesh.ARRAY_VERTEX]
 		var col: PackedColorArray = arr[Mesh.ARRAY_COLOR] if arr[Mesh.ARRAY_COLOR] != null else PackedColorArray()
 		var town: bool = s[1] != null and (s[1] as Material).has_meta("town")     # (its colours are in its vertices)
@@ -207,7 +215,10 @@ static func _bend(had: Array, xf: Transform3D, p: Vector3, push: Vector3, radius
 		moved.resize(verts.size())
 		for i in verts.size():
 			var v := q[i]
-			var dd := v.distance_squared_to(p)
+			var from := v - p
+			if wide > 0.0:
+				from -= side * clampf(from.dot(side), -wide, wide)
+			var dd := from.length_squared()
 			if dd >= r2:
 				continue
 			near = true
@@ -270,13 +281,14 @@ static func _touches(q: PackedVector3Array, idx: PackedInt32Array, p: Vector3, r
 	return false
 
 
-## Cuts the triangles near `p` finer. Whether an edge is cut depends on the edge alone, so that
+## Cuts the triangles near `p0`..`p1` finer. Whether an edge is cut depends on the edge alone, so that
 ## the triangles on both sides of it agree and no crack opens between them.
-static func _refine(arr: Array, q: PackedVector3Array, p: Vector3, radius: float) -> void:
+static func _refine(arr: Array, q: PackedVector3Array, p0: Vector3, p1: Vector3, radius: float) -> void:
 	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
 	var fine := maxf(FINE, radius * 0.13)
 	var f2 := fine * fine
 	var r2 := radius * radius * 1.1
+	var spot := p0.is_equal_approx(p1)
 	var done := PackedInt32Array()
 	var work := idx
 	for pass_ in 6:
@@ -292,8 +304,13 @@ static func _refine(arr: Array, q: PackedVector3Array, p: Vector3, radius: float
 				var b: int = v[(e + 1) % 3]
 				if q[a].distance_squared_to(q[b]) <= f2:
 					continue
-				if Geometry3D.get_closest_point_to_segment(p, q[a], q[b]).distance_squared_to(p) > r2:
-					continue
+				if spot:
+					if Geometry3D.get_closest_point_to_segment(p0, q[a], q[b]).distance_squared_to(p0) > r2:
+						continue
+				else:
+					var c := Geometry3D.get_closest_points_between_segments(p0, p1, q[a], q[b])
+					if c[0].distance_squared_to(c[1]) > r2:
+						continue
 				var key := (mini(a, b) << 32) | maxi(a, b)
 				if not mids.has(key):
 					mids[key] = _middle(arr, q, a, b)

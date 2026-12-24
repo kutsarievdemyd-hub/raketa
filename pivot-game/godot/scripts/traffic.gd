@@ -472,99 +472,6 @@ func _driver_yells(body: Node3D) -> void:
 
 var wrecks: Array = []
 
-## Host: vehicle `v` is about to run into cars of the traffic, or they into it. That's worked out
-## here, a step ahead and from where exactly they meet: these cars run on rails, and the physics
-## would stop anything that hits one like a wall does. Hard enough, and it's off its rails for good.
-func ram(v, dt: float) -> void:
-	var xf: Transform3D = v.global_transform
-	var he: Vector3 = v.hull_e
-	var mid: Vector3 = xf * (v.hull_c as Vector3)
-	var reach := Vector2(he.x, he.z).length()
-	var vel: Vector3 = v.linear_velocity
-	for i in range(cars.size() - 1, -1, -1):
-		var car: Dictionary = cars[i]
-		var body: AnimatableBody3D = car["body"]
-		var bx := body.global_transform
-		var gap: float = reach + float(car["reach"]) + 1.6
-		var to := bx.origin - mid
-		if to.x * to.x + to.z * to.z > gap * gap or absf(to.y) > he.y + 2.0:
-			continue
-		var cv := Vector3.ZERO if car.get("held", false) else -bx.basis.z * float(car["speed"]) * float(car["pace"])
-		var rel := vel - cv
-		rel.y = 0.0
-		if rel.length() < 1.6 or car.get("bumped", 0) > _tick:
-			continue
-		var spec: Dictionary = Cars.KINDS[car["kind"]]
-		var ce := Vector2(float(spec["w"]) * 0.5, float(spec["l"]) * 0.5)
-		var ax := xf.translated(vel * dt * 1.6)
-		var cx := bx.translated(cv * dt * 1.6)
-		var a := _footprint(ax, v.hull_c, Vector2(he.x, he.z))
-		var both := Geometry2D.intersect_polygons(a, _footprint(cx, Vector3.ZERO, ce))
-		if both.is_empty():
-			continue
-		var c2 := Vector2.ZERO
-		for p in both[0]:
-			c2 += p
-		c2 /= both[0].size()
-		var n := _apart(ax, v.hull_c, Vector2(he.x, he.z), cx, ce)
-		var vn := rel.dot(n)
-		if vn < 1.6:
-			continue
-		var rng := RandomNumberGenerator.new()
-		rng.seed = randi()
-		var top: float = minf(he.y + v.hull_c.y, float(spec["body"]))
-		var at := Vector3(c2.x, bx.origin.y + clampf(rng.randf_range(0.45, 0.75), 0.3, maxf(0.35, top - 0.1)), c2.y)
-		# what each of them gets out of it: the lighter one the most
-		var m1: float = v.mass * {"truck": 2.2, "bike": 1.0, "car": 1.0}.get(v.kind, 12.0)
-		var m2: float = spec["mass"]
-		var r2 := at - bx.origin
-		var i2 := m2 * (pow(float(spec["w"]), 2.0) + pow(float(spec["l"]), 2.0)) / 12.0
-		var arm := r2.x * n.z - r2.z * n.x
-		var j := 1.15 * vn / (1.0 / m1 + 1.0 / m2 + arm * arm / i2)
-		var seed := rng.randi()
-		v.linear_velocity -= n * (j / m1)
-		var r1 := at - mid
-		v.angular_velocity.y += (r1.z * -n.x - r1.x * -n.z) * j / (m1 * (he.x * he.x + he.z * he.z) / 3.0) * 0.55
-		v._prev_vel = v.linear_velocity     # (that crash has been seen to)
-		if vn < 4.2 or v.mass < 300.0:
-			# a bump: a dent and a word or two
-			car["bumped"] = _tick + 40
-			car["lag"] += 3.0 * vn
-			world._event_all("bump", [int(car["id"]), bx.affine_inverse() * at, bx.basis.inverse() * n, vn, seed])
-		else:
-			var tangent := rel - n * vn
-			var out := cv * 0.85 + n * (j / m2) + tangent * 0.3 + Vector3(0, 0.5 + vn * 0.11 * rng.randf_range(0.6, 1.3), 0)
-			var spin := Vector3(rng.randf_range(-0.5, 0.5), arm * -j / i2 * 1.0, 0.0) + n.cross(Vector3.UP) * -vn * rng.randf_range(0.02, 0.13)
-			world.wreck_traffic(int(car["id"]), bx, out, spin, at, n, clampf(j / m2 * 1.15, 3.0, 24.0), seed, v)
-		world.on_rammed(v, j / m1 if v.kind != "truck" else j / v.mass * 0.7, -n, at)
-
-
-static func _footprint(xf: Transform3D, c: Vector3, e: Vector2) -> PackedVector2Array:
-	var out := PackedVector2Array()
-	for k in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
-		var p := xf * (c + Vector3(k.x * e.x, 0, k.y * e.y))
-		out.append(Vector2(p.x, p.z))
-	return out
-
-
-## Which way two boxes lying on the ground push each other apart (from the first to the second):
-## along whichever of their sides they overlap the least.
-static func _apart(a: Transform3D, ac: Vector3, ae: Vector2, b: Transform3D, be: Vector2) -> Vector3:
-	var d := b.origin - a * ac
-	d.y = 0.0
-	var best := INF
-	var out := Vector3.FORWARD
-	for ax: Vector3 in [a.basis.x, a.basis.z, b.basis.x, b.basis.z]:
-		var n := Vector3(ax.x, 0, ax.z).normalized()
-		var ra := absf(a.basis.x.dot(n)) * ae.x + absf(a.basis.z.dot(n)) * ae.y
-		var rb := absf(b.basis.x.dot(n)) * be.x + absf(b.basis.z.dot(n)) * be.y
-		var over := ra + rb - absf(d.dot(n))
-		if over < best:
-			best = over
-			out = n * (1.0 if d.dot(n) >= 0.0 else -1.0)
-	return out
-
-
 ## Every peer: car `id` got a bump: it stands there with a dent and its alarm on, and its driver
 ## has something to say about it.
 func bump(id: int, p: Vector3, n: Vector3, dv: float, seed: int) -> void:
@@ -665,8 +572,9 @@ func _blocked(car: Dictionary, me: int, pos: Vector3, fwd: Vector3) -> bool:
 
 ## Every peer: car `id` was hit while it was at `xf`, and is a wreck from now on: a real car body,
 ## flying off at `vel`, spinning by `spin`, with a dent at `at` where it was pushed along `n` by
-## `dv`. Only the first two: that's what we find when we come later.
-func wreck(id: int, xf: Transform3D, vel := Vector3.ZERO, spin := Vector3.ZERO, at := Vector3.INF, n := Vector3.ZERO, dv := 0.0, seed := 0, by: Node3D = null) -> void:
+## `dv`, `deep` metres, by something that reached `wide` to either side (crash.gd). Only the first two: that's
+## what we find when we come later.
+func wreck(id: int, xf: Transform3D, vel := Vector3.ZERO, spin := Vector3.ZERO, at := Vector3.INF, n := Vector3.ZERO, dv := 0.0, seed := 0, _by: Node3D = null, deep := -1.0, wide := 0.0) -> void:
 	var car = _by_id.get(id)
 	if car == null:
 		return
@@ -705,17 +613,7 @@ func wreck(id: int, xf: Transform3D, vel := Vector3.ZERO, spin := Vector3.ZERO, 
 	if late:
 		m.knock(rb, Vector3(0.4, 0.6, -float(Cars.KINDS[kind]["l"]) * 0.5), Vector3(0, 0, 0.3), 6.0, id, Vector3.ZERO)
 		return
-	if by != null:
-		# (they've parted already, on paper: not once more by the physics)
-		rb.add_collision_exception_with(by)
-		var wr: WeakRef = weakref(rb)
-		var wt: WeakRef = weakref(by)
-		get_tree().create_timer(0.2).timeout.connect(func() -> void:
-			var a = wr.get_ref()
-			var b = wt.get_ref()
-			if a != null and b != null:
-				a.remove_collision_exception_with(b))
-	rb.hit(at, n * dv, dv, seed)
+	rb.hit(at, n * dv, dv, seed, deep, wide)
 	rb.shove(vel, spin)
 	if world.sfx != null:
 		world.sfx.play_at("crash", at, clampf(-6.0 + dv, -3.0, 4.0), randf_range(0.68, 0.85))

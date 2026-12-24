@@ -404,6 +404,11 @@ func _spot(b: Node3D, on: Node3D, p: Vector3) -> Vector3:
 	return xf * q.clamp(box.position, box.end)
 
 
+## How far `c` is from something at `p` that reaches `across` to either side.
+static func _off(c: Vector3, p: Vector3, across: Vector3) -> float:
+	return c.distance_to(p) if across == Vector3.ZERO else Geometry3D.get_closest_point_to_segment(c, p - across, p + across).distance_to(c)
+
+
 ## The middle of a part, in `on`'s space.
 func _middle(b: Node3D, on: Node3D) -> Vector3:
 	var at: Vector3 = b.global_transform * (b as MeshInstance3D).get_aabb().get_center() if b is MeshInstance3D and (b as MeshInstance3D).mesh != null else b.global_position
@@ -497,9 +502,9 @@ func _break_lamp(n: String, on: Node3D) -> bool:
 
 ## A knock: where (`p`) and which way and how deep it pushes the panels in (`push`), both in `on`'s
 ## space, how hard (`dv`, m/s) and how fast the car's going now. The same `seed` does the same to
-## it on every screen. Returns what the car's driver has to know: "dark" [left, right headlight
+## it on every screen. `wide`: what hit it reached that far to either side of `p`. Returns what the car's driver has to know: "dark" [left, right headlight
 ## gone], "wheels" [numbers of the wheels that came off], "glass" (0 fine .. 3 a pane is out).
-func knock(on: Node3D, p: Vector3, push: Vector3, dv: float, seed: int, vel: Vector3) -> Dictionary:
+func knock(on: Node3D, p: Vector3, push: Vector3, dv: float, seed: int, vel: Vector3, wide := 0.0) -> Dictionary:
 	apart()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
@@ -516,11 +521,13 @@ func knock(on: Node3D, p: Vector3, push: Vector3, dv: float, seed: int, vel: Vec
 		skip.append("Interior")
 	if machine:
 		skip = ["Gear", "Leg", "SteeringWheel", "Pane", "Fan", "Axle"]
-	Crumple.dent(self, on, p, push, radius, skip, seed)
+	wide = maxf(0.0, minf(wide, 1.4) - radius * 0.3)
+	Crumple.dent(self, on, p, push, radius, skip, seed, Vector3(0, 0.6, 0), wide)
+	var across := Crumple._across(push) * wide
 	out["glass"] = Crumple.knock_glass(panes, on, p, dv, seed, vel)
 	for n in LAMPS:
 		var l := bit(n)
-		if l != null and not l.has_meta("broken") and _middle(l, on).distance_to(p) < radius * 0.62 and dv > 2.2:
+		if l != null and not l.has_meta("broken") and dv > 2.2 and _off(_middle(l, on), p, across) < radius * 0.62:
 			_break_lamp(n, on)
 			if n.begins_with("Headlight"):
 				out["dark"][0 if n.ends_with("L") else 1] = true
@@ -534,7 +541,7 @@ func knock(on: Node3D, p: Vector3, push: Vector3, dv: float, seed: int, vel: Vec
 		var c := _middle(b, on)
 		if n.begins_with("Bumper"):
 			c = Vector3(clampf(p.x, -0.6, 0.6), c.y, c.z)     # (it's as wide as the car)
-		var e := dv - maxf(0.0, (c if not machine else _spot(b, on, p)).distance_to(p) - radius * 0.55) * 7.0
+		var e := dv - maxf(0.0, _off(c if not machine else _spot(b, on, p), p, across) - radius * 0.55) * 7.0
 		var need: float = loose[n][0]
 		if e > need and luck < clampf((e - need) / (need * 0.55) + 0.25, 0.0, 0.92):
 			if n in wheel_names:
