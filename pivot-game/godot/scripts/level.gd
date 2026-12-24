@@ -105,7 +105,7 @@ static func build(root: Node3D) -> Dictionary:
 		"dropoff": City.DROPOFF,
 		"markers": city["markers"],
 		"traffic": city["traffic"],
-		"air": city["air"], "woods": city["woods"],
+		"air": city["air"], "woods": city["woods"], "lift": city["lift"], "skiers": city["skiers"],
 		"people": city["people"],
 		"shops": city["shops"],
 		"buildings": city["buildings"],

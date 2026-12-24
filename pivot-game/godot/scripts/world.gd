@@ -78,6 +78,7 @@ var truck
 ## Everything drivable: [0] is the job's truck (boat, train, plane); free roam adds the rest of
 ## the fleet and whatever the crew takes off the street. Same index on every peer (null = gone).
 var vehicles: Array = []
+var carriers: Array = []         # what goes round by the clock and takes along whoever's in it (carrier.gd)
 var free_roam := false
 var _hijack_log: Array = []      # host: every car taken so far (a late joiner gets them too)
 var client_model: Node3D
@@ -319,9 +320,12 @@ func _build_level() -> void:
 	shells.world = self
 	level_root.add_child(shells)
 	shells.adopt(anchors["walkup"])
-	for k in ["traffic", "air", "woods"]:
+	carriers.clear()
+	for k in ["traffic", "air", "woods", "lift", "skiers"]:
 		if anchors.has(k):
 			anchors[k].world = self
+			if (anchors[k] as Node).has_method("carry"):
+				carriers.append(anchors[k])
 	if anchors.has("people"):
 		anchors["people"].world = self
 	var host: bool = multiplayer.is_server()
@@ -1902,6 +1906,9 @@ func _s_event(ev: String, args: Array) -> void:
 		"air":
 			if anchors.has("air"):
 				anchors["air"].told(int(args[0]), args[1], args[2])
+		"lift":
+			if anchors.has("lift"):
+				anchors["lift"].told(int(args[0]), float(args[1]), args.size() < 3)
 		"timber":
 			if anchors.has("woods"):
 				anchors["woods"].timber(int(args[0]), int(args[1]), args[2], args[3], args.size() < 5)

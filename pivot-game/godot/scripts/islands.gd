@@ -16,6 +16,7 @@ const Smash = preload("res://scripts/smash.gd")
 const Cars = preload("res://scripts/cars.gd")
 const Sea = preload("res://scripts/sea.gd")
 const Skins = preload("res://scripts/skins.gd")
+const Alps = preload("res://scripts/alps.gd")
 const Sites = preload("res://scripts/sites.gd")
 const Isle = preload("res://scripts/isle.gd")
 
@@ -107,6 +108,7 @@ static func build(c: Dictionary) -> void:
 	_backache(c)
 	_chillblaine(c)
 	Sites.build(c)
+	Alps.build(c)
 	for k in keep:
 		if keep[k] == null:
 			c.erase(k)

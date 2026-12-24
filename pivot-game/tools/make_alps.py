@@ -72,38 +72,46 @@ def sn_tree():
     rnd = random.Random(12)
     a.part("Tub", [cyl(1.5, 1.0, (0, 0, 0.5), RED, verts=28, bevel=0.05), ring(1.5, 1.6, 0.85, 1.05, YEL, n=28), cyl(1.42, 0.05, (0, 0, 1.0), SNOW, verts=28)], col=[(0, 0, 0.5, 2.4, 2.4, 1.0)], made="stone", spec=["burst", 6.0, 900, [2, 2, 1]])
     G1, G2 = F("#2C6B45", 0.9), F("#24583A", 0.9)
-    o = [cyl(0.32, 3.0, (0, 0, 2.0), LOG, r2=0.26, verts=12)]
-    tiers = 9
-    for i in range(tiers):
-        z = 2.2 + i * (H - 3.6) / tiers
-        r = 4.2 * (1 - i / (tiers + 0.6)) ** 0.92
-        n = max(9, int(24 - i * 1.5))
-        v = [(0, 0, z + 2.3)]
-        for k in range(2 * n):
-            am = k * math.pi / n + i * 0.37
-            rr = r * (1.0 if k % 2 == 0 else 0.76) * rnd.uniform(0.95, 1.05)
-            v.append((rr * math.cos(am), rr * math.sin(am), z + (-0.35 if k % 2 == 0 else 0.08)))
-        f = [(0, 1 + k, 1 + (k + 1) % (2 * n)) for k in range(2 * n)] + [tuple(range(2 * n, 0, -1))]
-        o.append(raw(v, f, G1 if i % 2 else G2, "Tier", smooth=False))
-        # snow on the tips
-        for k in range(0, 2 * n, 2):
-            p = Vector(v[1 + k])
-            q = p * 0.72
-            q.z = p.z + (z + 2.3 - p.z) * 0.28 + 0.05
-            d = Vector((-p.y, p.x, 0)).normalized() * 0.2 * r / 4.2
-            o.append(raw([p + Vector((0, 0, 0.05)), q + d, q - d], [(0, 1, 2)], SNOW, "Tip", out=False))
-    a.part("Tree", o, col=[(0, 0, 4.0, 5.0, 5.0, 4.0), (0, 0, 7.8, 3.6, 3.6, 3.6), (0, 0, 11.4, 1.9, 1.9, 3.6)], made="wood", on=["Tub"], spec=["burst", 6.0, 1900, [2, 2, 4]])
     cols = [("#FFD46A", "#E9C98A"), ("#FF5A4A", "#C8322E"), ("#6AB8FF", "#2F6FB5"), ("#FFF1D0", "#F4F0E6")]
-    o = []
-    for i in range(150):
-        t = i / 150
-        z = 2.3 + (H - 3.6) * t
-        r = 4.25 * (1 - t) ** 0.95 + 0.25
-        am = i * 2.399
-        c = cols[i % 4]
-        s = 0.17 if i % 3 == 0 else 0.075
-        o.append(sphere(s, (r * math.cos(am), r * math.sin(am), z + 0.15), L(c[0], 2.6, c[1]) if s < 0.1 else F(c[1], 0.15, 0.4), segs=8 if s < 0.1 else 12, rings=5 if s < 0.1 else 8))
-    a.part("Balls", o, made="glass", on=["Tree"], ghost=True)
+    o = [cyl(0.32, 3.0, (0, 0, 2.0), LOG, r2=0.26, verts=12), cyl(0.24, H - 4.0, (0, 0, 2.0 + (H - 4.0) / 2), LOG, r2=0.05, verts=8)]
+    balls = []
+    tiers = 13
+    vs, fs, vs2, fs2 = [[], []], [[], []], [], []
+    for i in range(tiers):
+        z = 2.05 + i * (H - 3.3) / tiers
+        r = 4.3 * (1 - i / (tiers + 0.5)) ** 0.95
+        n = max(8, int(27 - i * 1.5))
+        for k in range(n):
+            # a branch: a ridge that droops at its end, its two sides hanging down
+            am = k * 2 * math.pi / n + i * 0.61
+            rr = r * rnd.uniform(0.88, 1.07)
+            u, w = Vector((math.cos(am), math.sin(am), 0)), Vector((-math.sin(am), math.cos(am), 0))
+            half = math.pi * rr * 0.62 / n * 1.35
+            dip = rnd.uniform(-0.05, 0.05)
+
+            def on(t, s, up=0.0):
+                h = 0.50 * r * (1 - t) ** 1.25 + 0.10 * r * max(0.0, t - 0.7) * 1.2 - 0.06 * r + dip * t
+                return u * (rr * t) + w * (s * half) + Vector((0, 0, z + h - abs(s) * half * 0.55 + up))
+            v, f = vs[i % 2], fs[i % 2]
+            b = len(v)
+            v += [on(0.03, 0), on(0.58, 0), on(1.0, 0), on(0.55, 1), on(0.55, -1)]
+            f += [(b, b + 3, b + 1), (b, b + 1, b + 4), (b + 1, b + 3, b + 2), (b + 1, b + 2, b + 4), (b, b + 4, b + 3), (b + 4, b + 2, b + 3)]
+            b = len(vs2)
+            vs2 += [on(0.46, 0, 0.05), on(0.70, 0, 0.055), on(0.97, 0, 0.045), on(0.64, 0.62, 0.04), on(0.64, -0.62, 0.04)]
+            fs2 += [(b, b + 3, b + 1), (b, b + 1, b + 4), (b + 1, b + 3, b + 2), (b + 1, b + 2, b + 4)]
+            # what hangs on its tip
+            p = on(0.985, 0)
+            c = cols[(k * 3 + i) % 4]
+            if (k + i) % 3 == 0:
+                s = 0.10 + 0.012 * r * 2
+                balls += [sphere(s, (p.x, p.y, p.z - s - 0.05), F(c[1], 0.15, 0.4), segs=12, rings=8), cyl(0.03, 0.07, (p.x, p.y, p.z - 0.05), YEL, verts=6)]
+            else:
+                balls.append(sphere(0.062, (p.x, p.y, p.z - 0.03), L(c[0], 2.6, c[1]), segs=8, rings=5))
+    for q in range(2):
+        o.append(raw(vs[q], fs[q], (G1, G2)[q], "Tier", smooth=False, out=False))
+    o.append(raw(vs2, fs2, SNOW, "Tips", smooth=False, out=False))
+    a.part("Tree", o, col=[(0, 0, 4.0, 5.0, 5.0, 4.0), (0, 0, 7.8, 3.6, 3.6, 3.6), (0, 0, 11.4, 1.9, 1.9, 3.6)], made="wood", on=["Tub"], spec=["burst", 6.0, 1900, [2, 2, 4]])
+    a.part("Balls", balls, made="glass", on=["Tree"], ghost=True)
     st = [((0.75 if k % 2 == 0 else 0.32) * math.cos(rad(90 + k * 36)), H - 0.05 + (0.75 if k % 2 == 0 else 0.32) * math.sin(rad(90 + k * 36))) for k in range(10)]
     a.part("Star", [prism(st, "y", -0.1, 0.1, L("#FFE27A", 3.0, "#FFD23F"), "Star")], made="glass", on=["Tree"], ghost=True)
     # presents: every one of them says FRAGILE
@@ -498,7 +506,156 @@ def sn_sign():
     a.save()
 
 
-ALL = {"sn_rink": sn_rink, "sn_tree": sn_tree, "sn_snowman": sn_snowman, "sn_stall1": sn_stall1, "sn_stall2": sn_stall2, "sn_stall3": sn_stall3, "sn_low": sn_low, "sn_top": sn_top, "sn_pylon": sn_pylon, "sn_house": sn_house, "sn_igloo": sn_igloo, "sn_fish": sn_fish,
+def cabin(name, col, col2):
+    """A cabin of the lift. The cable's at z = 0; the floor's 4.58 m below it. It travels towards +y; its door's on the
+    left (-x), which is always the outer side of its round (the leaves are models of their own, sn_leaf)."""
+    a = Arch(name)
+    F0 = -4.58
+    X, Y, CH = 1.1, 1.5, 0.34
+    PAINT_ = F(col, 0.35)
+    BAND = F(col2, 0.4)
+    ALU = F("#B9C2C8", 0.35, 0.7)
+    IN = F("#D9D3C4", 0.8)
+    def ring_(x, y, c):
+        return [(-x + c, -y), (x - c, -y), (x, -y + c), (x, y - c), (x - c, y), (-x + c, y), (-x, y - c), (-x, -y + c)]
+    out = ring_(X, Y, CH)
+    o = [prism(ring_(X, Y, CH), "z", F0 - 0.14, F0 - 0.02, F("#3A4650", 0.6), "Pan"), prism(ring_(X - 0.03, Y - 0.03, CH), "z", F0 - 0.02, F0, F("#59646C", 0.9), "Floor")]
+    # the walls: eight sides, painted below, glass above; the door's gap on the left
+    lo, mid, hi = F0, F0 + 0.92, F0 + 2.26
+    c = [(0, 0, F0 - 0.07, 2 * X, 2 * Y, 0.14)]
+    for i in range(8):
+        p, q = Vector(out[i] + (0,)), Vector(out[(i + 1) % 8] + (0,))
+        d = (q - p).normalized()
+        n = Vector((d.y, -d.x, 0))
+        runs = [(0.0, (q - p).length)]
+        if abs(p.x + X) < 1e-6 and abs(q.x + X) < 1e-6:                 # the door's side
+            l = (q - p).length
+            runs = [(0.0, l / 2 - 0.76), (l / 2 + 0.76, l)]
+        for u0, u1 in runs:
+            a0, a1 = p + d * u0, p + d * u1
+            def sheet(z0, z1, m, t0, t1):
+                v = [a0 - n * t0, a1 - n * t0, a1 - n * t1, a0 - n * t1]
+                return prism([(w.x, w.y) for w in v], "z", z0, z1, m, "Sheet")
+            o += [sheet(lo - 0.02, mid - 0.16, PAINT_, 0.0, 0.03), sheet(mid - 0.16, mid, BAND, -0.004, 0.034), sheet(lo, mid - 0.03, IN, 0.03, 0.045), sheet(mid, hi, W(), 0.012, 0.022), sheet(hi - 0.02, hi + 0.16, PAINT_, 0.0, 0.04)]
+            m_, l_ = (a0 + a1) / 2 - n * 0.02, (a1 - a0).length
+            c.append((m_.x, m_.y, (lo + hi) / 2, l_ + 0.02, 0.07, hi - lo + 0.2, (0, 0, math.atan2(d.y, d.x))))
+            for w in (a0, a1):
+                o.append(box((0.055, 0.055, hi - lo), (w.x - n.x * 0.02, w.y - n.y * 0.02, (lo + hi) / 2), ALU, bevel=0.008, segments=1))
+    # rails the leaves run on
+    o += [bx(-X - 0.05, -X + 0.0, -1.45, 1.45, hi - 0.02, hi + 0.05, ALU), bx(-X - 0.05, -X + 0.0, -1.45, 1.45, lo - 0.06, lo - 0.01, ALU)]
+    # the roof: a shallow dome of three slabs, a skylight, a rack of skis at the back
+    for k, (g, z0, z1) in enumerate(((0.03, hi + 0.16, hi + 0.24), (0.16, hi + 0.24, hi + 0.31), (0.36, hi + 0.31, hi + 0.36))):
+        o.append(prism(ring_(X - g, Y - g, CH), "z", z0, z1, PAINT_ if k < 2 else BAND, "Dome"))
+    o.append(prism(ring_(X - 0.06, Y - 0.06, CH), "z", hi + 0.1, hi + 0.16, IN, "Ceiling"))
+    o.append(ring(0.0, 0.16, hi + 0.075, hi + 0.1, L("#FFE2B0", 2.4, "#EFE6D2"), n=20))
+    c.append((0, 0, hi + 0.2, 2 * X, 2 * Y, 0.2))
+    # benches at both ends, handrails
+    for s in (-1, 1):
+        o += [bx(-0.86, 0.86, min(s * 1.0, s * 1.43), max(s * 1.0, s * 1.43), lo + 0.38, lo + 0.45, TIMBER), bx(-0.8, 0.8, min(s * 1.36, s * 1.43), max(s * 1.36, s * 1.43), lo + 0.5, lo + 0.86, TIMBER)]
+        o += [bx(x - 0.03, x + 0.03, min(s * 1.05, s * 1.42), max(s * 1.05, s * 1.42), lo, lo + 0.38, ALU) for x in (-0.7, 0.7)]
+        o.append(cyl(0.018, 2.2, (0.0, s * 0.72, (lo + hi) / 2), ALU, verts=8))
+        c.append((0, s * 1.2, lo + 0.225, 1.72, 0.44, 0.45))
+    # the hanger, its grip on the cable
+    o += [tube([(0, 0, hi + 0.3), (0, 0, -0.95), (0.0, 0.0, -0.5), (0.16, 0, -0.32), (0.16, 0, -0.1)], 0.055, F("#5F8494", 0.45, 0.3), n=10, up=(0, 1, 0)), box((0.5, 0.66, 0.12), (0, 0, hi + 0.4), F("#5F8494", 0.45, 0.3), bevel=0.02, segments=1)]
+    o += [box((0.22, 0.5, 0.16), (0.08, 0, 0.0), DARK, bevel=0.02, segments=1), cyl(0.07, 0.06, (0.1, -0.2, 0.12), STEEL, rot=(0, R90, 0), verts=12), cyl(0.07, 0.06, (0.1, 0.2, 0.12), STEEL, rot=(0, R90, 0), verts=12)]
+    # what's written on it
+    o += [words("8 PEOPLE", (X + 0.006, 0, lo + 0.52), 0.24, WHITE, face=(1, 0)), words("OR 1 PIANO", (X + 0.006, 0, lo + 0.24), 0.24, WHITE, face=(1, 0))]
+    o += [words("LIFT & CO.", (0, Y + 0.006, lo + 0.42), 0.26, WHITE, face=(0, 1)), words("LIFT & CO.", (0, -Y - 0.006, lo + 0.42), 0.26, WHITE, face=(0, -1))]
+    a.part("Cabin", o, col=c, made="metal", spec=["burst", 6.0, 700, [3, 3, 3]])
+    for i, (x, y, fy) in enumerate(((-0.42, 1.2, -1), (0.42, 1.2, -1), (-0.42, -1.2, 1), (0.42, -1.2, 1))):
+        a.spot("seat", x, y, lo + 0.45, face=(0, fy))
+    a.save()
+
+
+def sn_cabin1():
+    cabin("sn_cabin1", "#C8322E", "#F4EFE2")
+
+
+def sn_cabin2():
+    cabin("sn_cabin2", "#2C6EA8", "#F4EFE2")
+
+
+def sn_cabin3():
+    cabin("sn_cabin3", "#E3AE2C", "#3A4650")
+
+
+def sn_leaf():
+    """One leaf of a cabin's door, 0.76 m wide; its middle's at y = 0, the floor at z = 0; outside is -x."""
+    a = Arch("sn_leaf")
+    ALU = F("#B9C2C8", 0.35, 0.7)
+    o = [bx(-0.02, 0.02, -0.375, 0.375, 0.0, 0.76, F("#F4EFE2", 0.4)), bx(-0.008, 0.008, -0.33, 0.33, 0.82, 2.14, W())]
+    o += frame("y", 0.0, -0.375, 0.375, 0.74, 2.22, ALU, w=0.05, deep=0.045)
+    o += [bx(-0.028, 0.028, -0.38, 0.38, -0.02, 0.03, F("#22262A", 0.8)), tube([(-0.05, 0.22, 0.95), (-0.05, 0.22, 1.35)], 0.014, STEEL, n=6), tube([(0.05, 0.22, 0.95), (0.05, 0.22, 1.35)], 0.014, STEEL, n=6)]
+    a.part("Leaf", o, col=[(0, 0, 1.1, 0.05, 0.75, 2.2)], made="metal")
+    a.save()
+
+
+def sn_lake():
+    """The frozen lake: a sheet of ice with a ragged edge, cracks across it, snow blown over it in streaks."""
+    a = Arch("sn_lake")
+    rnd = random.Random(31)
+    n = 72
+    def edge(k, f=1.0):
+        am = k * 2 * math.pi / n
+        w = 1 + 0.05 * math.sin(3 * am + 0.6) + 0.035 * math.sin(7 * am + 2.0) + 0.02 * math.sin(13 * am)
+        c_, s_ = math.cos(am), math.sin(am)
+        q = 1.0 / (abs(c_) ** 3.2 + abs(s_) ** 3.2) ** (1 / 3.2)            # (a rounded rectangle)
+        return (31.0 * c_ * q * w * f, 28.0 * s_ * q * w * f)
+    rim = [edge(k) for k in range(n)]
+    o = [prism(rim, "z", -0.35, 0.06, ICE, "Ice")]
+    # cracks: long thin lines, branching
+    CRACK = F("#F4FBFF", 0.5)
+    for i in range(16):
+        x, y = rnd.uniform(-20, 20), rnd.uniform(-17, 17)
+        am = rnd.uniform(0, 2 * math.pi)
+        pts = [(x, y)]
+        for k in range(rnd.randint(5, 11)):
+            am += rnd.uniform(-0.5, 0.5)
+            x, y = x + math.cos(am) * rnd.uniform(1.0, 2.4), y + math.sin(am) * rnd.uniform(1.0, 2.4)
+            if abs(x) > 26 or abs(y) > 23:
+                break
+            pts.append((x, y))
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+            d = Vector((y1 - y0, x0 - x1, 0)).normalized()
+            w0, w1 = rnd.uniform(0.015, 0.05), rnd.uniform(0.015, 0.05)
+            o.append(raw([(x0 - d.x * w0, y0 - d.y * w0, 0.064), (x0 + d.x * w0, y0 + d.y * w0, 0.064), (x1 + d.x * w1, y1 + d.y * w1, 0.064), (x1 - d.x * w1, y1 - d.y * w1, 0.064)], [(0, 1, 2, 3)], CRACK, "Crack", out=False))
+    # drifts of snow
+    for i in range(15):
+        x, y, r = rnd.uniform(-24, 24), rnd.uniform(-20, 20), rnd.uniform(0.8, 2.6)
+        k = 14
+        v = [(0, 0, 0.11)] + [(r * 1.9 * math.cos(q * 2 * math.pi / k) * rnd.uniform(0.75, 1.15), r * 0.62 * math.sin(q * 2 * math.pi / k) * rnd.uniform(0.75, 1.15), 0.058) for q in range(k)]
+        d = raw(v, [(0, 1 + q, 1 + (q + 1) % k) for q in range(k)], SNOW, "Drift", smooth=True, out=False)
+        turned([d], 24 + rnd.uniform(-10, 10), (x, y, 0))
+        o.append(d)
+    a.part("Ice", o, col=[(0, 0, -0.145, 50.0, 47.0, 0.41), (0, 0, -0.145, 57.0, 38.0, 0.41)], made="stone", fixed=True)
+    a.save()
+
+
+def sn_view():
+    """The very top: a railing round the edge, the summit's sign, a telescope, a flag that says how high you are."""
+    a = Arch("sn_view")
+    POLE = F("#D9DEE2", 0.4, 0.3)
+    a.part("Pole", [cyl(0.07, 9.0, (0, 0, 4.5), POLE, verts=12, r2=0.045), sphere(0.11, (0, 0, 9.05), YEL, segs=12, rings=8), cyl(0.5, 0.5, (0, 0, 0.1), STONE, r2=0.34, verts=14)], col=[(0, 0, 4.5, 0.18, 0.18, 9.0), (0, 0, 0.15, 0.8, 0.8, 0.5)], made="metal", spec=["fall", 5.0, 90, [1, 1, 5]])
+    v, f = [], []
+    for i in range(13):
+        t = i / 12
+        w = 0.16 * math.sin(t * 7.5) * t
+        v += [(0.08 + 2.3 * t, w, 8.8 - 0.18 * t), (0.08 + 2.3 * t, w * 0.8, 7.45 - 0.05 * t)]
+    f = [(2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2) for i in range(12)]
+    a.part("Flag", [raw(v, f, T("fabric", 1.2, "#C8322E", thin=True), "Flag", smooth=True, out=False)] + [turned([words("128 M", (0, 0, 0), 0.62, WHITE, face=(0, s))], 0, (1.25, 0.05 * s, 8.05))[0] for s in (1, -1)] if False else [raw(v, f, T("fabric", 1.2, "#C8322E", thin=True), "Flag", smooth=True, out=False)], made="wood", on=["Pole"], ghost=True)
+    o = [bx(-1.7, 1.7, 2.35, 2.47, 0.9, 2.35, TIMBER), bx(-1.62, 1.62, 2.47, 2.49, 0.98, 2.27, F("#2F4A5E", 0.8)), words("MOUNT UPS-A-DAISY", (0, 2.495, 1.92), 0.27, WHITE), words("128 m above the nearest chiropractor", (0, 2.495, 1.52), 0.155, CREAM), words("PLEASE LIFT WITH YOUR KNEES", (0, 2.495, 1.2), 0.17, YEL)]
+    o += [bx(s * 1.5 - 0.08, s * 1.5 + 0.08, 2.27, 2.43, -0.6, 2.55, OLD) for s in (-1, 1)] + [bx(-1.8, 1.8, 2.25, 2.55, 2.35, 2.45, SNOW)]
+    a.part("Board", o, col=[(0, 2.41, 1.5, 3.4, 0.16, 2.0)], made="wood", spec=["burst", 3.0, 70, [3, 1, 2]])
+    # the telescope: a coin a look
+    o = [cyl(0.24, 0.06, (3.4, 1.6, 0.03), STEEL, verts=16), cyl(0.055, 1.15, (3.4, 1.6, 0.6), F("#3E6B8E", 0.4, 0.3), verts=12), box((0.36, 0.5, 0.34), (3.4, 1.6, 1.32), F("#3E6B8E", 0.4, 0.3), bevel=0.07, segments=2)]
+    o += [cyl(0.075, 0.34, (3.4 + s * 0.095, 1.92, 1.36), DARK, rot=(R90, 0, 0), verts=14, r2=0.09) for s in (-1, 1)] + [cyl(0.045, 0.1, (3.4 + s * 0.095, 1.32, 1.36), DARK, rot=(R90, 0, 0), verts=12) for s in (-1, 1)]
+    a.part("Scope", o, col=[(3.4, 1.6, 0.75, 0.4, 0.6, 1.5)], made="metal", spec=["burst", 4.0, 60, [1, 1, 3]])
+    a.spot("tourist", 3.4, 0.85, 0, face=(0, 1))
+    a.spot("tourist", -1.6, 4.4, 0, face=(0.3, -1))
+    a.save()
+
+
+ALL = {"sn_cabin1": sn_cabin1, "sn_cabin2": sn_cabin2, "sn_cabin3": sn_cabin3, "sn_leaf": sn_leaf, "sn_lake": sn_lake, "sn_view": sn_view, "sn_rink": sn_rink, "sn_tree": sn_tree, "sn_snowman": sn_snowman, "sn_stall1": sn_stall1, "sn_stall2": sn_stall2, "sn_stall3": sn_stall3, "sn_low": sn_low, "sn_top": sn_top, "sn_pylon": sn_pylon, "sn_house": sn_house, "sn_igloo": sn_igloo, "sn_fish": sn_fish,
        "sn_jump": sn_jump, "sn_sign": sn_sign}
 
 if __name__ == "__main__":

@@ -21,6 +21,7 @@ const DAMP_C := 4300.0          # ~0.7 of critical: settles after a bump instead
 const ARB_K := 20000.0          # anti-roll bar: leans into corners, doesn't flop over
 const WHEELBASE := 4.25
 const MU := 1.05                # tyre grip (times the load on that wheel)
+const ICE := 0.13               # and on ice
 const LAT_K := 4200.0           # sideways grip stiffness per wheel
 const ENGINE := 7000.0
 const BRAKE := 14000.0
@@ -678,7 +679,7 @@ func _drive(state: PhysicsDirectBodyState3D) -> void:
 			continue
 		var spring_len: float = mount.distance_to(hit["position"]) - WHEEL_R
 		_comp[i] = SUSP_MAX - spring_len
-		hits.append([hit["position"], mount, _carrier(hit["collider"])])
+		hits.append([hit["position"], mount, _carrier(hit["collider"]), ICE if (hit["collider"] as Object).has_meta("ice") else MU])
 	for i in WHEELS.size():
 		if hits[i] == null:
 			continue
@@ -718,7 +719,7 @@ func _drive(state: PhysicsDirectBodyState3D) -> void:
 			# parking brake: nobody in the seat, the truck stays put
 			f_long += -v_fwd * mass * 0.25 / dt * 0.5
 		var f := side * f_lat + fwd * f_long
-		var max_f := MU * load
+		var max_f: float = float(hits[i][3]) * load
 		if f.length() > max_f:
 			f = f.normalized() * max_f
 		state.apply_force(f, p - xf.origin)

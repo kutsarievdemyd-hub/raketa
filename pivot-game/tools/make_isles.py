@@ -230,6 +230,17 @@ def area(a, line):
 
 # ---------------------------------------------------------------------------- the snowy one
 
+LIFT = ((790.0, -655.0), (872.0, -936.0))           # (the middles of its two stations: alps.gd has the same)
+
+
+def along(X, Z, line):
+    """How far along the line from the first point to the second, and how far to its right."""
+    (x0, z0), (x1, z1) = line
+    l = math.hypot(x1 - x0, z1 - z0)
+    dx, dz = (x1 - x0) / l, (z1 - z0) / l
+    return (X - x0) * dx + (Z - z0) * dz, -(X - x0) * dz + (Z - z0) * dx
+
+
 def snow():
     a = Isle("snow", 416, -1228, 1184, -332, 12)
     a.coast([(590, -570), (640, -508), (720, -484), (800, -480), (900, -500), (1000, -550), (1078, -640), (1106, -760), (1108, -880), (1080, -1000), (1010, -1096),
@@ -251,8 +262,12 @@ def snow():
     a.rain(200000, 5)
     a.scree(1.6, 16)
     a.pad((630, -646, 858, -492), 0.0, 62)
-    a.pad((848, -958, 884, -926), 128.0, 34)
-    a.pad((938, -690, 1010, -626), 4.0, 34)                 # the frozen lake
+    # under the lift: a trough where the hill comes too close to the lower station
+    u, v = along(X, Z, LIFT)
+    low = np.maximum(u - 14.0, 0) * 0.42
+    a.H = mix(a.H, np.minimum(a.H, low), smooth(17, 8, np.abs(v)) * smooth(170, 90, u) * smooth(-30, -10, u) * smooth(630, 640, -Z))
+    a.pad((828, -964, 892, -926), 128.0, 34)
+    a.pad((926, -700, 1010, -626), 4.0, 34)                 # the frozen lake
     a.ice = 1 - smooth(-2, 0, a.off((946, -682, 1002, -634)) - 14)
     a.road([(842, -580), (900, -588), (962, -600), (1024, -648), (1050, -730), (1052, -830), (1030, -930), (978, -1020), (890, -1076), (790, -1074), (700, -1024), (640, -944),
             (604, -850), (594, -750), (606, -670), (644, -612)], "Black Ice Rd", 3.8, 0.085, ends=(0.02, 0.02))
@@ -269,11 +284,18 @@ def snow():
         a.piste = np.maximum(a.piste, 1 - smooth(8, 12, dd))
         a.roads.append({"name": ["Regret Run", "The Granny Slope"][i], "sort": "piste", "wide": 7.0, "closed": False, "line": np.column_stack([p[:, 0], y, p[:, 1]])})
     a.spots.update({"village": [744, 0, -572], "summit": [866, 128, -942], "lake": [974, 4, -658]})
+    a.yard((688, -567, 784, -525), "ash", 2.0, 0.85)       # the square, swept (on this isle "ash" is cobbles)
+    a.yard((777, -650, 803, -644), "ash", 1.6, 0.4)
     cover(a, woods=lambda: np.clip(smooth(110, 60, a.H) * (0.35 + 0.65 * smooth(4, 16, a.H)), 0, 1), cold=True)
     H, s, F = a.H, a.steep, a.forest
     line = rail("snow")[:, [0, 2]]
     dd, _, _ = a.near(line, 40)
     a.keep = np.maximum(a.keep, smooth(9, 6, dd))
+    # an aisle through the wood for the lift; the ski jump, the igloos
+    L = math.hypot(LIFT[1][0] - LIFT[0][0], LIFT[1][1] - LIFT[0][1])
+    a.keep = np.maximum(a.keep, smooth(9.5, 7.0, np.abs(v)) * smooth(-22, -14, u) * smooth(L + 22, L + 14, u))
+    for r in ((872, -664, 950, -646), (926, -702, 950, -672)):
+        a.keep = np.maximum(a.keep, smooth(3, 0, a.off(r)))
     free = (1 - a.keep) * (1 - a.town) * (1 - a.piste) * smooth(SEA + 2.0, SEA + 3.2, H) * smooth(1.25, 0.9, s)
     ice = smooth(6, 0, a.off((946, -682, 1002, -634)))
     a.plant({"snowfir_a": 1.0, "snowfir_b": 0.9, "snowfir_c": 0.5}, free * F * (1 - ice) * 0.9, 4.9, (0.75, 1.25), sink=0.1, tint=0.04)

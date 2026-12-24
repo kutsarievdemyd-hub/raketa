@@ -10,6 +10,8 @@ const Folk = preload("res://scripts/folk.gd")
 const Traffic = preload("res://scripts/traffic.gd")
 const AirTraffic = preload("res://scripts/air_traffic.gd")
 const Woods = preload("res://scripts/woods.gd")
+const Lift = preload("res://scripts/lift.gd")
+const Skiers = preload("res://scripts/skiers.gd")
 const People = preload("res://scripts/people.gd")
 const Fx = preload("res://scripts/fx.gd")
 const Birds = preload("res://scripts/birds.gd")
@@ -238,6 +240,14 @@ static func build(root: Node3D) -> Dictionary:
 	woods.planted = c["planted"]
 	root.add_child(woods)
 	Net.step(0.845, "woods")
+	# what goes round by the clock: the lift, the skiers
+	var lift := Lift.new()
+	root.add_child(lift)
+	lift.setup(c["lift_feet"])
+	var skiers := Skiers.new()
+	root.add_child(skiers)
+	skiers.setup()
+	Net.step(0.847, "lift")
 	# newspapers blowing down the sidewalks
 	var lit := Litter.new()
 	lit.name = "Litter"
@@ -304,7 +314,7 @@ static func build(root: Node3D) -> Dictionary:
 	Airport.people(c, ppl)
 	ppl.settle(c["seats"])
 	Net.step(0.86, "people")
-	return {"markers": c["markers"], "houses": c["houses"], "traffic": tr, "air": air, "woods": woods, "people": ppl, "shops": c["shop_windows"], "bendables": c["bendables"],
+	return {"markers": c["markers"], "houses": c["houses"], "traffic": tr, "air": air, "woods": woods, "lift": lift, "skiers": skiers, "people": ppl, "shops": c["shop_windows"], "bendables": c["bendables"],
 		"buildings": c["buildings"], "landmarks": c["landmark_spots"], "transport": c["transport"], "isle_houses": c["isle_houses"], "main_houses": c["main_houses"]}
 
 
@@ -915,6 +925,7 @@ const KNOCKABLE := {
 	"shopping_cart": 18.0, "porta_potty": 70.0, "gas_pump": 150.0, "pallet_boxes": 40.0, "stroller": 12.0,
 	"gnome": 6.0, "piano": 230.0, "couch": 45.0, "lamp": 5.0, "box": 7.0, "drum": 5.0,
 	"hay_bale": 18.0, "hay_round": 210.0, "milk_churn": 14.0, "wheelbarrow": 15.0, "mailbox_farm": 14.0, "bbq": 11.0,
+	"slalom_red": 2.0, "slalom_blue": 2.0, "sledge": 7.0, "fire_bowl": 24.0,
 	"sign_works": 16.0, "sign_yard": 3.0, "sign_park": 48.0, "sign_lake": 48.0, "sign_wheel": 48.0, "sign_skate": 48.0,
 }
 const CLANGY := ["mailbox_blue", "news_box", "barrier", "trash_can", "bicycle", "coat_rack", "shopping_cart", "gas_pump", "stroller"]

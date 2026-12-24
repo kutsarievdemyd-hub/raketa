@@ -53,17 +53,30 @@ static func build(c: Dictionary) -> void:
 	_scrap(c, rng)
 
 
-## A model on the ground, with somebody or something at each of its spots.
+## A model on the ground, with somebody or something at each of its spots. `how` can say who that is
+## in its own way ("who", "sits": as WHO and SITS; a fourth thing there: "on" - the spot's the seat, not
+## the floor -, or the chair to put there).
 static func put(c: Dictionary, name: String, p: Vector3, yaw: float, rng: RandomNumberGenerator, how := {}) -> Dictionary:
 	var it := Arch.put(c, name, p, yaw, how)
 	var crowd := Airport._crowd(c, p, 26.0)
 	var spots: Dictionary = it["spots"]
+	var who: Dictionary = how.get("who", {})
+	var sits: Dictionary = how.get("sits", {})
 	for n: String in spots:
 		var all: Array = spots[n]
 		for i in all.size():
 			var q: Vector3 = all[i][0]
 			var f: float = all[i][1]
-			if WHO.has(n):
+			if who.has(n) or sits.has(n):
+				var w: Array = who[n] if who.has(n) else sits[n]
+				var h: float = w[2] if w.size() > 2 else 0.0
+				var chair: String = w[3] if w.size() > 3 else ""
+				if chair == "on":
+					q.y -= h
+				elif chair != "":
+					City._prop(c, chair, q, f, Vector3(0.45, 0.9, 0.45), 70.0)
+				Airport._who(c, crowd, w[0][(i + rng.randi() % 3) % (w[0] as Array).size()], q, f + (0.0 if h > 0.0 else rng.randf_range(-0.15, 0.15)), w[1][i % (w[1] as Array).size()], rng, h)
+			elif WHO.has(n):
 				var w: Array = WHO[n]
 				Airport._who(c, crowd, w[0][i % (w[0] as Array).size()], q, f + rng.randf_range(-0.15, 0.15), w[1][i % (w[1] as Array).size()], rng)
 			elif SITS.has(n):

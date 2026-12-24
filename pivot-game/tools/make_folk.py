@@ -793,6 +793,104 @@ def bus_driver(F):
     watch(F, -1)
     shoes(F, "dress", "#15161A", sole="#15161A")
 
+# ------------------------------------------------------------------ up in the snow
+
+def goggles(F, L, frame="#F4F1EA", lens="#F2A03A", up=False):
+    """Ski goggles, on the eyes or pushed up on the helmet; the strap goes all round."""
+    y = 1.612 if up else 1.509
+    z = -0.205 if up else -0.176
+    F.add(rbox((0, y, z), (0.215, 0.098, 0.05), 0.03, rot((1, 0, 0), 0.30 if up else 0.0), 4), frame, PLAIN, "Head", 0.45)
+    F.add(rbox((0, y + (0.008 if up else 0), z - 0.0265), (0.186, 0.072, 0.022), 0.009, rot((1, 0, 0), 0.30 if up else 0.0), 3), lens, METAL, "Head", 0.12)
+    r = (0.1965, 0.2155) if up else (0.2, 0.216)
+    F.add(loft([(0, y - 0.012, 0.004), (0, y + 0.018, 0.004)], [r[0], r[0]], [r[1], r[1]], 40, cap0=False, cap1=False), "#22242A", CLOTH, "Head", 0.8)
+
+
+def mittens(F, colour, cuff):
+    hands(F, colour, colour, big=1.14, curl=0.55)
+    for s in (-1, 1):
+        path, _ = arm_path(s, ARM_U + ARM_F - 0.055, ARM_U + ARM_F + 0.005)
+        F.add(loft(path, 0.052, 0.052, 18, cap0=0.2, cap1=0.2), cuff, KNIT, "Fore" + ("R" if s > 0 else "L"), 0.98)
+
+
+def ski_suit(F, bd, c, c2, legs, zip_="#F4F1EA"):
+    """A padded jacket with a high collar and a stripe across the chest, padded trousers."""
+    jacket(F, bd, c, TOP, v=1.27, y0=0.74, buttons=0, lapel=0, open_=0.0, stuff=CLOTH, btn=None, pockets=True, flare=0.04, rough=0.62, out=0.030)
+    collar(F, c2, "roll", slot=0, size=1.15, out=0.022)
+    for s in (-1, 1):       # a reflecting stripe round each arm
+        path, _ = arm_path(s, ARM_U - 0.075, ARM_U - 0.035)
+        F.add(loft(path, 0.0735, 0.0735, 22, cap0=0.1, cap1=0.1), c2, CLOTH, "Arm" + ("R" if s > 0 else "L"), 0.5)
+    trousers(F, bd, legs, 0, CLOTH, r0=0.104, r1=0.082, y1=0.13, folds=0.006, rough=0.65)
+
+
+@folk("ped_skier", hold="none", stride=0.9)
+def skier(F):
+    bd = Build(fat=0.3, broad=0.6)
+    stance(bd)
+    L = Look(skin=FAIR, hair="short", hair_c="#5A3A22", nose="small", smile=0.9, beard="stubble", chin=0.6, blush=0.9, eyes="#4A6B8A")
+    face(F, L, "helmet", "#F4F1EA")
+    goggles(F, L, "#22242A", "#F2B53A")
+    ski_suit(F, bd, "#2F7FC4", "#F2C230", "#2A3140")
+    mittens(F, "#22242A", "#F2C230")
+    shoes(F, "boot", "#D93A3A", sole="#22242A")
+
+
+@folk("ped_skier2", 0.96, hold="none", stride=0.9)
+def skier2(F):
+    bd = Build(fem=1.0, chest=0.5, fat=0.2)
+    stance(bd)
+    L = Look(skin=PALE, hair="pony", hair_c="#C98A3A", nose="button", smile=1.0, lashes=True, lips="#C9504F", blush=1.0, eyes="#4C8A5A", freckles=True)
+    face(F, L, "beanie", "#F4F1EA", "#D93A4A")
+    goggles(F, L, "#F4F1EA", "#3A9AC4", up=True)
+    ski_suit(F, bd, "#D93A4A", "#F4F1EA", "#3A4152")
+    mittens(F, "#F4F1EA", "#D93A4A")
+    shoes(F, "boot", "#F4F1EA", sole="#22242A")
+
+
+@folk("ped_snowkid", 0.68, 1.26, hold="none", stride=1.2)
+def snowkid(F):
+    bd = Build(fat=0.6)
+    stance(bd)
+    L = Look(skin=FAIR, hair="short", hair_c="#8A4A22", nose="button", smile=1.0, eye=1.12, jaw=0.14, cheek=0.9, blush=1.0, freckles=True, mood=0.4, eyes="#4A8AA8")
+    face(F, L, "beanie", "#2FA36B", "#F2C230")
+    ski_suit(F, bd, "#F2A02A", "#2FA36B", "#2F5F8A")
+    scarf(F, "#D93A3A", STRIPES, "#F4F1EA", bd)
+    mittens(F, "#D93A3A", "#F4F1EA")
+    shoes(F, "boot", "#2F5F8A", sole="#F4F1EA")
+
+
+@folk("ped_woolly", hold="none", stride=0.85)
+def woolly(F):
+    bd = Build(fem=1.0, chest=0.4, fat=0.35)
+    stance(bd)
+    L = Look(skin=BROWN, hair="bob", hair_c="#1E1512", nose="small", smile=0.9, lashes=True, lips="#A8443F", blush=0.6, eyes="#3B2415")
+    face(F, L, "beanie", "#3F6FA8", "#F4F1EA")
+    jumper(F, bd, "#C8433A", TOP, STRIPES, "#F4F1EA", neck="roll", y0=0.80, loose=0.006)
+    scarf(F, "#F2D9A0", STRIPES, "#C8433A", bd)
+    jeans(F, bd, "#3A4A66", r0=0.086, r1=0.055)
+    mittens(F, "#F2D9A0", "#C8433A")
+    shoes(F, "boot", "#8A5A3B", sole="#E9DCC2")
+
+
+@folk("ped_sherpa", 1.02, hold="none", stride=0.8, stoop=0.06)
+def sherpa(F):
+    bd = Build(fat=0.8, broad=0.8)
+    stance(bd)
+    L = Look(skin="#C98F66", hair="short", hair_c="#DAD6D2", nose="wide", beard="full", smile=0.7, age=0.7, blush=1.0, eyes="#4A3A2A", brow_t=1.6)
+    hair(F, L, head(F, L), under=True)
+    # a fur hat, its flaps down
+    dome(L, 0.032, 0.20, F, "#6B4A2E", CLOTH, 0.95, tall=1.1)
+    top = HEAD_C[1]
+    F.add(loft([(0, top + 0.045, 0), (0, top + 0.075, 0), (0, top + 0.125, 0), (0, top + 0.145, 0)], [0.186, 0.205, 0.202, 0.182], [0.205, 0.224, 0.221, 0.2], 44, cap0=False, cap1=False, bulge=lambda k, a: 0.006 * math.sin(a * 23) + 0.004 * math.sin(a * 41)), "#C9A87E", KNIT, "Head", 1.0)
+    for s in (-1, 1):
+        F.add(loft([(s * 0.178, top + 0.06, 0.01), (s * 0.192, top - 0.03, 0.005), (s * 0.182, top - 0.12, -0.006), (s * 0.165, top - 0.165, -0.014)], [0.075, 0.072, 0.056, 0.02], [0.028, 0.03, 0.026, 0.014], 18, front=(s, 0, 0)), "#C9A87E", KNIT, "Head", 1.0)
+    jumper(F, bd, "#E9DCC2", 0, neck="roll")
+    jacket(F, bd, "#8A5A34", TOP, v=1.1, y0=0.66, buttons=4, lapel=0, open_=0.0, stuff=CLOTH, btn="#2A2024", flare=0.1, out=0.028, pockets=True)
+    F.add(loft(bezier([(-0.075, 1.10, -0.195), (-0.125, 1.25, -0.135), (0, 1.335, 0.115), (0.125, 1.25, -0.135), (0.075, 1.10, -0.195)], 26), 0.044, 0.034, 12, front=(0, 0, -1), bulge=lambda k, a: 0.004 * math.sin(a * 7 + k)), "#C9A87E", KNIT, "Chest", 1.0)
+    trousers(F, bd, "#3A4238", 0, r0=0.1, r1=0.08, y1=0.13)
+    mittens(F, "#6B4A2E", "#C9A87E")
+    shoes(F, "boot", "#4A3222", sole="#2A2024")
+
+
 
 # ------------------------------------------------------------------ the crew
 

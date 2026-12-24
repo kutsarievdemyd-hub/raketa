@@ -255,7 +255,7 @@ func _drive(state: PhysicsDirectBodyState3D) -> void:
 			continue
 		var spring_len: float = mount.distance_to(hit["position"]) - wr
 		_comp[i] = c_susp - spring_len
-		hits.append([hit["position"], mount, _carrier(hit["collider"])])
+		hits.append([hit["position"], mount, _carrier(hit["collider"]), ICE if (hit["collider"] as Object).has_meta("ice") else c_mu])
 	var drive_scale := 1.0 - limp
 	for i in c_wheels.size():
 		if hits[i] == null:
@@ -303,7 +303,7 @@ func _drive(state: PhysicsDirectBodyState3D) -> void:
 		if driver() == 0 and absf(v_fwd) < 3.0:
 			f_long += -v_fwd * mass * 0.25 / dt * 0.5
 		var f := side * f_lat + fwd * f_long
-		var max_f := c_mu * load
+		var max_f: float = float(hits[i][3]) * load
 		if f.length() > max_f:
 			f = f.normalized() * max_f
 		state.apply_force(f, p - xf.origin)

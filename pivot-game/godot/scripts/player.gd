@@ -12,6 +12,7 @@ const WALK := 4.3
 const SPRINT := 6.6
 const ACCEL := 11.0
 const AIR_ACCEL := 3.0
+const ICE_ACCEL := 0.55         # on ice you go where you were going
 const GRAVITY := 14.0
 const JUMP := 5.2
 const EYE := 1.5
@@ -306,6 +307,14 @@ func _local_physics(delta: float) -> void:
 			_carried = _yaw_of(v.frame_delta.basis)
 			yaw += _carried
 			break
+	# in a cabin of the lift, on one of the rides
+	for v in world.carriers:
+		var by = v.carry(global_position + Vector3(0, 0.3, 0))
+		if by != null:
+			global_position = (by as Transform3D) * global_position
+			_carried = _yaw_of((by as Transform3D).basis)
+			yaw += _carried
+			break
 
 	var input := Vector2.ZERO
 	if can_act and not stunned:
@@ -318,7 +327,7 @@ func _local_physics(delta: float) -> void:
 		if it != null and it.heavy:
 			speed *= 0.6
 	var target_vel := dir * speed
-	var a := ACCEL if is_on_floor() else AIR_ACCEL
+	var a := (ACCEL if not _on_ice() else ICE_ACCEL) if is_on_floor() else AIR_ACCEL
 	velocity.x = move_toward(velocity.x, target_vel.x, a * speed * delta)
 	velocity.z = move_toward(velocity.z, target_vel.z, a * speed * delta)
 	if is_on_floor():
@@ -469,6 +478,15 @@ func near_truck_prompt() -> String:
 	if _steal.is_empty():
 		return ""
 	return "steal_bike" if _steal["type"] == "bike" else "steal"
+
+
+## Is there ice under your shoes?
+func _on_ice() -> bool:
+	for i in get_slide_collision_count():
+		var c := get_slide_collision(i)
+		if c.get_normal().y > 0.7 and c.get_collider() != null and (c.get_collider() as Object).has_meta("ice"):
+			return true
+	return false
 
 
 func _raycast() -> Dictionary:

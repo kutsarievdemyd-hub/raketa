@@ -70,7 +70,11 @@ void fragment() {
 	vec3 n = normalize(right * s.x + up * s.y + back * z);
 	float open = f.b;
 	ALBEDO = c.rgb * tone * mix(0.42, 1.0, open);
-	BACKLIGHT = c.rgb * tone * vec3(0.45, 0.5, 0.28) * open;
+	// (light comes through leaves, not through snow)
+	float most = max(c.r, max(c.g, c.b));
+	float leaf = smoothstep(0.12, 0.4, (most - min(c.r, min(c.g, c.b))) / max(most, 0.01));
+	ALBEDO *= mix(vec3(0.80, 0.84, 0.90), vec3(1.0), leaf);
+	BACKLIGHT = c.rgb * tone * vec3(0.45, 0.5, 0.28) * open * leaf;
 	ROUGHNESS = 0.8;
 	SPECULAR = 0.2;
 	AO = mix(0.35, 1.0, open);

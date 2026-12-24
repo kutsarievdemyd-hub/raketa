@@ -5322,6 +5322,149 @@ func _look_fly() -> void:
 		v.queue_free()
 
 
+## PIVOT_LOOK=who: who's within 20 m of PIVOT_AT="x,y,z;..." and what they're doing, twice.
+func _look_who() -> void:
+	for spec in OS.get_environment("PIVOT_AT").split(";", false):
+		var v := spec.split_floats(",")
+		var at := Vector3(v[0], v[1], v[2])
+		_put(world.local_player(), at, null)
+		_shoot_cam(at, at + Vector3(0, 0, -5), 65.0)
+		for round_ in 2:
+			await _secs(0.4 if round_ == 0 else 3.0)
+			for p in world.anchors["people"]._near(at, 20.0):
+				print("WHO %d %s at %.2v pose %s doing %s mood %s %.1f lift %.2f hold '%s' chair %s" % [p.id, p.kind, p.at, p.pose, p.node.doing, p.mood, p.mood_t, p.lift, p.node.hold, p.chair])
+			print("WHO --")
+
+
+## PIVOT_LOOK=ski: skiers on their way down, skaters on their rounds (PIVOT_WHO=numbers, 100+ skaters).
+func _look_ski() -> void:
+	world.hud.visible = false
+	world.local_player().visible = false
+	var sk = world.anchors["skiers"]
+	var k := 0
+	for w in OS.get_environment("PIVOT_WHO").split(","):
+		var i := int(w)
+		var s = sk.skaters[i - 100] if i >= 100 else sk.skiers[i]
+		if i < 100:
+			var secs: float = float(sk.ways[s.way][5]) / s.pace
+			var round_ := secs + 75.0
+			world.time = round_ * (2.0 - s.off) + secs * (0.35 + 0.11 * k)
+			_put(world.local_player(), Vector3(830, 60, -760), null)
+			_shoot_cam(Vector3(830, 60, -760), Vector3(800, 60, -800), 65.0)
+		else:
+			_shoot_cam(s.rows[1] + Vector3(0, 3, 8), s.rows[1], 65.0)
+		await _frames(8)
+		var t: Transform3D = s.node.transform
+		var f := -t.basis.z
+		_shoot_cam(t.origin + f * 4.6 + t.basis.x * (2.6 if k % 2 == 0 else -2.6) + Vector3(0, 1.7, 0), t.origin + Vector3(0, 0.8, 0), 60.0)
+		await _frames(3)
+		await _shot("ski_%02d.png" % k)
+		k += 1
+
+
+## PIVOT_LOOK=lift (--freeroam): somebody walks into a cabin at the bottom, rides to the top and walks
+## out; then a pylon's knocked down with them on the way. On a screen: pictures from inside instead,
+## PIVOT_TIMES=seconds after getting in.
+func _look_lift() -> void:
+	var p = world.local_player()
+	var l = world.anchors["lift"]
+	# the cabin that's just come round to the way up, with its door open
+	var up := func(i: int) -> float:
+		return (l.cars[i][0].position - l.LOW).dot(l.ahead)
+	var inn := -1
+	world.time = 200.0
+	for tries in 2400:
+		await get_tree().physics_frame
+		for i in l.CABINS:
+			var x: float = up.call(i)
+			var side: float = (l.cars[i][0].position - l.LOW).dot(l.right)
+			if side < -2.0 and x > -1.6 and x < 0.4 and float((l._leaves[i][0] as Node).get_meta("open")) > 0.95:
+				inn = i
+		if inn >= 0:
+			break
+	_check("a cabin comes round with its door open", inn >= 0, "cabin %d" % inn)
+	if inn < 0:
+		return
+	var cab: Node3D = l.cars[inn][0]
+	print("LIFT once round takes %.1f s, a cabin every %.1f s" % [l.secs, l.secs / l.CABINS])
+	if DisplayServer.get_name() != "headless":
+		p.visible = false
+		world.hud.visible = false
+		var k := 0
+		var t0: float = world.time
+		for s in OS.get_environment("PIVOT_TIMES").split_floats(","):
+			world.time = t0 + s
+			await _frames(4)
+			world.time = t0 + s
+			_shoot_cam(cab.transform * Vector3(0.0, l.FLOOR + 1.5, 1.05), cab.transform * Vector3(-0.35 if k % 2 == 0 else 0.6, l.FLOOR + 1.25, -3.0), 78.0)
+			await _shot("lift_%02d.png" % k)
+			k += 1
+		return
+	# in through the door on its left
+	var door: Vector3 = cab.transform * Vector3(-1.9, l.FLOOR, 0.0)
+	_put(p, door + Vector3(0, 0.15, 0), null)
+	await _frames(1)
+	for i in 100:
+		var to: Vector3 = cab.transform * Vector3(0.0, l.FLOOR, 0.0) - p.global_position
+		to.y = 0.0
+		if to.length() < 0.25:
+			break
+		p.yaw = atan2(-to.x, -to.z)
+		p.test_move = Vector2(0, -1)
+		await get_tree().physics_frame
+	p.test_move = Vector2.ZERO
+	await _secs(1.0)
+	var rel0: Vector3 = cab.transform.affine_inverse() * p.global_position
+	_check("one can walk in", absf(rel0.x) < 1.0 and absf(rel0.z) < 1.4 and absf(rel0.y - l.FLOOR) < 0.4, "in the cabin at %s" % rel0)
+	var worst := 0.0
+	var t1: float = world.time
+	var there := false
+	for i in 60 * 110:
+		await get_tree().physics_frame
+		var rel: Vector3 = cab.transform.affine_inverse() * p.global_position
+		worst = maxf(worst, Vector2(rel.x - rel0.x, rel.z - rel0.z).length())
+		if OS.get_environment("PIVOT_TELL") == "1" and up.call(inn) > 6.0 and up.call(inn) < 14.0 and i % 6 == 0:
+			var hits := ""
+			for q in p.get_slide_collision_count():
+				hits += " %s %.2v" % [(p.get_slide_collision(q).get_collider() as Node).name, p.get_slide_collision(q).get_normal()]
+			print("TELL u %.2f rel %.2v carried %s vel %.2v floor %s%s" % [up.call(inn), rel, l.carry(p.global_position + Vector3(0, 0.3, 0)) != null, p.velocity, p.is_on_floor(), hits])
+		if i % 600 == 0:
+			print("LIFT %.0f s: %.1f m up the line, %.1f m high, in the cabin at %s" % [world.time - t1, up.call(inn), p.global_position.y, rel])
+		if up.call(inn) > l.length + 0.5:
+			there = true
+			break
+	_check("it takes you to the top", there and p.global_position.y > 127.0 and worst < 0.6, "after %.0f s at %s, slid %.2f m in the cabin" % [world.time - t1, p.global_position, worst])
+	# out again
+	for i in 240:
+		var to: Vector3 = cab.transform.basis * Vector3(-1, 0, 0)
+		p.yaw = atan2(-to.x, -to.z)
+		p.test_move = Vector2(0, -1)
+		await get_tree().physics_frame
+		if (p.global_position - cab.position).length() > 6.4:
+			break
+	p.test_move = Vector2.ZERO
+	await _secs(1.0)
+	_check("one can walk out on top", p.global_position.y > 127.0 and l.carry(p.global_position + Vector3(0, 0.3, 0)) == null, "at %s" % p.global_position)
+	# and now a pylon goes, with somebody between two of them
+	var mid := 0
+	for i in l.CABINS:
+		if absf(up.call(i) - 137.0) < absf(up.call(mid) - 137.0):
+			mid = i
+	cab = l.cars[mid][0]
+	_put(p, cab.transform * Vector3(0.0, l.FLOOR + 0.05, 0.0), null)
+	await _secs(1.0)
+	var y0 := p.global_position.y as float
+	var Sm = load("res://scripts/smash.gd")
+	Sm.smash(world, l._feet[4][0], Vector3(9, 0, 0))
+	await _secs(4.0)
+	var rel1: Vector3 = cab.transform.affine_inverse() * p.global_position
+	var at0: Vector3 = cab.position
+	await _secs(2.0)
+	_check("a pylon goes: it all stops, and hangs lower", l.gone != 0 and cab.position.distance_to(at0) < 0.3 and p.global_position.y < y0 - 1.0 and absf(rel1.x) < 1.2 and absf(rel1.z) < 1.6,
+			"gone %d, stopped at %.1f, %.1f m lower, in the cabin at %s, the cabin still moves %.2f m" % [l.gone, l.stopped, y0 - p.global_position.y, rel1, cab.position.distance_to(at0)])
+	print("LIFT DONE")
+
+
 ## PIVOT_LOOK=flights (headless, --freeroam): every kind that flies takes off, turns, comes down
 ## and stops, each on a strip of its own out at sea. PIVOT_AIR=kind,kind for some of them.
 func _look_flights() -> void:
