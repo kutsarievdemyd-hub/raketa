@@ -7747,6 +7747,8 @@ func _free_roam_tests() -> void:
 		var d: float = (b as Node3D).global_position.distance_to(p.global_position)
 		if v != null and (b as Node3D).global_position.distance_to(v.global_position) < 7.0:
 			continue      # (or it's the one just left that opens its door)
+		if d < bd and world.anchors["woods"].in_the_way(b.global_position, b.global_position - (b as Node3D).global_basis.z * 12.0, 1.1):
+			continue      # (it's parked with its nose to a tree)
 		if d < bd:
 			bd = d
 			best = b

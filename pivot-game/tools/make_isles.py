@@ -95,6 +95,9 @@ def country():
     # level ground: the airport and the edge of town, the village, the farms
     a.pad((-226 - 1, -178.7, -150, 389.3), 0.0, 56)
     a.pad(airport, 0.0, 46)
+    # (and the aeroplanes come in low over the south coast)
+    way = smooth(300, 330, Z) * smooth(105, 45, np.abs(X + 330))
+    a.H = mix(a.H, np.minimum(a.H, 2.0 + 0.4 * noise(X, Z, 50, 3, 0.5, 61)), way)
     a.pad((-676, 0, -508, 232), 0.0, 64)
     for r, y, m in ((FARM1, None, 40), (FARM2, None, 40), (FARM3, None, 34), (DINER, 0.6, 30), (SAWMILL, None, 34), (CAMP, None, 26), (YARD, None, 30), (WATCH, None, 34), (COUCH, None, 30)):
         if y is None:
@@ -113,9 +116,9 @@ def country():
     ring = a.road([(-172, -118.7), (-200, -119.6), (-226, -131), (-262, -148), (-330, -153), (-410, -153), (-500, -172), (-590, -205), (-680, -236), (-780, -262),
                    (-870, -318), (-965, -372), (-1075, -352), (-1165, -282), (-1262, -205), (-1352, -132), (-1440, -52), (-1500, 48), (-1530, 150), (-1506, 262), (-1440, 360), (-1420, 470), (-1352, 580), (-1230, 640), (-1100, 700), (-960, 742), (-830, 722), (-730, 655),
                    (-640, 560), (-560, 470), (-480, 394), (-420, 364), (-340, 354), (-262, 350), (-222, 334), (-196, 329.6), (-172, 329.3)], "Route 66 and a half", 4.2, 0.075, ends=(0.02, 0.02))
-    a.road([(-590, -205), (-592, -140), (-592, -70), (-592, 14)], "Lower Backache Rd", 3.6, 0.08, ends=(None, 0.02))
-    a.road([(-592, 218), (-592, 300), (-586, 390), (-560, 470)], "Lower Backache Rd", 3.6, 0.08, ends=(0.02, None))
-    a.road([(-662, 84), (-740, 82), (-850, 62), (-930, 44), (-1050, 26), (-1180, 46), (-1258, 122), (-1340, 182), (-1430, 190), (-1530, 172)], "Lakeside Dr", 3.6, 0.08, ends=(0.02, None))
+    a.road([(-590, -205), (-592, -140), (-592, -70), (-592, 16.5)], "Lower Backache Rd", 3.6, 0.08, ends=(None, 0.02))
+    a.road([(-592, 215.5), (-592, 300), (-586, 390), (-560, 470)], "Lower Backache Rd", 3.6, 0.08, ends=(0.02, None))
+    a.road([(-659.5, 84), (-740, 82), (-850, 62), (-930, 44), (-1050, 26), (-1180, 46), (-1258, 122), (-1340, 182), (-1430, 190), (-1530, 172)], "Lakeside Dr", 3.6, 0.08, ends=(0.02, None))
     a.road([(-1165, -282), (-1190, -350), (-1262, -318), (-1340, -318), (-1392, -372), (-1378, -446), (-1310, -470), (-1262, -430), (-1290, -400)], "Stargazer Track", 2.6, 0.15, "dirt", soft=16)
     a.road([(-1180, 40), (-1168, -40), (-1100, -112), (-1010, -140), (-920, -120), (-868, -50), (-850, 62)], "Splinter Track", 2.6, 0.12, "dirt", soft=16)
     a.road([(-960, 742), (-968, 800), (-900, 838), (-800, 832), (-742, 770), (-730, 655)], "Windy Lane", 2.6, 0.13, "dirt", soft=16)
@@ -125,6 +128,11 @@ def country():
     a.road([(-1470, 0), (-1430, 14), (-1396, 26), (-1360, 34)], "", 3.2, 0.14, "dirt", soft=10)
     a.road([(-586, 390), (-640, 392), (-676, 396)], "", 2.6, 0.12, "dirt", soft=12)
     a.road([(-870, -318), (-905, -290), (-925, -262)], "", 2.6, 0.13, "dirt", soft=10)
+    a.road([(-496, -171), (-503, -156), (-505, -140)], "", 2.8, 0.14, "dirt", soft=10)
+    a.road([(-441, 373), (-452, 352), (-464, 326)], "", 3.2, 0.12, "dirt", soft=10)
+    for r in ((-772, -60, -742, -18), (-862, 458, -838, 508), (-688, 380, -664, 412), (-1050, -172, -990, -150), (-537, -147, -473, -99), (-1082, 66, -1044, 90)):
+        a.yard(r)
+    a.yard((-496, 296, -446, 334), "gravel", 1.5)
     # the lake and the river: their beds, last, so that the roads cross them on bridges
     bed = np.where(ld < 0, SEA - 0.2 + np.maximum(ld * 0.16, -4.4), SEA + 1.5 * (1 - np.exp(-np.maximum(ld, 0) / 9)))
     a.H = np.where(ld < 26, np.minimum(a.H, mix(bed, a.H, smooth(2, 26, ld))), a.H)
@@ -142,6 +150,7 @@ def country():
         a.H = mix(a.H, np.maximum(flat, 0.4), smooth(7, 0, q))
         a.field = np.maximum(a.field, smooth(2.0, 0.0, q))
     a.slab((airport[0], airport[1], -224.0, airport[3]))
+    a.streets((-662, 14, -522, 218))
     a.spots.update({"observatory": [-1290, 0, -400], "village": [-592, 0, 116]})
     # (nothing tall where the aeroplanes come in)
     a.low = np.maximum(smooth(70, 45, np.abs(X + 330)) * smooth(-620, -420, Z), 0) * (np.minimum(Z + 100, 400 - Z) < 90)
@@ -356,7 +365,7 @@ def cove():
     a.road([(158, 850), (212, 846), (262, 826), (296, 786), (312, 744)], "Lighthouse Rd", 3.2, 0.10, ends=(0.02, None), soft=14)
     a.road([(-46, 914), (-100, 926), (-150, 900), (-186, 850), (-176, 790), (-128, 766), (-84, 786), (-46, 800)], "Gull Loop", 3.0, 0.12, "dirt", ends=(0.02, 0.02), soft=14)
     a.road([(88, 920), (90, 960), (60, 1000), (76, 1040), (130, 1052)], "Foghorn Path", 2.4, 0.15, "dirt", ends=(0.02, None), soft=12)
-    a.slab(town)
+    a.lawn(town, [(-46, 780, 158, 920), (-60, 770, 200, 781)], "n", [(180, 770, 200, 796), (196, 862, 210, 902)])
     a.spots.update({"light": [321, float(a.at(a.H, 321, 721)), 721], "bench": [130, 0, 1052]})
     cover(a, woods=lambda: np.clip(smooth(3, 9, a.H) * smooth(10, 40, d), 0, 1) * 0.8, heath=True)
     H, s, F = a.H, a.steep, a.forest
@@ -370,6 +379,11 @@ def cove():
     a.plant({"straw_a": 1.0}, free * (1 - F) * smooth(-0.1, 0.3, noise(X, Z, 40, 3, 0.5, 333)) * 0.75, 2.2, (0.8, 1.4))
     a.plant({"daisy_a": 1.0, "poppy_a": 0.3}, free * (1 - F) * smooth(0.2, 0.5, noise(X, Z, 36, 3, 0.5, 334)) * 0.6, 2.2, (0.8, 1.2))
     a.plant({"fern_a": 1.0}, free * F * 0.35, 2.8, (0.7, 1.2))
+    # round the town: birches, pines, heather
+    g = a.garden * (1 - a.keep)
+    a.plant({"pine_b": 1.0, "birch_b": 0.9, "lime_b": 0.6}, g * (smooth(0.05, 0.4, noise(X, Z, 34, 3, 0.5, 335)) * 0.8 + 0.05), 6.0, (0.7, 1.0))
+    a.plant({"bush_a": 0.8, "berry_a": 0.7, "bloom_a": 0.7}, g * (smooth(0.05, 0.4, noise(X, Z, 22, 3, 0.5, 336)) * 0.6 + 0.04), 3.0, (0.6, 1.0), wide=30)
+    a.plant({"straw_a": 0.8, "daisy_a": 1.0, "poppy_a": 0.4}, a.garden * smooth(-0.05, 0.35, noise(X, Z, 26, 3, 0.5, 337)) * 0.55, 2.0, (0.7, 1.2))
     a.plant({"rock_a": 1.0, "rock_b": 1.0, "rock_c": 0.7, "rock_d": 1.0}, (1 - a.keep) * (1 - a.town) * smooth(-4.2, -2.4, H) * (np.abs(X - 60) > 46) * (smooth(0.6, 1.1, s) * 0.4 + a.rocky * smooth(16, 5, d) * smooth(-18, -4, d) * 0.9 + 0.03), 4.8, (0.6, 1.9), sink=0.15, tilt=0.12, tint=0.05)
     return a
 
@@ -403,7 +417,7 @@ def palm():
     a.H = np.where(a.off((-356, -1100, -304, -890)) < 1, np.minimum(a.H, 0.25), a.H)       # nothing under the aeroplanes
     a.road([(-274, -600), (-300, -510), (-400, -498), (-486, -520), (-560, -600), (-580, -700), (-560, -800), (-500, -880), (-420, -924), (-330, -936),
             (-262, -920), (-268, -872)], "Sunburn Blvd", 3.4, 0.10, ends=(0.02, 0.02), soft=16)
-    a.slab(town)
+    a.lawn(town, [(-274, -866, -134, -598)], "", [(-352, -900, -276, -520), (-134, -740, -110, -560)])
     a.spots.update({"lagoon": [10, 0, -700], "hill": [-535, 0, -700]})
     cover(a, woods=lambda: np.clip(smooth(14, 40, d), 0, 1) * 0.8, hot=True)
     H, s, F = a.H, a.steep, a.forest
@@ -416,6 +430,12 @@ def palm():
     a.plant({"palm_b": 1.0}, (H > 0.1) * smooth(0.2, 0.5, a.reef) * 0.5, 6.5, (0.75, 1.0))
     a.plant({"jungle_c": 1.0, "banana_a": 0.9, "bloom_a": 0.7, "fern_a": 0.7, "bush_a": 0.4}, free * smooth(10, 24, d) * (F * 0.42 + 0.08), 3.0, (0.7, 1.3), wide=36)
     a.plant({"datepalm": 1.0}, free * smooth(20, 60, d) * 0.05, 10, (0.8, 1.15))
+    # the town's gardens: palms in clumps, hibiscus, bananas; only low things by the runway
+    g = a.garden * (1 - a.keep)
+    far = smooth(38, 48, np.abs(X + 330))
+    a.plant({"palm_a": 1.0, "palm_b": 1.2, "palm_c": 0.6, "datepalm": 0.7}, g * far * (smooth(0.0, 0.4, noise(X, Z, 36, 3, 0.5, 351)) * 0.8 + 0.05), 6.0, (0.75, 1.1))
+    a.plant({"bloom_a": 1.0, "jungle_c": 0.7, "banana_a": 0.6, "bush_b": 0.4}, g * far * (smooth(0.05, 0.4, noise(X, Z, 24, 3, 0.5, 352)) * 0.6 + 0.04), 3.0, (0.7, 1.2), wide=30)
+    a.plant({"straw_a": 0.7, "daisy_a": 1.0, "poppy_a": 0.8}, a.garden * smooth(-0.05, 0.35, noise(X, Z, 26, 3, 0.5, 353)) * 0.5, 2.2, (0.7, 1.2))
     a.plant({"rock_a": 1.0, "rock_b": 1.0, "rock_c": 0.5, "rock_d": 1.0}, (1 - a.keep) * (1 - a.town) * smooth(-3.6, -2.0, H) * (smooth(0.6, 1.1, s) * 0.4 + a.rocky * smooth(14, 4, d) * smooth(-14, -4, d) * 0.7 + 0.008), 5.4, (0.6, 1.5), sink=0.15, tilt=0.12, tint=0.05)
     return a
 
@@ -442,6 +462,10 @@ def cover(a, woods, cold=False, hot=False, heath=False):
         k = np.clip(k, 0, 1) * left
         w[name] += k
         left -= k
+    if hasattr(a, "lots"):
+        put("gravel", a.lots)
+    for k, v in getattr(a, "yards", {}).items():
+        put(k, v * 0.94)
     if hasattr(a, "lava"):
         put("snow", a.lava)             # (the fifth sort: lava on this one)
     if hasattr(a, "field"):

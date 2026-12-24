@@ -60,7 +60,7 @@ static func build(root: Node3D) -> Dictionary:
 	var crng := RandomNumberGenerator.new()
 	crng.seed = 99
 	var c := {"root": lv, "rng": crng, "town": "", "bendables": city["bendables"], "buildings": city["buildings"], "lawns": [],
-		"trim": m["trim"], "roof": Art.surface("concrete", 2.0, Color(0.62, 0.62, 0.66))}
+		"trim": m["trim"], "roof": Art.surface("concrete", 2.0, Color(0.62, 0.62, 0.66)), "planted": city["woods"].planted}
 	_street(c)
 	# the walls first: they break like everybody else's
 	var top := _body(lv, "TopFloor")
@@ -93,6 +93,7 @@ static func build(root: Node3D) -> Dictionary:
 	City._shadow_pass(lv, 12.0)
 	Art.indoors(lv)
 	Net.step(0.92, "walk-up done")
+	city["woods"].settle()
 	var pk := City.PICKUP
 	return {
 		# the crew starts on Maple Ln, between the furniture on the lawn and the truck

@@ -24,7 +24,54 @@ var _by_id: Dictionary = {}
 
 
 func add_loop(block: Rect2, count: int, rng: RandomNumberGenerator) -> void:
-	var ways := [_way(block, LANE), _way(block, LANE + 0.45)]     # (wide ones keep a bit further from what's parked)
+	# (wide ones keep a bit further from what's parked)
+	_send([_way(block, LANE), _way(block, LANE + 0.45)], count, rng, minf(block.size.x, block.size.y))
+
+
+## Cars on a road that leads somewhere: `line` is its middle, `half` how far from it they keep. They go out on
+## the right-hand side, round `there` (more points, on the right side already), and back on the other, round
+## `here`. Out of town they go `pace` times as fast.
+func add_way(line: PackedVector3Array, half: float, there: Array, here: Array, pace: float, count: int, rng: RandomNumberGenerator) -> void:
+	var pts: Array = []
+	var quick: Array = []
+	for back in 2:
+		var n := line.size()
+		for i in n:
+			var k := i if back == 0 else n - 1 - i
+			var d := (line[mini(k + 1, n - 1)] - line[maxi(k - 1, 0)]).normalized() * (1.0 if back == 0 else -1.0)
+			pts.append(line[k] + Vector3(-d.z, 0, d.x).normalized() * half)
+			quick.append(lerpf(1.0, pace, smoothstep(0.0, 1.0, minf(k, n - 1 - k) * line[0].distance_to(line[1]) / 60.0)))
+		for p in there if back == 0 else here:
+			pts.append(p)
+			quick.append(1.0)
+	pts.append(pts[0])
+	quick.append(1.0)
+	# round the corners off
+	var path: Array = [pts[0]]
+	var cum: Array = [0.0]
+	var put := func(p: Vector3, q: float) -> void:
+		var last: Vector3 = path[path.size() - 1]
+		if p.distance_to(last) > 0.05:
+			cum.append(float(cum[cum.size() - 1]) + p.distance_to(last) / q)
+			path.append(p)
+	for i in range(1, pts.size() - 1):
+		var a: Vector3 = pts[i - 1] - pts[i]
+		var b: Vector3 = pts[i + 1] - pts[i]
+		var bend := PI - a.angle_to(b)
+		var r := minf(minf(a.length(), b.length()) * 0.5, 6.5 * tan(bend * 0.5)) if bend > 0.35 else 0.0
+		if r < 0.5:
+			put.call(pts[i], quick[i])
+			continue
+		for k in 7:
+			var t := k / 6.0
+			var p0: Vector3 = pts[i] + a.normalized() * r
+			var p1: Vector3 = pts[i] + b.normalized() * r
+			put.call(p0.lerp(pts[i], t).lerp((pts[i] as Vector3).lerp(p1, t), t), quick[i])
+	put.call(pts[pts.size() - 1], 1.0)
+	_send([[path, cum], [path, cum]], count, rng, 60.0, true)
+
+
+func _send(ways: Array, count: int, rng: RandomNumberGenerator, room: float, far := false) -> void:
 	for k in count:
 		var body := AnimatableBody3D.new()
 		body.sync_to_physics = true
@@ -34,7 +81,7 @@ func add_loop(block: Rect2, count: int, rng: RandomNumberGenerator) -> void:
 		var kind := Cars.pick(rng)
 		if _next_id % 6 == 2:
 			var other: String = BIG[(_next_id / 6) % BIG.size()]
-			if minf(block.size.x, block.size.y) > float(Cars.KINDS[other]["l"]) + 5.0:
+			if room > float(Cars.KINDS[other]["l"]) + 5.0:
 				kind = other
 		Cars.shapes(body, kind)
 		var col := Color(Cars.COLORS[rng.randi() % Cars.COLORS.size()])
@@ -49,7 +96,7 @@ func add_loop(block: Rect2, count: int, rng: RandomNumberGenerator) -> void:
 			"body": body, "model": m, "kind": kind, "wr": float(Cars.KINDS[kind]["wr"]), "reach": half, "more": maxf(0.0, half - 2.4),
 			"fore": -m.book.axle("WheelFL"), "aft": m.book.axle("WheelRL"), "path": way[0], "cum": way[1], "len": total,
 			"s0": total * (k + rng.randf_range(0.1, 0.6)) / count, "lag": 0.0, "wait": 0.0, "honk_cd": 0.0,
-			"speed": SPEED * rng.randf_range(0.85, 1.1),
+			"speed": SPEED * (rng.randf_range(0.85, 1.1) if not far else 1.0), "pace": 1.0, "far": far,
 		})
 		_by_id[_next_id] = cars[cars.size() - 1]
 		_next_id += 1
@@ -262,6 +309,15 @@ func _place(car: Dictionary, t: float, roll: bool = false) -> void:
 	var body: AnimatableBody3D = car["body"]
 	var yaw := atan2(-d.x, -d.z)
 	var lift := 0.01
+	if car["far"]:
+		# (how fast it really goes, and uphill and down)
+		car["pace"] = nose.distance_to(tail) / maxf(fore + aft, 0.1)
+		p = tail + d * aft + Vector3(0, 0.02, 0)
+		body.global_transform = Transform3D(Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, asin(clampf(d.y, -0.5, 0.5))), p)
+		if roll:
+			var to := _sample(car, s + fore + 0.7) - nose
+			car["model"].roll(s * 2.0 / float(car["wr"]), -d.signed_angle_to(to, Vector3.UP) if to.length_squared() > 0.01 else 0.0)
+		return
 	for b in bumps:
 		var bp: Vector3 = b[0]
 		var off := absf(p.x - bp.x) if b[1] else absf(p.z - bp.z)
@@ -433,7 +489,7 @@ func ram(v, dt: float) -> void:
 		var to := bx.origin - mid
 		if to.x * to.x + to.z * to.z > gap * gap or absf(to.y) > he.y + 2.0:
 			continue
-		var cv := Vector3.ZERO if car.get("held", false) else -bx.basis.z * float(car["speed"])
+		var cv := Vector3.ZERO if car.get("held", false) else -bx.basis.z * float(car["speed"]) * float(car["pace"])
 		var rel := vel - cv
 		rel.y = 0.0
 		if rel.length() < 1.6 or car.get("bumped", 0) > _tick:

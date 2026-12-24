@@ -49,6 +49,14 @@ static func height(x: float, z: float, sea := -9.0) -> float:
 	return best
 
 
+## The middle of the road called `name`, point by point.
+static func way(kind: String, name: String) -> PackedVector3Array:
+	for l in book(kind).lines:
+		if l["name"] == name:
+			return l["line"]
+	return PackedVector3Array()
+
+
 static func build(c: Dictionary, kind: String) -> void:
 	var b := book(kind)
 	var root := Node3D.new()

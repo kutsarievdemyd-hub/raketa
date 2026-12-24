@@ -128,7 +128,7 @@ static func build(root: Node3D) -> Dictionary:
 		"lwin_frame": [], "lwin_lit": [], "lwin_dark": [], "lwin_sky": [], "lwin_curtain": [],
 		"mwin_frame": [], "mwin_lit": [], "mwin_dark": [], "mwin_sky": [], "mwin_curtain": [],
 		"lintel": [], "spandrel": [], "bracket": [], "bulb": [], "solar": [], "gbal_slab": [], "gbal_glass": [],
-		"town": "old", "landmarks_used": {}, "landmark_spots": [],
+		"town": "old", "landmarks_used": {}, "landmark_spots": [], "planted": [],
 		"blocks": {}, "seats": [],
 		"streets": [], "corners": [], "road_words": [], "potholes": [], "tuft": [], "lawns": [], "no_grass": [], "no_grass_round": [],
 		"sill": [], "ac": [], "flower": [], "bal_slab": [], "bal_rail": [], "bal_side": [],
@@ -221,12 +221,21 @@ static func build(root: Node3D) -> Dictionary:
 	var arng := RandomNumberGenerator.new()
 	arng.seed = 7473
 	tr.add_loop(Airport.LOOP, 3, arng)
+	# and out in the country: round the village's blocks, and all the way round the ring road
+	arng.seed = 7575
+	for r in c["isle_traffic"]:
+		tr.add_loop(r, 1, arng)
+	var ring := Islands.Isle.way("country", "Route 66 and a half")
+	if ring.size() > 2:
+		tr.add_way(ring, 2.1, [Vector3(-163.4, 0, 331.4), Vector3(-163.4, 0, 267.9), Vector3(-104.6, 0, 267.9), Vector3(-104.6, 0, 326.7), Vector3(-166.0, 0, 327.0)],
+			[Vector3(-104.6, 0, -116.3), Vector3(-104.6, 0, -57.3), Vector3(-163.4, 0, -57.3), Vector3(-163.4, 0, -120.8)], 2.2, 18, arng)
 	Net.step(0.83, "traffic")
 	var air := AirTraffic.new()
 	root.add_child(air)
 	air.build()
 	Net.step(0.84, "air traffic")
 	var woods := Woods.new()
+	woods.planted = c["planted"]
 	root.add_child(woods)
 	Net.step(0.845, "woods")
 	# newspapers blowing down the sidewalks
@@ -905,6 +914,7 @@ const KNOCKABLE := {
 	"coffee_table": 14.0, "coat_rack": 6.0, "cat_tree": 9.0,
 	"shopping_cart": 18.0, "porta_potty": 70.0, "gas_pump": 150.0, "pallet_boxes": 40.0, "stroller": 12.0,
 	"gnome": 6.0, "piano": 230.0, "couch": 45.0, "lamp": 5.0, "box": 7.0, "drum": 5.0,
+	"hay_bale": 18.0, "hay_round": 210.0, "milk_churn": 14.0, "wheelbarrow": 15.0, "mailbox_farm": 14.0, "bbq": 11.0,
 	"sign_works": 16.0, "sign_yard": 3.0, "sign_park": 48.0, "sign_lake": 48.0, "sign_wheel": 48.0, "sign_skate": 48.0,
 }
 const CLANGY := ["mailbox_blue", "news_box", "barrier", "trash_can", "bicycle", "coat_rack", "shopping_cart", "gas_pump", "stroller"]
@@ -912,8 +922,12 @@ const CLANGY := ["mailbox_blue", "news_box", "barrier", "trash_can", "bicycle", 
 
 static func _prop(c: Dictionary, model_name: String, pos: Vector3, yaw: float, collider: Vector3 = Vector3.ZERO, fade: float = 110.0) -> Node3D:
 	var root: Node3D = c["root"]
-	if model_name == "tree" and c.get("town", "") == "palm":
-		return Islands.palm(c, pos, c["rng"])  # Palm Isle grows palms
+	if model_name == "tree":
+		if c.get("town", "") == "palm":
+			Islands.palm(c, pos, c["rng"])  # Palm Isle grows palms
+		else:
+			town_tree(c, pos, yaw)
+		return null
 	if model_name in ["bench", "bus_stop"] and c.has("seats"):
 		c["seats"].append([model_name, pos, yaw, c.get("town", "")])   # somebody may be waiting there (people.gd)
 	if model_name == "bus_stop" and c.has("road_words"):
@@ -927,11 +941,6 @@ static func _prop(c: Dictionary, model_name: String, pos: Vector3, yaw: float, c
 	_fade(p, fade)
 	if model_name in ["street_lamp", "traffic_light"]:
 		c["bendables"].append(p)   # (a bent one leaves its multimesh: Smash.unmerge)
-	if model_name == "tree":
-		var rng: RandomNumberGenerator = c["rng"]
-		p.scale = Vector3.ONE * rng.randf_range(0.85, 1.35)
-		rng.randi()   # (it used to pick the colour: the town's random stream stays as it was)
-		_tint_tree(p, _tree_tint(pos))
 	var col: Node3D = null
 	if collider != Vector3.ZERO:
 		var b := Basis(Vector3.UP, yaw)
@@ -941,15 +950,31 @@ static func _prop(c: Dictionary, model_name: String, pos: Vector3, yaw: float, c
 	return p
 
 
-const TREE_TINTS := [
-	[], ["#E07A2E", "#F2A541"], ["#F4A6C6", "#FFD1E3"], ["#8BC34A", "#B5D86A"], ["#2E7D32", "#43A047"], [], [],
-]
-static var _tree_mats: Dictionary = {}
+## What grows in each town's streets and gardens: [kind, size]. A block has trees of one kind.
+const TREES := {
+	"": [[&"lime_b", 0.92], [&"maple_a", 0.66], [&"apple_a", 1.05], [&"birch_b", 0.70], [&"oak_b", 0.66], [&"lime_b", 0.84], [&"lime_b", 1.0], [&"oak_b", 0.72]],
+	"cove": [[&"pine_b", 0.72], [&"birch_b", 0.70], [&"lime_b", 0.86], [&"fir_b", 0.72]],
+	"country": [[&"oak_b", 0.80], [&"apple_a", 1.12], [&"lime_b", 1.0], [&"birch_b", 0.80], [&"maple_a", 0.72]],
+	"snow": [[&"snowfir_c", 1.15], [&"snowfir_b", 0.72], [&"snowfir_c", 0.95], [&"snowfir_b", 0.62]],
+}
+
+
+## A tree somewhere in a town (woods.gd draws it, and lets it fall).
+static func town_tree(c: Dictionary, pos: Vector3, yaw: float) -> void:
+	var rng: RandomNumberGenerator = c["rng"]
+	var size := lerpf(0.88, 1.14, inverse_lerp(0.85, 1.35, rng.randf_range(0.85, 1.35)))
+	rng.randi()   # (it used to pick the colour: the town's random stream stays as it was)
+	if not c.has("planted"):
+		return
+	var some: Array = TREES.get(c.get("town", ""), TREES[""])
+	var one: Array = some[_tree_kind(pos) % some.size()]
+	var k := fposmod(pos.x * 0.731 + pos.z * 1.377, 1.0)
+	c["planted"].append([one[0], pos, yaw, float(one[1]) * size, Color(0.92 + 0.16 * k, 1.0, 0.92 + 0.10 * (1.0 - k))])
 
 
 ## Each block's trees are of a kind, like a planted street: a row of them matches, and draws
 ## together. Out of town (the islands) it goes by the spot.
-static func _tree_tint(pos: Vector3) -> int:
+static func _tree_kind(pos: Vector3) -> int:
 	var i := -1
 	var j := -1
 	for k in ROAD_X.size() - 1:
@@ -961,68 +986,7 @@ static func _tree_tint(pos: Vector3) -> int:
 	if i < 0 or j < 0:
 		i = 1000 + int(floor(pos.x / 60.0))
 		j = 1000 + int(floor(pos.z / 60.0))
-	return absi(hash(Vector2i(i, j))) % TREE_TINTS.size()
-
-
-## Leaves in a few seasons' worth of colours (shared materials, so it stays cheap).
-static func _tint_tree(tree: Node, idx: int) -> void:
-	var cols: Array = TREE_TINTS[idx]
-	for mi in tree.find_children("*", "MeshInstance3D", true, false):
-		var mesh: Mesh = mi.mesh
-		for sidx in mesh.get_surface_count():
-			var sm: Material = mesh.surface_get_material(sidx)
-			if sm == null or not (sm.resource_name in ["Leaf", "Leaf2"]):
-				continue
-			var key := "%s_%s" % [str(cols), sm.resource_name]   # (several entries are the plain green)
-			if not _tree_mats.has(key):
-				var base: Color = (sm as StandardMaterial3D).albedo_color
-				if not cols.is_empty():
-					base = Color(cols[0] if sm.resource_name == "Leaf" else cols[1])
-				_tree_mats[key] = _leaf_material(base, (sm as StandardMaterial3D).roughness)
-			mi.set_surface_override_material(sidx, _tree_mats[key])
-
-
-static var _leaf_shader: Shader
-
-## Leaves that sway in the wind (works for instanced trees too: the phase comes from the
-## tree's world position, the bend grows with height above the trunk base).
-static func _leaf_material(col: Color, rough: float) -> ShaderMaterial:
-	if _leaf_shader == null:
-		_leaf_shader = Shader.new()
-		_leaf_shader.code = """
-shader_type spatial;
-uniform vec4 albedo : source_color = vec4(0.4, 0.7, 0.3, 1.0);
-uniform float roughness = 0.85;
-varying vec3 lp;
-float hash3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
-float vnoise(vec3 p) {
-	vec3 i = floor(p);
-	vec3 f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(mix(hash3(i), hash3(i + vec3(1.0, 0.0, 0.0)), f.x), mix(hash3(i + vec3(0.0, 1.0, 0.0)), hash3(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
-		mix(mix(hash3(i + vec3(0.0, 0.0, 1.0)), hash3(i + vec3(1.0, 0.0, 1.0)), f.x), mix(hash3(i + vec3(0.0, 1.0, 1.0)), hash3(i + vec3(1.0, 1.0, 1.0)), f.x), f.y), f.z);
-}
-void vertex() {
-	lp = VERTEX;   // (before the sway: the leaves' pattern rides along with them)
-	vec3 origin = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-	float phase = origin.x * 0.37 + origin.z * 0.23;
-	float h = max(VERTEX.y - 1.2, 0.0);
-	float sway = sin(TIME * 1.3 + phase) * 0.045 + sin(TIME * 3.1 + phase * 2.0 + VERTEX.x * 2.0) * 0.012;
-	VERTEX.x += sway * h;
-	VERTEX.z += sway * 0.6 * h * cos(phase);
-}
-void fragment() {
-	// leafy: patches of lighter and darker leaves, and little sparkles where the sun catches one
-	float n = vnoise(lp * 6.5) * 0.6 + vnoise(lp * 16.0) * 0.4;
-	ALBEDO = albedo.rgb * (0.78 + 0.4 * n);
-	ROUGHNESS = roughness - 0.25 * smoothstep(0.7, 0.9, n);
-}
-"""
-	var m := ShaderMaterial.new()
-	m.shader = _leaf_shader
-	m.set_shader_parameter("albedo", col)
-	m.set_shader_parameter("roughness", rough)
-	return m
+	return absi(hash(Vector2i(i, j))) % 8
 
 
 static func _knockable(c: Dictionary, model_name: String, pos: Vector3, yaw: float, collider: Vector3, fade: float) -> Node3D:
@@ -1068,7 +1032,17 @@ static func _knock_node(c: Dictionary, m: Node3D, body_name: String, mass: float
 	b.physics_material_override = pm
 	b.position = pos + Vector3(0, 0.01, 0)
 	b.rotation.y = yaw
-	Art.shape_box(b, Vector3(0, collider.y * 0.5, 0), collider)
+	if body_name == "Knock_hay_round":
+		var cs := CollisionShape3D.new()      # (it rolls)
+		var drum := CylinderShape3D.new()
+		drum.radius = collider.y * 0.52
+		drum.height = collider.x
+		cs.shape = drum
+		cs.position = Vector3(0, collider.y * 0.52, 0)
+		cs.rotation.z = PI / 2
+		b.add_child(cs)
+	else:
+		Art.shape_box(b, Vector3(0, collider.y * 0.5, 0), collider)
 	b.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 	b.center_of_mass = Vector3(0, collider.y * 0.4, 0)
 	b.add_child(m)
@@ -1139,6 +1113,8 @@ static func _on_knock(other: Node, b: RigidBody3D) -> void:
 
 ## Little tufts of grass scattered over a lawn (one multimesh for the whole city).
 static func _tufts(c: Dictionary, rect: Rect2, per_m2: float) -> void:
+	if c.get("town", "") == "snow":
+		return
 	var rng: RandomNumberGenerator = c["rng"]
 	var n := int(rect.get_area() * per_m2)
 	for i in n:
@@ -1951,6 +1927,8 @@ const STYLE_MIX := {
 	"crate": {"loft": 5, "row": 3, "classic": 2, "modern": 1},
 	"cove": {"row": 5, "classic": 3, "loft": 1},
 	"palm": {"modern": 5, "glass": 2, "deco": 2, "classic": 1},
+	"country": {"classic": 3, "row": 4, "loft": 2},
+	"snow": {"classic": 5, "row": 2, "deco": 1},
 	"old": {"classic": 6, "deco": 2, "loft": 2, "row": 3, "modern": 1, "glass": 1},
 	"new": {"classic": 2, "glass": 4, "modern": 3, "deco": 2, "loft": 1, "row": 1},
 	"outer": {"classic": 2, "loft": 3, "row": 3, "modern": 2, "deco": 1, "glass": 1},
@@ -3497,6 +3475,12 @@ static func _proc_house(c: Dictionary, sr: RandomNumberGenerator, front: Vector3
 		"palm":
 			wall = Art.surface("stucco", 2.0, STUCCO_TINTS[sr.randi() % STUCCO_TINTS.size()])
 			upper = null
+		"snow":
+			# chalets: dark boards, whitewashed below if there's a floor above
+			var boards := Art.surface("planks", 2.4, [Color(0.62, 0.44, 0.30), Color(0.74, 0.54, 0.36), Color(0.52, 0.38, 0.28), Color(0.80, 0.60, 0.42)][sr.randi() % 4])
+			wall = boards if plan != "two" else Art.surface("stucco", 2.0, [Color(0.97, 0.96, 0.93), Color(0.96, 0.90, 0.80), Color(0.90, 0.93, 0.95)][sr.randi() % 3])
+			upper = boards if plan == "two" else null
+	var chalet: bool = c.get("town", "") == "snow"
 	var trim: Material = c["trim"]
 	if upper != null:
 		_hull(hn, Vector3(0, 0, D * 0.5), Vector3(W, 3.0, D), wall, 3.0)
@@ -3517,6 +3501,10 @@ static func _proc_house(c: Dictionary, sr: RandomNumberGenerator, front: Vector3
 		kind = "gx"
 	var rise := (2.6 if plan == "half" else sr.randf_range(1.6, 2.4)) if kind != "gz" else sr.randf_range(2.2, 2.9)
 	var ov := 0.45
+	if chalet:
+		kind = "gz" if plan != "half" else "gx"
+		rise = 2.6 if plan == "half" else sr.randf_range(2.5, 3.1)
+		ov = 0.85
 	var geo := _roof_geo(kind, W, D, rise, ov)
 	var roof_tint: Color = ROOF_TINTS[sr.randi() % ROOF_TINTS.size()]
 	var rmi := MeshInstance3D.new()
@@ -3535,6 +3523,10 @@ static func _proc_house(c: Dictionary, sr: RandomNumberGenerator, front: Vector3
 		gmi.material_override = upper if upper != null else wall
 		gmi.position = Vector3(0, wh, 0)
 		hn.add_child(gmi)
+	if chalet:
+		_snowed(hn, kind, W, D, wh, rise, ov, sr.randf_range(0.24, 0.42))
+		if plan == "two":
+			_balcony(hn, sr, W)
 	# fascia boards and gutters along the eaves
 	var gutter := Art.flat(Color("#F4F1EA"), 0.5)
 	for e in geo[3]:
@@ -3639,6 +3631,77 @@ static func _proc_house(c: Dictionary, sr: RandomNumberGenerator, front: Vector3
 		Art.mesh_box(hn, Vector3(sx * (W * 0.5 + 0.08), (wh - 0.24) * 0.5, -0.08), Vector3(0.09, wh - 0.24, 0.09), gutter)
 	_fade(hn, 220.0)
 	return wall
+
+
+## The snow on a gabled roof: a thick blanket with a soft edge.
+static func _snowed(hn: Node3D, kind: String, w: float, d: float, wh: float, rise: float, ov: float, thick: float) -> void:
+	var along_z := kind == "gz"
+	var half := (w if along_z else d) * 0.5
+	var out := half + ov
+	var slope := rise / half
+	# its outline from eave to eave, underside first: [across, up]
+	var low: Array = []
+	var top: Array = []
+	for k in 13:
+		var x := lerpf(-out - 0.10, out + 0.10, k / 12.0)
+		var y := rise - absf(x) * slope
+		var edge := clampf((out + 0.10 - absf(x)) / 0.45, 0.0, 1.0)
+		low.append(Vector2(x, y + 0.02 - 0.05 * (1.0 - edge)))
+		top.append(Vector2(x, y + 0.02 + thick * (0.35 + 0.65 * sqrt(edge)) - (0.12 if k == 6 else 0.0)))
+	var a := -ov - 0.10
+	var b := (d if along_z else w) + ov + 0.10
+	if not along_z:
+		a -= w * 0.5
+		b -= w * 0.5
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var at := func(q: Vector2, u: float) -> Vector3:
+		return Vector3(q.x, q.y, u) if along_z else Vector3(u, q.y, q.x + d * 0.5)
+	var quad := func(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3) -> void:
+		for p in ([p0, p1, p2, p0, p2, p3] if along_z else [p0, p2, p1, p0, p3, p2]):
+			st.add_vertex(p)
+	st.set_smooth_group(0)
+	for k in 12:
+		quad.call(at.call(top[k], a), at.call(top[k + 1], a), at.call(top[k + 1], b), at.call(top[k], b))
+	st.set_smooth_group(1)
+	for k in 12:
+		quad.call(at.call(low[k + 1], a), at.call(low[k], a), at.call(low[k], b), at.call(low[k + 1], b))
+		quad.call(at.call(low[k], a), at.call(low[k + 1], a), at.call(top[k + 1], a), at.call(top[k], a))
+		quad.call(at.call(low[k + 1], b), at.call(low[k], b), at.call(top[k], b), at.call(top[k + 1], b))
+	for e in [0, 12]:
+		if e == 0:
+			quad.call(at.call(low[e], a), at.call(top[e], a), at.call(top[e], b), at.call(low[e], b))
+		else:
+			quad.call(at.call(top[e], a), at.call(low[e], a), at.call(low[e], b), at.call(top[e], b))
+	st.index()
+	st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = Art.surface("snow", 5.0)
+	mi.position = Vector3(0, wh + 0.03, 0)
+	hn.add_child(mi)
+
+
+## A chalet's balcony, all along the front, with flowers that must be plastic up here.
+static func _balcony(hn: Node3D, sr: RandomNumberGenerator, w: float) -> void:
+	var wood := Art.surface("planks", 2.4, Color(0.56, 0.40, 0.28))
+	var y := 2.98
+	Art.mesh_box(hn, Vector3(0, y, -0.62), Vector3(w + 0.3, 0.16, 1.24), wood)
+	Art.mesh_box(hn, Vector3(0, y + 1.0, -1.18), Vector3(w + 0.3, 0.10, 0.12), wood)
+	var n := int(w / 0.36)
+	for k in n + 1:
+		Art.mesh_box(hn, Vector3(-w * 0.5 + k * w / n, y + 0.52, -1.18), Vector3(0.17, 0.88, 0.035), wood)
+	for x in [-w * 0.5 - 0.1, 0.0, w * 0.5 + 0.1]:
+		Art.mesh_box(hn, Vector3(x, y - 0.28, -0.42), Vector3(0.14, 0.14, 0.95), wood, Basis(Vector3.RIGHT, -0.55))
+		Art.mesh_box(hn, Vector3(x, y + 0.5, -1.18), Vector3(0.13, 1.1, 0.13), wood)
+	var bloom := Art.flat(Color(["#E63946", "#F26CA7", "#FFFFFF"][sr.randi() % 3]), 0.8)
+	var green := Art.flat(Color("#4E8A3F"), 0.9)
+	for x in [-w * 0.27, w * 0.27]:
+		Art.mesh_box(hn, Vector3(x, y + 0.94, -1.34), Vector3(w * 0.36, 0.2, 0.2), wood)
+		Art.mesh_box(hn, Vector3(x, y + 1.08, -1.34), Vector3(w * 0.35, 0.12, 0.24), green)
+		for k in 7:
+			Art.mesh_box(hn, Vector3(x + (k - 3) * w * 0.05, y + 1.16 + 0.03 * (k % 2), -1.36 + 0.05 * (k % 3)), Vector3(0.13, 0.12, 0.13), bloom)
+	Art.mesh_box(hn, Vector3(0, y + 1.08, -1.18), Vector3(w + 0.28, 0.07, 0.14), Art.surface("snow", 5.0))
 
 
 static func _park(c: Dictionary, r: Rect2, big: bool) -> void:

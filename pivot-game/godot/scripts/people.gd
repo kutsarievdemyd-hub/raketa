@@ -47,6 +47,9 @@ const CROWD := {
 	"higgins": [6, {"ped_business": 2, "ped_lady": 2, "ped_courier": 2, "ped_jogger": 1, "ped_dog": 2, "ped_kid": 1, "ped_office": 1, "ped_granny": 1}],
 }
 const TOWN_CROWD := {
+	"country": {"ped_farmer": 6, "ped_grandpa": 2, "ped_granny": 2, "ped_dog": 2, "ped_kid": 1, "ped_girl": 1, "ped_lady": 1, "ped_mechanic": 1, "ped_parent": 1, "ped_biker": 1,
+		"ped_teacher": 1, "ped_driver": 1},
+	"snow": {"ped_tourist": 4, "ped_hair": 2, "ped_parent": 2, "ped_girl": 2, "ped_kid": 2, "ped_lady": 2, "ped_grandpa": 2, "ped_dog": 1, "ped_courier": 1, "ped_chef": 1, "ped_punk": 1},
 	"cove": {"ped_fisher": 5, "ped_farmer": 2, "ped_grandpa": 3, "ped_granny": 2, "ped_tourist": 2, "ped_dog": 2, "ped_kid": 1, "ped_girl": 1, "ped_nun": 1,
 		"ped_worker": 1, "ped_teacher": 1, "ped_lady": 1},
 	"palm": {"ped_beach": 5, "ped_tourist": 4, "ped_lady": 2, "ped_jogger": 2, "ped_skater": 1, "ped_girl": 1, "ped_kid": 1, "ped_waiter": 1, "ped_pilot": 1,

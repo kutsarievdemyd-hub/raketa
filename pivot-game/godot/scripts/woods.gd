@@ -22,6 +22,7 @@ const REACH := {
 	&"corn": [28.0, 118.0, 6.0, true], &"sunflower": [28.0, 118.0, 6.0, true], &"wheat": [24.0, 92.0, 9.0, false], &"cabbage": [22.0, 80.0, 0.0, false],
 	&"rock": [42.0, 140.0, 0.0, true], &"rock_d": [24.0, 90.0, 0.0, false], &"log": [36.0, 130.0, 0.0, true], &"stump": [24.0, 90.0, 0.0, false],
 }
+const TOWN := 5                       # (the towns' trees come after the five islands')
 const CROPS := [&"corn_a", &"sunflower_a", &"wheat_a", &"cabbage_a", &"daisy_a", &"poppy_a", &"straw_a", &"reed_a", &"fern_a"]
 
 class Grove:                    # 256 metres of it
@@ -43,6 +44,9 @@ class Tile:                     # 64 metres
 	var cells := {}             # Vector2i (2 m) -> rows of the crops there
 	var dirty := {}             # which groups have to be sent to the card again
 	var asked := -100.0
+
+var planted: Array = []               # trees in the towns: [kind, where, yaw, size, colour] (city.gd puts them in)
+var _settled := 0
 
 static var _plants: PlantBook = null
 static var _near_mats := {}
@@ -89,7 +93,7 @@ static func near_mat(kind: String) -> ShaderMaterial:
 	m.set_shader_parameter("sheet", _sheet())
 	m.set_shader_parameter("bark", float(Skins.layer("bark")))
 	m.set_shader_parameter("stone", float(Skins.layer("basalt" if kind == "volcano" else "rock")))
-	var rock: Array = (Isle.LOOKS[kind] as Dictionary).get(7 if kind == "volcano" else 3, Isle.SORTS[7 if kind == "volcano" else 3])
+	var rock: Array = (Isle.LOOKS.get(kind, {}) as Dictionary).get(7 if kind == "volcano" else 3, Isle.SORTS[7 if kind == "volcano" else 3])
 	m.set_shader_parameter("stone_tint", rock[2])
 	m.set_shader_parameter("cap", {"snow": Color(0.90, 0.94, 1.0, 1.0), "country": Color("#5D7038", 0.7), "cove": Color("#6B7747", 0.6), "volcano": Color("#4D6A2E", 0.35)}.get(kind, Color("#5D7038", 0.0)))
 	_near_mats[kind] = m
@@ -128,7 +132,7 @@ func _init() -> void:
 	name = "Woods"
 	for i in Isle.KINDS.size():
 		var b := Isle.book(Isle.KINDS[i])
-		_isles.append([b, b.rows, null])
+		_isles.append([b, b.rows.duplicate(), null])
 		for g in b.groves:
 			var o := Grove.new()
 			o.isle = i
@@ -146,27 +150,108 @@ func _init() -> void:
 					_grid[key] = []
 				_grid[key].append(t)
 			_groves.append(o)
+	_isles.append([null, PackedFloat32Array(), null])
+
+
+## The towns' trees are all there: they go into squares like the rest.
+func settle() -> void:
+	if planted.size() == _settled:
+		return
+	_settled = planted.size()
+	for g: Grove in _groves:
+		if g.isle == TOWN:
+			_hide_grove(g)
+	_groves = _groves.filter(func(g: Grove) -> bool: return g.isle != TOWN)
+	for key in _grid:
+		_grid[key] = (_grid[key] as Array).filter(func(t: Tile) -> bool: return t.grove.isle != TOWN)
+	var info := plants().info
+	var list: Array = []
+	for i in planted.size():
+		var p: Vector3 = planted[i][1]
+		var big := Vector2i(floori(p.x / 256.0), floori(p.z / 256.0))
+		var small := _key(p.x, p.z)
+		var far: bool = info[planted[i][0]].has("far")
+		list.append(["%06d%06d%d%06d%06d%s%05d" % [big.x + 5000, big.y + 5000, 0 if far else 1, small.x + 5000, small.y + 5000, planted[i][0], i], big, small, far, planted[i]])
+	list.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	var rows := PackedFloat32Array()
+	var g: Grove = null
+	var at := Vector2i(1 << 20, 0)
+	var tiles := {}
+	for i in list.size():
+		var q: Array = list[i]
+		if q[1] != at:
+			at = q[1]
+			g = Grove.new()
+			g.isle = TOWN
+			g.mid = Vector3(at.x * 256.0 + 128.0, 0.0, at.y * 256.0 + 128.0)
+			g.first = i
+			_groves.append(g)
+		if q[3]:
+			g.trees += 1
+		var one: Array = q[4]
+		var t: Tile = tiles.get([q[2], at])
+		if t == null:
+			t = Tile.new()
+			t.grove = g
+			t.at = Vector2(q[2]) * TILE
+			tiles[[q[2], at]] = t
+			g.tiles.append(t)
+			if not _grid.has(q[2]):
+				_grid[q[2]] = []
+			_grid[q[2]].append(t)
+		if t.groups.is_empty() or t.groups[-1][0] != one[0]:
+			t.groups.append([one[0], i, 0])
+		t.groups[-1][2] += 1
+		var b := Basis(Vector3.UP, one[2]).scaled(Vector3.ONE * float(one[3]))
+		var p: Vector3 = one[1] - g.mid
+		var c: Color = one[4]
+		var row := float(info[one[0]]["far"][0]) if q[3] else 0.0
+		rows.append_array([b.x.x, b.y.x, b.z.x, p.x, b.x.y, b.y.y, b.z.y, p.y, b.x.z, b.y.z, b.z.z, p.z, row + fposmod(one[1].x * 0.37 + one[1].z * 0.23, 0.98), c.r, c.g, c.b])
+	_isles[TOWN][1] = rows
+	if is_inside_tree():
+		for o: Grove in _groves:
+			if o.isle == TOWN:
+				_show_grove(o)
+		_seen_from = Vector3.INF
 
 
 static func _key(x: float, z: float) -> Vector2i:
 	return Vector2i(floori(x / TILE), floori(z / TILE))
 
 
+func _show_grove(g: Grove) -> void:
+	_isles[g.isle][2] = near_mat("town" if g.isle == TOWN else Isle.KINDS[g.isle])
+	if g.trees == 0:
+		return
+	g.mm = _multimesh(_quad.get_rid(), g.isle, g.first, g.trees)
+	g.inst = RenderingServer.instance_create2(g.mm, get_world_3d().scenario)
+	RenderingServer.instance_set_transform(g.inst, Transform3D(Basis(), g.mid))
+	RenderingServer.instance_geometry_set_material_override(g.inst, _far_mat.get_rid())
+	RenderingServer.instance_geometry_set_cast_shadows_setting(g.inst, RenderingServer.SHADOW_CASTING_SETTING_OFF)
+	RenderingServer.instance_set_extra_visibility_margin(g.inst, 14.0)      # (the pictures are bigger than the quad)
+
+
+func _hide_grove(g: Grove) -> void:
+	for t: Tile in g.tiles:
+		if not t.live.is_empty():
+			_drop(t)
+			_live.erase(t)
+	if g.inst.is_valid():
+		RenderingServer.free_rid(g.inst)
+		RenderingServer.free_rid(g.mm)
+		g.inst = RID()
+		g.mm = RID()
+
+
 func _enter_tree() -> void:
-	var quad := QuadMesh.new()
-	quad.size = Vector2(2, 2)
+	if _quad == null:
+		_quad = QuadMesh.new()
+		_quad.size = Vector2(2, 2)
 	far_mat()
+	settle()
 	for g: Grove in _groves:
-		_isles[g.isle][2] = near_mat(Isle.KINDS[g.isle])
-		if g.trees == 0:
-			continue
-		g.mm = _multimesh(quad.get_rid(), g.isle, g.first, g.trees)
-		g.inst = RenderingServer.instance_create2(g.mm, get_world_3d().scenario)
-		RenderingServer.instance_set_transform(g.inst, Transform3D(Basis(), g.mid))
-		RenderingServer.instance_geometry_set_material_override(g.inst, _far_mat.get_rid())
-		RenderingServer.instance_geometry_set_cast_shadows_setting(g.inst, RenderingServer.SHADOW_CASTING_SETTING_OFF)
-		RenderingServer.instance_set_extra_visibility_margin(g.inst, 14.0)      # (the pictures are bigger than the quad)
-	_quad = quad
+		if not g.inst.is_valid():
+			_show_grove(g)
 	if _meadow == null:
 		_meadow = Meadow.new()
 		add_child(_meadow)
@@ -183,11 +268,7 @@ func _exit_tree() -> void:
 	_queue.clear()
 	_seen_from = Vector3.INF
 	for g: Grove in _groves:
-		if g.inst.is_valid():
-			RenderingServer.free_rid(g.inst)
-			RenderingServer.free_rid(g.mm)
-			g.inst = RID()
-			g.mm = RID()
+		_hide_grove(g)
 
 
 func _multimesh(mesh: RID, isle: int, first: int, n: int) -> RID:
@@ -372,6 +453,25 @@ func _harden() -> void:
 			_solid.append(t)
 
 
+## Does a trunk or a rock stand on the way from `a` to `b` (that `wide` to either side)?
+func in_the_way(a: Vector3, b: Vector3, wide: float) -> bool:
+	var info := plants().info
+	var lo := a.min(b)
+	var hi := a.max(b)
+	for i in range(floori((lo.x - 4.0) / TILE), floori((hi.x + 4.0) / TILE) + 1):
+		for j in range(floori((lo.z - 4.0) / TILE), floori((hi.z + 4.0) / TILE) + 1):
+			for t: Tile in _grid.get(Vector2i(i, j), []):
+				for q in t.groups:
+					var its: Dictionary = info[q[0]]
+					if not its.has("stone") and not (its.has("stem") and float(its["h"]) > 3.0):
+						continue
+					for row in range(int(q[1]), int(q[1]) + int(q[2])):
+						var p := _xf(t.grove.isle, row, t.grove.mid).origin
+						if Geometry2D.get_closest_point_to_segment(Vector2(p.x, p.z), Vector2(a.x, a.z), Vector2(b.x, b.z)).distance_to(Vector2(p.x, p.z)) < wide + 0.3:
+							return true
+	return false
+
+
 func _xf(isle: int, row: int, mid: Vector3) -> Transform3D:
 	var r: PackedFloat32Array = _isles[isle][1]
 	var o := row * PER
@@ -537,7 +637,7 @@ func _topple(isle: int, kind: StringName, xf: Transform3D, own: Color, dir: Vect
 	var cam := get_viewport().get_camera_3d()
 	if cam != null and cam.global_position.distance_to(xf.origin) > 420.0:
 		return
-	var mat := near_mat(Isle.KINDS[isle])
+	var mat: ShaderMaterial = _isles[isle][2]
 	var make := func(k: StringName, scale_to: float) -> MultiMeshInstance3D:
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -564,6 +664,7 @@ func _topple(isle: int, kind: StringName, xf: Transform3D, own: Color, dir: Vect
 	# how far over it can go: till the crown lies on the ground there
 	var tip := foot + flat * high * 0.8
 	var ground := Isle.height(tip.x, tip.z)
+	ground = 0.0 if ground < -8.9 else ground
 	var end := PI * 0.5 - atan2(float(its["r"]) * s * 0.42, high * 0.8) + clampf(atan2(foot.y - ground, high * 0.8), -0.5, 0.5)
 	_falling.append([tree, foot, flat.cross(Vector3.UP) * -1.0, 0.05, clampf(speed * 0.09, 0.25, 1.2), end, high, 0.0, xf.basis.orthonormalized(), stub])
 	world.sfx.play_at("crunch", foot + Vector3(0, 1, 0), 2.0, 0.75)

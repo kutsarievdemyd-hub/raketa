@@ -16,6 +16,7 @@ const Smash = preload("res://scripts/smash.gd")
 const Cars = preload("res://scripts/cars.gd")
 const Sea = preload("res://scripts/sea.gd")
 const Skins = preload("res://scripts/skins.gd")
+const Sites = preload("res://scripts/sites.gd")
 const Isle = preload("res://scripts/isle.gd")
 
 const SEA_Y := -1.2        # the water's surface (quays and streets are at 0)
@@ -52,11 +53,20 @@ const SHOPS_PALM := [["COCO LOCO", "smoothies"], ["SANDY CLAWS", "crab shack"], 
 const STREETS_CRATE := ["Pallet Row", "Forklift Ln", "Shipping Ct"]
 const STREETS_COVE := ["Barnacle Rd", "Chowder Ln", "Lobster Pot Way"]
 const STREETS_PALM := ["Coconut Dr", "Flip-Flop Ln", "Sunburn Blvd", "Hammock Way"]
+const SHOPS_COUNTRY := [["THE UDDER PLACE", "ice cream"], ["HAY THERE", "hardware"], ["READ BARN", "books"], ["EGGS-ISTENTIAL", "brunch"],
+	["COW-ABUNGA", "diner"], ["GRAIN OF TRUTH", "bakery"], ["FIELD OF JEANS", "tailor"], ["THE LAST STRAW", "barber"], ["PLOW & BEHOLD", "metal works"], ["PEACH PLEASE", "fruit"]]
+const SHOPS_SNOW := [["ICE TO MEET YOU", "cocktails"], ["SNOW WAY OUT", "surf hire"], ["BRRR-GER", "diner"], ["THE COLD SHOULDER", "backs fixed"], ["CHILLY CON CARNE", "deli"],
+	["SLED ZEPPELIN", "records"], ["SNOW BUSINESS", "souvenirs"], ["FROST & FOUND", "gently used"]]
+const STREETS_COUNTRY := ["Lower Backache Rd", "Sciatica St", "Slipped Disc Dr"]
+const STREETS_SNOW := ["Frostnip Ln", "Numb Toe Way"]
+const COUNTRY_XS := [-656.0, -592.0, -528.0]
+const COUNTRY_ZS := [20.0, 84.0, 148.0, 212.0]
+const SNOW_XS := [642.0, 706.0, 770.0, 834.0]
+const SNOW_ZS := [-640.0, -576.0]
 const CONTAINER_COLS := ["#C0392B", "#2E5AAC", "#2A9D8F", "#E9C46A", "#3E7D5A", "#E76F51", "#8D99AE", "#B5651D"]
 
 static var _water_mat: ShaderMaterial = null
 static var _box_mesh: Mesh = null
-static var _coconut: SphereMesh = null
 
 
 ## Everything here, in order. `c` is the city's build dictionary (City.build).
@@ -93,6 +103,10 @@ static func build(c: Dictionary) -> void:
 	_greens(c)
 	for k in Isle.KINDS:
 		Isle.build(c, k)
+	Net.step(0.345)
+	_backache(c)
+	_chillblaine(c)
+	Sites.build(c)
 	for k in keep:
 		if keep[k] == null:
 			c.erase(k)
@@ -104,8 +118,8 @@ static func build(c: Dictionary) -> void:
 # ------------------------------------------------------------------ the coast
 
 ## Land: a slab from below the waterline up to the street, `m` on top.
-static func _land(c: Dictionary, r: Rect2, m: Material) -> void:
-	Art.block(c["root"], Vector3(r.position.x, -4.0, r.position.y), Vector3(r.end.x, 0.0, r.end.y), m)
+static func _land(c: Dictionary, r: Rect2, m: Material, top := 0.0) -> void:
+	Art.block(c["root"], Vector3(r.position.x, -4.0, r.position.y), Vector3(r.end.x, top, r.end.y), m)
 
 
 ## A quay along one edge: a concrete wall down into the water with a granite edge on top,
@@ -248,96 +262,18 @@ static func _shore(c: Dictionary, a: Vector3, b: Vector3, n: Vector3) -> void:
 
 
 ## A palm tree: a leaning, ringed trunk and a crown of drooping fronds. It snaps like a tree.
-static func palm(c: Dictionary, p: Vector3, rng: RandomNumberGenerator) -> Node3D:
-	var root: Node3D = c["root"]
-	var node := Node3D.new()
-	node.position = p
-	node.rotation.y = rng.randf() * TAU
-	root.add_child(node)
-	var bark := Art.flat(Color("#9C7B55"), 0.9)
-	var ring := Art.flat(Color("#7F6142"), 0.9)
-	var leaf := Art.flat([Color("#4E9A3F"), Color("#5FA845"), Color("#76B84B")][rng.randi() % 3], 0.75)
-	var h: float = [5.6, 6.6, 7.6, 8.4][rng.randi() % 4]
-	var lean: float = [0.06, 0.12, 0.18][rng.randi() % 3]
-	var segs := 7
-	for i in segs:
-		var k := float(i) / segs
-		var y := h * (k + 0.5 / segs)
-		var off := Vector3(lean * h * k * k, 0, 0)
-		var r := snappedf(lerpf(0.2, 0.13, k), 0.01)
-		City._cyl(node, off + Vector3(0, y, 0), r, r + 0.02, h / segs + 0.02, bark if i % 2 == 0 else ring, Basis(Vector3.BACK, -lean * k * 2.0), 8)
-	var top := Vector3(lean * h, h, 0)
-	if _coconut == null:
-		_coconut = SphereMesh.new()
-		_coconut.radius = 0.14
-		_coconut.height = 0.28
-		_coconut.radial_segments = 8
-		_coconut.rings = 4
-	for k in 3:
-		var a := k * TAU / 3.0
-		var ball := MeshInstance3D.new()
-		ball.mesh = _coconut
-		ball.material_override = Art.flat(Color("#5A4128"), 0.7)
-		ball.position = top + Vector3(cos(a) * 0.2, -0.25, sin(a) * 0.2)
-		node.add_child(ball)
-	# fronds: a rib arching out and down from the top, with leaflets all along it
-	var fm := _frond_mesh()
-	for k in 9:
-		var a := k * TAU / 9.0 + rng.randf_range(-0.2, 0.2)
-		var droop := rng.randf_range(0.35, 0.7)
-		var b := Basis(Vector3.UP, a) * Basis(Vector3.RIGHT, droop * 0.8)
-		var length := 3.6 if k % 2 == 0 else 3.1
-		var fr := MeshInstance3D.new()
-		fr.mesh = fm
-		fr.material_override = leaf
-		fr.transform = Transform3D(b.scaled(Vector3.ONE * length), top)
-		node.add_child(fr)
-	City._fade(node, 260.0)
-	var col := Art.solid(root, p + Vector3(0, 1.6, 0), Vector3(0.36, 3.2, 0.36), null, Basis(), false)
-	Smash.add("palm", node, col, AABB(Vector3(-1.6, 0.0, -1.6), Vector3(3.2, h + 0.6, 3.2)))
-	return node
-
-
-static var _frond: ArrayMesh = null
-
-
-## The arch of a frond's rib, 1 m long: out along +z, bending down towards the tip.
-static func _rib(t: float) -> Vector3:
-	return Vector3(0, -0.3 * t * t, t)
-
-
-## One palm frond, 1 m long (each palm scales it): a tapering rib and 26 pairs of leaflets,
-## longest mid-frond, hanging down in a V. Built with both faces and flat normals, so it reads
-## from below as well, and every palm shares it (the city merges them into multimeshes).
-static func _frond_mesh() -> ArrayMesh:
-	if _frond != null:
-		return _frond
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_smooth_group(-1)
-	var n := 14
-	for i in n:
-		var t0 := float(i) / n
-		var t1 := float(i + 1) / n
-		var w0 := lerpf(0.04, 0.008, t0)
-		var w1 := lerpf(0.04, 0.008, t1)
-		var p0 := _rib(t0)
-		var p1 := _rib(t1)
-		_quad2(st, p0 + Vector3(-w0, 0, 0), p0 + Vector3(w0, 0, 0), p1 + Vector3(w1, 0, 0), p1 + Vector3(-w1, 0, 0))
-	var m := 26
-	for i in m:
-		var t := 0.1 + 0.88 * float(i) / (m - 1)
-		var base := _rib(t)
-		var along := (_rib(t + 0.02) - base).normalized()
-		var l := 0.06 + 0.26 * sin(PI * clampf((t - 0.04) / 0.98, 0.0, 1.0))
-		for sx in [-1.0, 1.0]:
-			var tip: Vector3 = base + Vector3(sx * l * 0.9, -l * 0.42, l * 0.42)
-			var d: Vector3 = tip - base
-			var w := clampf(l * 0.16, 0.02, 0.055)
-			_quad2(st, base, base + d * 0.38 - along * w, tip, base + d * 0.38 + along * w)
-	st.generate_normals()
-	_frond = st.commit()
-	return _frond
+static func palm(c: Dictionary, p: Vector3, rng: RandomNumberGenerator) -> void:
+	var yaw := rng.randf() * TAU
+	rng.randi()
+	var tall := rng.randi() % 4
+	rng.randi()
+	for k in 9:         # (what the old ones took from the town's random stream)
+		rng.randf_range(-0.2, 0.2)
+		rng.randf_range(0.35, 0.7)
+	var kind: StringName = [&"palm_b", &"palm_a", &"palm_b", &"palm_c"][tall]
+	if fposmod(p.x * 0.413 + p.z * 0.771, 1.0) < 0.16:
+		kind = &"datepalm"
+	c["planted"].append([kind, p, yaw, [0.82, 0.86, 0.95, 0.82][tall], Color(0.96, 1.0, 0.94)])
 
 
 ## A quad (a-b-c-d) with a face each way.
@@ -941,6 +877,43 @@ static func _houses_since(c: Dictionary, h0: int, from: Vector3, streets: Array)
 	return list
 
 
+## The village between the fields.
+static func _backache(c: Dictionary) -> void:
+	var h0: int = c["houses"].size()
+	_town(c, "country", 7171, SHOPS_COUNTRY, 8.5)
+	_grid(c, COUNTRY_XS, COUNTRY_ZS, ["suburb", "gas", "city", "market", "park", "suburb"])
+	c["isle_houses"]["country"] = _houses_since(c, h0, Vector3(-592.0, 0, 14.0), STREETS_COUNTRY)
+	c["isle_traffic"] = []
+	for i in 2:
+		for j in 3:
+			c["isle_traffic"].append(Rect2(float(COUNTRY_XS[i]) + City.HW, float(COUNTRY_ZS[j]) + City.HW, 52.0, 52.0))
+	_sign(c, Vector3(-583.0, 0, 6.0), Vector3(0, 0, -1), "LOWER BACKACHE", "lift with your knees", Color("#6B4E2E"), 8.0)
+	_sign(c, Vector3(-601.0, 0, 226.0), Vector3(0, 0, 1), "LOWER BACKACHE", "est. 1874 · still sore", Color("#6B4E2E"), 8.0)
+
+
+## The village on the snow island: chalets, whitewash, snow on everything.
+static func _chillblaine(c: Dictionary) -> void:
+	var was := {}
+	for k in ["grass", "grass_dark", "paving", "asphalt", "curb", "hedge", "roof", "walls"]:
+		was[k] = c[k]
+	var snow := Art.surface("snow", 5.0)
+	c["grass"] = snow
+	c["grass_dark"] = snow
+	c["hedge"] = snow
+	c["roof"] = snow
+	c["paving"] = Art.surface("snow", 5.0, Color(0.86, 0.89, 0.94))
+	c["asphalt"] = Art.surface("asphalt", 6.0, Color(1.18, 1.22, 1.30))
+	c["curb"] = Art.flat(Color("#E6EDF5"), 0.7)
+	c["walls"] = [Art.surface("plaster", 3.0, Color(0.98, 0.95, 0.88)), Art.surface("plaster", 3.0, Color(0.92, 0.72, 0.62)), Art.surface("plaster", 3.0, Color(0.72, 0.84, 0.92)),
+		Art.surface("plaster", 3.0, Color(0.96, 0.86, 0.62)), Art.surface("planks", 2.4, Color(0.70, 0.52, 0.38)), Art.surface("planks", 2.4, Color(0.56, 0.42, 0.32))]
+	var h0: int = c["houses"].size()
+	_town(c, "snow", 7272, SHOPS_SNOW, 10.5)
+	_grid(c, SNOW_XS, SNOW_ZS, ["suburb", "city", "suburb"])
+	c["isle_houses"]["snow"] = _houses_since(c, h0, Vector3(738.0, 0, -540.0), STREETS_SNOW)
+	for k in was:
+		c[k] = was[k]
+
+
 ## Quays (or a gap for the railway) along the edges of `r`: `sides` is [north (-z), east, south, west].
 static func _walls(c: Dictionary, r: Rect2, sides: Array) -> void:
 	var corners := [Vector3(r.position.x, 0, r.position.y), Vector3(r.end.x, 0, r.position.y), Vector3(r.end.x, 0, r.end.y), Vector3(r.position.x, 0, r.end.y)]
@@ -992,7 +965,7 @@ static func _crate_island(c: Dictionary) -> void:
 static func _cove(c: Dictionary) -> void:
 	var root: Node3D = c["root"]
 	var r := COVE
-	_land(c, r, Art.surface("grass", 3.0, Color(0.86, 0.95, 0.8)))
+	_land(c, r, Art.surface("grass", 3.0, Color(0.86, 0.95, 0.8)), -0.04)      # (the land lies on it: isle.gd)
 	# the harbour quay faces the city; round the rest there's a proper coast (isle.gd)
 	_quay(c, Vector3(r.position.x, 0, r.position.y), Vector3(r.end.x, 0, r.position.y), Vector3(0, 0, -1), true, BERTH_X)
 	_fence(c, Vector3(r.position.x, 0, r.position.y), Vector3(BERTH_X - 15.0, 0, r.position.y))
@@ -1075,7 +1048,7 @@ static func _lighthouse(c: Dictionary, p: Vector3) -> void:
 static func _palm_isle(c: Dictionary) -> void:
 	var root: Node3D = c["root"]
 	var r := PALM
-	_land(c, r, Art.surface("grass", 3.0, Color(0.82, 0.96, 0.72)))
+	_land(c, r, Art.surface("grass", 3.0, Color(0.82, 0.96, 0.72)), -0.04)      # (the land lies on it: isle.gd)
 	# the airstrip, lined up with the city's runway (fly straight south to land)
 	_runway(c, RUNWAY_X, r.position.y + 14.0, r.end.y - 6.0)
 	City._flat(c, Rect2(RUNWAY_X + 15.0, -706.0, 40.0, 52.0), 0.025, Art.surface("concrete", 6.0, Color(0.88, 0.86, 0.8), {"slabs": true}))

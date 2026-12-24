@@ -263,6 +263,38 @@ class Isle:
         self.H = np.where(q > 0.5, -0.45, np.where(q > -0.5, -0.03, self.H))
         self.keep = np.maximum(self.keep, (q > -4).astype(float))
 
+    def lawn(self, r, lots=(), quay="", bare=()):
+        """A town's level ground as part of the land: grass, and what's planted there (self.garden), between its
+        streets and `lots`. On the sides named in `quay` (n, e, s, w) a wall stands, and the land keeps back from it.
+        `bare`: more rectangles where nothing's planted."""
+        inside = np.minimum(np.minimum(self.X - r[0], r[2] - self.X), np.minimum(self.Z - r[1], r[3] - self.Z))
+        gone = np.zeros(self.X.shape, bool)
+        for k, v, u0, u1, U in (("n", self.Z - r[1], r[0], r[2], self.X), ("s", r[3] - self.Z, r[0], r[2], self.X), ("w", self.X - r[0], r[1], r[3], self.Z), ("e", r[2] - self.X, r[1], r[3], self.Z)):
+            if k in quay:
+                gone |= (v < 3.0) & (inside > -0.5)
+                # (and ships come right up to it: the sea's floor is dredged there)
+                near = (v < 1.0) * smooth(-90, -60, v) * smooth(4, 14, np.minimum(U - u0, u1 - U))
+                self.H = mix(self.H, np.minimum(self.H, -7.5), near)
+        self.H = np.where(gone, -7.5, np.where(inside > -0.5, 0.0, self.H))
+        self.garden = np.maximum(getattr(self, "garden", np.zeros(self.X.shape)), ((inside > 0) & ~gone).astype(float))
+        for q in lots:
+            self.streets(q)
+            self.garden *= smooth(2.0, 4.0, self.off(q))
+        for q in bare:
+            self.garden *= smooth(2.0, 4.0, self.off(q))
+
+    def streets(self, r):
+        """Where a town's blocks and streets lie: no grass comes up there."""
+        k = smooth(1.2, 0.0, self.off(r))
+        self.lots = np.maximum(getattr(self, "lots", np.zeros(self.X.shape)), k)
+        self.keep = np.maximum(self.keep, k)
+
+    def yard(self, r, sort="dirt", worn=3.0):
+        """A yard: the ground's trodden bare there, ragged at its edge."""
+        k = smooth(1.0, -worn, self.off(r) + 2.2 * noise(self.X, self.Z, 14, 3, 0.5, self.seed + 71))
+        self.yards = getattr(self, "yards", {})
+        self.yards[sort] = np.maximum(self.yards.get(sort, np.zeros(self.X.shape)), k)
+
     def rain(self, drops, seed=1, life=64, take=0.32, carry=5.0, radius=3):
         h = np.ascontiguousarray(self.H, np.float32)
         s = np.ascontiguousarray(self.soft * smooth(SEA - 0.5, SEA + 2.5, self.H).astype(np.float32), np.float32)
