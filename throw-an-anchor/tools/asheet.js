@@ -1,0 +1,1 @@
+require('./lib')(1800,1800,async p=>{await p.evaluate(()=>build());const [a,b]=process.argv.slice(2).map(Number);const l=[];for(let i=a;i<=b;i++)l.push('b/anchor'+i);const s=await p.evaluate(l=>psheet(l,9,200),l);console.log(s.map(x=>x.split(' ')[0].split('anchor')[1]).join(' '));await p.locator('canvas').screenshot({path:'as.png'})})

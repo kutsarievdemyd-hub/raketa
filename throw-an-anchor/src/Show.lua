@@ -4,6 +4,7 @@
 --   Show.Odds : black silhouettes and "1 IN 7,048,376" before the island is revealed
 local Fx = require(script.Parent:WaitForChild("Fx"))
 local Islands = require(script.Parent:WaitForChild("Islands"))
+local Epic = require(script.Parent:WaitForChild("Epic"))
 local Show = {}
 local V3, CF, ang = Vector3.new, CFrame.new, CFrame.Angles
 local sin, cos, max, min, floor, pi, exp = math.sin, math.cos, math.max, math.min, math.floor, math.pi, math.exp
@@ -18,7 +19,8 @@ Show.SCENE = 2.9  -- the scene itself
 -- list: all special throws up to the one we got (weakest first)
 function Show.Omen(fx, L, list)
 	local self = setmetatable({ fx = fx, L = L, list = list, def = list[#list], n = #list, fired = {}, own = {}, out = {} }, Omen)
-	self.T1 = Show.STEP * self.n
+	self.STEP = min(Show.STEP, 3.3 / self.n)
+	self.T1 = self.STEP * self.n
 	self.T = self.T1 + Show.SCENE
 	return self
 end
@@ -39,11 +41,11 @@ end
 -- s: seconds since the start; head: where the anchor is
 function Omen:step(s, head)
 	local fx, L, o = self.fx, self.L, self.out
-	local i = min(self.n, floor(s / Show.STEP) + 1)
+	local i = min(self.n, floor(s / self.STEP) + 1)
 	local u = clamp01((s - self.T1) / Show.SCENE)
 	local def = s < self.T1 and self.list[i] or self.def
 	local c, key = def.color, self.def.key
-	o.i, o.def, o.final = i, def, s >= self.T1 - Show.STEP
+	o.i, o.def, o.final = i, def, s >= self.T1 - self.STEP
 	-- 1. the banner climbs, each step has a stronger magic circle
 	if self.lastI ~= i then
 		self.lastI = i o.at = s
@@ -66,7 +68,7 @@ function Omen:step(s, head)
 	end
 	-- 2. the scene of the throw
 	if s >= self.T1 then
-		if self:_once("name") then o.nameAt = s fx:kick(3, 0.12) fx.flash, fx.invert = 0.6, 0.8 fx:snd("boom", 1.2, 1) fx:snd("title", 0.8, 1.1) fx:star(head, WHITE, 22, 0.3) end
+		if self:_once("name") then o.nameAt = s fx:kick(3, 0.12) fx.flash, fx.invert = 0.6, 0.8 fx:snd("boom", 1.2, 1) fx:snd("title", 0.8, 1.1) fx:star(head, WHITE, 22, 0.3) fx:light(head, c, 60, 8, 0.7) end
 		local k = smooth(u / 0.25)
 		if key == "golden" then
 			self:_rays(L + V3(0, 9, -16), hex("ffd024"), s, k, 14, 46)
@@ -109,6 +111,7 @@ function Omen:step(s, head)
 			fx:set(self.eye, CF(L + V3(0, -20 + e * 44, -40)) * ang(0.12 * sin(s * 2), pi + 0.2 * sin(s * 1.7), 0), fx:dim("p_eyeball", 30 * max(0.05, e)))
 			if u > 0.42 and self:_once("eye") then fx:kick(3, 0.1) fx.invert = 1 fx:snd("boom", 1, 0.6) fx:ring(L + V3(0, 16, -40), c, 44, 0.8, ang(pi / 2, 0, 0)) end
 			if self:_every("bub", s, 0.05) then fx:spark(L + V3(fx:rnd(-18, 18), 0, fx:rnd(-24, 8)), V3(0, fx:rnd(14, 26), 0), fx:rnd() < 0.5 and c or hex("bff6ff"), fx:rnd(0.5, 1.4), 1, -8) end
+		elseif Epic.OMEN[key] then Epic.OMEN[key](self, fx, L, head, u, s, k, c)
 		else -- galaxy
 			if not self.hole then self.hole = self:_prop("p_blackhole") self.pl = {} for q = 1, 6 do self.pl[q] = self:_prop(({ "p_saturn", "n_meteor", "n_gem_pink", "p_saturn", "n_rocket", "n_meteor" })[q]) end end
 			fx:set(self.hole, CF(L + V3(0, 22, -52)) * ang(0.5, s * 1.6, 0.25), fx:dim("p_blackhole", 62 * outBack(u / 0.3)))

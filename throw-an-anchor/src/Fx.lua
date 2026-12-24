@@ -15,7 +15,7 @@ function Fx.night(c) local k = Color3.new() return { k:Lerp(c, 0.05), k:Lerp(c, 
 function Fx.hex(h) return Color3.fromHex(h) end
 
 function Fx.new(env, seed)
-	return setmetatable({ env = env, seed = seed or 1, n = 0, parts = {}, live = {}, pool = {}, count = 0, limit = 220, shake = 0, stop = 0, flash = 0, invert = 0, bolts = {} }, Fx)
+	return setmetatable({ env = env, seed = seed or 1, n = 0, parts = {}, live = {}, pool = {}, count = 0, limit = 220, shake = 0, stop = 0, flash = 0, invert = 0, manga = 0, lamps = {}, lights = {}, bolts = {} }, Fx)
 end
 function Fx:rnd(a, b) self.n += 1 local x = sin(self.n * 12.9898 + self.seed * 7.13) * 43758.5453 x = x - floor(x) if a then return a + (b - a) * x end return x end
 function Fx:mesh(name, color, neon, tr)
@@ -35,6 +35,8 @@ end
 function Fx:snd(...) if self.env.sound then self.env.sound(...) end end
 function Fx:kick(shake, stop) self.shake = max(self.shake, shake) if stop then self.stop = max(self.stop, stop) end end
 
+-- справжнє світло: освітлює землю й стіни навколо вибуху
+function Fx:light(pos, color, range, power, life) if #self.lamps < 14 then table.insert(self.lamps, { pos = pos, color = color, range = range, power = power, life = life or 0.4, t = 0 }) end end
 function Fx:burst(name, color, life, fn, neon)
 	local key = name .. (neon == false and "n" or "g")
 	local list = self.pool[key]
@@ -101,7 +103,15 @@ function Fx:begin(rdt) -- повертає час з урахуванням «с
 	local dt = rdt
 	if self.stop > 0 then self.stop -= rdt dt = rdt * 0.06 end
 	self.flash = max(0, self.flash - rdt * 2.8)
+	if self.invert > 0.6 then self.manga = 1 end
+	self.manga = max(0, self.manga - rdt * 3)
 	self.invert = max(0, self.invert - rdt * 9)
+	self.lights = {}
+	for i = #self.lamps, 1, -1 do
+		local l = self.lamps[i]
+		l.t += rdt
+		if l.t >= l.life then table.remove(self.lamps, i) else table.insert(self.lights, { l.pos, l.color, l.range, l.power * (1 - l.t / l.life) }) end
+	end
 	self.shake = max(0, self.shake - self.shake * rdt * 5 - rdt * 0.05)
 	return dt, rdt
 end
@@ -117,12 +127,17 @@ function Fx:update(dt)
 			self.live[#self.live] = nil
 		else
 			local cf, s, tr = f.fn(k, dt)
+			if self.eye then -- ніщо не затуляє камеру
+				local d = (cf.Position - self.eye).Magnitude
+				if d < 18 then s *= max(0.03, (d - 7) / 11) end
+			end
 			self:set(f.p, cf, s)
 			f.p.Transparency = Fx.clamp01(tr or 0)
 		end
 	end
 end
 function Fx:shaken(cam, t)
+	self.eye = cam.Position
 	local sh, q = self.shake, t * 38
 	return cam * CFrame.Angles(sin(q) * 0.006 * sh, sin(q * 1.31 + 2) * 0.006 * sh, sin(q * 0.83 + 1) * 0.008 * sh) + V3(sin(q * 1.1), sin(q * 1.7 + 1), 0) * 0.22 * sh
 end

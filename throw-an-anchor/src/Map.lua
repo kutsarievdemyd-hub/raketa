@@ -51,6 +51,41 @@ local Z = {
 		{ { "p_blackhole", 26 }, { "p_tentacle", 32 }, { "p_eyeball", 24 }, { "p_tentacle", 36 } }, { { "p_tentacle", 18 }, { "p_eyeball", 14 }, { "n_demon_blue", 14 }, { "x_rock_crystalsLargeA", 14 } }, { { "p_eyeball", 7 }, { "p_tentacle", 11 }, { "n_crystal", 8 }, { "n_ghost_skull", 7 } }, { { "n_crystal", 4 }, { "p_eyeball", 4 }, { "p_tentacle", 5 } } },
 }
 Map.Zones = Z
+-- details of every zone: stream (colour, glows?), grass or spikes, light of the lamps, cloth (two colours), hanging vines, fence?
+local X = {
+	meadow = { { "6ad4ff" }, "49b83a", "ffe9a0", { "ff6a6a", "ffffff" }, "3f9f3a", true }, desert = { { "ffd98a" }, "a8b04a", "ffd07a", { "e8553a", "3fd8d0" }, "8a9a3a", false },
+	jungle = { { "4ad0ea" }, "2f9a3f", "b8ff6a", { "ffb52a", "3fb04a" }, "2f8a3a", false }, pirate = { { "8ff0ff" }, "7ac85a", "ffc86a", { "26262e", "e8453a" }, "c8a060", true },
+	frost = { { "d8f6ff" }, "dff6ff", "8fe8ff", { "3a8ae8", "ffffff" }, "c8f0ff", true }, sakura = { { "9ae4ff" }, "ff9ecb", "ffb86a", { "c8322b", "fff4e0" }, "ff8ab8", true },
+	inferno = { { "ff7a1c", 1 }, "7a2a20", "ff9a3a", { "8a1f1f", "ff8a24" }, "ff5a1c", true }, candy = { { "ff6fb8" }, "7fe3ff", "fff0a0", { "7fe3ff", "ff6fb0" }, "ffffff", true },
+	haunted = { { "6dff8a", 1 }, "4a7a5a", "8affa0", { "5a3a8a", "ff8a24" }, "3a5a4a", true }, city = { { "5ac8ff", 1 }, "4a9a5a", "fff0b0", { "ff3a8a", "3ad6ff" }, "3a7a4a", false },
+	cosmos = { { "8a6aff", 1 }, "ff7ad8", "6ffff0", { "ff6bea", "5cf2ff" }, "6ffff0", false }, feast = { { "ffd23a" }, "6ac84a", "fff0a0", { "e8453a", "ffffff" }, "ffb82a", true },
+	fairy = { { "8affe0", 1 }, "5affb0", "d8a0ff", { "ff8ad8", "9affd8" }, "5ae0a8", false }, clock = { { "5affdc", 1 }, "c89a4a", "ffe08a", { "8a3a2a", "ffcf5c" }, "a8743a", true },
+	olympus = { { "a8e4ff" }, "8ac86a", "fff0b0", { "4a7ae8", "ffcf4a" }, "7ab85a", false }, toys = { { "4ab8ff" }, "5ad67a", "ffffff", { "ffd84a", "ff5a5a" }, "5ad67a", true },
+	treasure = { { "ffc83a", 1 }, "ffd84a", "7de8ff", { "6a3aa8", "ffd23a" }, "ffb82a", false }, void = { { "b04aff", 1 }, "7a3ac8", "ff5ac8", { "1a0f30", "c25aff" }, "8a4ae8", false },
+}
+-- what stands on the floor of every world: { tall things }, { living creatures }, { small things }  — name, height
+local F = {
+	meadow = { { { "n_tree_oak", 17 }, { "n_tree_fat", 15 }, { "k_tree_single_A", 14 }, { "k_building_well_blue", 9 } }, { { "n_fox", 5 }, { "n_deer", 8 }, { "n_pug", 4.5 }, { "n_slime_green", 5 } }, { { "n_mushroom_red", 4.5 }, { "n_flower_red", 4 }, { "n_bush", 4 }, { "n_log", 3 }, { "k_sack", 3 } } },
+	desert = { { { "n_cactus", 13 }, { "p_oasispalm", 18 }, { "n_obelisk", 16 }, { "p_brokencolumn", 10 } }, { { "n_slime_spiky", 5 }, { "n_fennec", 5 }, { "n_goblin", 6 }, { "n_crab", 4 } }, { { "p_vase", 5 }, { "h_skull", 3.5 }, { "h_ribcage", 5 }, { "n_rock_small", 4 }, { "h_bone_A", 3 } } },
+	jungle = { { { "p_jungletree", 19 }, { "p_totem", 14 }, { "n_tree_fat", 14 }, { "p_moai", 11 } }, { { "n_raptor", 8 }, { "n_triceratops", 9 }, { "n_dino", 6 }, { "n_frog", 4 } }, { { "n_bush_large", 5 }, { "n_mushroom_red", 5 }, { "n_banana", 3.5 }, { "n_watermelon", 3.5 }, { "h_bone_B", 3 } } },
+	pirate = { { { "p_oasispalm", 18 }, { "p_cannon", 7 }, { "p_rowboat", 7 }, { "d_crates_stacked", 8 } }, { { "n_crab", 5 }, { "n_pirate", 7 }, { "s_Skeleton_Rogue", 7 }, { "n_blob_bird", 5 } }, { { "d_chest_gold", 5 }, { "d_barrel_large", 5 }, { "p_starfish", 3 }, { "p_shell", 3.5 }, { "d_keg", 4 } } },
+	frost = { { { "p_snowpine", 18 }, { "p_icespikes", 12 }, { "p_igloo", 9 }, { "p_xmastree", 15 } }, { { "n_husky", 5.5 }, { "n_blob_yeti", 6 }, { "n_wolf", 6 }, { "p_snowman", 7.5 } }, { { "n_crystal", 5 }, { "p_gift", 4 }, { "n_crystal_rock", 5 }, { "n_log", 3 }, { "k_rock_single_A", 4 } } },
+	sakura = { { { "p_sakura", 17 }, { "p_torii", 13 }, { "p_bonsai", 10 }, { "p_stonelamp", 8 } }, { { "n_shiba", 5 }, { "n_blob_ninja", 6 }, { "n_fox", 5 }, { "n_cat", 4.5 } }, { { "p_drum", 5 }, { "n_sushi", 3.5 }, { "p_vase", 4.5 }, { "n_bush", 4 }, { "h_lantern_standing", 5 } } },
+	inferno = { { { "p_lavatree", 16 }, { "n_rock_tall", 14 }, { "p_demongate", 14 }, { "n_meteor", 8 } }, { { "n_imp", 6 }, { "n_demon", 7 }, { "n_dragon_whelp", 7 }, { "n_slime_spiky", 5 } }, { { "h_skull_candle", 4 }, { "n_campfire", 4 }, { "h_ribcage", 5 }, { "x_rock_crystals", 5 }, { "h_bone_C", 3 } } },
+	candy = { { { "p_lollipop", 15 }, { "p_candycane", 13 }, { "p_gumtree", 15 }, { "p_gingerhouse", 11 } }, { { "n_slime_pink", 5 }, { "n_pug", 4.5 }, { "p_ducky", 5 }, { "p_teddy", 6 } }, { { "n_donut", 4.5 }, { "n_cupcake", 5 }, { "n_ice_cream", 5.5 }, { "n_cookie", 4 }, { "p_chocobar", 4.5 } } },
+	haunted = { { { "h_tree_dead_large", 17 }, { "h_tree_dead_medium", 13 }, { "h_crypt", 11 }, { "h_tree_pine_orange_medium", 14 } }, { { "n_zombie", 6.5 }, { "n_ghost", 6 }, { "s_Skeleton_Minion", 6.5 }, { "n_skull_hopper", 5 } }, { { "h_pumpkin_orange_jackolantern", 4.5 }, { "h_grave_A", 5 }, { "h_gravestone", 5 }, { "h_lantern_standing", 5 }, { "h_skull", 3 } } },
+	city = { { { "c_streetlight", 13 }, { "c_watertower", 16 }, { "c_trafficlight_A", 11 }, { "n_tree_fat", 12 } }, { { "c_car_taxi", 6 }, { "n_race_car", 5 }, { "n_firetruck", 7.5 }, { "n_robot_walker", 7 } }, { { "c_firehydrant", 4 }, { "c_dumpster", 5 }, { "n_hot_dog", 3.5 }, { "n_target", 5 }, { "h_bench", 3.5 } } },
+	cosmos = { { { "n_rocket", 16 }, { "x_satelliteDish_large", 13 }, { "p_crystalbig", 13 }, { "x_machine_wireless", 11 } }, { { "n_alien_big", 7 }, { "n_astronaut", 6.5 }, { "n_rover", 6 }, { "n_blob_alien", 5 } }, { { "x_rock_crystalsLargeA", 6 }, { "x_meteor_half", 5 }, { "x_crater", 2.5 }, { "x_machine_barrel", 4 }, { "n_crystal", 5 } } },
+	feast = { { { "n_carrot", 13 }, { "n_ice_cream", 13 }, { "n_tree_fat", 14 }, { "k_building_market_yellow", 10 } }, { { "n_mushroom_imp", 6 }, { "n_pug", 4.5 }, { "n_slime_drop", 5 }, { "n_cat", 4.5 } }, { { "n_burger", 5 }, { "n_pizza", 4 }, { "n_fries", 5 }, { "n_cheese", 4 }, { "n_taco", 4 }, { "n_apple", 4 } } },
+	fairy = { { { "p_glowshroom", 14 }, { "p_fairytree", 18 }, { "p_shroomhouse", 11 }, { "p_fairyhouse", 11 } }, { { "n_deer", 8 }, { "n_bee", 5 }, { "n_mushroom_king", 7 }, { "n_fluffy_flyer", 5 } }, { { "n_mushroom_red", 5 }, { "n_flower_red", 4.5 }, { "n_crystal", 5 }, { "n_bush", 4 }, { "n_stump", 3.5 } } },
+	clock = { { { "p_gear", 11 }, { "p_steampipe", 13 }, { "p_robotclock", 13 }, { "p_fan", 11 } }, { { "n_robot_gunner", 7 }, { "n_robot_walker", 7 }, { "n_robot_flyer", 5 }, { "p_trainloco", 8 } }, { { "p_dynamo", 5 }, { "n_generator", 5 }, { "p_geartop", 4 }, { "d_barrel_large", 4.5 }, { "d_key", 3.5 } } },
+	olympus = { { { "p_greekcolumn", 16 }, { "p_brokencolumn", 10 }, { "n_tree_oak", 15 }, { "p_statuegod", 15 } }, { { "n_stag", 8 }, { "n_deer", 7 }, { "n_blob_bird", 5 }, { "n_fluffy_flyer", 5 } }, { { "p_vase", 5 }, { "p_harp", 6 }, { "p_laurel", 4 }, { "d_sword_shield_gold", 5 }, { "n_column_broken", 5 } } },
+	toys = { { { "p_blocktower", 14 }, { "p_robotgiant", 14 }, { "p_balloon", 16 }, { "p_carousel", 12 } }, { { "p_ducky", 6 }, { "p_teddy", 7 }, { "n_blocky_a", 6 }, { "n_kart_a", 5 } }, { { "p_ballstriped", 5 }, { "p_gift", 5 }, { "p_rubikcube", 5 }, { "p_drum", 5 }, { "n_kart_c", 4.5 } } },
+	treasure = { { { "p_crystalbig", 14 }, { "d_pillar_decorated", 14 }, { "p_goldpile", 9 }, { "p_throne", 11 } }, { { "n_goblin", 6 }, { "s_Skeleton_Warrior", 7 }, { "n_slime_horned", 5 }, { "n_dragon_whelp", 7 } }, { { "d_chest_gold", 5.5 }, { "d_coin_stack_large", 5 }, { "n_gem_pink", 5 }, { "d_coin_stack_medium", 4 }, { "d_keyring", 3.5 } } },
+	void = { { { "p_tentacle", 16 }, { "p_eyeball", 10 }, { "x_rock_crystalsLargeB", 9 }, { "h_arch", 13 } }, { { "n_alien_big", 7 }, { "n_demon_blue", 7 }, { "n_bat", 5 }, { "n_slime_horned", 5 } }, { { "n_crystal_rock", 5.5 }, { "x_rock_crystals", 5 }, { "h_skull", 3.5 }, { "h_shrine_candles", 4 }, { "x_meteor_detailed", 5 } } },
+}
+F.desert[2][2] = { "n_fox", 5 }
+Map.Floor = F
 local function fit(e) local n = Harbor.size[e[1]] return e[2] / math.max(n.Y, 0.85 * math.max(n.X, n.Z)) end
 
 -- piece: { kit, cf, size, color?, neon?, far? } ; far = decoration that weak devices may skip
@@ -73,8 +108,7 @@ function Map.zone(i)
 	if i == 1 then table.insert(list, { floor = true, cf = CF(0, -2, z0 + 4), size = V3(150, 4, 8), color = f1 }) end
 	for k = 0, 3 do
 		local zc = z0 - 50 - k * 100
-		put("b_tiles", CF(0, 0, zc), 1, f2)
-		put("b_marks", CF(0, 0, zc), 1, f3, glowFloor, true)
+		for a = -1, 1, 2 do for b = -1, 1, 2 do put("b_tiles", CF(a * 30, 0, zc + b * 25), V3(0.5, 1, 0.5), f2) end end
 		put("b_curb", CF(0, 0, zc), V3(0.79, 1, 1), c2)
 		for side = -1, 1, 2 do
 			local v = (k + (side > 0 and 1 or 0)) % 2 == 0 and "a" or "b"
@@ -90,11 +124,69 @@ function Map.zone(i)
 			thing(z[7][(k + i) % 3 + 1], -6, 0.2, rnd(-30, 30), true)
 		end
 	end
+	-- streams, bridges, flags, lamps, banners, grass: the small things that make a world alive
+	local x = X[w.id]
+	local sc, sg, gc, lc, k1, k2, vc = hex(x[1][1]), x[1][2] ~= nil, hex(x[2]), hex(x[3]), hex(x[4][1]), hex(x[4][2]), hex(x[5])
+	local dark = c1:Lerp(Color3.new(), 0.35)
+	put("b_mandala", CF(0, 0, z0 - 200) * ang(0, i, 0), V3(1.25, 1, 1.25), f3, glowFloor)
+	put("b_bridge1", CF(0, 0, z0 - 104), 1, c1) put("b_bridge2", CF(0, 0, z0 - 104), 1, c2)
+	for k = 1, 4 do
+		local at = CF(0, 0, z0 - 28 - k * 78)
+		put("b_garland1", at, 1, dark, nil, true) put("b_garland2", at, 1, k % 2 == 0 and k1 or k2, nil, true) put("b_garland3", at, 1, k % 2 == 0 and k2 or k1, nil, true)
+	end
+	for side = -1, 1, 2 do
+		local turn = ang(0, side > 0 and 0 or pi, 0)
+		local fz = z0 - (side > 0 and 150 or 262)
+		put("b_fall1", CF(side * Map.HALF, 0, fz) * turn, 1, sc, sg) put("b_fall2", CF(side * Map.HALF, 0, fz) * turn, 1, sc:Lerp(Color3.new(1, 1, 1), 0.65), sg)
+		for k = 0, 4 do
+			local zz = z0 - 34 - k * 80
+			put("b_lamp1", CF(side * 43.5, 0, zz) * turn, 1.15, dark) put("b_lamp2", CF(side * 43.5, 0, zz) * turn, 1.15, lc, true)
+			if math.abs(zz - 26 - fz) > 14 then put("b_banner1", CF(side * Map.HALF, 0, zz - 26) * turn, 1, k % 2 == 0 and k1 or k2, nil, true) put("b_banner2", CF(side * Map.HALF, 0, zz - 26) * turn, 1, k % 2 == 0 and k2 or k1, nil, true) end
+			put("b_vines", CF(side * (Map.HALF + 22), 40.5, zz - 8) * turn, V3(1, 1.3, 1.3), vc, nil, true)
+			if x[6] and math.abs(zz - 40 - fz) > 24 then put("b_fence1", CF(side * 40.5, 0, zz - 40), 1, c2, nil, true) end
+		end
+		for k = 1, 15 do
+			local zz = z0 - 12 - k * 25 + rnd(-8, 8)
+			put("b_tuft", CF(side * rnd(33, 45), 0, zz) * ang(0, k, 0), rnd(0.8, 1.7), gc, nil, k % 2 == 0)
+			if k % 3 == 0 then put("b_rocks", CF(side * rnd(34, 44), 0, zz + 9) * ang(0, k * 2, 0), rnd(0.7, 1.5), c1:Lerp(c3, 0.12), nil, true) end
+			if k % 4 == 1 then put("b_patch", CF(side * rnd(8, 34), 0, zz) * ang(0, k, 0), V3(rnd(0.6, 1.2), 1, rnd(0.6, 1.2)), f1:Lerp(k % 8 == 1 and f3 or c1, 0.3), nil, true) end
+		end
+		-- more life on the terraces
+		local function more(e, xx, y, zz, k) local s = fit(e) * k put(e[1], CF(side * (Map.HALF + xx), y, zz) * ang(0, (side > 0 and -pi / 2 or pi / 2) + rnd(-0.6, 0.6), 0), s, nil, nil, true) end
+		for k = 1, 8 do
+			local zz = z0 - 6 - k * 45 + rnd(-6, 6)
+			if math.abs(zz - fz) > 13 then more(z[7][k % #z[7] + 1], rnd(4, 9), 18.3, zz, rnd(1, 1.5)) more(z[6][k % #z[6] + 1], rnd(26, 32), 39.6, zz + 12, rnd(0.9, 1.3)) end
+		end
+		for k = 1, 3 do more(z[4][k % #z[4] + 1], rnd(70, 84), 61, z0 - k * 118 + 40, rnd(0.6, 0.85)) end
+		for k = 1, 4 do local s = rnd(26, 48) local n = Harbor.size["k_cloud_big"] put("k_cloud_big", CF(side * rnd(135, 230), rnd(64, 128), z0 - k * 92 + rnd(-20, 20)) * ang(0, k, 0), s / math.max(n.X, n.Z), Color3.new(1, 1, 1):Lerp(hex(w.sky[3]), w.night and 0.75 or 0.3), nil, true) end
+	end
+	-- things on the floor instead of arrows: trees and creatures at the sides, small things in the middle
+	do
+		local fl = F[w.id]
+		local function stand(e, xx, zz, turn, alive)
+			local s = fit(e) * rnd(1.15, 1.6)
+			put(e[1], CF(xx, 0.25, zz) * ang(0, turn, 0), s)
+			local q = list[#list]
+			q.low, q.alive, q.near = true, alive, e[2]
+		end
+		for k = 1, 12 do -- tall: left and right, the way stays open
+			local side = k % 2 == 0 and 1 or -1
+			stand(fl[1][(k * 3 + math.floor(k / 4)) % #fl[1] + 1], side * rnd(26, 37), z0 - 4 - k * 31 + rnd(-8, 8), rnd(0, 6.3))
+		end
+		for k = 1, 14 do
+			local side = k % 2 == 0 and -1 or 1
+			stand(fl[2][(k * 3 + math.floor(k / 4)) % #fl[2] + 1], side * rnd(7, 27), z0 - 2 - k * 27 + rnd(-7, 7), rnd(-0.9, 0.9), true)
+		end
+		for k = 1, 23 do
+			local a = k * 2.4
+			stand(fl[3][(k * 2 + math.floor(k / 5)) % #fl[3] + 1], math.sin(a) * rnd(4, 32), z0 - 4 - k * 16.6 + rnd(-6, 6), a)
+		end
+	end
 	-- gate between zones
 	for side = -1, 1, 2 do
 		put("b_pylon1", CF(side * 39, 0, z0 - 3), 1.3, c2:Lerp(c1, 0.45)) put("b_pylon2", CF(side * 39, 0, z0 - 3), 1.3, c3, true)
 	end
-	table.insert(list, { floor = true, thin = true, cf = CF(0, 0.2, z0 - 3), size = V3(72, 0.5, 5), color = c3, neon = true })
+	table.insert(list, { floor = true, thin = true, cf = CF(0, 0.2, z0 - 3), size = V3(96, 0.6, 4), color = Color3.new(1, 1, 1), neon = true })
 	-- small floating islands above the walls
 	for k = 1, 3 do
 		local side = (k + i) % 2 == 0 and 1 or -1

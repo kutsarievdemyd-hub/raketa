@@ -397,7 +397,7 @@ local function backAnchor(S)
 	if old then old:Destroy() end
 	local torso = char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso")
 	if not torso then return end
-	local m = Kit.mesh("b_anchor" .. S.data.anchor)
+	local m = Kit.mesh("b_anchor" .. Config.Anchors[S.data.anchor].model)
 	m.Name = "BackAnchor"
 	Kit.set(m, torso.CFrame * CFrame.new(0, 0.1, 0.95) * CFrame.Angles(0, 0, math.rad(28)), 0.32)
 	m.Massless, m.CanCollide, m.CanTouch, m.CanQuery, m.Anchored = true, false, false, false, false

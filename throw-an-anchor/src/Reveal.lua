@@ -6,6 +6,7 @@
 -- 4) тиша, все засмоктує всередину, ВИБУХ
 -- 5) острів сам збирається на очах, головна фігура падає з неба останньою
 local Islands = require(script.Parent:WaitForChild("Islands"))
+local Epic = require(script.Parent:WaitForChild("Epic"))
 local Reveal = {}
 Reveal.__index = Reveal
 local V3, CF = Vector3.new, CFrame.new
@@ -49,6 +50,8 @@ function Reveal.new(id, env, opts)
 	self.TS = self.T0 + 2.3
 	self.duration = self.T0 + 6.4 + r * 0.25
 	self.out = { sky = 0, flash = 0, invert = 0, bloom = 0.6, dark = 0.55, tint = WHITE, cam = CF(), fov = 60, title = 0, mult = 0, tier = 0, bars = 1, w = info.w }
+	self.land, self.prop, self.hero = Epic.plan(id) -- every island appears in its own way
+	self.lamps, self.manga = {}, 0
 	self.lift = opts.lift -- the island is born from the core on the ground of the map
 	self:_build()
 	if self.lift then
@@ -69,6 +72,7 @@ end
 function Reveal:_set(p, cf, size) self.env.set(p, cf, size) end
 -- ефекти fx множать свій розмір, а звичайні моделі (монета, шестерня) зменшуються рівномірно
 function Reveal:_dim(name, s) if name:sub(1, 2) == "fx" then return V3(s, s, s) end local n = self.env.native(name) return n * (s * 2 / max(n.X, n.Y, n.Z)) end
+function Reveal:_light(pos, color, range, power, life) if #self.lamps < 10 then table.insert(self.lamps, { pos = pos, color = color, range = range, power = power, life = life, t = 0 }) end end
 function Reveal:_hide(p) p.Transparency = 1 end
 
 function Reveal:_build()
@@ -131,7 +135,7 @@ function Reveal:_burst(name, color, life, fn, neon, tr0)
 	if not list then list = {} self.pool[key] = list end
 	local p = table.remove(list)
 	if not p then
-		if #self.fx > 230 then return end
+		if #self.fx > (self.env.weak and 200 or 340) then return end
 		p = self:_mesh(name, color, neon ~= false)
 	elseif color then p.Color = color end
 	table.insert(self.fx, { p = p, t = 0, life = life, fn = fn, key = key, tr = tr0 or 0 })
@@ -316,12 +320,23 @@ function Reveal:step(rdt)
 		local turn = (1 - outQuart(b / 1.7)) * -pi * 2.4
 		local bob = sin(max(0, b - 3) * 1.1) * 0.9 * smooth((b - 3) / 1.5)
 		local base = CF(0, lerp(self.lift and 16 - self.lift or 14, 0, smooth(b / 1.2)) + bob, 0) * CFrame.Angles(0, turn, 0)
-		for _, it in ipairs(self.items) do
+		local lcf, lsz, lat, lay = Epic.Land[self.land](b)
+		if lcf then
+			base, gs = CF(0, bob, 0) * lcf, lsz
+			if b >= lat and self:_once("landed", T0) then
+				self:_kick(3.4, 0.09) self:_snd("slam", 1.2, 0.75) o.flash = max(o.flash, 0.35) o.invert = 0.8
+				self:_light(V3(0, 14, 0), col, 60, 8, 0.6)
+				for i = 1, 3 do self:_ring(V3(0, -6 + i * 5, 0), i == 2 and WHITE or col, 70 + i * 26, 0.6 + i * 0.12) end
+				for i = 1, 18 do local a = i * 0.349 self:_spark(V3(cos(a) * 24, 2, sin(a) * 24), V3(cos(a) * 60, 30 + self:_rnd() * 40, sin(a) * 60), i % 2 == 0 and WHITE or hex(self.info.palette[2]), 1.6 + self:_rnd() * 1.6, 1.1, 90, "fxshard") end
+			end
+		end
+		local propFn, heroFn = Epic.Prop[self.prop], Epic.Hero[self.hero]
+		for n, it in ipairs(self.items) do
 			local p = it.part
 			if it.role ~= "prop" then
 				p.Transparency = it.role == "fluid" and it.tr * 1 or 0
 				local c = it.cf
-				self:_set(p, base * (CF(c.Position * gs) * c.Rotation), it.size * gs)
+				self:_set(p, base * (CF(c.Position * gs + (lay and lay(n) or ZERO)) * c.Rotation), it.size * gs)
 				if it.role == "fluid" and b < 1.4 then self:_hide(p) end
 			else
 				local q = t - it.t0
@@ -333,7 +348,11 @@ function Reveal:step(rdt)
 						local sq = q > 0 and -0.34 * exp(-q * 7) * cos(q * 24) or 0.16
 						local s = V3(1 - sq * 0.55, 1 + sq, 1 - sq * 0.55)
 						local e = it.size * s
-						self:_set(p, base * CF(it.cf.Position + V3(0, h - it.bottom + e.Y / 2, 0)) * it.cf.Rotation, e)
+						local ho, hr, hs = heroFn(fall)
+						if ho and q < 0 then self:_set(p, base * CF(it.cf.Position + ho + V3(0, (hs.Y - 1) * it.size.Y / 2, 0)) * hr * it.cf.Rotation, it.size * hs)
+							if self:_rnd() < 0.8 then self:_spark((base * CF(it.cf.Position + ho)).Position, V3(self:_rnd() - 0.5, self:_rnd() - 0.5, self:_rnd() - 0.5) * 30, self:_rnd() < 0.4 and WHITE or col, 1 + self:_rnd() * 2.2, 0.7, 0) end
+							h = ho.Y
+						else self:_set(p, base * CF(it.cf.Position + V3(0, h - it.bottom + e.Y / 2, 0)) * it.cf.Rotation, e) end
 						if q < 0 and self:_rnd() < 0.9 then local at = base * (it.cf.Position + V3(0, h, 0)) self:_burst("fxbeam", col, 0.3, function(k) return CF(at + V3(0, 26, 0)), V3(it.size.X * 0.4 * (1 - k), 60, it.size.X * 0.4 * (1 - k)), 0.45 + k * 0.5 end) end
 					end
 					if self:_once(it, it.t0) then
@@ -342,6 +361,8 @@ function Reveal:step(rdt)
 						self:_kick(last and 3 + r * 0.3 or 1.6, last and (r >= 8 and 0.34 or 0.12) or 0.05)
 						if last then o.invert = 1 o.flash = max(o.flash, 0.55) end
 						self.slamAt, self.slamPos = t, at
+						self:_light(at + V3(0, 10, 8), col, 60, last and 9 or 5, 0.6)
+						if self.hero == 7 or last then for i = 1, 1 + floor(r / 3) do self:_bolt(at + V3(self:_rnd() * 16 - 8, 0, self:_rnd() * 16 - 8), i % 2 == 0 and WHITE or col, 2 + r * 0.15) end self:_snd("thunder", 0.6, 1.1) end
 						self:_ring(at + V3(0, 1, 0), WHITE, 46, 0.6) self:_ring(at + V3(0, 2, 0), col, 66, 0.85) self:_ring(at + V3(0, 1, 0), hex(self.info.w.sky[2]), 40, 0.7, nil, "fxdisc")
 						for i = 1, 14 do local a = i * 0.449 local d = V3(cos(a), 0, sin(a)) local s0 = 5 + self:_rnd() * 4 self:_burst("k_cloud_big", hex(self.info.palette[1]):Lerp(WHITE, 0.5), 0.9, function(k) local s = s0 * (0.5 + k) * (1 - k ^ 3) return CF(at + d * (6 + outQuart(k) * 24) + V3(0, 2 + k * 5, 0)), V3(s, s * 0.8, s), k * 0.6 end, false) end
 						if last then for i = 1, 24 + r * 3 do local a = self:_rnd() * 6.28 self:_spark(at + V3(0, 4, 0), V3(cos(a) * 45, 55 + self:_rnd() * 60, sin(a) * 45), i % 2 == 0 and col or WHITE, 1 + self:_rnd() * 0.8, 1.6, 90, i % 3 == 0 and "fxstar" or "fxshard", 0.4) end end
@@ -354,7 +375,9 @@ function Reveal:step(rdt)
 					local hop = 0
 					if self.slamAt then local w = t - self.slamAt - it.dist * 0.007 if w > 0 and w < 0.55 then hop = sin(w / 0.55 * pi) * 4.2 end end
 					local s = it.size * V3(0.6 + 0.4 * k, k, 0.6 + 0.4 * k)
-					self:_set(p, base * CF(it.cf.Position + V3(0, hop - it.bottom + s.Y / 2, 0)) * it.cf.Rotation * CFrame.Angles(0, (1 - clamp01(q / 0.5)) * 3, 0), s)
+					local po, pr, ps = propFn(q, it.cf.Position)
+					if po then local e = it.size * V3(max(ps.X, 0.01), max(ps.Y, 0.01), max(ps.Z, 0.01)) self:_set(p, base * CF(it.cf.Position + po + V3(0, hop - it.bottom + e.Y / 2, 0)) * pr * it.cf.Rotation, e)
+					else self:_set(p, base * CF(it.cf.Position + V3(0, hop - it.bottom + s.Y / 2, 0)) * it.cf.Rotation * CFrame.Angles(0, (1 - clamp01(q / 0.5)) * 3, 0), s) end
 					if self:_once(it, it.t0) then self:_snd("pop", 0.25, 0.8 + it.dist / 40) if self:_rnd() < 0.5 then self:_spark(base * it.cf.Position, V3(0, 16, 0), WHITE, 0.7, 0.4) end end
 				end
 			end
@@ -379,6 +402,28 @@ function Reveal:step(rdt)
 				end
 			end
 		end
+		-- fireworks and rays: the rarer, the more
+		if t > self.TL + 0.5 and t < self.duration - 0.8 and r >= 2 then
+			if t >= (self.nextShell or 0) then
+				self.nextShell = t + max(0.16, 0.75 - r * 0.075)
+				local a = self:_rnd() * 6.28
+				local at, c = V3(cos(a) * (46 + self:_rnd() * 26), 26 + self:_rnd() * 44, sin(a) * 40 - 26), r >= 6 and Color3.fromHSV(self:_rnd(), 0.65, 1) or (self:_rnd() < 0.5 and col or hex(self.info.palette[1]))
+				self:_burst("fxstar", WHITE, 0.25, function(k) local s = 5 + k * 12 return CF(at), V3(s, s, s), k end)
+				self:_light(at, c, 60, 5, 0.4) self:_snd("pop", 0.5, 0.7 + self:_rnd() * 0.5)
+				for i = 1, 15 + r do local h = 1 - 2 * (i - 0.5) / (15 + r) local w, q = (1 - h * h) ^ 0.5, i * 2.4 self:_spark(at, V3(cos(q) * w, h, sin(q) * w) * 44, i % 3 == 0 and WHITE or c, 1.5, 1.1, 16, i % 2 == 0 and "fxstar" or "fxball", 1.6) end
+			end
+			if r >= 5 then
+				self.rays = self.rays or {}
+				local k = smooth((t - self.TL - 0.5) / 0.5) * (1 - smooth((t - self.duration + 1.4) / 0.5))
+				local face = CFrame.lookAt(V3(0, 26, 0), V3(self.eye.X, 26, self.eye.Z)) * CF(0, 0, 70)
+				for i = 1, 14 do
+					local p = self.rays[i] or self:_mesh("b_rod", col, true) self.rays[i] = p
+					local a, l = i / 14 * 2 * pi + self.real * 0.35, 150 * k + 0.1
+					p.Color, p.Transparency = r >= 7 and Color3.fromHSV((i / 14 + self.real * 0.2) % 1, 0.55, 1) or i % 2 == 0 and WHITE or col, 0.72
+					self:_set(p, face * CFrame.Angles(0, 0, a) * CF(0, 24 + l / 2, 0), self.env.native("b_rod") * V3(i % 2 == 0 and 4 or 11, l, 0.4))
+				end
+			end
+		elseif self.rays then for _, p in ipairs(self.rays) do self:_hide(p) end end
 		for i, a in ipairs(self.aura) do
 			local k = smooth((t - self.TL) / 0.8)
 			if k > 0 then
@@ -431,7 +476,12 @@ function Reveal:step(rdt)
 	local sh = self.shake * (b < 0 and 0.55 or 1)
 	local q = self.real * 38
 	o.cam = CFrame.lookAt(eye, look) * CFrame.Angles(sin(q) * 0.006 * sh, sin(q * 1.31 + 2) * 0.006 * sh, sin(q * 0.83 + 1) * 0.008 * sh) + V3(sin(q * 1.1), sin(q * 1.7 + 1), 0) * 0.22 * sh
+	self.eye = eye
 	o.fov = max(25, fov)
+	if o.invert > 0.6 then self.manga = 1 end
+	self.manga = max(0, self.manga - min(rdt, 0.05) * 3)
+	o.manga, o.lights = self.manga, {}
+	for i = #self.lamps, 1, -1 do local l = self.lamps[i] l.t += min(rdt, 0.05) if l.t >= l.life then table.remove(self.lamps, i) else table.insert(o.lights, { l.pos, l.color, l.range, l.power * (1 - l.t / l.life) }) end end
 	o.title = outBack((t - self.TL - 0.35) / 0.4)
 	o.mult = clamp01((t - self.TL - 0.9) / 1.1)
 	if self:_once("title", self.TL + 0.35) then self:_kick(0.8) self:_snd("title", 1, 1) end

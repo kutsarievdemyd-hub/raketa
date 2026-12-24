@@ -6,6 +6,7 @@ local Fx = require(script.Parent:WaitForChild("Fx"))
 local Map = require(script.Parent:WaitForChild("Map"))
 local Islands = require(script.Parent:WaitForChild("Islands"))
 local Show = require(script.Parent:WaitForChild("Show"))
+local Epic = require(script.Parent:WaitForChild("Epic"))
 local Throw = {}
 Throw.__index = Throw
 local V3, CF, ang = Vector3.new, CFrame.new, CFrame.Angles
@@ -18,10 +19,12 @@ Throw.Names = { "CRACK!", "DEEP!", "VEIN!", "CORE!", "MASSIVE!", "INSANE!", "GOD
 -- opts: anchor, glow, launch, speed, luck (your own luck)
 function Throw.new(env, o)
 	local fx = Fx.new(env, 3)
-	fx.limit = 260
+	fx.limit = env.weak and 240 or 460
 	local self = setmetatable({ env = env, fx = fx, g = o.glow, L = o.launch, sp = o.speed or 1, st = "aim", t = 0, real = 0, s0 = 0, fired = {}, hits = 0, perfects = 0, debris = {}, base = o.luck or 1, luck = o.luck or 1 }, Throw)
-	self.anchor = fx:mesh("b_anchor" .. o.anchor)
-	self.asize = env.native("b_anchor" .. o.anchor)
+	self.model = o.model or o.anchor
+	self.anchor = fx:mesh("b_anchor" .. self.model)
+	self.asize = env.native("b_anchor" .. self.model)
+	self.asize *= 14 / max(self.asize.Y, 12)
 	self.core0 = fx:mesh("fxball", self.g, true, 1)
 	self.links = {}
 	for i = 1, 22 do self.links[i] = fx:mesh("fxlink", hex("9aa6bc"), false, 1) end
@@ -134,6 +137,7 @@ function Throw:_impact(lvl, r) -- the anchor hits the ground
 	if r == 2 then fx:bolt(G + V3(fx:rnd(-14, 14), 90, -14), G, g, 1.5, 2) end
 	self.crater = lvl
 	self.craterT = self.t
+	if self.st ~= "core" then Epic.hit(self, lvl) else fx:light(G + V3(0, 12, 0), g, 60, 8, 0.6) end
 end
 function Throw:_crater()
 	local fx, G = self.fx, self.G
@@ -170,7 +174,7 @@ function Throw:step(rdt)
 	local t, st = self.t, self.st
 	local s = t - self.s0
 	local eye, look, fov, roll = nil, nil, 62, 0
-	local ascale, result = 1, nil
+	local ascale, result = 1.12, nil
 	o.bars, o.dark, o.hook, o.bloom, o.skyK = 0, 0, nil, 0.45, 0
 	local fly = false
 
@@ -240,8 +244,9 @@ function Throw:step(rdt)
 		local p = self:_path(e)
 		self.pos = self.from:Lerp(p, smooth(s / 0.35))
 		local ahead = self:_path(min(1, e + 0.01))
-		self.rot = ang(-1.15, 0, self.sv * -0.03) * ang(0, 0, self.real * 17) * CF(0, -1, 0)
-		ascale = 0.95
+		self.rot = Epic.spin(self, self.sv * -0.03) * CF(0, -1, 0)
+		Epic.fly(self)
+		ascale = 1.3
 		local dist = max(0, Map.START - self.pos.Z)
 		o.dist, o.prog = dist, e
 		local zn = max(1, min(#Islands.Worlds, floor(dist / Map.LEN) + 1))
@@ -253,11 +258,20 @@ function Throw:step(rdt)
 				local _, _, c3 = zonePal(zn)
 				local gate = V3(0, 14, Map.START - (zn - 1) * Map.LEN)
 				fx:snd("gate", 0.9, 0.9 + zn * 0.03) fx:kick(1.1) fx.flash = max(fx.flash, 0.22)
+				Epic.gate(self, gate.Z, c3, zn)
 				for i = 1, 3 do fx:ring(gate + V3(0, 0, -i * 16), i == 2 and WHITE or c3, 30 + i * 7, 0.55, ang(pi / 2, 0, 0)) end
 				fx:spray(gate, 14, 40, 26, c3, 0.9, 0.8, 20, "fxshard")
 			end
 		end
 		o.zoneAt = self.zoneAt
+		-- a giant of this world, and the next glass wall
+		if self.giantAt ~= zn and dist / Map.LEN % 1 > (zn == 1 and 0.05 or 0.16) and self.endZ < self.pos.Z - 150 then self.giantAt = zn Epic.giant(self, zn) end
+		local gz = Map.START - zn * Map.LEN
+		self.glass = self.glass or fx:mesh("b_cube", WHITE, true, 1)
+		if gz > self.endZ and self.pos.Z - gz < 330 then
+			self.glass.Color, self.glass.Transparency = select(3, zonePal(min(zn + 1, #Islands.Worlds))), 0.84
+			fx:set(self.glass, CF(0, 21.5, gz), V3(74, 43, 0.6))
+		else self:_hide(self.glass) end
 		for _, b in ipairs(self.orbs) do
 			local at = self:_path(b.k)
 			at = V3(b.x, at.Y, at.Z)
@@ -284,8 +298,8 @@ function Throw:step(rdt)
 			for _ = 1, min(3, q) do fx:spark(self.pos + V3(fx:rnd(-3, 3), fx:rnd(-3, 3), 2), V3(fx:rnd(-14, 14), fx:rnd(-4, 16), 30), fx:rnd() < 0.4 and WHITE or g, fx:rnd(1, 2.2), 0.9, 10, "fxstar") end
 		end
 		-- glowing core, energy rings, ground wind
-		local r = 3.1 + 0.5 * sin(self.real * 30)
-		fx:set(self.core0, CF(self.pos), V3(r, r, r)) self.core0.Transparency, self.core0.Color = 0.25, g:Lerp(WHITE, 0.55)
+		local r = 1.5 + 0.25 * sin(self.real * 30)
+		fx:set(self.core0, CF(self.pos), V3(r, r, r)) self.core0.Transparency, self.core0.Color = 0.5, g
 		local _, _, c3, f1, f2 = zonePal(zn)
 		if self:_every("ring", 0.16) then
 			local at, tilt = self.pos, fx:rnd(-0.35, 0.35)
@@ -315,6 +329,7 @@ function Throw:step(rdt)
 		if s < 0.4 then eye = (L + V3(2, 9, 12)):Lerp(eye, smooth(s / 0.4)) end
 		if e >= 1 then
 			self:_state("slam")
+			Epic.flyEnd(self) self:_hide(self.glass)
 			self.G = V3(-5, 0, self.endZ)
 			fx:snd("swing", 1, 0.7)
 		end
@@ -333,8 +348,9 @@ function Throw:step(rdt)
 			local p = from:Lerp(G + V3(0, 26, 6), smooth(k / 0.45)):Lerp(rest.Position, q ^ 3)
 			self.pos = p
 			self.rot = ang(-1.15 * (1 - q) + 0.18 * q, 0.5 * q, self.real * 15 * (1 - q) + 0.5 * q)
-			local r = 3.4
-			fx:set(self.core0, CF(p), V3(r, r, r)) self.core0.Transparency = 0.25
+			local r = 1.8
+			ascale = 1.3 - 0.2 * q
+			fx:set(self.core0, CF(p), V3(r, r, r)) self.core0.Transparency = 0.5
 			if k >= 1 then
 				self.crater, self.craterT = 0, t
 				self:_impact(0, 1)
@@ -356,11 +372,12 @@ function Throw:step(rdt)
 				local u = (t - self.pressed) / (self.hitR == 0 and 0.42 or 0.5)
 				local h = self.hitR == 0 and 8 or 25 + lvl * 2
 				local up = u < 0.55 and outQuart(u / 0.55) or 1 - clamp01((u - 0.62) / 0.38) ^ 3
-				self.pos = rest.Position + V3(0, max(0, up) * h, 0)
-				self.rot = rest.Rotation * ang(0, 0, (self.hitR == 0 and 1 or 3) * 2 * pi * smooth(u) * (self.round % 2 == 0 and -1 or 1))
+				local jr, jo = Epic.jump(self, clamp01(u), self.round % 2 == 0 and -1 or 1)
+				self.pos = rest.Position + V3(0, max(0, up) * h, 0) + jo * (self.hitR == 0 and 0.3 or 1)
+				self.rot = rest.Rotation * jr
 				if self.hitR > 0 then
-					local r = 3 + lvl * 0.35
-					fx:set(self.core0, CF(self.pos), V3(r, r, r)) self.core0.Transparency = 0.2
+					local r = 1.5 + lvl * 0.2
+					fx:set(self.core0, CF(self.pos), V3(r, r, r)) self.core0.Transparency = 0.5
 					if u > 0.62 and self:_every("fallline", 0.015) then local at = self.pos + V3(fx:rnd(-3, 3), 6, fx:rnd(-3, 3)) fx:burst("b_rod", fx:rnd() < 0.5 and WHITE or g, 0.2, function(q) return CF(at), V3(0.4 * (1 - q), 11, 0.4 * (1 - q)), q end) end
 					if self:_every("spin", 0.09) then local at, a = self.pos, fx:rnd() * 6 fx:burst("b_swirl", g:Lerp(WHITE, 0.5), 0.3, function(q) local z = 13 + q * 9 return CF(at) * ang(pi / 2, 0, 0) * ang(0, a - q * 9, 0), V3(z, 0.35, z), 0.1 + q * 0.9 end) end
 				end
@@ -386,8 +403,12 @@ function Throw:step(rdt)
 			local far = st == "slam" and 1 - smooth((s - 0.12) / 0.4) or 0
 			local punch = self.craterT and exp(-(t - self.craterT) * 6) or 0
 			local jump = max(0, self.pos.Y - 14)
-			local e1 = G + V3(15 + self.hits * 0.7, 9 + self.hits * 0.35, 21 + self.hits * 0.8)
-			local l1 = G + V3(4.6, 5.5 + jump * 0.34, -4)
+			-- a new camera angle after every hit
+			local cut = ({ V3(15, 9, 21), V3(-17, 6.5, 19), V3(5, 17, 27), V3(20, 4.5, 14), V3(-10, 12, 26), V3(12, 7, 24) })[(st == "wait" and 5 or self.hits % 5) + 1]
+			self.camA = math.atan2(cut.Z, cut.X)
+			local e1 = G + cut * (1.06 + self.hits * 0.045)
+			local rt = V3(cut.Z, 0, -cut.X).Unit
+			local l1 = G + V3(0, 6.5 + jump * 0.34, 0) + rt * 5
 			if far > 0 then e1 = e1:Lerp(self:_path(1) + V3(0, 5, 25), far) l1 = l1:Lerp(self.pos, far) end
 			eye, look, fov = e1, l1, 60 + far * 22 - punch * 8 + jump * 0.25
 			roll = punch * 0.03
@@ -434,7 +455,8 @@ function Throw:step(rdt)
 	if self.lastT and self.real - self.lastT < 1.1 then o.word = { r = self.lastR, n = self.lastHit, age = self.real - self.lastT } else o.word = nil end
 	o.fov = fov
 	o.cam = fx:shaken(CFrame.lookAt(eye, look) * ang(0, 0, roll), self.real)
-	o.shake = fx.shake
+	o.shake, o.manga, o.lights = fx.shake, fx.manga, fx.lights
+	if st == "core" and self.hot then table.insert(o.lights, 1, { self.G + V3(0, 12, 6), self.hot, 60, 3 + 1.5 * sin(self.real * 22) }) elseif not self.gone and st ~= "aim" then table.insert(o.lights, 1, { self.pos + V3(0, 1, 3), g, 30, 0.8 }) end
 	return result
 end
 
@@ -502,6 +524,9 @@ function Throw:_core(s, G, c1, c2, c3, f1, f2, rest)
 			o.multHit = self.real
 			fx:kick(1.5 + tier * 0.25, 0.05) fx.flash = max(fx.flash, 0.3)
 			fx:snd("beat", 1, 0.8 + tier * 0.1) fx:snd("thunder", 0.6, 1 + tier * 0.05)
+			self.viewA = pi / 2 - (0.22 + u * 0.12) - 0.1
+			Epic.ritual(self, G, C, tier, hot)
+			fx:light(C + V3(0, 6, 8), hot, 60, 7, 0.5)
 			for _ = 1, 1 + floor(tier / 3) do fx:bolt(C + V3(fx:rnd(-40, 40), 120, fx:rnd(-40, 10)), C + V3(0, 8, 0), hot, 1.6 + tier * 0.16, 3) end
 			fx:ring(G + V3(0, 1, 0), hot, 40 + tier * 5, 0.7) fx:ring(C, hot, 22 + tier * 2, 0.45, ang(1.2, 0, 0.4)) fx:star(C, WHITE, 16, 0.2)
 			fx:spray(C, 14 + tier * 2, 36, 40, hot, 1, 1, 50, tier % 2 == 0 and "fxstar" or "fxball")
@@ -514,6 +539,7 @@ function Throw:_core(s, G, c1, c2, c3, f1, f2, rest)
 			if self:_every("dark", 0.14) then local a = fx:rnd() * 6 fx:burst("k_cloud_big", DARK:Lerp(hot, 0.12), 1, function(q) return CF(G + V3(cos(a) * (15 - q * 4), 3 + q * 17, sin(a) * 9 - 12)) * ang(0, a, 0), fx:dim("k_cloud_big", 9 * (0.5 + q)), 0.3 + q * 0.7 end, false) end
 			fx.shake = max(fx.shake, 0.25 + k * 0.7)
 		end
+		Epic.spirit(self, G, u, k, hot, rar)
 		-- silence, everything is sucked in
 		local e = clamp01((u - 0.45 - TD) / 0.5)
 		if e > 0 then

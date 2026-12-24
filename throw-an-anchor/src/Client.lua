@@ -29,6 +29,7 @@ local function call(name, ...)
 end
 
 ---------------------------------------------------------------- СТАН
+local weak = UIS.TouchEnabled and not UIS.KeyboardEnabled -- на телефоні менше дрібниць
 local core, items, placed, index = nil, {}, {}, {}
 local busy = false        -- йде кидок або випадання
 local origin = CFrame.new()
@@ -64,6 +65,11 @@ local function showSky(k) for _, w in ipairs(walls) do w.g.Enabled = k > 0.01 w.
 -- справжнє небо Roblox над картою: колір серпанку змінюється разом із зоною
 new("Sky", { Name = "AnchorSky", SunAngularSize = 14 }, Lighting)
 local air = new("Atmosphere", { Name = "AnchorAir", Density = 0.27, Offset = 0.1, Haze = 1.4, Glare = 0.2, Color = hex("bfe6ff"), Decay = hex("7fb4e8") }, Lighting)
+local rays = new("SunRaysEffect", { Name = "AnchorRays", Intensity = 0.07, Spread = 0.7 }, Lighting)
+local depth = new("DepthOfFieldEffect", { Name = "AnchorDepth", FarIntensity = 0.16, NearIntensity = 0, FocusDistance = 60, InFocusRadius = 130, Enabled = not weak }, Lighting)
+Lighting.GlobalShadows, Lighting.ShadowSoftness = true, 0.18
+Lighting.EnvironmentDiffuseScale, Lighting.EnvironmentSpecularScale = 1, 1
+Lighting.ColorShift_Top, Lighting.ExposureCompensation = hex("fff0d0"), 0.08
 local worldNight = false
 local function zoneAir(zone, k) -- zone = nil: над базою
 	local w = zone and Islands.Worlds[zone]
@@ -106,6 +112,7 @@ local function mood(o) -- o: dark, tint, bloom, invert, night
 	local inv = (o.invert or 0) > 0.35
 	cc.Saturation, cc.Contrast = inv and -1 or 0.12, inv and -2.6 or 0.08
 	bloom.Intensity = o.bloom or 0.4
+	rays.Enabled = not o.night
 end
 
 ---------------------------------------------------------------- ОСНОВА ІНТЕРФЕЙСУ
@@ -166,7 +173,7 @@ end
 ---------------------------------------------------------------- МОДЕЛІ В МЕНЮ
 local function envFor(folder, cf)
 	return {
-		native = Kit.native, sound = sound,
+		native = Kit.native, sound = sound, weak = weak,
 		mesh = function(n, c, neon) Kit.parent = folder local p = Kit.mesh(n, c, neon) return p end,
 		set = function(p, f, s) Kit.set(p, cf * f, s) end,
 		island = function(info) return Kit.island(info, folder) end,
@@ -254,7 +261,9 @@ function openMenu.Anchors()
 			local c = card(s, i, on and hex("ffe14a") or INK)
 			local v, cam = viewport(c, UDim2.fromOffset(8, 8), UDim2.new(1, -16, 0, 116), a.a:Lerp(hex("8fd0ff"), 0.55))
 			Kit.parent = v
-			local m = Kit.mesh("b_anchor" .. i)
+			if i % 6 == 0 then task.wait() if not s.Parent then return end end
+			Kit.parent = v
+			local m = Kit.mesh("b_anchor" .. a.model)
 			Kit.set(m, CFrame.Angles(0, 0.45, 0), 1)
 			cam.CFrame = CFrame.new(0, 0, 25)
 			text(c, uk and a.uk or a.en, { 0, 8 }, { 0, 126 }, { 1, -16 }, { 0, 24 })
@@ -565,17 +574,67 @@ local quit = new("Frame", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.ne
 autoScale(quit)
 local quitNow = false
 button(quit, "✕", UDim2.new(), UDim2.fromOffset(56, 56), hex("ff5a5a"), function() quitNow = true end)
+local noFrame
 local function put(line, str, color, k) line.l.Text = str or "" line.l.Visible = (k or 1) > 0.02 and str ~= nil line.s.Scale = math.max(0.01, k or 1) if color then line.l.TextColor3 = color end end
-local function clearLines() for _, l in pairs(lines) do l.l.Visible = false end gauge.Visible, quit.Visible, ring.Visible, band.Visible = false, false, false, false darkness(0) for l in pairs(rainbow) do rainbowText(l, false) end end
+local function clearLines() for _, l in pairs(lines) do l.l.Visible = false end if noFrame then noFrame() end gauge.Visible, quit.Visible, ring.Visible, band.Visible = false, false, false, false darkness(0) for l in pairs(rainbow) do rainbowText(l, false) end end
 clearLines()
-local function lens(o)
+-- справжні ліхтарі: вибухи освітлюють землю, стіни й острови
+local lamps = {}
+for i = 1, weak and 3 or 6 do
+	local part = new("Part", { Name = "Flash", Size = Vector3.new(1, 1, 1), Transparency = 1, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }, world)
+	lamps[i] = { part = part, light = new("PointLight", { Enabled = false, Range = 60, Shadows = not weak and i == 1 }, part) }
+end
+local function shine(list, base)
+	for i, l in ipairs(lamps) do
+		local q = list and list[i]
+		l.light.Enabled = q ~= nil
+		if q then l.part.CFrame = base * CFrame.new(q[1]) l.light.Color, l.light.Range, l.light.Brightness = q[2], math.min(60, q[3]), q[4] end
+	end
+end
+-- лінії швидкості, як у манзі, і кольорова рамка навколо екрана
+local mangaBox = new("Frame", { Name = "Manga", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false, ZIndex = 5 }, cine)
+local streaks = {}
+for i = 1, weak and 26 or 44 do
+	local f = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), BorderSizePixel = 0, BackgroundColor3 = i % 3 == 0 and INK or WHITE, ZIndex = 5 }, mangaBox)
+	new("UIGradient", { Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.35, 0.35), NumberSequenceKeypoint.new(1, 0) }) }, f)
+	streaks[i] = f
+end
+local edges = {}
+for i = 1, 4 do
+	local flat = i > 2
+	local f = new("Frame", { AnchorPoint = Vector2.new(i == 2 and 1 or 0, i == 4 and 1 or 0), Position = UDim2.fromScale(i == 2 and 1 or 0, i == 4 and 1 or 0), Size = flat and UDim2.fromScale(1, 0.24) or UDim2.fromScale(0.2, 1), BorderSizePixel = 0, BackgroundTransparency = 1, ZIndex = 4 }, cine)
+	new("UIGradient", { Rotation = ({ 0, 180, 90, 270 })[i], Transparency = NumberSequence.new(0, 1) }, f)
+	edges[i] = f
+end
+local function frameFx(o, v)
+	local m = o.manga or 0
+	mangaBox.Visible = m > 0.03
+	if mangaBox.Visible then
+		local R = v.Magnitude / 2
+		for i, f in ipairs(streaks) do
+			local a = (i + math.random() * 0.7) / #streaks * 2 * math.pi
+			local r0 = R * (0.5 + math.random() * 0.28 + (1 - m) * 0.4)
+			local len = math.max(1, R * 1.08 - r0)
+			f.Size = UDim2.fromOffset(len, 3 + math.random() * 13)
+			f.Position = UDim2.fromOffset(v.X / 2 + math.cos(a) * (r0 + len / 2), v.Y / 2 + math.sin(a) * (r0 + len / 2))
+			f.Rotation, f.BackgroundTransparency = math.deg(a), 1 - m * 0.9
+		end
+	end
+	local k = o.skyC and o.skyK or 0
+	local c = k > 0.02 and o.skyC or INK
+	for _, f in ipairs(edges) do f.BackgroundColor3, f.BackgroundTransparency = c, 1 - math.max(0.12, 0.42 * k) end
+end
+local function lens(o, base)
 	local cam = workspace.CurrentCamera
 	local v = cam.ViewportSize
 	local tall = v.Y > v.X
 	cam.FieldOfView = math.clamp(tall and math.min(o.fov * 1.42, math.max(90, o.fov)) or o.fov, 20, 110)
 	flash.BackgroundTransparency = 1 - math.min(1, o.flash)
+	frameFx(o, v)
+	shine(o.lights, base)
 	barT.Size, barB.Size = UDim2.fromScale(1, 0.075 * o.bars), UDim2.fromScale(1, 0.075 * o.bars)
 end
+noFrame = function() mangaBox.Visible = false shine(nil) for _, f in ipairs(edges) do f.BackgroundTransparency = 1 end end
 local controls
 local function cinema(on)
 	busy = on
@@ -617,7 +676,7 @@ function reveal(id, m, opts)
 				local o = rv.out
 				local cam = workspace.CurrentCamera
 				cam.CFrame = base * o.cam
-				lens(o)
+				lens(o, base)
 				paintSky({ N[1]:Lerp(W[1], o.sky), N[2]:Lerp(W[2], o.sky), N[3]:Lerp(W[3], o.sky) })
 				placeSky(cam.CFrame)
 				mood({ dark = o.dark, tint = o.tint, bloom = o.bloom, invert = o.invert, night = opts.at and worldNight or info.w.night, midnight = opts.at and worldNight })
@@ -648,6 +707,8 @@ end
 
 ---------------------------------------------------------------- КИДОК ЯКОРЯ
 local T -- поточний кидок
+local Epic = mod("Epic")
+local ground = {} -- [зона] = предмети, що стоять на підлозі
 local function onPress()
 	if not T then return end
 	if T.st == "aim" then T:release()
@@ -693,7 +754,7 @@ local function showOdds(got, at)
 			done = od:step(dt) or done
 			local o = od.out
 			workspace.CurrentCamera.CFrame = at * o.cam
-			lens(o)
+			lens(o, at)
 			sceneSky(o, workspace.CurrentCamera)
 			darkness(o.black, o.pin)
 			mood({ dark = o.dark, tint = o.tint, bloom = o.bloom, invert = o.invert, night = worldNight, midnight = worldNight })
@@ -726,7 +787,7 @@ function startThrow()
 	local folder = new("Folder", { Name = "Throw" }, world)
 	local result, got
 	local ok, err = pcall(function()
-		T = Throw.new(envFor(folder, origin), { anchor = core.anchor, glow = GLOW[core.anchor], launch = Harbor.Launch, speed = Config.WinchSpeed(core.up.winch), luck = Config.BaseLuck(core) })
+		T = Throw.new(envFor(folder, origin), { anchor = core.anchor, model = Config.Anchors[core.anchor].model, glow = GLOW[core.anchor], launch = Harbor.Launch, speed = Config.WinchSpeed(core.up.winch), luck = Config.BaseLuck(core) })
 	end)
 	if not ok then warn("[Anchor] кидок: " .. tostring(err)) T = nil folder:Destroy() cinema(false) return end
 	local me, asked, hooked, done = T, false, false, false
@@ -736,11 +797,13 @@ function startThrow()
 		local good, e = pcall(function()
 			if T then keySteer() end
 			result = me:step(dt) or result
+			local zi = math.floor((Map.START - me.pos.Z) / Map.LEN) + 1
+			for i = zi - 1, zi + 1 do if ground[i] then Epic.props(me, ground[i]) end end
 			local o, st = me.out, me.st
 			if root and root.Parent then root.CFrame = stand * CFrame.Angles(0, (st == "aim" or st == "ready") and -(o.spin or 0) or 0, 0) end
 			local cam = workspace.CurrentCamera
 			cam.CFrame = origin * o.cam
-			lens(o)
+			lens(o, origin)
 			sceneSky(o, cam)
 			zoneAir(o.zone, st == "fly" and 0.05 or 0.12)
 			o.night, o.midnight = worldNight, worldNight
@@ -821,6 +884,7 @@ function startThrow()
 		showOdds(got, at)
 		reveal(got.id, got.m, { inside = true, lift = 95, at = at, odds = got.odds, income = got.income, isNew = fine and r.isNew, mut = got.x and Config.Mutations[got.x] })
 	end
+	for _, list in pairs(ground) do pcall(Epic.restore, me, list) end
 	me:destroy()
 	folder:Destroy()
 	if root and root.Parent then root.CFrame = stand root.Anchored = false end
@@ -838,7 +902,6 @@ end
 ---------------------------------------------------------------- КАРТА: каньйон із 18 зон, по якому летить якір
 local mapFolder = new("Folder", { Name = "Map" }, world)
 local zones = {}
-local weak = UIS.TouchEnabled and not UIS.KeyboardEnabled -- на телефоні менше дрібниць
 local function buildZone(i)
 	local f = new("Folder", { Name = "Zone" .. i })
 	local z = { f = f, on = false }
@@ -851,6 +914,7 @@ local function buildZone(i)
 			local p = q.shape and Kit.shape(q.shape, q.layer, q.color) or Kit.mesh(q.kit, q.color, q.neon)
 			p.CastShadow = q.size.Y > 8 and not q.neon
 			Kit.set(p, at * q.cf, q.size)
+			if q.low then ground[i] = ground[i] or {} p.CanCollide = false table.insert(ground[i], { part = p, cf = q.cf, size = q.size, alive = q.alive }) end
 		end
 		if n % 40 == 0 then task.wait() end
 	end
@@ -1037,7 +1101,7 @@ function on.otherThrow(who, dist, anchor, from) -- бачимо, як кидаю
 	if busy or typeof(from) ~= "Vector3" then return end
 	local folder = new("Folder", {}, world)
 	Kit.parent = folder
-	local ok, p = pcall(Kit.mesh, "b_anchor" .. anchor)
+	local ok, p = pcall(Kit.mesh, "b_anchor" .. (Config.Anchors[anchor] or Config.Anchors[1]).model)
 	if not ok then folder:Destroy() return end
 	local a0, a1 = new("Attachment", { Position = Vector3.new(0, 3, 0) }, p), new("Attachment", { Position = Vector3.new(0, -3, 0) }, p)
 	new("Trail", { Attachment0 = a0, Attachment1 = a1, Lifetime = 0.8, LightEmission = 1, Color = ColorSequence.new(GLOW[anchor] or WHITE), Transparency = NumberSequence.new(0.2, 1) }, p)

@@ -28,10 +28,11 @@ local function harbor(count) for _,q in H.Parts do local p=mk(q.kit) p.cf=q.cf p
   local pts=H.chain(i,s.near and 9 or 17) for k=1,#pts-1 do local a,b=pts[k],pts[k+1] local p=mk("p_fxlink",rb.Color3.fromHex("8a96a8"),false) p.cf=CFW.lookAt((a+b)/2,b)*rb.CFrame.Angles(math.pi/2,(k%2)*math.pi/2,0) p.size=native.p_fxlink*V3(3,(b-a).Magnitude*.62,3) end end end
 local function camT(e,l) return CFW.lookAt(e,l) end
 local out={frames={}}
-local add add=function(cam,fov,x) local c={cam:GetComponents()} for i,v in c do c[i]=f3(v) end local f={p=ser(parts),cam=c,fov=f3(fov),sky=1,flash=f3(x.flash or 0),inv=f3(x.invert or 0),bloom=f3(x.bloom or .55),dark=f3(x.dark or 0),title=0,mult=0,bars=f3(x.bars or 0),tint=(x.tint or rb.Color3.new(1,1,1)):ToHex(),sk={},hud=x.hud,night=x.night} for i=1,3 do f.sk[i]="#"..x.sky[i]:ToHex() end table.insert(out.frames,f) end
+local LOFF=V3(0,0,0) local function lamps(l) local r={} for i=1,math.min(6,l and #l or 0) do local q=l[i] local p=q[1]+LOFF table.insert(r,{f3(p.X),f3(p.Y),f3(p.Z),q[2]:ToHex(),q[3],f3(q[4])}) end return r end
+local add add=function(cam,fov,x) local c={cam:GetComponents()} for i,v in c do c[i]=f3(v) end local f={p=ser(parts),cam=c,fov=f3(fov),sky=1,flash=f3(x.flash or 0),inv=f3(x.invert or 0),bloom=f3(x.bloom or .55),dark=f3(x.dark or 0),title=0,mult=0,bars=f3(x.bars or 0),tint=(x.tint or rb.Color3.new(1,1,1)):ToHex(),sk={},hud=x.hud,night=x.night,mg=x.manga and x.manga>.02 and f3(x.manga) or nil,L=lamps(x.lights),ec=x.ec} for i=1,3 do f.sk[i]="#"..x.sky[i]:ToHex() end table.insert(out.frames,f) end
 local hex=rb.Color3.fromHex
 local DAY={hex"1f7fe8",hex"6cc4ff",hex"d8f2ff"}
-local function mapStatic(a,b) local M=load("Map") for i=a,b do for _,q in M.zone(i) do local p if q.floor then p=mk("BOX",q.color,q.neon) elseif q.shape then p=mk("S_"..q.shape.."_"..q.layer,q.color) else p=mk(q.kit,q.color,q.neon) end p.cf=q.cf p.size=q.size end end return M end
+local LOW={} local function mapStatic(a,b,keep) local M=load("Map") for i=a,b do for _,q in M.zone(i) do local p if q.floor then p=mk("BOX",q.color,q.neon) elseif q.shape then p=mk("S_"..q.shape.."_"..q.layer,q.color) else p=mk(q.kit,q.color,q.neon) end p.cf=q.cf p.size=q.size if q.low and keep then parts[#parts]=nil table.insert(LOW,{part=p,cf=q.cf,size=q.size,alive=q.alive}) end end end return M end
 if mode=="map" then
  local list=string.split(process.args[3],",") local M=mapStatic(1,18) out.static=ser(parts) parts={}
  for _,z in list do z=tonumber(z) local W=I.Worlds[z] local z0=M.START-(z-1)*400-40 local c=camT(V3(6,17,z0),V3(-2,14,z0-60)) add(c,72,{sky={hex(W.sky[1]),hex(W.sky[2]),hex(W.sky[3])},night=W.night}) out.frames[#out.frames].fog={250,2300} out.frames[#out.frames].map=1 end
@@ -46,20 +47,20 @@ elseif mode=="storm" then
  for _,k in kinds do parts={} local s=St.new(k,env,V3(0,0,0)) for i=0,D*fps-1 do local u=i/(D*fps) local a=-.35+u*.7 local eye=V3(math.sin(a)*120,46+u*14,150-u*30) s:step(1/fps*(i<fps and 1.8 or 1),eye) local o=s.out local sk={} for j=1,3 do sk[j]=DAY[j]:Lerp(o.sky[j],o.k) end local cam=s.fx:shaken(camT(eye,V3(0,62,-150)),i/fps) add(cam,66,{sky=sk,flash=o.flash,dark=o.dark*o.k,tint=rb.Color3.new(1,1,1):Lerp(o.tint,o.k),hud={storm=k}}) end s:destroy() end
 elseif mode=="throw" then
  local Th,Rv,M=load("Throw"),load("Reveal"),load("Map") local an=tonumber(process.args[3]) or 14 local isl=tonumber(process.args[5]) or 138 local dist=(tonumber(process.args[4]) or 3.4)*400
- local zz=math.floor(dist/400)+1 mapStatic(1,math.min(18,zz+5)) harbor(4) out.static=ser(parts) parts={}
- local info=I.get(isl) local GL={"ffb27a","b7ff8a","ffffff","ffe6a8","6ff7ff","c9f6ff","ffd0e8","ff9a2e","8ff3ff","a45cff","ff2fd0","43c7b0","fff3b0","5cf2ff","ffffff"}
- local Cf=load("Config") local SP=tonumber(process.args[7] and process.args[6]) or 0 local v=Th.new(env,{anchor=an,glow=hex(GL[an]),launch=H.Launch,luck=135.12}) local me=mk("n_pirate") me.size=native.n_pirate*(6/native.n_pirate.Y)
+ local zz=math.floor(dist/400)+1 mapStatic(1,math.min(18,zz+5),true) harbor(4) out.static=ser(parts) parts={}
+ local info=I.get(isl) 
+ local Cf=load("Config") local SP=tonumber(process.args[7] and process.args[6]) or 0 local v=Th.new(env,{anchor=an,model=Cf.Anchors[an].model,glow=Cf.Anchors[an].glow,launch=H.Launch,luck=135.12}) local me=mk("n_pirate") me.size=native.n_pirate*(6/native.n_pirate.Y)
  local t,go,n,wt=0,nil,0,nil local mult=9.46
  local function sky(z) local W=I.Worlds[z] return {hex(W.sky[1]),hex(W.sky[2]),hex(W.sky[3])},W.night end
  local cs={DAY[1],DAY[2],DAY[3]}
  local function shot(o,hud,rate) local want,ngt=sky(math.max(1,o.zone or 1)) if not o.zone then want=DAY end for j=1,3 do cs[j]=cs[j]:Lerp(want[j],rate or .12) end
-  local cs=cs if o.skyC and o.skyK>0 then local nn=load("Fx").night(o.skyC) cs={cs[1]:Lerp(nn[1],o.skyK),cs[2]:Lerp(nn[2],o.skyK),cs[3]:Lerp(nn[3],o.skyK)} end add(o.cam,o.fov,{sky=cs,night=ngt and o.zone,flash=o.flash,invert=o.invert,dark=o.dark,bars=o.bars,bloom=o.bloom,tint=o.tint,hud=hud}) local f=out.frames[#out.frames] f.fog={300,2500} f.map=1 end
+  local cs=cs if o.skyC and o.skyK>0 then local nn=load("Fx").night(o.skyC) cs={cs[1]:Lerp(nn[1],o.skyK),cs[2]:Lerp(nn[2],o.skyK),cs[3]:Lerp(nn[3],o.skyK)} end add(o.cam,o.fov,{sky=cs,night=ngt and o.zone,flash=o.flash,invert=o.invert,dark=o.dark,bars=o.bars,bloom=o.bloom,tint=o.tint,hud=hud,manga=o.manga,lights=o.lights,ec=o.skyC and o.skyK>.02 and {o.skyC:ToHex(),f3(o.skyK)} or nil}) local f=out.frames[#out.frames] f.fog={300,2500} f.map=1 end
  repeat n+=1 t+=1/fps
   if v.st=="aim" and t>2.2 and v.out.power>.95 then v:release() go=t+.38 end
   if v.st=="ready" and t>go then local sp for q=1,SP do sp=sp or {} sp[q]=Cf.Specials[q] end v:go({dist=dist,rounds=3,green=.2,orbs=Cf.Orbs(dist),special=sp}) end if v.st=="fly" and v.orbs then v.steer=0 for _,b in v.orbs do if not b.done then v.steer=b.x/22 break end end end
   if v.st=="hook" and not v.pressed and v.needle and v.t>v.needleT+.55 then local off=math.abs((v.needle-v.gm+.5)%1-.5) if off<(v.round==2 and .07 or .03) then v:press() end end
   if v.st=="wait" then wt=wt or t if t-wt>.55 then v:bite({id=isl,m=mult}) end end
-  local d=v:step(1/fps) me.cf=CF(H.Launch+V3(0,3.2,0))*rb.CFrame.Angles(0,math.pi+(v.out.spin or 0),0) purge()
+  local d=v:step(1/fps) do local lst={} for _,q in LOW do local dz=v.pos.Z-q.cf.Position.Z if dz>-40 and dz<430 then table.insert(lst,q) if not q.on then q.on=true table.insert(parts,q.part) end elseif q.on then q.on=nil local i=table.find(parts,q.part) if i then table.remove(parts,i) end end end load('Epic').props(v,lst) end me.cf=CF(H.Launch+V3(0,3.2,0))*rb.CFrame.Angles(0,math.pi+(v.out.spin or 0),0) purge()
   local o=v.out shot(o,{st=o.state,power=f3(o.power),zone=o.zone and I.Worlds[o.zone].en,zi=o.zone,luck=o.luck,dist=o.dist and math.floor(o.dist),hook=o.hook and {a=f3(o.hook.a%1),m=f3(o.hook.m),s=f3(o.hook.s),i=o.hook.i,n=o.hook.n,r=o.hook.r},word=o.word and {t=(o.word.r==2 and "PERFECT! " or "")..(o.word.r==0 and "MISS" or o.word.r==2 and "+20% " or "+10% ").. (o.word.r==0 and "" or ""..Th.Names[math.max(1,o.word.n)]),r=o.word.r,age=f3(o.word.age)},mult=o.mult and o.mult>0 and f3(o.mult),mh=o.multHit and f3(v.real-o.multHit),cl=v.st=="fly" and o.gotAt and v.real-o.gotAt<.6 and f3(v.real-o.gotAt) or nil,om=o.omen and o.omen.def and {odds=o.omen.def.odds,c="#"..o.omen.color:ToHex(),en=o.omen.def.en,luck=o.omen.def.luck,b=f3(o.omenT-(o.omen.at or 0)),nm=o.omen.nameAt and f3(o.omenT-o.omen.nameAt)} or nil})
  until d or n>1600 print("throw",n/fps,"s",d,"hits",v.hits,"perfect",v.perfects)
  local G=v.G v:leave()
@@ -68,7 +69,7 @@ elseif mode=="throw" then
  e2.black=function(p) p.neon=true p.sil=true end local od=Sh.Odds(isl,e2,{final=odN,odds=function(i) return Cf.Odds(i) end}) local dn
  repeat n+=1 dn=od:step(1/fps) purge() local o=od.out local hull={} for _,p in parts do if p.sil and p.cf then local h=table.clone(p) h.neon="h" h.size=p.size+V3(1.3,1.3,1.3) h.Color=o.color:Lerp(rb.Color3.new(1,1,1),.6) table.insert(hull,h) end end local keep=parts parts=table.clone(parts) for _,h in hull do table.insert(parts,h) end
   o.zone=zz o.cam=CF(at)*o.cam shot(o,{st="odds",od=o.black<.9 and {w=o.word,n=o.odds,c="#"..o.color:ToHex(),r=o.rar,b=f3(od.real-o.hitAt)} or nil,black=o.black>0 and f3(o.black) or nil,pin=o.pin and f3(o.pin)},1) parts=keep until dn or n>1900 od:destroy() purge() print("odds",n/fps)
- local rv=Rv.new(isl,e2,{mult=mult,lift=lift}) local done
+ LOFF=at local rv=Rv.new(isl,e2,{mult=mult,lift=lift}) local done
  -- crater stays under the island
  repeat n+=1 done=rv:step(1/fps) purge() local o=rv.out o.zone=zz o.cam=CF(at)*o.cam shot(o,{st="open",title=f3(math.max(0,o.title)),name=info.en,rar=I.RarityInfo[info.rarity].en,rc="#"..I.RarityInfo[info.rarity].color:ToHex(),mk=o.mult>0 and 1 or 0,m=mult,odds=odN,inc=Cf.Short(Cf.Income({id=isl,m=mult,s=1}))},1) until done or n>1900 print("total",n/fps)
 end

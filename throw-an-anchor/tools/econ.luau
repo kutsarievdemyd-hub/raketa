@@ -3,7 +3,7 @@ local G=require("./game") G.start("en-us") G.go(1)
 local A=G.game:GetService("ReplicatedStorage").AnchorModules local C,I=G.ENV.require(A.Config),G.ENV.require(A.Islands)
 math.randomseed(5) local P=string.split(process.args[1],",") for i,v in P do P[i]=tonumber(v) end
 C.Upgrades.strength.base,C.Upgrades.strength.grow=P[1],P[2] C.Upgrades.luck.base,C.Upgrades.luck.grow=P[3],P[4] C.Upgrades.chain.base,C.Upgrades.chain.grow=P[5],P[6]
-for i=2,15 do C.Anchors[i].cost=P[7]*P[8]^(i-2) end local st=C.StartSlots C.SlotCost=function(n) return P[9]*P[10]^(n-st) end C.RebirthCost=function(n) return P[11]*P[12]^n end
+local st=C.StartSlots C.SlotCost=function(n) return P[9]*P[10]^(n-st) end C.RebirthCost=function(n) return P[11]*P[12]^n end
 for i,v in {1,2,4,8,18,45,120,400} do C.Rarities[i].income=v end
 local d={cash=0,anchor=1,up={strength=0,luck=0,chain=0,winch=0},rebirths=0,setCount=0,index={},stats={}} local slots=C.StartSlots local items={} local t=0 local bz=0 local wins,thr=0,0 local rare={}
 local function rate() table.sort(items,function(a,b) return C.Income(a)>C.Income(b) end) local s=0 for i=1,math.min(slots,#items) do s+=C.Income(items[i]) end return s*1.15*C.RebirthCash(d.rebirths) end

@@ -81,6 +81,27 @@ mk('swirl',k=>{for(let q=0;q<3;q++){const p=[];for(let i=0;i<=14;i++){const a=q*
 mk('core1',k=>{k.add(new T.IcosahedronGeometry(6.6,1),W,[0,8,0],[.3,.2,0],[1,1.28,1])});
 mk('core2',k=>{for(let i=0;i<4;i++){const a=i*PI/2+PI/4;k.add(new T.OctahedronGeometry(2.3),W,[cos(a)*5.6,8,sin(a)*5.6],[0,-a,0],[.55,2,1])}k.add(new T.OctahedronGeometry(2.6),W,[0,16.6,0],[0,0,0],[1,1.9,1]);for(let i=0;i<5;i++){const a=i*1.257;k.add(new T.OctahedronGeometry(1.3),W,[cos(a)*3.1,15.6,sin(a)*3.1],[0,-a,-.5],[.7,1.9,.7])}});
 mk('core3',k=>{k.tor(W,0,8,0,7.1,.62,[PI/2,0,0]);k.tor(W,0,13.4,0,5,.7,[PI/2,0,0]);for(let i=0;i<4;i++){const a=i*PI/2;k.tube(W,[[cos(a)*2,-.2,sin(a)*2],[cos(a)*6.6,3,sin(a)*6.6],[cos(a)*7.6,8.5,sin(a)*7.6],[cos(a)*5.6,14,sin(a)*5.6],[cos(a)*7.4,19.5,sin(a)*7.4]],.75);k.add(new T.ConeGeometry(.8,2.6,6),W,[cos(a)*7.8,20.8,sin(a)*7.8],[sin(a)*.4,0,-cos(a)*.4])}});
+
+// ---- деталі карти (білі, колір дає гра). Стіна: x=0 — її край, вглиб +x
+const oct2=(k,x,y,z,r)=>k.add(new T.OctahedronGeometry(r),W,[x,y,z],[0,0,0],[1,1.5,1]);
+{const HT=[18.9,40.5,62.1],X=[0,22,44];
+mk('fall1',k=>{for(let t=0;t<3;t++){const y0=t?HT[t-1]:0,h=HT[t]-y0,x=X[t]-2.6;for(let i=0;i<5;i++){const z=-6+i*3,l=h*(i%2?1:.97);k.box(W,x-(i%2)*.7,y0+h/2+.6,z,1.6,l,3.1)}k.box(W,x+9,HT[t]+.9,0,20,1.2,13);if(t)k.box(W,X[t]-10,y0+1,0,16,1,14)}k.cyl(W,-9,.35,0,11,.6,11,18)});
+mk('fall2',k=>{for(let t=0;t<3;t++){const y0=t?HT[t-1]:0,x=X[t]-4.4;for(let i=0;i<9;i++){const a=i*.7;k.ico(W,x-1.5+sin(a*3)*1.6,y0+1.8+(i%3)*.8,-7+i*1.75,1.7+(i*7%5)*.28)}for(let i=0;i<6;i++)k.box(W,x+.1-(i%2)*.4,y0+(HT[t]-y0)*(.3+(i*5%7)*.09),-6+i*2.4,.5,5+(i*3%4)*2,.5)}k.tor(W,-9,.75,0,7,.3,[PI/2,0,0]);k.tor(W,-9,.75,0,10,.35,[PI/2,0,0])});
+mk('bridge1',k=>{const n=22;for(let i=0;i<n;i++){const u=(i+.5)/n*2-1,x=u*66;k.box(W,x,60+7*(1-u*u),0,6.4,2.2,11,[0,0,-u*.21])}for(const s of[-1,1])for(let i=0;i<n;i+=2){const u=(i+.5)/n*2-1;k.box(W,u*66,64+7*(1-u*u),s*5.2,1.2,5.6,1.2)}});
+mk('bridge2',k=>{const y=u=>66.4+7*(1-u*u);for(const s of[-1,1]){k.tube(W,Array.from({length:13},(_,i)=>{const u=i/6-1;return[u*66,y(u),s*5.2]}),.55);for(let i=0;i<11;i++){const u=(i+.5)/11*2-1;oct2(k,u*66,y(u)+1.6,s*5.2,.95)}}for(let i=0;i<5;i++){const u=(i-2)*.33;k.box(W,u*66,57+7*(1-u*u)-3,0,4.6,8,.5);k.add(new T.ConeGeometry(3.2,3.4,4),W,[u*66,57+7*(1-u*u)-8.6,0],[PI,PI/4,0],[1,1,.12])}});
+mk('garland1',k=>{const p=[];for(let i=0;i<=12;i++){const u=i/6-1;p.push([u*50,44+13*u*u,0])}k.tube(W,p,.32)});
+for(const h of[0,1])mk('garland'+(2+h),k=>{for(let i=h;i<21;i+=2){const u=(i+.5)/10.5-1;k.add(new T.ConeGeometry(2.5,4.6,3),W,[u*50,41.4+13*u*u,0],[PI,0,0],[1,1,.12]);if(i%3==0)k.sph(W,u*50,44+13*u*u,0,.9,[1,1,1],8)}});
+mk('tuft',k=>{for(let i=0;i<13;i++){const a=i*2.4,r=.35*sqrt(i),h=2.2+(i*7%5)*.55;k.add(new T.ConeGeometry(.34,h,4),W,[cos(a)*r*1.5,h*.46,sin(a)*r*1.5],[sin(a)*.42,0,-cos(a)*.42])}});
+mk('rocks',k=>{for(let i=0;i<7;i++){const a=i*2.4,r=1.1*sqrt(i),s=1.7-i*.17;k.add(new T.DodecahedronGeometry(s),W,[cos(a)*r*1.5,s*.55,sin(a)*r*1.5],[i,i*2,i*3],[1.15,.8,1])}});
+mk('lamp1',k=>{k.cyl(W,0,.7,0,1.5,1.4,1.1,8);k.cyl(W,0,6.4,0,.42,11,.34,8);k.tube(W,[[0,11.4,0],[-.8,13.4,0],[-3,13.8,0],[-3.9,12.6,0]],.3);k.add(new T.ConeGeometry(1.7,1.5,6),W,[-3.9,12.2,0]);k.cyl(W,-3.9,8.9,0,1,.4,.8,6);k.cyl(W,0,3,0,.72,.5,.72,8)});
+mk('lamp2',k=>{k.cyl(W,-3.9,10.4,0,1.05,2.6,1.25,6)});
+mk('banner1',k=>{k.box(W,-3.4,17.4,0,.7,.9,10.4);for(const s of[-1,1])k.sph(W,-3.4,17.4,s*5.6,.85,[1,1,1],8);k.box(W,-3.6,12,0,.35,10.4,8.6);for(const s of[-1,1])k.add(new T.CylinderGeometry(2.5,2.5,.35,3),W,[-3.6,5.9,s*2.15],[0,0,PI/2],[1,1,1])});
+mk('banner2',k=>{k.tor(W,-3.9,12.4,0,2.5,.42,[0,PI/2,0]);k.box(W,-3.9,12.2,0,.5,4.6,.7);k.box(W,-3.9,13.6,0,.5,.6,2.6);k.add(new T.TorusGeometry(1.7,.35,5,14,PI),W,[-3.9,11.5,0],[0,PI/2,PI]);for(const s of[-1,1])k.box(W,-3.85,12,s*3.9,.45,10.4,.5)});
+mk('mandala',k=>{for(const [r,t] of[[29,.8],[26.4,.35],[15,.6]])k.add(new T.TorusGeometry(r,t,4,48),W,[0,.36,0],[PI/2,0,0],[1,1,.35]);for(let i=0;i<16;i++){const a=i*PI/8;k.box(W,cos(a)*20.7,.36,sin(a)*20.7,i%2?6:10.6,.24,.8,[0,-a,0]);k.add(new T.CylinderGeometry(1.5,1.5,.24,4),W,[cos(a)*(i%2?24.6:12.4),.36,sin(a)*(i%2?24.6:12.4)],[0,-a,0])}const s=new T.Shape();for(let i=0;i<=16;i++){const a=i*PI/8,r=i%2?4.4:11;s[i?'lineTo':'moveTo'](cos(a)*r,sin(a)*r)}k.add(new T.ExtrudeGeometry(s,{depth:.24,bevelEnabled:false}).rotateX(-PI/2),W,[0,.24,0])});
+mk('vines',k=>{for(let i=0;i<11;i++){const z=-9+i*1.8,l=4+(i*7%6)*1.7;k.cyl(W,-3.2-(i%2)*.4,-l/2,z,.16,l,.2,5);for(let j=0;j<l/1.5;j++)k.add(new T.OctahedronGeometry(.75),W,[-3.4-(j%2)*.5,-1-j*1.5,z+(j%2?.55:-.55)],[0,0,.5],[.5,.75,1.1])}});
+mk('fence1',k=>{for(let i=0;i<9;i++){const z=-16+i*4;k.box(W,0,2,z,.8,4,.95);k.add(new T.ConeGeometry(.75,1.1,4),W,[0,4.5,z],[0,PI/4,0])}for(const y of[1.4,2.9])k.box(W,0,y,0,.4,.55,34)});
+mk('patch',k=>{const s=new T.Shape();for(let i=0;i<=26;i++){const a=i/26*2*PI,r=6.6+sin(a*3+1)*1.7+sin(a*5)*1;s[i?'lineTo':'moveTo'](cos(a)*r,sin(a)*r)}k.add(new T.ExtrudeGeometry(s,{depth:.28,bevelEnabled:false}).rotateX(-PI/2),W);});
+}
 }
 return P}
 export const homeEdge=null;
