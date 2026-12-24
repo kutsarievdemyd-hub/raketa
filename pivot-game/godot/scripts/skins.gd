@@ -60,6 +60,7 @@ static func town(two_sided: bool) -> ShaderMaterial:
 		var m := ShaderMaterial.new()
 		m.shader = load("res://shaders/town_thin.gdshader" if two_sided else "res://shaders/town.gdshader")
 		outfit(m)
+		m.set_meta("town", true)
 		_town[two_sided] = m
 	return _town[two_sided]
 
@@ -71,6 +72,8 @@ static var _codes: Dictionary = {}
 static func code(m: Material) -> Array:
 	if m == null:
 		return []
+	if m.has_meta("town"):
+		return [null, 0, m == _town.get(true), false]     # (it's in its vertices already)
 	var id := m.get_instance_id()
 	if not _codes.has(id):
 		_codes[id] = _code(m)

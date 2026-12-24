@@ -395,12 +395,10 @@ static func _instance_pass(root: Node) -> void:
 		if ov_key != "":
 			var vkey := "%d|%s" % [mi.mesh.get_instance_id(), ov_key]
 			if not _variant_meshes.has(vkey):
-				var copy: Mesh = mi.mesh.duplicate()
+				var over: Array = []
 				for k in mi.get_surface_override_material_count():
-					var om := mi.get_surface_override_material(k)
-					if om != null:
-						copy.surface_set_material(k, om)
-				_variant_meshes[vkey] = copy
+					over.append(mi.get_surface_override_material(k))
+				_variant_meshes[vkey] = Art.fold_mesh(mi.mesh, over)
 			for k in mi.get_surface_override_material_count():
 				mi.set_surface_override_material(k, null)
 			mi.mesh = _variant_meshes[vkey]
@@ -598,11 +596,18 @@ static func _one_mesh(list: Array, two_sided: bool, own_uv: bool) -> MeshInstanc
 		norms.append_array(pn)
 		cols.resize(base + n)
 		looks.resize(base + n)
-		var c: Color = e[3][0]
-		var l: int = e[3][1]
-		for i in range(base, base + n):
-			cols[i] = c
-			looks[i] = l
+		if e[3][0] == null:
+			var pc: PackedColorArray = a[Mesh.ARRAY_COLOR]
+			var pl := (a[Mesh.ARRAY_CUSTOM0] as PackedByteArray).to_int32_array()
+			for i in n:
+				cols[base + i] = pc[i]
+				looks[base + i] = pl[i]
+		else:
+			var c: Color = e[3][0]
+			var l: int = e[3][1]
+			for i in range(base, base + n):
+				cols[i] = c
+				looks[i] = l
 		if own_uv:
 			uvs.append_array(a[Mesh.ARRAY_TEX_UV])
 		var pi: PackedInt32Array = a[Mesh.ARRAY_INDEX] if a[Mesh.ARRAY_INDEX] != null else PackedInt32Array(range(n))

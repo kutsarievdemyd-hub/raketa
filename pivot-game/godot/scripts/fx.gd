@@ -745,6 +745,9 @@ static func fracture(parent: Node, model: Node3D, xf: Transform3D, box: AABB, ce
 							sm.set_shader_parameter("in_verts", src.vertex_color_use_as_albedo)
 						elif src != null and src.has_meta("tex"):
 							col = Art.tone(src)
+						elif src != null and src.has_meta("town"):
+							col = Color.WHITE
+							sm.set_shader_parameter("in_verts", true)
 						sm.set_shader_parameter("albedo", col)
 						sm.set_shader_parameter("inner", col.lightened(0.45))
 						sm.set_shader_parameter("to_body", Projection(rel))

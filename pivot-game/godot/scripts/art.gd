@@ -53,57 +53,29 @@ static var _merged: Dictionary = {}
 
 ## `name`'s model as one mesh (see MERGED); anything else comes back as the plain model.
 static func prop(name: String) -> Node3D:
-	if not MERGED.has(name):
-		return model(name)
+	return folded(name) if MERGED.has(name) else model(name)
+
+
+## `name`'s model as one mesh, whatever it is: all its plain colours in one go (they're in the
+## vertices, see skins.gd), and only what's glass, or glows, or has a colour of its own per copy
+## besides. For things whose parts never move on their own.
+static func folded(name: String) -> Node3D:
 	var e: Array = _merged.get(name, [])
 	if e.is_empty():
 		var src := model(name)
-		e = [merge_mesh(src), src.transform]
-		src.free()
-		_merged[name] = e
-	var root := Node3D.new()
-	root.name = name
-	root.transform = e[1]
-	add_merged(root, e[0])
-	return root
-
-
-static var _folded: Dictionary = {}
-
-## `name`'s model as one mesh of at most three surfaces (matt, shiny, metal) with the colours in
-## its vertices: for things of plain colours whose parts never move on their own. (A pedestrian
-## from Blender is a dozen meshes, a client with a pearl necklace is twenty-seven.)
-static func folded(name: String) -> Node3D:
-	var e: Array = _folded.get(name, [])
-	if e.is_empty():
-		var src := model(name)
-		var fold := {}
-		for g in src.find_children("*", "MeshInstance3D", true, false):
-			var mesh: Mesh = (g as MeshInstance3D).mesh
-			for s in mesh.get_surface_count():
-				var b := mesh.surface_get_material(s) as BaseMaterial3D
-				if b == null or b.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or b.emission_enabled \
-						or b.albedo_texture != null or b.normal_texture != null:
-					continue
-				if b.metallic >= 0.5:
-					fold[b.resource_name] = ["FoldMetal", 0.3, 0.8]
-				elif b.roughness < 0.45:
-					fold[b.resource_name] = ["FoldShiny", 0.3, 0.0]
-				else:
-					fold[b.resource_name] = ["FoldMatt", 0.65, 0.0]
 		var cols: Array = []
 		for g in src.find_children("*", "MeshInstance3D", true, false):
 			for s in (g as MeshInstance3D).mesh.get_surface_count():
 				var b := (g as MeshInstance3D).mesh.surface_get_material(s) as BaseMaterial3D
 				if b != null and not cols.has(b.albedo_color):
 					cols.append(b.albedo_color)
-		e = [merge_mesh(src, [], fold), src.transform, cols]
+		e = [merge_mesh(src), src.transform, cols]
 		src.free()
-		_folded[name] = e
+		_merged[name] = e
 	var root := Node3D.new()
 	root.name = name
 	root.transform = e[1]
-	root.set_meta("cols", e[2])   # (what flies off it when it breaks: its materials are white)
+	root.set_meta("cols", e[2])   # (what flies off it when it breaks)
 	add_merged(root, e[0])
 	return root
 
@@ -141,7 +113,7 @@ static var _whole: Dictionary = {}   # model name -> its shadow in one piece
 ## `root` (a copy of model `name` that keeps its parts) casts one shadow, not one per part.
 static func one_shadow(root: Node3D, name: String) -> void:
 	if not _whole.has(name):
-		_whole[name] = shadow_mesh(merge_mesh(root, [], {}, false))
+		_whole[name] = shadow_mesh(merge_mesh(root, [], false))
 	set_shadows(root, false)
 	var sh := MeshInstance3D.new()
 	sh.name = "Shadow"
@@ -255,22 +227,22 @@ static func _thinned(arrays: Array, off: float, mat: Material) -> ArrayMesh:
 	return im.get_mesh()
 
 
-static var _fold_mats: Dictionary = {}
+## `mesh` (with other materials on some of its surfaces: `over`) with its plain colours in one go.
+static func fold_mesh(mesh: Mesh, over: Array = [], lods: bool = true) -> ArrayMesh:
+	var root := Node3D.new()
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	for s in over.size():
+		if over[s] != null:
+			mi.set_surface_override_material(s, over[s])
+	root.add_child(mi)
+	var out := merge_mesh(root, [], lods, true)
+	root.free()
+	return out
 
-## A material shared by several of a model's (see merge_mesh's `fold`): their colours go into
-## the vertices, only how shiny it is is shared.
-static func _fold_mat(group: String, rough: float, metal: float) -> StandardMaterial3D:
-	if not _fold_mats.has(group):
-		var m := StandardMaterial3D.new()
-		m.resource_name = group
-		m.vertex_color_use_as_albedo = true
-		m.vertex_color_is_srgb = true
-		m.roughness = rough
-		m.metallic = metal
-		m.cull_mode = BaseMaterial3D.CULL_DISABLED
-		_fold_mats[group] = m
-	return _fold_mats[group]
 
+## What comes in different colours, copy by copy (city.gd paints it): not to be merged with the rest.
+const DYED := ["Leaf", "Leaf2", "AwnA", "AwnB"]
 
 ## Models often carry the same material several times over (one per part they were built
 ## from): equal for equal looks.
@@ -291,8 +263,8 @@ static func _same_look(m: Material) -> Variant:
 ## Every visible mesh under `src` (which needn't be in the tree) as one mesh in `src`'s frame:
 ## one surface per material, with levels of detail. `fold`: material name -> [group, roughness,
 ## metallic (, alpha)], for the ones whose colours can go into the vertices of one shared surface.
-static func merge_mesh(src: Node3D, skip: Array = [], fold: Dictionary = {}, lods: bool = true) -> ArrayMesh:
-	var groups := {}     # material id (or fold group) -> [material, [[arrays, transform, colour], ...]]
+static func merge_mesh(src: Node3D, skip: Array = [], lods: bool = true, dyed_too: bool = false) -> ArrayMesh:
+	var groups := {}     # material id -> [material, [[arrays, transform, colour, look], ...]]
 	var order: Array = []
 	for node in src.find_children("*", "MeshInstance3D", true, false):
 		var mi := node as MeshInstance3D
@@ -318,17 +290,19 @@ static func merge_mesh(src: Node3D, skip: Array = [], fold: Dictionary = {}, lod
 				mat = mi.mesh.surface_get_material(s)
 			var id: Variant = _same_look(mat)
 			var tint: Variant = null
-			if mat != null and fold.has(mat.resource_name) and mat is BaseMaterial3D:
-				var f: Array = fold[mat.resource_name]
-				id = f[0]
-				tint = (mat as BaseMaterial3D).albedo_color
-				if f.size() > 3:
-					tint.a = f[3]
-				mat = _fold_mat(f[0], f[1], f[2])
+			var look := 0
+			var code: Array = Skins.code(mat) if mat is BaseMaterial3D and (dyed_too or not mat.resource_name in DYED) else []
+			if not code.is_empty():
+				id = "town%s" % code[2]
+				tint = code[0]
+				look = int(code[1]) & 0xFFFFFF     # (clean: it may get about, and dirt goes by the spot)
+				mat = Skins.town(code[2])
+			elif mat != null and mat.has_meta("town"):
+				id = "town%s" % (mat == Skins.town(true))
 			if not groups.has(id):
 				groups[id] = [mat, []]
 				order.append(id)
-			groups[id][1].append([mi.mesh.surface_get_arrays(s), xf, tint])
+			groups[id][1].append([mi.mesh.surface_get_arrays(s), xf, tint, look])
 	var im := ImporterMesh.new()
 	for id in order:
 		var mat: Material = groups[id][0]
@@ -346,6 +320,7 @@ static func merge_mesh(src: Node3D, skip: Array = [], fold: Dictionary = {}, lod
 		var tans := PackedFloat32Array()
 		var uvs := PackedVector2Array()
 		var cols := PackedColorArray()
+		var looks := PackedInt32Array()
 		var idx := PackedInt32Array()
 		for p in parts:
 			var a: Array = p[0]
@@ -388,8 +363,14 @@ static func merge_mesh(src: Node3D, skip: Array = [], fold: Dictionary = {}, lod
 					c.resize(count)
 					c.fill(p[2])
 					cols.append_array(c)
+					var l := PackedInt32Array()
+					l.resize(count)
+					l.fill(p[3])
+					looks.append_array(l)
 				elif a[Mesh.ARRAY_COLOR] != null:
 					cols.append_array(a[Mesh.ARRAY_COLOR])
+					if a[Mesh.ARRAY_CUSTOM0] != null:
+						looks.append_array((a[Mesh.ARRAY_CUSTOM0] as PackedByteArray).to_int32_array())
 				else:
 					var w := PackedColorArray()
 					w.resize(count)
@@ -415,8 +396,11 @@ static func merge_mesh(src: Node3D, skip: Array = [], fold: Dictionary = {}, lod
 			arrays[Mesh.ARRAY_TEX_UV] = uvs
 		if want_col:
 			arrays[Mesh.ARRAY_COLOR] = cols
+		if not looks.is_empty():
+			arrays[Mesh.ARRAY_CUSTOM0] = looks.to_byte_array()
 		arrays[Mesh.ARRAY_INDEX] = idx
-		im.add_surface(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, mat, mat.resource_name if mat != null else "")
+		im.add_surface(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, mat, mat.resource_name if mat != null else "",
+			Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
 	if lods:
 		im.generate_lods(60.0, 25.0, [])
 	return im.get_mesh()

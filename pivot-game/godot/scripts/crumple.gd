@@ -196,11 +196,12 @@ static func _bend(had: Array, xf: Transform3D, p: Vector3, push: Vector3, radius
 		_refine(arr, q, p, radius)
 		verts = arr[Mesh.ARRAY_VERTEX]
 		var col: PackedColorArray = arr[Mesh.ARRAY_COLOR] if arr[Mesh.ARRAY_COLOR] != null else PackedColorArray()
-		var paint: bool = s[1] != null and (s[1] as Material).resource_name in PAINTS
+		var town: bool = s[1] != null and (s[1] as Material).has_meta("town")     # (its colours are in its vertices)
+		var paint: bool = town or s[1] != null and (s[1] as Material).resource_name in PAINTS
 		if paint and col.is_empty():
 			col.resize(verts.size())
 			col.fill(Color.WHITE)
-		var car: bool = s[1] is ShaderMaterial      # (shaders/car.gdshader: how worn it is is in its UV2)
+		var car: bool = s[1] is ShaderMaterial and not town     # (shaders/car.gdshader: how worn it is is in its UV2)
 		var worn: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV2] if car else PackedVector2Array()
 		var moved := PackedByteArray()
 		moved.resize(verts.size())
@@ -341,6 +342,10 @@ static func _middle(arr: Array, q: PackedVector3Array, a: int, b: int) -> int:
 		var c: PackedColorArray = arr[Mesh.ARRAY_COLOR]
 		c.append(c[a].lerp(c[b], 0.5))
 		arr[Mesh.ARRAY_COLOR] = c
+	if arr[Mesh.ARRAY_CUSTOM0] != null:
+		var l: PackedByteArray = arr[Mesh.ARRAY_CUSTOM0]
+		l.append_array(l.slice(a * 4, a * 4 + 4))
+		arr[Mesh.ARRAY_CUSTOM0] = l
 	for k in [Mesh.ARRAY_TEX_UV, Mesh.ARRAY_TEX_UV2]:
 		if arr[k] != null:
 			var u: PackedVector2Array = arr[k]

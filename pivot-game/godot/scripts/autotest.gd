@@ -8,6 +8,7 @@
 ##     PIVOT_NET_LATE=1 and started half a minute later: does everybody see the same town?
 extends Node
 
+const Skins = preload("res://scripts/skins.gd")
 const Art = preload("res://scripts/art.gd")
 const City = preload("res://scripts/city.gd")
 const Smash = preload("res://scripts/smash.gd")
@@ -7044,3 +7045,31 @@ func _look_what() -> void:
 			print("WHAT   %s (%s, layer %d) at %s, shape %s %s, metas %s, meshes %s" % [world.get_path_to(o), o.get_class(), o.collision_layer, o.global_position.snapped(Vector3.ONE * 0.01),
 				cs.global_position.snapped(Vector3.ONE * 0.01) if cs is Node3D else "-", (cs.shape.get("size") if cs is CollisionShape3D else ""), o.get_meta_list(),
 				o.find_children("*", "MeshInstance3D", true, false).map(func(m: Node) -> String: return str((m as MeshInstance3D).mesh.get_aabb().size.snapped(Vector3.ONE * 0.01)))])
+
+
+## PIVOT_LOOK=surfaces: every mesh in the town that's drawn in more than one go, and why.
+func _look_surfaces() -> void:
+	var by := {}
+	for gi in world.find_children("*", "GeometryInstance3D", true, false):
+		var mesh: Mesh = null
+		var n := 1
+		if gi is MeshInstance3D:
+			mesh = gi.mesh
+		elif gi is MultiMeshInstance3D and gi.multimesh != null:
+			mesh = gi.multimesh.mesh
+			n = gi.multimesh.instance_count
+		if mesh == null or mesh.get_surface_count() < 2:
+			continue
+		if not by.has(mesh):
+			by[mesh] = [0, 0, "%s of %s" % [gi.name, gi.get_parent().name]]
+		by[mesh][0] += 1
+		by[mesh][1] += n
+	var rows: Array = by.keys()
+	rows.sort_custom(func(a, b): return by[a][0] * a.get_surface_count() > by[b][0] * b.get_surface_count())
+	for m: Mesh in rows.slice(0, 60):
+		var what: Array = []
+		for s in m.get_surface_count():
+			var mat := m.surface_get_material(s)
+			var t: int = m.surface_get_array_index_len(s) / 3 if m is ArrayMesh else 0
+			what.append("%s%s:%d" % [mat.resource_name if mat != null and mat.resource_name != "" else (mat.shader.resource_path.get_file() if mat is ShaderMaterial else str(mat).left(18)), "" if Skins.code(mat).is_empty() else "*", t])
+		print("SURF x%-4d (%d) %s %s | %s" % [by[m][0], by[m][1], m.resource_name, by[m][2], " ".join(what)])

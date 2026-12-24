@@ -48,6 +48,7 @@ static func _weld(key: String, parts: Callable) -> ArrayMesh:
 	for m in by:
 		(by[m] as SurfaceTool).commit(am)
 		am.surface_set_material(am.get_surface_count() - 1, m)
+	am = Art.fold_mesh(am, [], false)
 	_meshes[key] = am
 	return am
 

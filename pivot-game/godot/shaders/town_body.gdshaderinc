@@ -42,14 +42,15 @@ void fragment() {
 		rough *= f.z;
 	}
 	float dirt = way.y;
-	c *= 1.0 + ((near_g.r - 0.5) * 0.5 + (far_g - 0.5) * 0.45) * (0.25 + 0.75 * dirt);
+	// (a plain thing that's clean stays plain: it may be on the move, and this goes by the spot)
+	c *= 1.0 + ((near_g.r - 0.5) * 0.5 + (far_g - 0.5) * 0.45) * ((look.x < 254.0 ? 0.25 : 0.0) + 0.75 * dirt);
 	if (way.x != 1.0) {
 		// rain has run down it, and the street has splashed up at it
 		float foot = smoothstep(0.9, 0.0, at.y + (near_g.b - 0.5) * 0.7);
 		float runs = near_g.g * smoothstep(0.35, 0.85, far_g);
 		c *= mix(vec3(1.0), vec3(0.66, 0.6, 0.52), (foot * 0.65 + runs * 0.3) * dirt);
 	}
-	rough = clamp(rough + (near_g.b - 0.5) * 0.12, 0.03, 1.0);
+	rough = clamp(rough + (near_g.b - 0.5) * 0.12 * min(dirt * 4.0, 1.0), 0.03, 1.0);
 	ALBEDO = c;
 	ROUGHNESS = rough;
 	METALLIC = look.z;
