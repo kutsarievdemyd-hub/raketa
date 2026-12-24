@@ -2246,6 +2246,16 @@ func _look_tris() -> void:
 		"flat": [Vector3(-11.6, 5.1, -9.6), Vector3(-6.0, 3.8, -2.5), 75.0],
 		"port": [Vector3(-12.0, 6.0, 372.0), Vector3(80.0, 7.0, 394.0), 70.0],
 	}
+	if OS.get_environment("PIVOT_TRIS_LAND") != "":
+		spots = {
+			"farm": [Vector3(-742.0, 8.4, -8.0), Vector3(-790.0, 9.0, -60.0), 75.0],
+			"road": [Vector3(-560.0, 6.0, -196.0), Vector3(-720.0, 10.0, -250.0), 75.0],
+			"village": [Vector3(-592.0, 2.2, 8.0), Vector3(-592.0, 3.0, 60.0), 75.0],
+			"forest": [Vector3(-1000.0, 14.0, -120.0), Vector3(-1100.0, 14.0, -140.0), 75.0],
+			"hill": [Vector3(-1290.0, 150.0, -250.0), Vector3(-1000.0, 0.0, 300.0), 75.0],
+			"snow": [Vector3(738.0, 2.0, -560.0), Vector3(720.0, 4.0, -620.0), 75.0],
+			"street": [Vector3(90.0, 1.7, -52.0), Vector3(120.0, 0.2, -54.7), 75.0],
+		}
 	var groups := {}
 	var full := {}
 	var stack: Array = [world]
@@ -2311,6 +2321,8 @@ func _look_tris() -> void:
 	for name in only.split(","):
 		var s: Array = spots[name]
 		_shoot_cam(s[0], s[1], s[2])
+		if OS.get_environment("PIVOT_TRIS_LAND") != "":
+			await _frames(30)      # (what grows there has to come up first)
 		world.process_mode = Node.PROCESS_MODE_DISABLED
 		await _frames(12)
 		var read := func() -> Array:
@@ -3638,6 +3650,27 @@ func _look_pause() -> void:
 	await _frames(4)
 	_pause_fits(hud, "main")
 	await _shot("look_pause_main.png")
+	if OS.has_environment("PIVOT_MEET"):
+		# (as the host sees it, with the longest there is to say)
+		var peer := ENetMultiplayerPeer.new()
+		peer.create_server(7784, 3)
+		multiplayer.multiplayer_peer = peer
+		for q in [["open", "85.12.7.33"], ["shared", ""]]:
+			Net.meet._port = 7777
+			Net.meet.state = q[0]
+			Net.meet.outside = q[1]
+			Net.meet.outside_port = 7777
+			info.text = hud._session_info()
+			hud._show_codes()
+			if q[0] == "open":
+				Net.code_toast(Net.meet.codes()[0][0], Net.meet.codes()[0][1])
+			await _frames(40)
+			_pause_fits(hud, q[0])
+			await _shot("look_pause_host_%s.png" % q[0])
+		Net.meet.state = ""
+		peer.close()
+		multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+		hud._show_codes()
 	hud._show_pause_settings()
 	await _frames(4)
 	_pause_fits(hud, "settings")

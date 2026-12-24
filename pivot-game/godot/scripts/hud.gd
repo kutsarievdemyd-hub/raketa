@@ -85,12 +85,64 @@ func _build_menu() -> void:
 	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(info)
+	_codes = VBoxContainer.new()
+	_codes.add_theme_constant_override("separation", 6)
+	v.add_child(_codes)
+	Net.meet.changed.connect(_door_news)
 	_menu_body = Control.new()
 	_menu_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(_menu_body)
 	_show_pause_main()
 	get_viewport().size_changed.connect(_fit_pause)
 	_pause_root.visible = false
+
+
+var _codes: VBoxContainer
+var _told_code := ""
+
+## The host's codes for the friends, each with a button that copies it.
+func _show_codes() -> void:
+	for c in _codes.get_children():
+		_codes.remove_child(c)
+		c.queue_free()
+	if not Net.is_online() or not multiplayer.is_server() or Net.meet.state == "":
+		return
+	for q in Net.meet.codes():
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		var who := SettingsUI.label(q[0], 16, SettingsUI.MUTED)
+		who.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(who)
+		row.add_child(SettingsUI.label(q[1], 30, SettingsUI.ACCENT_DARK, UI.title()))
+		var b := SettingsUI.button("Copy", "Seg", world.sfx if world != null else null)
+		b.custom_minimum_size = Vector2(92, 40)
+		b.pressed.connect(func() -> void:
+			DisplayServer.clipboard_set(q[1])
+			b.text = "Copied")
+		row.add_child(b)
+		_codes.add_child(row)
+
+
+## The router has answered: the best code there is goes on the screen for a moment, and into the clipboard.
+func _door_news() -> void:
+	if not is_inside_tree() or not multiplayer.is_server():
+		return
+	if paused:
+		_menu.find_child("Info", true, false).text = _session_info()
+		_show_codes()
+	if Net.meet.state in ["", "asking"]:
+		return
+	var all: Array = Net.meet.codes()
+	if all.is_empty() or _told_code == all[0][1]:
+		return
+	_told_code = all[0][1]
+	while Net.covered():
+		await get_tree().process_frame
+		if not is_inside_tree():
+			return
+	if not Net.automated():
+		DisplayServer.clipboard_set(all[0][1])
+	Net.code_toast(all[0][0], all[0][1])
 
 
 ## The list of buttons (what Escape shows).
@@ -178,6 +230,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			_show_pause_main()
 			var info: Label = _menu.find_child("Info", true, false)
 			info.text = _session_info()
+			_show_codes()
 		else:
 			Net.save_settings()
 	elif event.is_action_pressed("restart") and multiplayer.is_server():
@@ -194,11 +247,7 @@ func _session_info() -> String:
 	if not Net.is_online():
 		return "Solo job. Nobody to blame but yourself."
 	if multiplayer.is_server():
-		var ips: Array = []
-		for a in IP.get_local_addresses():
-			if a.count(".") == 3 and not a.begins_with("127.") and not a.begins_with("169.254"):
-				ips.append(a)
-		return "Hosting on port %d.\nFriends join with your IP: %s\n(%d movers)" % [Net.PORT, ", ".join(ips) if not ips.is_empty() else "?", Net.roster.size()]
+		return "You're hosting: %d of %d movers. %s" % [Net.roster.size(), Net.MAX_PLAYERS, Net.meet.advice()]
 	return "Connected. %d movers on the job." % Net.roster.size()
 
 

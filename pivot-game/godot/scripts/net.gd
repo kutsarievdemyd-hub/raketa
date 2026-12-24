@@ -4,6 +4,7 @@
 extends Node
 
 const Pace = preload("res://scripts/pace.gd")
+const Meet = preload("res://scripts/meet.gd")
 
 signal session_started
 signal session_failed(reason: String)
@@ -12,6 +13,8 @@ signal roster_changed
 signal player_joined(id: int)
 signal player_left(id: int)
 
+## Everybody in a game needs the same one: the town is built on each computer by itself.
+const VERSION := "2026.12.24"
 const PORT := 7777
 const MAX_PLAYERS := 4
 const FAR := 18000.0       # how far the cameras see (the sea goes on past the horizon)
@@ -40,6 +43,7 @@ var auto_res: bool = true
 var auto_step: int = -1         # where pace.gd left off
 var render_scale: float = 1.0
 var pace: Node = null
+var meet: Node = null            # how friends find each other (meet.gd)
 var warm: Node = null            # what gets things ready ahead of time (warm.gd)
 var vsync: bool = true
 var show_fps: bool = false
@@ -70,10 +74,13 @@ func _ready() -> void:
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	multiplayer.connected_to_server.connect(_on_connected)
-	multiplayer.connection_failed.connect(func(): _fail("Could not connect. Check the IP and that the host is running."))
+	multiplayer.connection_failed.connect(func(): _fail(NOBODY))
 	multiplayer.server_disconnected.connect(func(): end_session("The host left the game."))
 	warm = preload("res://scripts/warm.gd").new()
 	add_child(warm)
+	meet = Meet.new()
+	meet.name = "Meet"
+	add_child(meet)
 
 
 func has_arg(a: String) -> bool:
@@ -179,13 +186,28 @@ func play_solo() -> void:
 
 func host(port: int = PORT) -> void:
 	var peer := ENetMultiplayerPeer.new()
-	var err := peer.create_server(port, MAX_PLAYERS)
+	var err := FAILED
+	for i in 8:          # (another game on this computer may have the first one)
+		# (a few seats more than there are: whoever's too many gets told so)
+		err = peer.create_server(port + i, MAX_PLAYERS + 3)
+		if err == OK:
+			port += i
+			break
 	if err != OK:
 		_fail("Could not host on port %d (is another game already running?)." % port)
 		return
 	multiplayer.multiplayer_peer = peer
 	roster = {1: {"name": player_name, "color": 0}}
+	_coming.clear()
+	if not automated() or OS.has_environment("PIVOT_MEET"):
+		meet.open(port)
 	session_started.emit()
+
+
+const NOBODY := "Nobody answers there. Is your friend in the game already, hosting? If you're far away from each other, ask what it says in their pause menu (Escape)."
+
+var _trying := 0          # msec: since when we've been knocking at somebody's door (0: we aren't)
+var _coming := {}         # let in, but still building their town
 
 
 func join(ip: String, port: int = PORT) -> void:
@@ -195,9 +217,11 @@ func join(ip: String, port: int = PORT) -> void:
 		_fail("Could not start connecting to %s." % ip)
 		return
 	multiplayer.multiplayer_peer = peer
+	_trying = Time.get_ticks_msec()
 
 
 func end_session(reason: String = "") -> void:
+	meet.shut()
 	if multiplayer.multiplayer_peer != null:
 		multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
@@ -214,19 +238,36 @@ func player_count() -> int:
 
 
 func _fail(reason: String) -> void:
+	_trying = 0
+	if multiplayer.multiplayer_peer is ENetMultiplayerPeer:
+		multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	session_failed.emit(reason)
 
 
 func _on_connected() -> void:
 	# say hello; the host answers with the job, then we build the world and get put in it
-	_hello.rpc_id(1)
+	_trying = 0
+	_hello.rpc_id(1, VERSION)
 
 
 @rpc("any_peer", "reliable")
-func _hello() -> void:
-	if multiplayer.is_server():
-		_welcome.rpc_id(multiplayer.get_remote_sender_id(), job_id, free_roam)
+func _hello(version: String = "?") -> void:
+	if not multiplayer.is_server():
+		return
+	var id := multiplayer.get_remote_sender_id()
+	if version != VERSION:
+		_turn_away.rpc_id(id, "Your friend plays version %s and you have %s. You both need the same one." % [VERSION, version.left(12)])
+	elif roster.size() + _coming.size() >= MAX_PLAYERS and not _coming.has(id):
+		_turn_away.rpc_id(id, "The truck is full: no more than %d movers fit in." % MAX_PLAYERS)
+	else:
+		_coming[id] = true
+		_welcome.rpc_id(id, job_id, free_roam)
+
+
+@rpc("authority", "reliable")
+func _turn_away(reason: String) -> void:
+	_fail(reason)
 
 
 @rpc("authority", "reliable")
@@ -364,6 +405,7 @@ func lift_curtain() -> void:
 
 
 func _on_peer_disconnected(id: int) -> void:
+	_coming.erase(id)
 	if multiplayer.is_server() and roster.has(id):
 		roster.erase(id)
 		_sync_roster.rpc(roster)
@@ -376,6 +418,7 @@ func _register(pname: String) -> void:
 	if not multiplayer.is_server():
 		return
 	var id := multiplayer.get_remote_sender_id()
+	_coming.erase(id)
 	var used: Array = []
 	for v in roster.values():
 		used.append(v["color"])
@@ -400,6 +443,8 @@ func town_title(job: int = job_id) -> String:
 
 func _process(delta: float) -> void:
 	clock += delta
+	if _trying > 0 and Time.get_ticks_msec() - _trying > 25000:
+		_fail(NOBODY)
 	if _calm_at > 0 and Time.get_ticks_msec() > _calm_at:
 		_calm_at = 0
 		for id in multiplayer.get_peers():
@@ -466,6 +511,16 @@ func take_photo() -> void:
 
 ## A trophy slides in from the top-right corner for a few seconds.
 func achievement_toast(title: String, desc: String) -> void:
+	_toast("★", "ACHIEVEMENT UNLOCKED", title, desc, 3.6)
+	_chime()
+
+
+## The host's friends need this one (the pause menu has it too).
+func code_toast(label: String, code: String) -> void:
+	_toast("☎", label.to_upper() + " JOIN WITH", code, "Copied. Escape shows it again.", 9.0)
+
+
+func _toast(icon: String, over: String, title: String, desc: String, secs: float) -> void:
 	var layer := CanvasLayer.new()
 	layer.layer = 121
 	add_child(layer)
@@ -487,7 +542,7 @@ func achievement_toast(title: String, desc: String) -> void:
 	row.add_theme_constant_override("separation", 14)
 	card.add_child(row)
 	var cup := Label.new()
-	cup.text = "★"
+	cup.text = icon
 	cup.add_theme_font_size_override("font_size", 46)
 	cup.add_theme_color_override("font_color", Color("#F5B700"))
 	cup.add_theme_color_override("font_outline_color", Color("#232A33"))
@@ -500,7 +555,7 @@ func achievement_toast(title: String, desc: String) -> void:
 	col.add_theme_constant_override("separation", 0)
 	row.add_child(col)
 	var head := Label.new()
-	head.text = "ACHIEVEMENT UNLOCKED"
+	head.text = over
 	head.add_theme_font_size_override("font_size", 13)
 	head.add_theme_color_override("font_color", Color("#2BB3A3"))
 	col.add_child(head)
@@ -524,12 +579,11 @@ func achievement_toast(title: String, desc: String) -> void:
 	_toasts += 1
 	var tw := create_tween()
 	tw.tween_property(card, "position:x", vs.x - w - 24, 0.45).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.tween_interval(3.6)
+	tw.tween_interval(secs)
 	tw.tween_property(card, "position:x", vs.x + 20, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
 	tw.tween_callback(func():
 		_toasts = maxi(0, _toasts - 1)
 		layer.queue_free())
-	_chime()
 
 
 var _toasts := 0
@@ -647,7 +701,11 @@ func quit_game() -> void:
 	save_settings()
 	if multiplayer.multiplayer_peer is ENetMultiplayerPeer:
 		multiplayer.multiplayer_peer.close()
+		meet.shut()
 		await get_tree().process_frame
+		var t0 := Time.get_ticks_msec()
+		while meet.busy() and Time.get_ticks_msec() - t0 < 1500:      # (the router shuts its door again)
+			await get_tree().process_frame
 	if OS.has_feature("template") and not automated():
 		OS.kill(OS.get_process_id())
 	get_tree().quit()

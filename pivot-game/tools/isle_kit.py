@@ -291,7 +291,8 @@ class Isle:
 
     def yard(self, r, sort="dirt", worn=3.0):
         """A yard: the ground's trodden bare there, ragged at its edge."""
-        k = smooth(1.0, -worn, self.off(r) + 2.2 * noise(self.X, self.Z, 14, 3, 0.5, self.seed + 71))
+        out = np.maximum(np.maximum(r[0] - self.X, self.X - r[2]), np.maximum(r[1] - self.Z, self.Z - r[3]))      # (minus: inside)
+        k = smooth(1.0, -worn, out + 2.6 * noise(self.X, self.Z, 14, 3, 0.5, self.seed + 71))
         self.yards = getattr(self, "yards", {})
         self.yards[sort] = np.maximum(self.yards.get(sort, np.zeros(self.X.shape)), k)
 

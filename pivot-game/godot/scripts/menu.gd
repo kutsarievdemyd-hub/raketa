@@ -459,47 +459,106 @@ func _page_free() -> Control:
 func _page_online() -> Control:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 12)
-	v.add_child(_label("Play online", 40, TEXT, UI.title()))
-	var t := _label("Up to 4 movers. One of you hosts (pick the job on the Jobs tab and press \"Host online\"), the others join with the host's IP.", 18, MUTED)
+	var top := HBoxContainer.new()
+	var head := _label("Play online", 40, TEXT, UI.title())
+	head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(head)
+	var host := _button("Host a game", "Seg")
+	host.custom_minimum_size = Vector2(170, 50)
+	host.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	host.pressed.connect(func():
+		_host_mode = true
+		_open_tab("jobs"))
+	top.add_child(host)
+	v.add_child(top)
+	var t := _label("Up to 4 movers. One of you hosts a game and gets a code for the others.", 18, MUTED)
 	t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(t)
-	v.add_child(_label("Your name", 16, MUTED))
+	var two := HBoxContainer.new()
+	two.add_theme_constant_override("separation", 24)
+	v.add_child(two)
+	var left := VBoxContainer.new()
+	left.add_child(_label("Your name", 16, MUTED))
 	var name_edit := LineEdit.new()
 	name_edit.text = Net.player_name
 	name_edit.max_length = 16
-	name_edit.custom_minimum_size = Vector2(420, 50)
-	name_edit.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	name_edit.custom_minimum_size = Vector2(250, 50)
 	name_edit.text_changed.connect(func(s): Net.player_name = s.strip_edges() if s.strip_edges() != "" else "Mover")
-	v.add_child(name_edit)
-	v.add_child(_label("Host's IP", 16, MUTED))
+	left.add_child(name_edit)
+	two.add_child(left)
+	var right := VBoxContainer.new()
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.add_child(_label("Your friend's code", 16, MUTED))
+	two.add_child(right)
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 10)
-	v.add_child(h)
+	right.add_child(h)
 	var ip := LineEdit.new()
-	ip.placeholder_text = "e.g. 192.168.1.20"
-	ip.custom_minimum_size = Vector2(420, 50)
+	ip.placeholder_text = "ABCD-EFGH (or an IP address)"
+	ip.custom_minimum_size = Vector2(300, 50)
+	ip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(ip)
 	var jb := _button("Join  ▶", "Primary")
 	jb.custom_minimum_size = Vector2(150, 50)
 	h.add_child(jb)
-	var host := _button("Host a game instead", "Seg")
-	host.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	host.pressed.connect(func():
-		_host_mode = true
-		_open_tab("jobs"))
-	v.add_child(host)
 	_status = _label(message, 15, Color("#C0392B"))
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	v.add_child(_status)
-	jb.pressed.connect(func():
-		if ip.text.strip_edges() == "":
+	var knock := func():
+		var to: Dictionary = Net.Meet.read(ip.text)
+		if to.has("wrong"):
 			sfx.play("bonk", -10.0, 1.4)
-			_set_status("Type the host's IP first.")
+			_set_status(to["wrong"])
 			return
-		_set_status("Connecting to %s..." % ip.text)
+		_set_status("Knocking at your friend's door...")
 		if main != null:
-			main.join(ip.text.strip_edges()))
-	var tip := _label("Same Wi-Fi works right away (port %d, UDP). Over the internet: port forwarding, or a free virtual LAN like Radmin VPN or ZeroTier." % Net.PORT, 15, MUTED)
+			main.join(to["ip"], to["port"])
+	jb.pressed.connect(knock)
+	ip.text_submitted.connect(func(_s): knock.call())
+	v.add_child(_status)
+	v.add_child(_label("Games on your Wi-Fi", 16, MUTED))
+	var sc := ScrollContainer.new()
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sc.custom_minimum_size = Vector2(0, 128)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	v.add_child(sc)
+	var near := VBoxContainer.new()
+	near.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	near.add_theme_constant_override("separation", 8)
+	sc.add_child(near)
+	var show_near := func():
+		for c in near.get_children():
+			near.remove_child(c)
+			c.queue_free()
+		if Net.meet.games.is_empty():
+			near.add_child(_label("Nobody yet. They turn up here by themselves.", 18, TEXT))
+		for g in Net.meet.games.values():
+			var row := PanelContainer.new()
+			row.add_theme_stylebox_override("panel", _flat(PAPER2, 12))
+			var hb := HBoxContainer.new()
+			hb.add_theme_constant_override("separation", 14)
+			row.add_child(hb)
+			hb.add_child(_label(g["name"], 21, TEXT, UI.title()))
+			var what := _label("%s  ·  %d of %d movers" % [g["job"], g["movers"], Net.MAX_PLAYERS], 17, MUTED)
+			what.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			hb.add_child(what)
+			var ok: bool = g["version"] == Net.VERSION and g["movers"] < Net.MAX_PLAYERS
+			if ok:
+				var b := _button("Join  ▶", "Primary")
+				b.pressed.connect(func():
+					_set_status("Knocking at %s's door..." % g["name"])
+					if main != null:
+						main.join(g["ip"], g["port"]))
+				hb.add_child(b)
+			else:
+				hb.add_child(_label("Full" if g["version"] == Net.VERSION else "Version %s, yours is %s" % [g["version"], Net.VERSION], 16, MUTED))
+			near.add_child(row)
+	show_near.call()
+	Net.meet.look(true)
+	Net.meet.found.connect(show_near)
+	v.tree_exiting.connect(func():
+		Net.meet.found.disconnect(show_near)
+		Net.meet.look(false))
+	var tip := _label("Your router usually lets friends in by itself. If it doesn't: all of you install Radmin VPN (free), join one network there, and your games turn up in the list above.", 15, MUTED)
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(tip)
 	return v

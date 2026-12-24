@@ -49,7 +49,8 @@ func _ready() -> void:
 		return
 	if Net.has_arg("--join"):
 		Net.player_name = "Guest"
-		Net.join(Net.arg_value("--join", "127.0.0.1"))
+		var to := Net.Meet.read(Net.arg_value("--join", "127.0.0.1"))
+		Net.join(to.get("ip", "127.0.0.1"), to.get("port", Net.PORT))
 		return
 	await Net.curtain("")
 	_show_menu("")
@@ -191,9 +192,9 @@ func start_host() -> void:
 	Net.host()
 
 
-func join(ip: String) -> void:
+func join(ip: String, port: int = Net.PORT) -> void:
 	Net.save_settings()
-	Net.join(ip)
+	Net.join(ip, port)
 
 
 ## A job was picked: the movers outside the window hop, the cat looks up.
