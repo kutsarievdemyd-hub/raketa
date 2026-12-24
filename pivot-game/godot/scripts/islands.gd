@@ -13,6 +13,8 @@ const City = preload("res://scripts/city.gd")
 const Solids = preload("res://scripts/solids.gd")
 const Smash = preload("res://scripts/smash.gd")
 const Cars = preload("res://scripts/cars.gd")
+const Sea = preload("res://scripts/sea.gd")
+const Skins = preload("res://scripts/skins.gd")
 
 const SEA_Y := -1.2        # the water's surface (quays and streets are at 0)
 const FLOOR_Y := -9.0      # the sea floor (whatever sinks ends up here)
@@ -95,6 +97,41 @@ static func build(c: Dictionary) -> void:
 	c.erase("h_max")
 
 
+# ------------------------------------------------------------------ the coast
+
+## All the land there is (for the sea's chart: run tools/coast_bake.gd after changing any of it).
+static func lands() -> Array:
+	return [_main(), AIRPORT, CRATE, COVE, PALM]
+
+
+static func _main() -> Rect2:
+	var a := Vector2(City.ROAD_X[0] - 60.0, City.ROAD_Z[0] - 60.0)
+	return Rect2(a, Vector2(City.ROAD_X[City.ROAD_X.size() - 1] + 60.0, City.ROAD_Z[City.ROAD_Z.size() - 1] + 60.0) - a)
+
+
+## The edges that are beaches: [from, to].
+static func beaches() -> Array:
+	var out: Array = []
+	var m := _main()
+	out.append([m.position, Vector2(m.end.x, m.position.y)])
+	out.append([Vector2(COVE.position.x, COVE.end.y), COVE.position])
+	out.append([COVE.end, Vector2(COVE.position.x, COVE.end.y)])
+	out.append([Vector2(COVE.end.x, COVE.position.y), COVE.end])
+	out.append([PALM.position, Vector2(PALM.end.x, PALM.position.y)])
+	out.append([Vector2(PALM.end.x, PALM.position.y), PALM.end])
+	out.append([PALM.end, Vector2(PALM.position.x, PALM.end.y)])
+	out.append([Vector2(PALM.position.x, PALM.end.y), PALM.position])
+	return out
+
+
+## Shallow turquoise water with sandbars and coral: [round what, how far out, its noise].
+static func lagoons() -> Array:
+	var n := FastNoiseLite.new()
+	n.seed = 5
+	n.frequency = 0.009
+	return [[PALM, 130.0, n]]
+
+
 # ------------------------------------------------------------------ helpers
 
 ## Land: a slab from below the waterline up to the street, `m` on top.
@@ -166,22 +203,32 @@ static func _railing(c: Dictionary, a: Vector3, b: Vector3, col: Color = Color("
 		k += 2.5
 
 
+static var _sand_mat: ShaderMaterial = null
+
+## (nothing but sand, whatever the vertices' colours are)
 static func _sand() -> Material:
-	return Art.surface("stucco", 3.5, Color(0.97, 0.88, 0.66), {"dyed": true})
+	if _sand_mat == null:
+		_sand_mat = ShaderMaterial.new()
+		_sand_mat.shader = load("res://shaders/land.gdshader")
+		Skins.outfit(_sand_mat)
+		var l := float(Skins.layer("stucco"))
+		_sand_mat.set_shader_parameter("layers", Vector4(l, l, l, l))
+		_sand_mat.set_shader_parameter("tiles", Vector4(3.5, 3.5, 3.5, 3.5))
+		for k in ["tint_r", "tint_g", "tint_b", "tint_a"]:
+			_sand_mat.set_shader_parameter(k, Color(0.97, 0.88, 0.66))
+	return _sand_mat
 
 
-## The slope of a beach: [out from the land's edge, height, how wet]. It starts a bit inland, on
-## top of the grass (or the water shows in the joint).
+## The slope of a beach: [out from the land's edge, height]. It starts a bit inland, on top of the
+## grass (or the water shows in the joint).
 static func _beach_slope() -> Array:
 	var w := SHORE_W
-	return [[-0.7, 0.03, 0.0], [w * 0.03, 0.0, 0.0], [w * 0.3, -0.42, 0.1], [w * 0.5, -1.05, 0.75], [w * 0.7, -1.9, 1.0], [w, -3.2, 1.0]]
+	return [[-0.7, 0.03], [w * 0.03, 0.0], [w * 0.3, -0.42], [w * 0.5, -1.05], [w * 0.7, -1.9], [w, -3.2]]
 
 
 ## Two triangles of beach between four points (p0 and p1 are rows of the slope).
-static func _beach_quad(st: SurfaceTool, q00: Vector3, q10: Vector3, q01: Vector3, q11: Vector3, wet0: float, wet1: float) -> void:
-	var c0 := Color(1, 1, 1).lerp(Color(0.66, 0.6, 0.52), wet0)
-	var c1 := Color(1, 1, 1).lerp(Color(0.66, 0.6, 0.52), wet1)
-	for tri in [[q00, q10, q11, c0, c0, c1], [q00, q11, q01, c0, c1, c1]]:
+static func _beach_quad(st: SurfaceTool, q00: Vector3, q10: Vector3, q01: Vector3, q11: Vector3) -> void:
+	for tri in [[q00, q10, q11], [q00, q11, q01]]:
 		var v0: Vector3 = tri[0]
 		var v1: Vector3 = tri[1]
 		var v2: Vector3 = tri[2]
@@ -197,7 +244,7 @@ static func _beach_quad(st: SurfaceTool, q00: Vector3, q10: Vector3, q01: Vector
 			nn = -nn
 		for k in order:
 			st.set_normal(nn)
-			st.set_color(tri[3 + k])
+			st.set_color(Color(0, 1, 0, 0))     # (sand, all of it: land.gdshader)
 			st.add_vertex(tri[k])
 
 
@@ -219,7 +266,7 @@ static func _shore(c: Dictionary, a: Vector3, b: Vector3, n: Vector3, ext_a: boo
 		for j in prof.size() - 1:
 			var h0 := n * float(prof[j][0]) + Vector3(0, float(prof[j][1]), 0)
 			var h1 := n * float(prof[j + 1][0]) + Vector3(0, float(prof[j + 1][1]), 0)
-			_beach_quad(st, a + t * sa + h0, a + t * sb + h0, a + t * sa + h1, a + t * sb + h1, prof[j][2], prof[j + 1][2])
+			_beach_quad(st, a + t * sa + h0, a + t * sb + h0, a + t * sa + h1, a + t * sb + h1)
 	if ext_b:
 		# round the corner: the same slope in a quarter circle
 		for i in 10:
@@ -230,7 +277,7 @@ static func _shore(c: Dictionary, a: Vector3, b: Vector3, n: Vector3, ext_a: boo
 				var r1 := float(prof[j + 1][0])
 				var y0 := Vector3(0, float(prof[j][1]), 0)
 				var y1 := Vector3(0, float(prof[j + 1][1]), 0)
-				_beach_quad(st, b + d0 * r0 + y0, b + d1 * r0 + y0, b + d0 * r1 + y1, b + d1 * r1 + y1, prof[j][2], prof[j + 1][2])
+				_beach_quad(st, b + d0 * r0 + y0, b + d1 * r0 + y0, b + d0 * r1 + y1, b + d1 * r1 + y1)
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
 	mi.material_override = _sand()
@@ -405,8 +452,7 @@ static func _hall(c: Dictionary, r: Rect2, h: float, wall: Material, n: Vector3,
 
 static func _water() -> ShaderMaterial:
 	if _water_mat == null:
-		_water_mat = ShaderMaterial.new()
-		_water_mat.shader = load("res://shaders/water.gdshader")
+		_water_mat = Sea.material(ImageTexture.create_from_image(load(Sea.COAST)), Sea.chart_box(lands(), lagoons()))
 	return _water_mat
 
 
@@ -414,20 +460,10 @@ static func _water() -> ShaderMaterial:
 
 static func _sea(c: Dictionary) -> void:
 	var root: Node3D = c["root"]
-	# the water: one big sheet in tiles (each can be culled), out to the horizon
-	var tile := 800.0
-	var pm := PlaneMesh.new()
-	pm.size = Vector2(tile, tile)
-	for ix in range(-4, 5):
-		for iz in range(-4, 5):
-			var mi := MeshInstance3D.new()
-			mi.mesh = pm
-			mi.material_override = _water()
-			mi.position = Vector3(ix * tile + 60.0, SEA_Y, iz * tile + 100.0)
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			mi.name = "Sea"
-			mi.set_meta("keep", true)
-			root.add_child(mi)
+	# the water: one sheet that goes along with the camera, out past the horizon
+	var mi := Sea.sheet(_water())
+	mi.position.y = SEA_Y
+	root.add_child(mi)
 	# the sea floor: whatever goes overboard lands here (items are fished out before that)
 	var fl := StaticBody3D.new()
 	fl.name = "SeaFloor"
@@ -659,7 +695,7 @@ static func _beach(c: Dictionary) -> void:
 	# the promenade (boards), then the sand to the water
 	var boards := Art.surface("wood", 1.6, Color(0.86, 0.72, 0.55), {"rough": 1.9})   # (weathered: varnished ones threw the sun back like a mirror)
 	City._flat(c, Rect2(x0, ez0 - 9.0, x1 - x0, 9.0), 0.02, boards)
-	City._flat(c, Rect2(x0, z0, x1 - x0, ez0 - 9.0 - z0), 0.025, Art.surface("stucco", 3.5, Color(0.97, 0.88, 0.66)))
+	City._flat(c, Rect2(x0, z0, x1 - x0, ez0 - 9.0 - z0), 0.025, _sand())
 	_shore(c, Vector3(x1, 0, z0), Vector3(x0, 0, z0), Vector3(0, 0, -1), false, false)
 	_railing(c, Vector3(x0 + 1.0, 0.02, ez0 - 9.0), Vector3(x1 - 1.0, 0.02, ez0 - 9.0), Color("#FFFFFF"))
 	# palms along the promenade, umbrellas and towels on the sand, a lifeguard

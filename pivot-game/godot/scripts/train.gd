@@ -261,8 +261,12 @@ func _boxcar() -> void:
 		Art.mesh_box(_door, Vector3(0.05 * side, CAR_FLOOR + 0.5 + k * 0.9, 0), Vector3(0.03, 0.06, DOOR_W), dark)
 	Art.mesh_box(_door, Vector3(0.06 * side, wy, -DOOR_W * 0.5 + 0.3), Vector3(0.04, 0.5, 0.06), Art.flat(Color("#E8EEF4"), 0.4, 0.5))
 	# who it belongs to
+	# (on a board of its own that's proud of the ribs: they used to run right through the letters)
 	for sx in [-1.0, 1.0]:
-		var l := Art.label(model, Vector3(sx * (CAR_HW + 0.03), CAR_TOP - 0.55, -3.3 if sx == side else 0.0), "FRAGILE MOVERS", 110, Color("#F4F1EA"), false)
+		var lz: float = -3.42 if sx == side else 0.0
+		Art.mesh_box(model, Vector3(sx * (CAR_HW + 0.06), CAR_TOP - 0.55, lz), Vector3(0.05, 0.56, 2.96), Art.flat(Color("#F4F1EA"), 0.5))
+		Art.mesh_box(model, Vector3(sx * (CAR_HW + 0.075), CAR_TOP - 0.55, lz), Vector3(0.05, 0.48, 2.88), Art.flat(Color("#A33B2B"), 0.55))
+		var l := Art.label(model, Vector3(sx * (CAR_HW + 0.105), CAR_TOP - 0.55, lz), "FRAGILE MOVERS", 110, Color("#F4F1EA"), false)
 		l.rotation.y = sx * PI / 2
 		l.outline_size = 0
 		l.pixel_size = 0.0032

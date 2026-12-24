@@ -46,9 +46,16 @@ func _ready() -> void:
 
 
 func _frames(n: int) -> void:
+	if _quick:
+		RenderingServer.render_loop_enabled = false
 	for i in n:
 		await get_tree().physics_frame
+	if _quick:
+		RenderingServer.render_loop_enabled = true
 
+
+## (posed pictures: nothing gets drawn while the scene plays on its way to one)
+var _quick := false
 
 func _secs(s: float) -> void:
 	await _frames(int(s * 60.0))
@@ -1290,7 +1297,12 @@ func _town_steal() -> void:
 		p.test_look_at = body.global_position + Vector3(0, 1.0, 0)
 		p.test_move = Vector2(0, -1) if absf(l.z) > float(Cars.KINDS[car["kind"]]["l"]) * 0.5 + 0.7 else Vector2.ZERO
 		if k % 20 == 0:
-			print("  step %d: %.1f m ahead, %.1f aside, held %s" % [k, -l.z, l.x, str(car.get("held"))])
+			var hits: Array = []
+			for h in p.get_slide_collision_count():
+				var sc: KinematicCollision3D = p.get_slide_collision(h)
+				if absf(sc.get_normal().y) < 0.7:
+					hits.append("%s %s" % [(sc.get_collider() as Node).get_path() if sc.get_collider() is Node else "?", str(sc.get_position())])
+			print("  step %d: %.1f m ahead, %.1f aside, held %s %s" % [k, -l.z, l.x, str(car.get("held")), str(hits)])
 		if p.test_move == Vector2.ZERO:
 			await _rsecs(0.3)
 			p.test_interact = true
@@ -1340,6 +1352,9 @@ func _shot(file: String) -> void:
 	if DisplayServer.get_name() == "headless":
 		await get_tree().process_frame      # (nothing's drawn: there's nothing to keep)
 		return
+	if _quick:
+		for i in 3:                         # (the clouds' and the shadows' last strokes)
+			await RenderingServer.frame_post_draw
 	await RenderingServer.frame_post_draw
 	var dir := OS.get_environment("PIVOT_SHOTS_DIR")
 	if dir == "":
@@ -1443,7 +1458,9 @@ func _clear_holds() -> void:
 
 ## Staged funny moments for the store page: free camera, no HUD, three movers.
 func _steam_shots() -> void:
+	_quick = true
 	_scam = Camera3D.new()
+	_scam.far = Net.FAR
 	world.add_child(_scam)
 	world.hud.visible = false
 	var p = world.local_player()
@@ -1821,6 +1838,7 @@ func _shots() -> void:
 
 	# 3: the city from above (a free camera)
 	var cam := Camera3D.new()
+	cam.far = Net.FAR
 	cam.fov = 60.0
 	world.add_child(cam)
 	cam.global_position = Vector3(-112.0, 60.0, 140.0)
@@ -2076,6 +2094,7 @@ func _fp(on: bool) -> void:
 
 func _trailer_setup() -> void:
 	_scam = Camera3D.new()
+	_scam.far = Net.FAR
 	_scam.fov = 55.0
 	world.add_child(_scam)
 	_bot(97, "Dana", 2, Vector3(-60, 0.1, -50), 0.0)
@@ -3670,6 +3689,155 @@ func _look_at() -> void:
 		await _frames(5)
 		await _shot("at_%02d.png" % k)
 		k += 1
+
+
+## PIVOT_LOOK=load: posed scenes for the pictures behind the loading card (assets/ui/load/1.jpg...).
+## PIVOT_SCENE=beach,zebra,stairs,piano,promenade
+func _look_load() -> void:
+	_quick = true
+	world.hud.visible = false
+	var p = world.local_player()
+	p.visible = false
+	var park := Vector3(-60.0, 0.1, -60.0)
+	_put(p, park, park + Vector3(0, 0, -5))
+	var only := OS.get_environment("PIVOT_SCENE").split(",", false)
+	for scene in ["beach", "zebra", "stairs", "promenade", "piano"]:
+		if not only.is_empty() and not scene in only:
+			continue
+		for f in get_tree().get_nodes_in_group("posed"):
+			f.free()
+		await call("_scene_" + scene)
+		_quick = true
+
+
+func _posed(kind: String, at: Vector3, yaw: float, pose: String, looks := 0) -> Node3D:
+	const Folk := preload("res://scripts/folk.gd")
+	var f: Node3D = Folk.make(kind, looks)
+	f.add_to_group("posed")
+	world.level_root.add_child(f)
+	f.global_transform = Transform3D(Basis(Vector3.UP, yaw), at)
+	f.act(pose)
+	return f
+
+
+## (`at` is the spot it stands on, wherever its model's middle is)
+func _prop(name_: String, at: Vector3, yaw := 0.0, tilt := Basis()) -> Node3D:
+	const Art := preload("res://scripts/art.gd")
+	const Interiors := preload("res://scripts/interiors.gd")
+	var n: Node3D = Art.prop(name_)
+	n.add_to_group("posed")
+	world.level_root.add_child(n)
+	n.global_transform = Transform3D(Basis(Vector3.UP, yaw) * tilt, at) * Transform3D(Basis(), Vector3(0, -Interiors.model_aabb(name_).position.y, 0))
+	return n
+
+
+## How high the ground is at (x, z).
+func _ground(x: float, z: float) -> float:
+	var hit: Dictionary = world.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(x, 60, z), Vector3(x, -8, z), 1))
+	return hit["position"].y if hit else 0.0
+
+
+## A day off: the client's couch, the sea.
+func _scene_beach() -> void:
+	const City := preload("res://scripts/city.gd")
+	const Art := preload("res://scripts/art.gd")
+	var x := 96.0
+	var z := -186.6
+	var y := _ground(x, z)
+	var tip := Basis(Vector3.RIGHT, 0.06)
+	_prop("couch", Vector3(x, y + 0.0, z), 0.0, tip)
+	_posed("mover", Vector3(x - 0.55, y + 0.02, z - 0.12), 0.0, "slouch")
+	_posed("mover3", Vector3(x + 0.55, y + 0.02, z - 0.12), 0.12, "slouch")
+	_posed("mover2", Vector3(x + 2.5, _ground(x + 2.5, z - 1.0), z - 1.0), -0.9, "akimbo")
+	_prop("lamp", Vector3(x - 1.75, y - 0.03, z + 0.1))
+	_prop("flamingo", Vector3(x + 1.75, y - 0.05, z - 0.4), 0.7)
+	_prop("box", Vector3(x - 2.9, _ground(x - 2.9, z + 0.4), z + 0.4), 0.4)
+	var pole := Vector3(x - 0.1, y, z + 0.75)
+	for e in [City._cyl(world.level_root, pole + Vector3(0, 1.4, 0), 0.03, 0.03, 2.8, Art.flat(Color("#F4F1EA"), 0.5), Basis(), 8),
+			City._cyl(world.level_root, pole + Vector3(0, 2.75, 0), 0.05, 1.75, 0.5, Art.flat(Color("#E63946"), 0.6), Basis(), 14)]:
+		if e is Node:
+			e.add_to_group("posed")
+	await _secs(1.2)
+	_shoot_cam(Vector3(x - 1.7, y + 0.55, z - 5.6), Vector3(x + 0.1, y + 1.15, z), 52.0)
+	await _shot("beach.png")
+
+
+## The couch crosses Higgins St.
+func _scene_zebra() -> void:
+	var couch = world.items[0]
+	var a = _bot(97, "", 2, Vector3.ZERO, 0.0)
+	var b = _bot(98, "", 1, Vector3.ZERO, 0.0)
+	var C := Vector3(-2.5, 1.15, 9.0)
+	world.truck.place(Vector3(9.0, 0.02, 12.5), -PI / 2 + 0.35)
+	await _place_item(couch, Transform3D(Basis(), C))
+	_bot(97, "", 2, C + Vector3(-1.55, -1.05, 0.25), PI / 2)
+	_bot(98, "", 1, C + Vector3(1.55, -1.05, -0.2), -PI / 2)
+	_hold(a, couch, Vector3(-0.95, 0.15, 0.0), C + Vector3(-0.95, 0.35, 0.0))
+	_hold(b, couch, Vector3(0.95, 0.15, 0.0), C + Vector3(0.95, 0.85, 0.0))
+	_posed("mover4", C + Vector3(-3.0, -1.05, 1.7), 0.5 + PI, "wave")
+	await _secs(1.2)
+	_shoot_cam(C + Vector3(0.9, -0.35, 6.2), C + Vector3(0.0, 0.25, 0.0), 50.0)
+	await _shot("zebra.png")
+	_clear_holds()
+
+
+## The couch and the stairs.
+func _scene_stairs() -> void:
+	var couch = world.items[0]
+	var a = _bot(97, "", 2, Vector3.ZERO, 0.0)
+	var b = _bot(98, "", 1, Vector3.ZERO, 0.0)
+	await _place_item(couch, Transform3D(Basis(Vector3.UP, PI) * Basis(Vector3.RIGHT, 0.9), Vector3(3.8, 1.9, -9.6)))
+	_bot(97, "", 2, Vector3(3.8, 1.25, -11.2), 0.0)
+	_bot(98, "", 1, Vector3(3.6, 0.1, -7.6), PI)
+	_hold(a, couch, Vector3(0.0, 0.3, 0.0), Vector3(3.8, 2.6, -10.3))
+	_hold(b, couch, Vector3(0.0, -0.3, 0.2), Vector3(3.8, 1.7, -8.9))
+	_posed("mover4", Vector3(2.55, 0.1, -6.3), -0.4, "cheer")
+	await _secs(1.5)
+	_shoot_cam(Vector3(4.6, 1.75, -3.3), Vector3(3.6, 1.75, -10.0), 62.0)
+	await _shot("stairs.png")
+	_clear_holds()
+
+
+## Home along the sea front.
+func _scene_promenade() -> void:
+	var t = world.truck
+	t.place(Vector3(52.0, 0.05, -121.8), -PI / 2)
+	await _secs(1.0)
+	var hit: Dictionary = world.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(50.0, 60, -121.8), Vector3(50.0, 0, -121.8), 3))
+	var y: float = hit["position"].y
+	_prop("couch", Vector3(50.0, y, -121.6))
+	_posed("mover2", Vector3(49.45, y + 0.02, -121.72), 0.1, "slouch")
+	_posed("mover4", Vector3(50.55, y + 0.02, -121.72), -0.1, "slouch")
+	_posed("mover", Vector3(57.6, 0.12, -128.0), -0.7, "akimbo")
+	await _secs(1.0)
+	_shoot_cam(Vector3(48.2, 1.5, -131.6), Vector3(52.0, 2.75, -121.0), 58.0)
+	await _shot("promenade.png")
+
+
+## The piano job.
+func _scene_piano() -> void:
+	world.load_job(10)
+	await _frames(30)
+	world.hud.visible = false
+	var p = world.local_player()
+	p.visible = false
+	_put(p, Vector3(-60.0, 0.1, -60.0), Vector3(-60.0, 0.1, -65.0))
+	var piano = _item_kind("piano")
+	var pp: Vector3 = piano.global_position
+	var pb: Basis = piano.global_basis
+	var s := 1.0 if world.anchors["spawn_yaw"] == PI else -1.0
+	var gy: float = world.anchors["pickup"].y + 0.1
+	var a = _bot(97, "", 2, Vector3(pp.x - 1.3, gy, pp.z - 0.9 * s), 0.0)
+	var b = _bot(98, "", 1, Vector3(pp.x + 1.3, gy, pp.z - 0.9 * s), 0.0)
+	_bot(97, "", 2, Vector3(pp.x - 1.3, gy, pp.z - 0.9 * s), _yaw_to(Vector3(pp.x - 1.3, 0, pp.z), Vector3(pp.x, 0, pp.z)))
+	_bot(98, "", 1, Vector3(pp.x + 1.3, gy, pp.z - 0.9 * s), _yaw_to(Vector3(pp.x + 1.3, 0, pp.z), Vector3(pp.x, 0, pp.z)))
+	_hold(a, piano, Vector3(-0.6, 0.4, 0.2), pp + pb * Vector3(-0.6, 0.9, 0.2))
+	_hold(b, piano, Vector3(0.6, 0.4, 0.2), pp + pb * Vector3(0.6, 0.5, 0.2))
+	_posed("ped_grandpa", Vector3(pp.x + 3.1, gy, pp.z + 0.6 * s), _yaw_to(Vector3(pp.x + 3.1, 0, pp.z), Vector3(pp.x, 0, pp.z)), "scared")
+	await _secs(1.4)
+	_shoot_cam(pp + Vector3(2.4, 0.75, -5.4 * s), pp + Vector3(0.4, 0.25, 0), 55.0)
+	await _shot("piano.png")
+	_clear_holds()
 
 
 ## PIVOT_LOOK=walls: the truck goes into buildings of every sort, off centre, at an angle and at

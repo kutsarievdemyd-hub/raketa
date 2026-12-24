@@ -1,0 +1,4 @@
+[gd_scene load_steps=2 format=3]
+[ext_resource type="Script" path="/home/user/raketa/pivot-game/tools/coast_bake.gd" id="1"]
+[node name="Bake" type="Node"]
+script = ExtResource("1")

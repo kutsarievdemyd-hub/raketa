@@ -14,6 +14,7 @@ signal player_left(id: int)
 
 const PORT := 7777
 const MAX_PLAYERS := 4
+const FAR := 18000.0       # how far the cameras see (the sea goes on past the horizon)
 
 const COLORS := [
 	Color("#2F7FD6"),  # blue, like the truck
@@ -282,10 +283,14 @@ func curtain(title: String = "") -> void:
 		_curtain = preload("res://scripts/curtain.gd").new()
 		add_child(_curtain)
 	_curtain.up(title)
+	_card_no += 1
+	_lifting = false      # (whoever was about to take the last one away leaves this one alone)
+	var n := _card_no
 	await get_tree().process_frame
 	await get_tree().process_frame
 	# (nobody sees the town now: no point in drawing half of it over and over)
-	get_viewport().disable_3d = true
+	if n == _card_no and not _lifting:
+		get_viewport().disable_3d = true
 
 
 ## PIVOT_SLOW=1: says what took long. `t0` = Time.get_ticks_usec() when it began.
@@ -310,6 +315,7 @@ func covered() -> bool:
 var _step_at := 0
 var _drawn_at := 0
 var _lifting := false
+var _card_no := 0        # counts how often it was put up
 var _steps_told := -1.0
 var _steps := OS.has_environment("PIVOT_STEPS")
 
@@ -334,6 +340,7 @@ func lift_curtain() -> void:
 	if _curtain == null or not _curtain.visible or _lifting:
 		return
 	_lifting = true
+	var n := _card_no
 	get_viewport().disable_3d = false
 	var world = get_tree().get_first_node_in_group("world")
 	if world != null and warm != null:
@@ -341,13 +348,17 @@ func lift_curtain() -> void:
 		while not warm.work(14.0) and Time.get_ticks_msec() - t0 < 20000:
 			_curtain.at(0.92 + 0.03 * warm.done())
 			await get_tree().process_frame
+			if n != _card_no:
+				return
 		await warm.look_round(world, 9.0)
 	else:
 		for i in 5:
 			await get_tree().process_frame
 	var t1 := Time.get_ticks_msec()
-	while not _curtain.arrived() and Time.get_ticks_msec() - t1 < 700:
+	while n == _card_no and not _curtain.arrived() and Time.get_ticks_msec() - t1 < 700:
 		await get_tree().process_frame
+	if n != _card_no:
+		return      # (there's a new one up)
 	_lifting = false
 	_curtain.fade()
 

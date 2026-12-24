@@ -96,6 +96,7 @@ func _show_menu(message: String) -> void:
 	var left := world != null
 	if not left and _ui != null and not _ui.leaving:
 		_ui._set_status(message)   # (we didn't get anywhere: the menu is still up)
+		Net.lift_curtain()         # (the host went home while our card was coming down)
 		return
 	if world != null:
 		world.queue_free()
@@ -163,6 +164,7 @@ func _build_menu_scene() -> void:
 	banana.position = Vector3(0.2, 0, 3.4)
 	_menu_scene.add_child(banana)
 	_menu_cam = Camera3D.new()
+	_menu_cam.far = Net.FAR
 	_menu_cam.fov = 55
 	_menu_scene.add_child(_menu_cam)
 	_menu_cam.current = true

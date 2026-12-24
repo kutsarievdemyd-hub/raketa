@@ -135,6 +135,7 @@ func setup(w: Node, id: int, nm: String, col: Color, pos: Vector3, face_yaw: flo
 
 	if is_local:
 		camera = Camera3D.new()
+		camera.far = Net.FAR
 		camera.fov = 78.0
 		camera.near = 0.05
 		head.add_child(camera)

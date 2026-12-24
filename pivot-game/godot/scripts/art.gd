@@ -410,8 +410,7 @@ static func merge_mesh(src: Node3D, skip: Array = [], lods: bool = true, dyed_to
 ## and one wall goes on where another ends (shaders/town_body.gdshaderinc).
 ## `tile`: how many metres one repeat of the texture covers. `more`: "grime" (how much weather and
 ## street it has seen: 0 indoors), "rough" (times the texture's own), "thin" (seen from both sides),
-## "rides" (it's on something that moves), "own_uv" (the mesh says how it's laid on), "dyed" (the
-## mesh's vertices are coloured).
+## "rides" (it's on something that moves), "own_uv" (the mesh says how it's laid on).
 static func surface(tex: String, tile: float = 2.0, tint: Color = Color.WHITE, more: Dictionary = {}) -> ShaderMaterial:
 	var key := "%s_%s_%s_%s" % [tex, tile, tint.to_html(), "" if more.is_empty() else str(more)]
 	if _mats.has(key):
@@ -431,7 +430,7 @@ static func surface(tex: String, tile: float = 2.0, tint: Color = Color.WHITE, m
 	m.set_shader_parameter("shine", look["shine"])
 	m.set_shader_parameter("roughness", look["rough"])
 	m.set_shader_parameter("grime", look["grime"])
-	for k in ["thin", "rides", "own_uv", "dyed"]:
+	for k in ["thin", "rides", "own_uv"]:
 		if more.has(k):
 			m.set_meta(k, true)
 			if k != "thin":
@@ -456,7 +455,7 @@ static func riding(m: Material) -> Material:
 static func both_sides(m: Material) -> Material:
 	if m is ShaderMaterial and m.has_meta("tex"):
 		var more := {"thin": true, "grime": m.get_meta("grime"), "rough": m.get_meta("rough")}
-		for k in ["rides", "own_uv", "dyed"]:
+		for k in ["rides", "own_uv"]:
 			if m.has_meta(k):
 				more[k] = true
 		return surface(m.get_meta("tex"), m.get_meta("tile"), m.get_meta("tint"), more)
