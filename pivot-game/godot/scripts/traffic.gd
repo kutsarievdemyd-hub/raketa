@@ -282,6 +282,12 @@ var _car_more := PackedFloat32Array()
 
 
 func _physics_process(delta: float) -> void:
+	var t0 := Time.get_ticks_usec()
+	_do_physics_process(delta)
+	Net.slow(t0, "traffic tick", 6.0)
+
+
+func _do_physics_process(delta: float) -> void:
 	if world == null:
 		return
 	var t: float = world.time

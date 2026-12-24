@@ -563,10 +563,18 @@ func cut(k: int, poly: PackedVector2Array, vel: Vector3, rng: RandomNumberGenera
 	if k < 0 or k >= slabs.size():
 		return
 	var s = slabs[k]
+	var t0 := Time.get_ticks_usec()
 	s.cut(poly)
+	Net.slow(t0, "  the hole", 1.5)
+	t0 = Time.get_ticks_usec()
 	_make(k)
+	Net.slow(t0, "  the wall again", 1.5)
+	t0 = Time.get_ticks_usec()
 	_draw(0 if k < outside else 1)
+	Net.slow(t0, "  drawing the walls", 1.5)
+	t0 = Time.get_ticks_usec()
 	_see_through()
+	Net.slow(t0, "  what you see through", 1.5)
 	for fit in fits:
 		if fit["slab"] == k and not fit.has("lost") and _share(fit["r"], poly) > 0.22:
 			lose(fit, vel, rng, show)

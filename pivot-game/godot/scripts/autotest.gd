@@ -2606,6 +2606,19 @@ func _look_hitch() -> void:
 	_hw.process_priority = -100000
 	add_child(_hw)
 	var p = world.local_player()
+	if OS.has_environment("PIVOT_WARM"):
+		var w0 := Time.get_ticks_msec()
+		Net.warm.gather()
+		var w1 := Time.get_ticks_msec()
+		var worst := 0
+		var t := 0
+		while true:
+			t = Time.get_ticks_msec()
+			var all: bool = Net.warm.work(0.0)
+			worst = maxi(worst, Time.get_ticks_msec() - t)
+			if all:
+				break
+		print("WARM asked in %d ms, all ready in %d ms, the longest one %d ms" % [w1 - w0, Time.get_ticks_msec() - w0, worst])
 	await _rsecs(2.0)
 	await _hitch("standing still", 2.0)
 	# a car from the traffic
@@ -2691,8 +2704,23 @@ func _look_hitch() -> void:
 
 func _hitch(what: String, secs: float) -> void:
 	_hw.begin()
+	Net.spent.clear()
+	var ticks := Engine.get_physics_frames()
 	await _rsecs(secs)
 	_hw.report(what)
+	if Net.spent.is_empty():
+		return
+	var top: Array = []
+	for k in Net.spent:
+		top.append([Net.spent[k] / 1000.0, k])
+	top.sort_custom(func(a, b): return a[0] > b[0])
+	var n: float = maxf(Engine.get_physics_frames() - ticks, 1)
+	var bodies := 0
+	for b in get_tree().root.find_children("*", "RigidBody3D", true, false):
+		if not b.sleeping and not b.freeze:
+			bodies += 1
+	print("SPENT  a tick: ", ", ".join(top.slice(0, 8).map(func(e): return "%s %.2f" % [e[1], e[0] / n])),
+		"; physics %.2f ms, awake bodies %d, nodes %d" % [Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, bodies, get_tree().get_node_count()])
 
 
 ## The time from one frame to the next, and what of it the scripts, the physics took.
@@ -7073,3 +7101,85 @@ func _look_surfaces() -> void:
 			var t: int = m.surface_get_array_index_len(s) / 3 if m is ArrayMesh else 0
 			what.append("%s%s:%d" % [mat.resource_name if mat != null and mat.resource_name != "" else (mat.shader.resource_path.get_file() if mat is ShaderMaterial else str(mat).left(18)), "" if Skins.code(mat).is_empty() else "*", t])
 		print("SURF x%-4d (%d) %s %s | %s" % [by[m][0], by[m][1], m.resource_name, by[m][2], " ".join(what)])
+
+## PIVOT_LOOK=opening: what it costs to open and furnish one building of every kind, twice (the
+## first time the furniture has to be fetched and put together). Headless; ms on this machine.
+func _look_opening() -> void:
+	var sh = world.shells
+	sh.set_process(false)
+	sh.set_physics_process(false)
+	await _frames(3)
+	var bs: Array = sh.get_script().bs
+	var kinds := {}
+	for i in bs.size():
+		var b: Dictionary = bs[i]
+		var key: String = str(b["kind"]) + "/" + str(b.get("shop_kind", b.get("style", "")))
+		if b["kind"] in ["house", "flats"]:
+			key = str(b["kind"]) + "/" + (str(b.get("shop_kind", "")) if b.get("shop", false) else "")
+		if not kinds.has(key):
+			kinds[key] = []
+		if kinds[key].size() < 2:
+			kinds[key].append(i)
+	var rows: Array = []
+	if OS.has_environment("PIVOT_WARM_LIST"):
+		print("WARM town_folded ", Art._merged.keys())
+		print("WARM town_scenes ", Art._scenes.keys())
+	for turn in 2:
+		for key in kinds:
+			var list: Array = kinds[key]
+			var i: int = list[mini(turn, list.size() - 1)]
+			var t0 := Time.get_ticks_usec()
+			var s = sh.open(i)
+			var t1 := Time.get_ticks_usec()
+			s.furnish()
+			var worst := 0.0
+			var sum := 0.0
+			var n := 0
+			var what := ""
+			while not s.todo.is_empty():
+				var room: Dictionary = s.b["plan"]["rooms"][s.todo[0][0]]
+				var a := Time.get_ticks_usec()
+				s.furnish_some()
+				var ms := (Time.get_ticks_usec() - a) / 1000.0
+				sum += ms
+				n += 1
+				if ms > worst:
+					worst = ms
+					what = str(room["theme"])
+			await _frames(1)
+			var t2 := Time.get_ticks_usec()
+			sh.shut(i)
+			var t3 := Time.get_ticks_usec()
+			await _frames(1)
+			rows.append([turn, key, (t1 - t0) / 1000.0, n, sum, worst, what, (t3 - t2) / 1000.0])
+	if OS.has_environment("PIVOT_WARM_LIST"):
+		# (every room there is, whatever the dice say: what warm.gd has to get ready)
+		for i in bs.size():
+			var s = sh.open(i)
+			s.furnish()
+			while not s.furnish_some():
+				pass
+			await _frames(1)
+			sh.shut(i)
+		await _frames(1)
+		print("WARM folded ", Art._merged.keys())
+		print("WARM scenes ", Art._scenes.keys())
+		print("WARM boxes ", load("res://scripts/interiors.gd")._aabbs.keys())
+	for turn in 2:
+		var mine: Array = rows.filter(func(r): return r[0] == turn)
+		mine.sort_custom(func(a, b): return a[5] > b[5])
+		print("OPENING turn %d: %d kinds; opening avg %.1f worst %.1f; a room avg %.1f, worst %.1f; shutting avg %.1f" % [turn, mine.size(),
+			_avg(mine, 2), mine.map(func(r): return r[2]).max(), _sum(mine, 4) / maxf(_sum(mine, 3), 1.0), mine[0][5], _avg(mine, 7)])
+		for r in mine.slice(0, 22):
+			print("OPENING  %-34s open %6.1f  rooms %2d  all %7.1f  worst %6.1f (%s)  shut %5.1f" % [r[1], r[2], r[3], r[4], r[5], r[6], r[7]])
+
+
+func _sum(rows: Array, k: int) -> float:
+	var s := 0.0
+	for r in rows:
+		s += float(r[k])
+	return s
+
+
+func _avg(rows: Array, k: int) -> float:
+	return _sum(rows, k) / maxf(rows.size(), 1.0)

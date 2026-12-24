@@ -504,6 +504,12 @@ func in_cargo(at: Transform3D, p: Vector3) -> bool:
 # ---------------------------------------------------------------- physics (host)
 
 func _physics_process(delta: float) -> void:
+	var t0 := Time.get_ticks_usec()
+	_do_physics_process(delta)
+	Net.slow(t0, "truck tick", 6.0)
+
+
+func _do_physics_process(delta: float) -> void:
 	_skids(delta)
 	_swing_toys(delta)
 	if not is_host:
@@ -998,6 +1004,12 @@ func _through(v: Vector3, slow: float) -> void:
 
 
 func _process(delta: float) -> void:
+	var t0 := Time.get_ticks_usec()
+	_do_process(delta)
+	Net.slow(t0, "truck frame", 6.0)
+
+
+func _do_process(delta: float) -> void:
 	if crashes > _damage_shown:
 		_damage_shown += 1
 		_show_damage(_damage_shown)

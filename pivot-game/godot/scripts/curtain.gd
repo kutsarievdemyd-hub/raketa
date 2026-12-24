@@ -1,6 +1,9 @@
-## The card over the screen while a town gets built: the logo between two strips of parcel tape,
-## what's being loaded, and a word of advice. Net owns it (it outlives the world and the menu):
-## `await Net.curtain("Moving Day")` puts it up, Net.lift_curtain() takes it away again.
+## The card over the screen while a town gets built: a picture from the town, what's being loaded,
+## a word of advice, and the truck on its way to the client along the bottom: when it's there, so
+## are you. Net owns it (it outlives the world and the menu): `await Net.curtain("Moving Day")`
+## puts it up, Net.step(0.4) says how far the town has got, Net.lift_curtain() takes it away.
+## No frames go by while a town is being built: what moves here are the transforms and the colours
+## of things that have been drawn already, which the renderer takes straight away (Net.step).
 extends CanvasLayer
 
 const UI = preload("res://scripts/ui.gd")
@@ -23,18 +26,43 @@ const TIPS := [
 	"Q whistles. It doesn't help, but it feels like leadership.",
 	"Driving through a shop is faster. It's also itemised on the bill.",
 	"P takes a photo. Insurance likes photos.",
+	"C changes seats. Nobody has to know who was driving.",
+	"A car that smokes is a warning. A car that burns is a deadline.",
 ]
+
+## What's going on, from this far on.
+const DOING := [[0.0, "Unrolling the streets"], [0.06, "Putting up the houses"], [0.26, "Filling the sea"], [0.36, "Hanging the doors (some of them straight)"],
+	[0.5, "Hiding the good vases"], [0.62, "Watering the lawns"], [0.78, "Waking up the traffic"], [0.86, "Measuring the staircase. Again"],
+	[0.9, "Loading the truck"], [0.95, "Wiping the windows"]]
 
 const BACK := Color("#1E2A3A")       # (the same as the window's colour before the game has drawn anything)
 const TAPE := Color("#FFF6E5")
 const TAPE_RED := Color("#D9413A")
+const GOLD := Color("#FFC93C")
+const ROAD := 74.0                   # how high the road along the bottom is
+const TRUCK := 250.0                 # how long the truck is on it
+const WORDS := 208.0                 # and how high above it the words are (the truck goes by below)
+const PICS := "res://assets/ui/load"
 
 static var _logo: Texture2D
 static var _last_tip := -1
+static var _last_pic := -1
 
 var _card: Control
+var _pic: TextureRect
+var _words: Control
+var _truck: Node2D
+var _body: Sprite2D
+var _wheels: Array = []
+var _client: Sprite2D
+var _glad: Sprite2D
+var _says: Array = []
 var _title := ""
 var _tip := ""
+var _k := 0.0            # how far along the road the truck is
+var _to := 0.0           # how far it may go
+var _going := false      # it's being taken away
+var _t := 0.0
 
 
 func _init() -> void:
@@ -46,79 +74,239 @@ func _ready() -> void:
 	_card = Control.new()
 	_card.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_card.mouse_filter = Control.MOUSE_FILTER_STOP
-	_card.draw.connect(_paint)
+	_card.clip_contents = true
+	_card.draw.connect(func(): _card.draw_rect(Rect2(Vector2.ZERO, _card.size), BACK))
 	add_child(_card)
+	_pic = TextureRect.new()
+	_pic.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_card.add_child(_pic)
+	_words = Control.new()
+	_words.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_words.draw.connect(_paint)
+	_card.add_child(_words)
+	for e in DOING:
+		var l := Label.new()
+		l.text = e[1] + "..."
+		l.add_theme_font_override("font", UI.bold())
+		l.add_theme_font_size_override("font_size", 19)
+		l.add_theme_color_override("font_color", Color(TAPE, 0.78))
+		l.self_modulate.a = 0.0
+		_card.add_child(l)
+		_says.append(l)
+	_client = _sprite("client", 0.42)
+	_glad = _sprite("client_yes", 0.42)
+	_glad.self_modulate.a = 0.0
+	_truck = Node2D.new()
+	_card.add_child(_truck)
+	_body = _sprite("truck", 0.36, _truck)
+	for z in [-3.2, 0.55, 1.55]:
+		var w := _sprite("wheel", 1.0, _truck)
+		w.set_meta("z", z)
+		_wheels.append(w)
+	_card.resized.connect(_lay)
 	visible = false
 
 
+func _sprite(file: String, k: float, under: Node = null) -> Sprite2D:
+	var s := Sprite2D.new()
+	s.texture = load("res://assets/ui/card/%s.png" % file)
+	s.scale = Vector2(k, k)
+	(under if under != null else _card).add_child(s)
+	return s
+
+
 func up(title: String) -> void:
-	if _logo == null:
-		_logo = load("res://assets/ui/logo.png")
 	var i := randi() % TIPS.size()
 	if i == _last_tip:
 		i = (i + 1) % TIPS.size()
 	_last_tip = i
 	_title = title
 	_tip = TIPS[i]
+	_pick_picture()
 	_card.modulate.a = 1.0
+	_k = 0.0
+	_to = 0.0
+	_t = 0.0
+	_going = false
+	_glad.self_modulate.a = 0.0
+	_client.self_modulate.a = 1.0
 	visible = true
-	_card.queue_redraw()
+	_lay()
+	_words.queue_redraw()
+
+
+func _pick_picture() -> void:
+	var files: Array = []
+	if DirAccess.dir_exists_absolute(PICS) or ResourceLoader.exists(PICS + "/1.jpg"):
+		var n := 1
+		while ResourceLoader.exists("%s/%d.jpg" % [PICS, n]):
+			files.append("%s/%d.jpg" % [PICS, n])
+			n += 1
+	if files.is_empty():
+		_pic.texture = null
+		return
+	var i := randi() % files.size()
+	if i == _last_pic:
+		i = (i + 1) % files.size()
+	_last_pic = i
+	_pic.texture = load(files[i])
+
+
+# ------------------------------------------------------------------ on the way
+
+## How far the town has got (0..1). Works without a frame going by.
+func at(k: float) -> void:
+	_to = maxf(_to, k)
+	_k = lerpf(_k, _to, 0.5)
+	_move()
+
+
+## All there: the truck pulls up. True once it has.
+func arrived() -> bool:
+	_to = 1.0
+	return _k > 0.995
+
+
+func _process(delta: float) -> void:
+	if not visible:
+		return
+	_t += delta
+	_k = move_toward(_k, _to, delta * maxf(0.25, (_to - _k) * 6.0))
+	_move()
+
+
+func _move() -> void:
+	var w := _card.size.x
+	var from := TRUCK * 0.62
+	var to := w - 350.0
+	var x := lerpf(from, to, _k)
+	var gone := x - from
+	_truck.position = Vector2(x, _card.size.y - ROAD * 0.4 + sin(gone * 0.06) * 0.7)
+	_body.position.y = -TRUCK * 0.273 + sin(gone * 0.11) * 1.1
+	for s in _wheels:
+		s.rotation = gone / _wheel_r()
+	# (the picture creeps closer all the while)
+	_pic.scale = Vector2.ONE * (1.03 + 0.05 * _k)
+	var now := 0
+	for i in DOING.size():
+		if _k >= DOING[i][0]:
+			now = i
+	for i in _says.size():
+		_says[i].self_modulate.a = 1.0 if i == now else 0.0
+	if _k > 0.99 and _glad.self_modulate.a == 0.0:
+		_glad.self_modulate.a = 1.0
+		_client.self_modulate.a = 0.0
+
+
+func _metre() -> float:
+	return TRUCK / 8.35      # (the truck's a bit over eight metres long)
+
+
+func _wheel_r() -> float:
+	return 0.45 * _metre()
+
+
+## Where everything goes, for this size of window.
+func _lay() -> void:
+	var sz := _card.size
+	_pic.pivot_offset = sz * Vector2(0.5, 0.42)
+	var m := _metre()
+	# (the truck's picture: 5.8 m from top to bottom, its middle at 2.75 m; a wheel's: 1.12 m)
+	var k := 5.8 * m / _body.texture.get_height()
+	_body.scale = Vector2(k, k)
+	_body.position = Vector2(0, -2.75 * m)
+	for s in _wheels:
+		var wk: float = 1.12 * m / s.texture.get_height()
+		s.scale = Vector2(wk, wk)
+		s.position = Vector2(-float(s.get_meta("z")) * m, -0.45 * m)
+	# (the client's: 2.25 m, its middle at 1.05 m)
+	for s in [_client, _glad]:
+		var ck: float = 2.25 * m * 1.55 / s.texture.get_height()
+		s.scale = Vector2(ck, ck)
+		s.position = Vector2(sz.x - 120.0, sz.y - ROAD - 1.05 * m * 1.55 + 10.0)
+	for l in _says:
+		l.position = Vector2(60.0, sz.y - ROAD - WORDS - 86.0)
+	_words.queue_redraw()
+	_move()
 
 
 func fade() -> void:
-	if not visible:
+	if not visible or _going:
 		return
+	_going = true
 	var tw := create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
-	tw.tween_property(_card, "modulate:a", 0.0, 0.35)
+	tw.tween_property(_card, "modulate:a", 0.0, 0.4)
 	tw.tween_callback(func(): visible = false)
 
 
+# ------------------------------------------------------------------ what doesn't move
+
 func _paint() -> void:
-	var sz := _card.size
-	_card.draw_rect(Rect2(Vector2.ZERO, sz), BACK)
-	_tape(Vector2(sz.x * 0.5, sz.y * 0.12), -0.055, "FRAGILE", 52.0)
-	_tape(Vector2(sz.x * 0.5, sz.y * 0.9), 0.035, "THIS SIDE UP", 52.0)
-	# the logo
-	var ts := _logo.get_size()
-	var h := minf(sz.y * 0.44, sz.x * 0.5 * ts.y / ts.x)
-	var w := h * ts.x / ts.y
-	var top := sz.y * 0.2
-	_card.draw_texture_rect(_logo, Rect2(sz.x * 0.5 - w * 0.5, top, w, h), false)
-	var y := top + h + 50.0
+	var sz := _words.size
+	var c := _words
+	# dark towards the words, at the top and at the bottom
+	if _pic.texture != null:
+		_shade(Rect2(0, 0, sz.x, 230), Color(BACK, 0.72), Color(BACK, 0.0))
+		_shade(Rect2(0, sz.y * 0.36, sz.x, sz.y * 0.4), Color(BACK, 0.0), Color(BACK, 0.9))
+		c.draw_rect(Rect2(0, sz.y * 0.76, sz.x, sz.y * 0.24), Color(BACK, 0.9))
+	else:
+		_tape(Vector2(sz.x * 0.5, sz.y * 0.42), -0.055, "FRAGILE", 52.0)
+	if _logo == null:
+		_logo = load("res://assets/ui/logo.png")
+	var h := 168.0
+	c.draw_texture_rect(_logo, Rect2(44, 26, h * _logo.get_width() / _logo.get_height(), h), false)
+	# what it is
 	var font := UI.title()
-	_card.draw_string(font, Vector2(0, y), _title if _title != "" else "Loading...", HORIZONTAL_ALIGNMENT_CENTER, sz.x, 38, TAPE)
-	if _title != "":
-		y += 28.0
-		_card.draw_string(UI.bold(), Vector2(0, y), "loading...", HORIZONTAL_ALIGNMENT_CENTER, sz.x, 18, Color(TAPE, 0.6))
+	var y := sz.y - ROAD - WORDS
+	c.draw_string(font, Vector2(60, y + 3), _title if _title != "" else "Fragile Movers", HORIZONTAL_ALIGNMENT_LEFT, sz.x * 0.6, 58, Color(0, 0, 0, 0.35))
+	c.draw_string(font, Vector2(60, y), _title if _title != "" else "Fragile Movers", HORIZONTAL_ALIGNMENT_LEFT, sz.x * 0.6, 58, TAPE)
 	# the advice, wrapped to a comfortable width
-	var fsize := 20
-	var tw := minf(sz.x - 80.0, 760.0)
-	_card.draw_multiline_string(UI.body(), Vector2(sz.x * 0.5 - tw * 0.5, y + 46.0), _tip, HORIZONTAL_ALIGNMENT_CENTER, tw, fsize, 2, Color(TAPE, 0.85))
+	var tw := minf(sz.x * 0.42, 620.0)
+	var tx := 60.0
+	var ty := y + 34.0
+	c.draw_multiline_string(UI.body(), Vector2(tx, ty), _tip, HORIZONTAL_ALIGNMENT_LEFT, maxf(tw, sz.x - 460.0), 20, 2, Color(TAPE, 0.86))
+	# the road, with its kerb
+	var top := sz.y - ROAD
+	c.draw_rect(Rect2(0, top, sz.x, ROAD), Color("#33363D"))
+	c.draw_rect(Rect2(0, top, sz.x, 9), Color("#B9B4A8"))
+	c.draw_rect(Rect2(0, top + 9, sz.x, 3), Color("#7E7A72"))
+	var x := -20.0
+	while x < sz.x:
+		c.draw_rect(Rect2(x, sz.y - ROAD * 0.24, 44, 5), Color("#F2EEE3", 0.8))
+		x += 88.0
+
+
+func _shade(r: Rect2, a: Color, b: Color) -> void:
+	_words.draw_polygon(PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]),
+		PackedColorArray([a, a, b, b]))
 
 
 ## A strip of printed parcel tape right across the screen.
-func _tape(at: Vector2, tilt: float, words: String, high: float) -> void:
-	var long := _card.size.x * 1.2
+func _tape(at_: Vector2, tilt: float, words: String, high: float) -> void:
+	var c := _words
+	var long := c.size.x * 1.2
 	var bold := UI.title()
 	var fs := int(high * 0.62)
-	_card.draw_set_transform(at, tilt)
-	_card.draw_rect(Rect2(-long * 0.5, -high * 0.5 + 5.0, long, high), Color(0, 0, 0, 0.25))
-	_card.draw_rect(Rect2(-long * 0.5, -high * 0.5, long, high), TAPE)
+	c.draw_set_transform(at_, tilt)
+	c.draw_rect(Rect2(-long * 0.5, -high * 0.5 + 5.0, long, high), Color(0, 0, 0, 0.25))
+	c.draw_rect(Rect2(-long * 0.5, -high * 0.5, long, high), TAPE)
 	# (its edges again as smooth lines: a tilted rectangle has steps)
 	for y in [-high * 0.5, high * 0.5]:
-		_card.draw_line(Vector2(-long * 0.5, y), Vector2(long * 0.5, y), TAPE, 1.5, true)
+		c.draw_line(Vector2(-long * 0.5, y), Vector2(long * 0.5, y), TAPE, 1.5, true)
 	for y in [-high * 0.5 + 5.0, high * 0.5 - 5.0]:
-		_card.draw_line(Vector2(-long * 0.5, y), Vector2(long * 0.5, y), TAPE_RED, 2.5, true)
+		c.draw_line(Vector2(-long * 0.5, y), Vector2(long * 0.5, y), TAPE_RED, 2.5, true)
 	var ww := bold.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var step := ww + high * 1.5
 	var base := (bold.get_ascent(fs) - bold.get_descent(fs)) * 0.5
 	var n := int(long / step) + 2
 	for i in range(-n / 2, n / 2 + 1):
 		var x := i * step
-		_card.draw_string(bold, Vector2(x - ww * 0.5, base), words, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, TAPE_RED)
+		c.draw_string(bold, Vector2(x - ww * 0.5, base), words, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, TAPE_RED)
 		# (an arrow that says which way is up, between the words)
 		var a := Vector2(x + step * 0.5, 0)
 		var k := high * 0.26
-		_card.draw_colored_polygon(PackedVector2Array([a + Vector2(-k, 0), a + Vector2(0, -k * 1.1), a + Vector2(k, 0)]), TAPE_RED)
-		_card.draw_rect(Rect2(a + Vector2(-k * 0.38, -0.5), Vector2(k * 0.76, k * 1.05)), TAPE_RED)
-	_card.draw_set_transform(Vector2.ZERO, 0.0)
+		c.draw_colored_polygon(PackedVector2Array([a + Vector2(-k, 0), a + Vector2(0, -k * 1.1), a + Vector2(k, 0)]), TAPE_RED)
+		c.draw_rect(Rect2(a + Vector2(-k * 0.38, -0.5), Vector2(k * 0.76, k * 1.05)), TAPE_RED)
+	c.draw_set_transform(Vector2.ZERO, 0.0)

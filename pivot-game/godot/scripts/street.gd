@@ -64,6 +64,12 @@ func note(ev: String, args: Array) -> void:
 
 
 func _physics_process(_delta: float) -> void:
+	var t0 := Time.get_ticks_usec()
+	_do_physics_process(_delta)
+	Net.slow(t0, "street tick", 6.0)
+
+
+func _do_physics_process(_delta: float) -> void:
 	if world == null:
 		return
 	if not multiplayer.is_server():

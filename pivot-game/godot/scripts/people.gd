@@ -582,6 +582,12 @@ func _feel(c: Crowd) -> void:
 # ------------------------------------------------------------------ drawing them
 
 func _process(delta: float) -> void:
+	var t0 := Time.get_ticks_usec()
+	_do_process(delta)
+	Net.slow(t0, "people frame", 6.0)
+
+
+func _do_process(delta: float) -> void:
 	if world == null:
 		return
 	var cam := get_viewport().get_camera_3d()
@@ -1044,6 +1050,12 @@ func _up_again(at: Vector3, yaw: float, p: Person) -> void:
 # ------------------------------------------------------------------ the physics of it
 
 func _physics_process(delta: float) -> void:
+	var t0 := Time.get_ticks_usec()
+	_do_physics_process(delta)
+	Net.slow(t0, "people tick", 6.0)
+
+
+func _do_physics_process(delta: float) -> void:
 	if world == null:
 		return
 	_tick += 1

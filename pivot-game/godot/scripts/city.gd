@@ -141,11 +141,15 @@ static func build(root: Node3D) -> Dictionary:
 		"houses": [],
 		"buildings": [],  # everything with walls (shells.gd)
 	}
+	Net.step(0.0, "start")
 	_ground(c)
 	_roads(c)
+	Net.step(0.03, "ground, roads")
 	for i in 4:
 		for j in 4:
 			_block(c, i, j)
+			Net.step(0.04 + 0.006 * (i * 4 + j))
+	Net.step(0.14, "old town")
 	# the newer districts: own random stream and shop names, so the old town stays as it was
 	var main_rng := rng
 	var drng := RandomNumberGenerator.new()
@@ -157,6 +161,8 @@ static func build(root: Node3D) -> Dictionary:
 	c["shop_i"] = 0
 	for e in NEW_BLOCKS:
 		_block(c, e[0], e[1], e[2])
+		Net.step(0.18)
+	Net.step(0.2, "new blocks")
 	# and the outer ring
 	var orng := RandomNumberGenerator.new()
 	orng.seed = 6464
@@ -166,6 +172,8 @@ static func build(root: Node3D) -> Dictionary:
 	c["shop_i"] = 0
 	for e in OUTER_BLOCKS:
 		_block(c, e[0], e[1], e[2])
+		Net.step(0.23)
+	Net.step(0.25, "outer blocks")
 	c["rng"] = main_rng
 	c.erase("shops")
 	c["shop_i"] = old_shop_i
@@ -173,13 +181,20 @@ static func build(root: Node3D) -> Dictionary:
 	_route_details(c)
 	_pickup(c)
 	_markers(c)
+	Net.step(0.27, "outskirts")
 	# the sea, the waterfront and the islands (their own random streams: the city's stays put)
 	Islands.build(c)
+	Net.step(0.35, "islands")
 	Shells.sort_out(c)
+	Net.step(0.4, "shells")
 	Smash.claim(root, func(p: Vector2) -> bool: return not Shells.near(p, 0.25).is_empty())
+	Net.step(0.45, "smash")
 	_flush(c)
+	Net.step(0.5, "flush")
 	_lod_pass(root)
+	Net.step(0.55, "lod pass")
 	_instance_pass(root)
+	Net.step(0.8, "instance pass")
 	_occluders(c)
 	# traffic around most blocks (not the pickup's or the Higgins block: the truck parks there)
 	var tr := Traffic.new()
@@ -199,6 +214,7 @@ static func build(root: Node3D) -> Dictionary:
 	orng2.seed = 7272
 	for e in OUTER_BLOCKS:
 		tr.add_loop(_block_rect(e[0], e[1]), 1 + (orng2.randi() % 2), orng2)
+	Net.step(0.83, "traffic")
 	# newspapers blowing down the sidewalks
 	var lit := Litter.new()
 	lit.name = "Litter"
@@ -263,6 +279,7 @@ static func build(root: Node3D) -> Dictionary:
 	for r in c["isle_blocks"]:
 		_people_round(c, ppl, r, 1 + (prng3.randi() % 2), prng3)
 	ppl.settle(c["seats"])
+	Net.step(0.86, "people")
 	return {"markers": c["markers"], "houses": c["houses"], "traffic": tr, "people": ppl, "shops": c["shop_windows"], "bendables": c["bendables"],
 		"buildings": c["buildings"], "landmarks": c["landmark_spots"], "transport": c["transport"], "isle_houses": c["isle_houses"], "main_houses": c["main_houses"]}
 
@@ -413,7 +430,9 @@ static func _instance_pass(root: Node) -> void:
 		groups[key].append([mi, xf])
 	var merged := 0
 	var leftovers: Array = []
+	Net.step(0.57, "  grouped")
 	_fuse(root, groups)
+	Net.step(0.7, "  fused")
 	for key in groups:
 		var list: Array = groups[key]
 		if list.size() < 3 and (list.size() < 2 or (list[0][0] as MeshInstance3D).mesh.get_surface_count() < 2):
@@ -454,6 +473,7 @@ static func _instance_pass(root: Node) -> void:
 		for e in list:
 			(e[0] as Node).free()
 		merged += list.size()
+	Net.step(0.75, "  multimeshes")
 	# the rest are mostly one-of-a-kind boxes (each building has its own sizes): bake them
 	# together per material and chunk. Their vertices existed once anyway, so memory stays put.
 	var bakes := {}
@@ -557,9 +577,33 @@ static func _fuse(root: Node, groups: Dictionary) -> void:
 		groups.erase(key)
 		for e in list:
 			(e[0] as Node).free()
+	Net.step(0.58, "  sorted into cells")
+	# (the welding is only sums: every core of the processor takes a part of town)
+	var jobs: Array = []
 	for q: String in cells:
-		var k := q.split("|")
-		var mi := _one_mesh(cells[q], k[4] == "1", k[5] == "1")
+		if jobs.size() % 200 == 0:
+			Net.step(0.6)
+		for e in cells[q]:
+			e.append(Art.arrays_of(e[0], e[1]))      # (fetched here: the cache isn't made for threads)
+			e.append((e[0] as Mesh).get_aabb())
+		jobs.append({"k": q.split("|"), "list": cells[q]})
+	jobs.sort_custom(func(a, b): return (a["list"] as Array).size() > (b["list"] as Array).size())
+	Net.step(0.59, "  arrays fetched, %d jobs" % jobs.size())
+	var weld := func(i: int) -> void:
+		jobs[i]["out"] = _weld(jobs[i]["list"], jobs[i]["k"][5] == "1")
+	var id := WorkerThreadPool.add_group_task(weld, jobs.size(), -1, true, "welding the town")
+	while not WorkerThreadPool.is_group_task_completed(id):
+		Net.step(0.6)
+		OS.delay_msec(2)
+	WorkerThreadPool.wait_for_group_task_completion(id)
+	Net.step(0.65, "  welded")
+	var at := 0
+	for j in jobs:
+		at += 1
+		if at % 100 == 0:
+			Net.step(0.66 + 0.06 * at / jobs.size())
+		var k: PackedStringArray = j["k"]
+		var mi := _one_mesh(j["out"], k[4] == "1")
 		mi.cast_shadow = int(k[2]) as GeometryInstance3D.ShadowCastingSetting
 		if int(k[3]) > 0:
 			mi.visibility_range_end = float(k[3])
@@ -567,11 +611,12 @@ static func _fuse(root: Node, groups: Dictionary) -> void:
 		root.add_child(mi)
 
 
-## Pieces [mesh, surface, where, code, bit] welded into one.
-static func _one_mesh(list: Array, two_sided: bool, own_uv: bool) -> MeshInstance3D:
+## Pieces [mesh, surface, where, code, bit, arrays, box] welded into one: [arrays, middle, bits, how
+## many indices]. Runs on any thread.
+static func _weld(list: Array, own_uv: bool) -> Array:
 	var box := AABB()
 	for i in list.size():
-		var ab: AABB = (list[i][2] as Transform3D) * (list[i][0] as Mesh).get_aabb()
+		var ab: AABB = (list[i][2] as Transform3D) * (list[i][6] as AABB)
 		box = ab if i == 0 else box.merge(ab)
 	var center := box.get_center()
 	var verts := PackedVector3Array()
@@ -583,7 +628,7 @@ static func _one_mesh(list: Array, two_sided: bool, own_uv: bool) -> MeshInstanc
 	var bits: Array = []
 	var off := Transform3D(Basis(), -center)
 	for e in list:
-		var a := Art.arrays_of(e[0], e[1])
+		var a: Array = e[5]
 		var xf: Transform3D = off * (e[2] as Transform3D)
 		var pv: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
 		var n := pv.size()
@@ -594,20 +639,18 @@ static func _one_mesh(list: Array, two_sided: bool, own_uv: bool) -> MeshInstanc
 			for i in n:
 				pn[i] = pn[i].normalized()
 		norms.append_array(pn)
-		cols.resize(base + n)
-		looks.resize(base + n)
 		if e[3][0] == null:
-			var pc: PackedColorArray = a[Mesh.ARRAY_COLOR]
-			var pl := (a[Mesh.ARRAY_CUSTOM0] as PackedByteArray).to_int32_array()
-			for i in n:
-				cols[base + i] = pc[i]
-				looks[base + i] = pl[i]
+			cols.append_array(a[Mesh.ARRAY_COLOR])
+			looks.append_array((a[Mesh.ARRAY_CUSTOM0] as PackedByteArray).to_int32_array())
 		else:
-			var c: Color = e[3][0]
-			var l: int = e[3][1]
-			for i in range(base, base + n):
-				cols[i] = c
-				looks[i] = l
+			var pc := PackedColorArray()
+			pc.resize(n)
+			pc.fill(e[3][0])
+			cols.append_array(pc)
+			var pl := PackedInt32Array()
+			pl.resize(n)
+			pl.fill(e[3][1])
+			looks.append_array(pl)
 		if own_uv:
 			uvs.append_array(a[Mesh.ARRAY_TEX_UV])
 		var pi: PackedInt32Array = a[Mesh.ARRAY_INDEX] if a[Mesh.ARRAY_INDEX] != null else PackedInt32Array(range(n))
@@ -633,14 +676,18 @@ static func _one_mesh(list: Array, two_sided: bool, own_uv: bool) -> MeshInstanc
 	if own_uv:
 		arrays[Mesh.ARRAY_TEX_UV] = uvs
 	arrays[Mesh.ARRAY_INDEX] = idx
+	return [arrays, center, bits, idx.size()]
+
+
+static func _one_mesh(w: Array, two_sided: bool) -> MeshInstance3D:
 	var am := ArrayMesh.new()
-	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
-	_note_bits(am, arrays, bits, idx.size())
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, w[0], [], {}, Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+	_note_bits(am, w[0], w[2], w[3])
 	var mi := MeshInstance3D.new()
 	mi.name = "Town"
 	mi.mesh = am
 	mi.material_override = Skins.town(two_sided)
-	mi.position = center
+	mi.position = w[1]
 	return mi
 
 
@@ -1024,6 +1071,8 @@ static func _knock_node(c: Dictionary, m: Node3D, body_name: String, mass: float
 
 
 static func _on_knock(other: Node, b: RigidBody3D) -> void:
+	if not b.is_inside_tree():
+		return      # (the whole town's on its way from the menu into the game)
 	var v := b.linear_velocity.length() + b.angular_velocity.length() * 0.3
 	var kind: String = b.get_meta("kind", "")
 	# pots break when they hit the floor (or a couch hits them)

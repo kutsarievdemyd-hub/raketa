@@ -29,6 +29,7 @@ var _job_title: Label
 var _job_buttons: Array = []
 var _menu_movers: Array = []
 var _menu_cat: Node3D
+var _town := {}                  # the town behind the menu: the next game moves into it
 
 
 func _ready() -> void:
@@ -57,10 +58,15 @@ func _ready() -> void:
 # ---------------------------------------------------------------- world
 
 func _start_world() -> void:
+	var town := _town
+	_town = {}
+	if town.get("root") != null and is_instance_valid(town["root"]):
+		town["root"].get_parent().remove_child(town["root"])
 	_clear_menu()
 	if world != null:
 		world.free()
 	world = WorldScript.new()
+	world.spare_town = town
 	add_child(world)
 	Net.lift_curtain()
 	world.leave_requested.connect(func(): Net.end_session(""))
@@ -80,6 +86,7 @@ func _clear_menu() -> void:
 		remove_child(_menu_scene)
 		_menu_scene.queue_free()
 		_menu_scene = null
+	_town = {}
 	if _ui != null:
 		_ui.queue_free()
 		_ui = null
@@ -130,7 +137,10 @@ func _build_menu_scene() -> void:
 	sun.light_energy = 1.6
 	sun.shadow_enabled = true
 	_menu_scene.add_child(sun)
-	Level.build(_menu_scene)
+	var town := Node3D.new()
+	town.name = "Level"
+	_menu_scene.add_child(town)
+	_town = {"root": town, "anchors": Level.build(town), "gfx": Net.gfx}
 	# a little scene: two movers wrestling the couch out of the truck, the cat watching
 	var couch := Art.model("couch")
 	couch.position = Vector3(1.6, 1.0, 5.2)

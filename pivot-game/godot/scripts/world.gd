@@ -63,6 +63,7 @@ var time: float = 0.0
 var rage: float = 0.0
 var level_root: Node3D
 var _draw_k := 1.0  # the draw distance factor the level was built with
+var spare_town := {}  # the one the menu stood in, to move into: {"root", "anchors", "gfx"}
 var players_root: Node3D
 var players: Dictionary = {}  # peer id -> player
 var items: Array = []
@@ -294,11 +295,21 @@ func _build_level() -> void:
 		level_root.free()
 	items.clear()
 	npcs.clear()
-	level_root = Node3D.new()
-	level_root.name = "Level"
-	add_child(level_root)
-	anchors = Level.build(level_root)
+	if spare_town.get("gfx", -1) == Net.gfx and is_instance_valid(spare_town["root"]):
+		# (the menu's town: nobody has laid a finger on it)
+		level_root = spare_town["root"]
+		add_child(level_root)
+		anchors = spare_town["anchors"]
+	else:
+		if is_instance_valid(spare_town.get("root")):
+			spare_town["root"].free()
+		level_root = Node3D.new()
+		level_root.name = "Level"
+		add_child(level_root)
+		anchors = Level.build(level_root)
+	spare_town = {}
 	_draw_k = City.draw_k()
+	Net.step(0.92, "town's in the world")
 	shells = Shells.new()
 	shells.name = "Shells"
 	shells.world = self
@@ -2003,7 +2014,13 @@ func _fleet_snapshot() -> Array:
 # ---------------------------------------------------------------- main loop
 
 func _physics_process(delta: float) -> void:
-	if state == State.PLAYING:
+	var t0 := Time.get_ticks_usec()
+	_do_physics_process(delta)
+	Net.slow(t0, "world tick", 6.0)
+
+
+func _do_physics_process(delta: float) -> void:
+	if state == State.PLAYING and not Net.covered():
 		time += delta
 	if not multiplayer.is_server():
 		return
@@ -2261,6 +2278,12 @@ func _in_apartment(it) -> bool:
 
 
 func _process(delta: float) -> void:
+	var t0 := Time.get_ticks_usec()
+	_do_process(delta)
+	Net.slow(t0, "world frame", 6.0)
+
+
+func _do_process(delta: float) -> void:
 	_shake = maxf(0.0, _shake - delta * 1.2)
 	Heaven.drift(Net.now())
 	var eye := get_viewport().get_camera_3d()
@@ -2295,6 +2318,8 @@ func can_move() -> bool:
 
 
 func mouse_captured() -> bool:
+	if Net.covered():
+		return false      # (the loading card's still up)
 	return test_mode or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 
 

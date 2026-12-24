@@ -304,6 +304,7 @@ func open(i: int) -> Shell:
 	if opened.has(i):
 		return opened[i]
 	var b: Dictionary = bs[i]
+	var t0 := Time.get_ticks_usec()
 	var sh := Shell.new()
 	sh.setup(b)
 	opened[i] = sh
@@ -313,6 +314,7 @@ func open(i: int) -> Shell:
 	_body(b, true)
 	if b.has("occ") and is_instance_valid(b["occ"]):
 		_occluder(b, true)
+	Net.slow(t0, "opening building %d" % i, 3.0)
 	return sh
 
 
@@ -407,9 +409,12 @@ func _process(_delta: float) -> void:
 	# a room (or a part of one) a frame
 	while not _queue.is_empty():
 		var sh: Shell = _queue[0]
+		var t0 := Time.get_ticks_usec()
 		if not is_instance_valid(sh) or sh.furnish_some():
 			_queue.pop_front()
+			Net.slow(t0, "the last room of a building", 3.0)
 			continue
+		Net.slow(t0, "a room of building %d" % sh.idx, 3.0)
 		return
 
 
@@ -619,9 +624,13 @@ func cut(i: int, k: int, poly: PackedVector2Array, vel: Vector3, seed: int, late
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
 	var area: float = sh.slabs[k].solid_area(poly)
+	var t0 := Time.get_ticks_usec()
 	sh.cut(k, poly, vel, rng, not late)
+	Net.slow(t0, "cutting wall %d of %d" % [k, i], 3.0)
+	t0 = Time.get_ticks_usec()
 	if not late:
 		_rubble(sh, k, poly, vel, rng, area)
+	Net.slow(t0, "the rubble", 3.0)
 
 
 ## What flies when a piece of wall goes: dust, bricks (or board), and a few lumps you can kick.

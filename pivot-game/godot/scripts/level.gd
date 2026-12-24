@@ -52,6 +52,7 @@ static func build(root: Node3D) -> Dictionary:
 	if Net.has_arg("--autotest"):
 		print("CITY_BUILD_MS %d" % (Time.get_ticks_msec() - t0))
 	# the building itself (its own node: the city is batched already, and this isn't)
+	Net.step(0.86, "town done")
 	var lv := Node3D.new()
 	lv.name = "Walkup"
 	root.add_child(lv)
@@ -79,16 +80,19 @@ static func build(root: Node3D) -> Dictionary:
 	_details(lv, m)
 	_interior(lv, m)
 	_lights(lv)
+	Net.step(0.88, "walk-up laid out")
 	up.adopt(lv)
 	lv.add_child(up)
 	up.raise()
 	Smash.claim(lv, func(p: Vector2) -> bool: return e["rect"].has_point(p))
 	# hundreds of boxes, books, frames, mugs...: drawn together where they can be. Up close
 	# indoors only the really tiny things go without a shadow.
+	Net.step(0.9, "walk-up raised")
 	City._lod_pass(lv, 0.2)
 	City._instance_pass(lv)
 	City._shadow_pass(lv, 12.0)
 	Art.indoors(lv)
+	Net.step(0.92, "walk-up done")
 	var pk := City.PICKUP
 	return {
 		# the crew starts on Maple Ln, between the furniture on the lawn and the truck

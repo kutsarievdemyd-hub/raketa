@@ -62,6 +62,12 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	var t0 := Time.get_ticks_usec()
+	_do_physics_process(delta)
+	Net.slow(t0, "car_body tick", 6.0)
+
+
+func _do_physics_process(delta: float) -> void:
 	if sleeping and alarm <= 0.0:
 		set_physics_process(false)
 		_prev_vel = Vector3.ZERO

@@ -81,6 +81,12 @@ func light(key: String, stage: int) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	var t0 := Time.get_ticks_usec()
+	_do_physics_process(delta)
+	Net.slow(t0, "boom tick", 6.0)
+
+
+func _do_physics_process(delta: float) -> void:
 	if world == null or not multiplayer.is_server():
 		return
 	_tick += 1

@@ -39,6 +39,7 @@ var auto_res: bool = true
 var auto_step: int = -1         # where pace.gd left off
 var render_scale: float = 1.0
 var pace: Node = null
+var warm: Node = null            # what gets things ready ahead of time (warm.gd)
 var vsync: bool = true
 var show_fps: bool = false
 ## what Dot from dispatch has already taught this player (she only explains things once)
@@ -70,6 +71,8 @@ func _ready() -> void:
 	multiplayer.connected_to_server.connect(_on_connected)
 	multiplayer.connection_failed.connect(func(): _fail("Could not connect. Check the IP and that the host is running."))
 	multiplayer.server_disconnected.connect(func(): end_session("The host left the game."))
+	warm = preload("res://scripts/warm.gd").new()
+	add_child(warm)
 
 
 func has_arg(a: String) -> bool:
@@ -281,14 +284,71 @@ func curtain(title: String = "") -> void:
 	_curtain.up(title)
 	await get_tree().process_frame
 	await get_tree().process_frame
+	# (nobody sees the town now: no point in drawing half of it over and over)
+	get_viewport().disable_3d = true
 
 
-## ...and off again, a few frames later (the first ones are the slow ones).
-func lift_curtain() -> void:
-	if _curtain == null or not _curtain.visible:
+## PIVOT_SLOW=1: says what took long. `t0` = Time.get_ticks_usec() when it began.
+var _slow := OS.has_environment("PIVOT_SLOW")
+
+var spent := {}           # what -> microseconds so far
+
+func slow(t0: int, what: String, least := 6.0) -> void:
+	if _slow:
+		spent[what] = spent.get(what, 0) + Time.get_ticks_usec() - t0
+	if _slow and Time.get_ticks_usec() - t0 > least * 1000.0:
+		print("SLOW %6.1f ms  %s  (tick %d)" % [(Time.get_ticks_usec() - t0) / 1000.0, what, Engine.get_physics_frames()])
+
+
+## Is the card up (and nobody can see, or do, anything yet)?
+func covered() -> bool:
+	return _curtain != null and _curtain.visible and not _curtain._going
+
+
+## The builders of a town call this as they go: `k` of the way (0..1). The card's truck drives on,
+## and the window goes on answering (Windows calls a window that doesn't "not responding").
+var _step_at := 0
+var _drawn_at := 0
+var _lifting := false
+var _steps_told := -1.0
+var _steps := OS.has_environment("PIVOT_STEPS")
+
+func step(k: float, what: String = "") -> void:
+	var now := Time.get_ticks_msec()
+	if _steps:
+		print("STEP %7d ms  +%5d  %.2f  %s" % [now, now - _step_at, k, what])
+		_step_at = now
+	if _curtain == null or not _curtain.visible or now - _drawn_at < 24:
 		return
-	for i in 5:
+	_drawn_at = now
+	_curtain.at(k)
+	if not get_viewport().disable_3d:
+		return      # (it's finished, and frames are going by again)
+	DisplayServer.force_process_and_drop_events()
+	RenderingServer.force_draw(true, 0.0)
+
+
+## The town's there. The card goes once everything else is ready too: what the menu hadn't come to
+## yet, and the graphics card, which sees all this for the first time.
+func lift_curtain() -> void:
+	if _curtain == null or not _curtain.visible or _lifting:
+		return
+	_lifting = true
+	get_viewport().disable_3d = false
+	var world = get_tree().get_first_node_in_group("world")
+	if world != null and warm != null:
+		var t0 := Time.get_ticks_msec()
+		while not warm.work(14.0) and Time.get_ticks_msec() - t0 < 20000:
+			_curtain.at(0.92 + 0.03 * warm.done())
+			await get_tree().process_frame
+		await warm.look_round(world, 9.0)
+	else:
+		for i in 5:
+			await get_tree().process_frame
+	var t1 := Time.get_ticks_msec()
+	while not _curtain.arrived() and Time.get_ticks_msec() - t1 < 700:
 		await get_tree().process_frame
+	_lifting = false
 	_curtain.fade()
 
 

@@ -69,14 +69,23 @@ static func build(c: Dictionary) -> void:
 	c["main_houses"] = c["houses"].size()   # the jobs' house numbers only count the city's
 	c["isle_blocks"] = []
 	_sea(c)
+	Net.step(0.278)
 	_main_coast(c)
+	Net.step(0.286)
 	_port(c)
+	Net.step(0.294)
 	_beach(c)
+	Net.step(0.302)
 	_station(c)
+	Net.step(0.310)
 	_airport(c)
+	Net.step(0.318)
 	_crate_island(c)
+	Net.step(0.326)
 	_cove(c)
+	Net.step(0.334)
 	_palm_isle(c)
+	Net.step(0.342)
 	_greens(c)
 	for k in keep:
 		if keep[k] == null:
