@@ -5,6 +5,7 @@
 extends Node3D
 
 const Art = preload("res://scripts/art.gd")
+const Arch = preload("res://scripts/arch.gd")
 const Level = preload("res://scripts/level.gd")
 const PlayerScript = preload("res://scripts/player.gd")
 const ItemScript = preload("res://scripts/item.gd")
@@ -287,6 +288,7 @@ func _time_of_day(kind: String) -> void:
 	Heaven.light(_env, _sun, kind)
 	City.set_daylight(Heaven.KINDS[kind]["daylight"])
 	Art.set_night(kind == "night")
+	Arch.set_night(kind == "night")
 	Cars.night(kind == "night")
 
 

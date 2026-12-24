@@ -8,6 +8,7 @@
 ## Everything here comes from random streams of its own, so the city stays exactly as it was.
 extends RefCounted
 
+const Airport = preload("res://scripts/airport.gd")
 const Art = preload("res://scripts/art.gd")
 const City = preload("res://scripts/city.gd")
 const Solids = preload("res://scripts/solids.gd")
@@ -536,14 +537,16 @@ static func _greens(c: Dictionary) -> void:
 			if row[1] < 0.0 and s >= 6 and s <= 9:
 				continue   # the way in
 			City._lline(c, I, x, row[0], 0.12, 5.0, 0.012)
+			if row[1] < 0.0 and (s == 11 or s == 12):
+				continue   # (a leg of the gantry over the road)
 			if s < 14 and not (row[1] < 0.0 and s == 5) and rng.randf() < 0.42:
 				Cars.parked(root, Cars.pick(rng), Color(Cars.COLORS[rng.randi() % Cars.COLORS.size()]), Vector3(x + 1.385, 0, row[0]),
 					City._yaw_model(Vector3(0, 0, row[1])) + rng.randf_range(-0.05, 0.05))
-	_sign(c, Vector3(-179.0, 0, za - 3.0), Vector3(1, 0, 0), "AIRPORT", "short stay · long stay · forgotten sofas", Color("#3D5A80"), 6.5)
 	k = x0 + 6.0
 	while k < ex0 - 9.0:
-		City._prop(c, "tree", Vector3(k, 0, za - 4.5), rng.randf() * TAU, Vector3(1.1, 0.3, 1.1), 160.0)
+		rng.randf()
 		k += 8.0
+	Airport.landside(c)
 	# east: a paved walk along the railing, benches that look at the sea, lamps
 	for r in [Rect2(ex1, ez0, x1 - 7.6 - ex1, 84.0 - ez0), Rect2(ex1, 148.0, x1 - 7.6 - ex1, ez1 - 148.0)]:
 		City._flat(c, r, 0.012, lawn)
@@ -565,7 +568,9 @@ static func _greens(c: Dictionary) -> void:
 			var mid := Vector2(rng.randf_range(area.position.x, area.end.x), rng.randf_range(area.position.y, area.end.y))
 			for j in rng.randi_range(2, 5):
 				var p := mid + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(2.5, 9.0)
-				if area.has_point(p):
+				if Airport.LANDSIDE.has_point(p):
+					rng.randf()
+				elif area.has_point(p):
 					City._prop(c, "tree", Vector3(p.x, 0, p.y), rng.randf() * TAU, Vector3(1.1, 0.3, 1.1), 160.0)
 
 
@@ -880,7 +885,6 @@ static func _bridge(c: Dictionary, a: float, b: float) -> void:
 # ------------------------------------------------------------------ the airport (west)
 
 static func _airport(c: Dictionary) -> void:
-	var root: Node3D = c["root"]
 	var x0: float = City.ROAD_X[0] - 60.0
 	var r := AIRPORT
 	_land(c, r, Art.surface("grass", 4.0, Color(0.8, 0.9, 0.7)))
@@ -890,20 +894,9 @@ static func _airport(c: Dictionary) -> void:
 	_fence(c, Vector3(r.position.x, 0, r.position.y), Vector3(r.position.x, 0, r.end.y), 3.0)
 	_fence(c, Vector3(r.position.x, 0, r.position.y), Vector3(x0, 0, r.position.y), 3.0)
 	_fence(c, Vector3(r.position.x, 0, r.end.y), Vector3(x0, 0, r.end.y), 3.0)
-	_runway(c, RUNWAY_X, r.position.y + 8.0, r.end.y - 8.0)
-	# taxiway to the apron, the apron, the terminal, a hangar, the tower
-	City._flat(c, Rect2(RUNWAY_X + 15.0, 92.0, 40.0, 16.0), 0.02, c["asphalt"])
-	City._flat(c, Rect2(-290.0, 66.0, 62.0, 70.0), 0.021, Art.surface("concrete", 6.0, Color(0.84, 0.83, 0.8)))
-	Art.mesh_box(root, Vector3(-275.0, 0.03, 100.0), Vector3(30.0, 0.01, 0.3), c["yellow"])
-	Art.mesh_box(root, Vector3(RUNWAY_X + 35.0, 0.03, 100.0), Vector3(40.0, 0.01, 0.3), c["yellow"])
 	c["transport"]["airport"] = {"pos": Vector3(-268.0, 0.0, 100.0), "yaw": PI / 2, "cargo": Vector3(-250.0, 0.0, 100.0), "away": Vector3(1, 0, 0),
 		"name": "Pivot International, Gate 1", "spawn": Vector3(-238.0, 0.0, 100.0), "face": Vector3(-1, 0, 0), "lay": [-7.0, 7.0, -4.0, 5.0]}
-	c["no_props"].append(Rect2(-292.0, 64.0, 66.0, 74.0))
-	_hall(c, Rect2(-252.0, 140.0, 22.0, 40.0), 8.0, Art.surface("plaster", 3.0, Color("#F4F7FA")), Vector3(-1, 0, 0), "ARRIVALS", Color("#3D5A80"))
-	_sign(c, Vector3(-236.0, 0, 128.0), Vector3(-1, 0, 0), "PIVOT INTERNATIONAL", "1 gate · 1 plane · 0 lost luggage (so far)", Color("#3D5A80"), 11.0)
-	_hangar(c, Rect2(-300.0, 18.0, 44.0, 36.0))
-	_tower(c, Vector3(-246.0, 0, 30.0))
-	_windsock(c, Vector3(RUNWAY_X + 26.0, 0, 250.0))
+	Airport.build(c)
 
 
 static func _windsock(c: Dictionary, p: Vector3) -> void:
@@ -961,44 +954,6 @@ static func _runway(c: Dictionary, x: float, za: float, zb: float) -> void:
 	mmi.position = mid
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(mmi)
-
-
-## A hangar: a big shed with a curved roof and sliding doors toward the runway.
-static func _hangar(c: Dictionary, r: Rect2) -> void:
-	var root: Node3D = c["root"]
-	var metal := Art.surface("metal", 2.0, Color("#C9CED6"))
-	var h := 9.0
-	var ctr := Vector3(r.get_center().x, 0, r.get_center().y)
-	var body := Art.solid(root, ctr + Vector3(0, h * 0.5, 0), Vector3(r.size.x, h, r.size.y), null, Basis(), false)
-	City._hull(root, ctr, Vector3(r.size.x, h, r.size.y), metal, 8.4)
-	var reg := City._register(c, body, r, h, "city", metal, Vector3(-1, 0, 0))
-	reg.merge({"interior": "hangar", "layout": "hall", "ring": 8.4})
-	var roof := City._cyl(root, Vector3(r.get_center().x, h, r.get_center().y), r.size.y * 0.5, r.size.y * 0.5, r.size.x,
-		Art.surface("metal", 2.0, Color("#AEB5BF")), Basis(Vector3.BACK, PI / 2), 32)
-	roof.scale = Vector3(0.3, 1.0, 1.0)
-	City._gap(Art.mesh_box(root, Vector3(r.position.x - 0.06, h * 0.42, r.get_center().y), Vector3(0.1, h * 0.84, r.size.y - 4.0), Art.flat(Color("#8D99AE"), 0.5, 0.4)),
-		"gate", "gate")
-	for k in 5:
-		City._shut(Art.mesh_box(root, Vector3(r.position.x - 0.12, h * 0.42, r.position.y + 2.0 + k * (r.size.y - 4.0) / 4.0), Vector3(0.06, h * 0.84, 0.12),
-			Art.flat(Color("#5A6270"), 0.5, 0.5)))
-	var l := Art.label(root, Vector3(r.position.x - 0.2, h + 2.4, r.get_center().y), "HANGAR 1", 140, Color("#2B2F36"), false)
-	l.rotation.y = -PI / 2
-	l.outline_size = 0
-	City._fade(l, 300.0)
-
-
-## The control tower: a concrete shaft and a glass cab with a roof.
-static func _tower(c: Dictionary, p: Vector3) -> void:
-	var root: Node3D = c["root"]
-	var conc := Art.surface("concrete", 3.0, Color(0.92, 0.92, 0.9))
-	var shaft := Art.solid(root, p + Vector3(0, 11.0, 0), Vector3(4.0, 22.0, 4.0), null, Basis(), false)
-	var from := root.get_child_count()
-	City._cyl(root, p + Vector3(0, 11.0, 0), 2.0, 2.4, 22.0, conc, Basis(), 16)
-	City._cyl(root, p + Vector3(0, 23.6, 0), 4.2, 3.2, 3.2, Art.flat(Color("#9FD3F0"), 0.1, 0.3), Basis(), 12)
-	City._cyl(root, p + Vector3(0, 25.5, 0), 4.6, 4.6, 0.6, Art.flat(Color("#F4F1EA"), 0.5), Basis(), 12)
-	Art.mesh_box(root, p + Vector3(0, 27.0, 0), Vector3(0.1, 2.4, 0.1), Art.flat(Color("#55585E"), 0.5))
-	Art.mesh_box(root, p + Vector3(0, 28.3, 0), Vector3(0.3, 0.3, 0.3), Art.glow(Color("#FF3B30"), 3.0))
-	Solids.drawn(shaft, root, from)
 
 
 # ------------------------------------------------------------------ towns on the islands

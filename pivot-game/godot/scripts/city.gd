@@ -4,6 +4,7 @@
 ## Axes as in level.gd: y up, the Higgins building's front at z = 0, Higgins St. runs along x at z = 9.3.
 extends RefCounted
 
+const Airport = preload("res://scripts/airport.gd")
 const Art = preload("res://scripts/art.gd")
 const Folk = preload("res://scripts/folk.gd")
 const Traffic = preload("res://scripts/traffic.gd")
@@ -214,6 +215,9 @@ static func build(root: Node3D) -> Dictionary:
 	orng2.seed = 7272
 	for e in OUTER_BLOCKS:
 		tr.add_loop(_block_rect(e[0], e[1]), 1 + (orng2.randi() % 2), orng2)
+	var arng := RandomNumberGenerator.new()
+	arng.seed = 7473
+	tr.add_loop(Airport.LOOP, 3, arng)
 	Net.step(0.83, "traffic")
 	# newspapers blowing down the sidewalks
 	var lit := Litter.new()
@@ -278,6 +282,7 @@ static func build(root: Node3D) -> Dictionary:
 	prng3.seed = 6363
 	for r in c["isle_blocks"]:
 		_people_round(c, ppl, r, 1 + (prng3.randi() % 2), prng3)
+	Airport.people(c, ppl)
 	ppl.settle(c["seats"])
 	Net.step(0.86, "people")
 	return {"markers": c["markers"], "houses": c["houses"], "traffic": tr, "people": ppl, "shops": c["shop_windows"], "bendables": c["bendables"],

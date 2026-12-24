@@ -438,6 +438,8 @@ static func show_bit(bit: Dictionary, on: bool) -> void:
 			show_bit(twin, on)
 	elif bit.has("mm"):
 		(bit["mm"] as MultiMesh).set_instance_transform(bit["i"], bit["x"] if on else GONE)
+	elif bit.has("arch"):
+		bit["arch"].show_part(bit["part"], on)      # (arch.gd)
 	elif bit.has("node") and is_instance_valid(bit["node"]):
 		(bit["node"] as Node3D).visible = on
 
