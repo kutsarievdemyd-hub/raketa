@@ -11,14 +11,14 @@ const Book = preload("res://scripts/prop_book.gd")
 const NOT := ["mover", "client", "karen"]     # (people)
 const OFF := [0.006, 0.016, 0.035]     # how far (m) its simpler versions may be off: a pixel, seen from 5, 12 and 27 m
 const FAR_OFF := [0.035, 0.1]          # what stands in for it in its block's one mesh (tiles.gd): from 50 m on, and from 130
-const SHADE_OFF := 0.018               # and in the block's shadow
+const SHADE_OFF := [0.018, 0.03, 0.045]  # and in the block's shadow: the first of these with
+const SHADE_MOST := 140                # no more triangles than that (or else the last)
 const DYED := ["shop_awning"]          # (what comes in different colours: Art.dye)
 
 
 func _init() -> void:
 	var t := Time.get_ticks_msec()
 	Art.unbaked = true
-	Skins.with_lamps = true
 	var b := Book.new()
 	var dir := OS.get_cache_dir().path_join("prop_bake_%d" % OS.get_process_id())
 	DirAccess.make_dir_recursive_absolute(dir)
@@ -45,7 +45,7 @@ func _init() -> void:
 			up.fill(Vector3.UP)
 			shade[Mesh.ARRAY_NORMAL] = up
 			shade[Mesh.ARRAY_COLOR] = null
-			_ask(dir, n + "_shade", shade, [SHADE_OFF])
+			_ask(dir, n + "_shade", shade, SHADE_OFF)
 		b.shadows.append((node.get_node("Shadow") as MeshInstance3D).mesh)
 		b.boxes.append(Art.model_box(n))
 		b.roots.append(node.transform)
@@ -97,7 +97,11 @@ func _init() -> void:
 		var shade := []
 		if e["plain"] != null:
 			var p: Array = e["plain"]
-			var sh := _only(p, _answer(dir, n + "_shade", 1, []))
+			var use := PackedInt32Array()
+			for l: PackedInt32Array in _answer(dir, n + "_shade", SHADE_OFF.size(), []):
+				if not l.is_empty() and (use.is_empty() or use.size() > SHADE_MOST * 3):
+					use = l
+			var sh := _only(p, [use])
 			shade = [sh[0], sh[4]]
 			far = _only(p, _answer(dir, n + "_far", FAR_OFF.size(), p))
 			tris[4] += (far[4] as PackedInt32Array).size() / 3

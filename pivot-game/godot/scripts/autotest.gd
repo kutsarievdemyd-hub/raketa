@@ -2218,7 +2218,7 @@ func _look_perf() -> void:
 		var n := 20
 		if OS.get_environment("PIVOT_PERF_FRAMES") != "":
 			n = maxi(1, OS.get_environment("PIVOT_PERF_FRAMES").to_int())
-		await _frames(24 if n >= 10 else 8)
+		await _frames(24 if n >= 10 else 14)     # (what hides behind what counts from the 10th frame on)
 		var acc := {}
 		for k in n:
 			await RenderingServer.frame_post_draw
@@ -2385,7 +2385,9 @@ func _look_tris() -> void:
 			mesh = nd.multimesh.mesh
 			times = nd.multimesh.instance_count
 		var key := nd.get_class()
-		if mesh != null:
+		if nd.has_meta("sort"):
+			key = "tiles: " + str(nd.get_meta("sort"))
+		elif mesh != null:
 			key = mesh.resource_path.get_file()
 			if key == "":
 				key = mesh.resource_name
@@ -2461,6 +2463,11 @@ func _look_tris() -> void:
 			for g in on:
 				g.visible = true
 			print("TRIS %-60s x%-5d %9d | %5d %8d | %5d %8d" % [key, on.size(), full[key], base[0] - now[0], base[1] - now[1], base[2] - now[2], base[3] - now[3]])
+			if key == keys[0]:
+				# (with all of it back it has to be as it was)
+				var again: Array = await read.call()
+				print("TRIS again: draws %d prims %d, shadow draws %d prims %d" % again)
+				base = again
 		world.process_mode = Node.PROCESS_MODE_INHERIT
 
 
@@ -2507,7 +2514,7 @@ func _look_left() -> void:
 		if not nd is MeshInstance3D or (nd as MeshInstance3D).mesh == null or not (nd as MeshInstance3D).is_visible_in_tree():
 			continue
 		var mi := nd as MeshInstance3D
-		if mi.name.begins_with("Town"):
+		if mi.has_meta("sort") or mi.has_meta("tiles") or mi.get_parent().has_meta("tiles"):
 			continue
 		var why := ""
 		if mi.has_meta("keep"):
@@ -2555,6 +2562,81 @@ func _look_left() -> void:
 	keys.sort_custom(func(a, b): return by[a][0] > by[b][0])
 	for k in keys.slice(0, int(OS.get_environment("PIVOT_N")) if OS.has_environment("PIVOT_N") else 90):
 		print("LEFT %5d  %4d meshes  %5.1f m  %s  (%d, %d, %d)" % [by[k][0], (by[k][2] as Dictionary).size(), by[k][1] / by[k][0], k, by[k][3].x, by[k][3].y, by[k][3].z])
+
+
+## PIVOT_LOOK=linked: are small things drawn by themselves where their tile already shows them?
+func _look_linked() -> void:
+	world.hud.visible = false
+	var vp := get_viewport()
+	vp.mesh_lod_threshold *= float(DisplayServer.window_get_size().y) / 1080.0
+	_shoot_cam(Vector3(-93.0, 1.7, -46.0), Vector3(-93.0, 1.7, 14.0), 75.0)
+	var eye := Vector3(-93.0, 1.7, -46.0)
+	world.process_mode = Node.PROCESS_MODE_DISABLED
+	await _frames(14)
+	var read := func() -> String:
+		await RenderingServer.frame_post_draw
+		return "%d draws, %d triangles" % [vp.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME), vp.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME)]
+	print("LINKED at first: ", await read.call())
+	for n in 12:
+		await _frames(4)
+		print("LINKED %d ms, frame %d: %s" % [Time.get_ticks_msec(), Engine.get_frames_drawn(), await read.call()])
+	# (how finely it's worked out what hides behind what, and how much that finds)
+	for rays: int in [512, 1024, 2048, 4096, 8192, 512]:
+		RenderingServer.viewport_set_occlusion_rays_per_thread(rays)
+		await _frames(14)
+		print("LINKED %5d rays a thread: %s" % [rays, await read.call()])
+	if OS.has_environment("PIVOT_RAYS"):
+		return
+	var mids := {}
+	for g in world.find_children("*", "MeshInstance3D", true, false):
+		if g.has_meta("sort") and String(g.get_meta("sort")).begins_with("Things"):
+			mids[g.mesh.get_rid()] = g
+	var sets := {"in a tile that shows": [], "in a tile that doesn't": [], "in no tile": [], "in a room": []}
+	for p in world.find_children("*", "Node3D", true, false):
+		if not p.has_meta("prop") or not p.has_node("Merged") or not (p.get_node("Merged") as Node3D).is_visible_in_tree():
+			continue
+		var one: MeshInstance3D = p.get_node("Merged")
+		if not p.has_meta("tiles"):
+			var up: Node = p
+			while up != null and up != world and not String(up.name).begins_with("Open_"):
+				up = up.get_parent()
+			sets["in a room" if up != null and up != world else "in no tile"].append(one)
+			continue
+		var mid: MeshInstance3D = mids[p.get_meta("tiles")[0]["rid"]]
+		var d := eye.distance_to((mid.global_transform * mid.get_aabb()).get_center())
+		sets["in a tile that shows" if d > mid.visibility_range_begin else "in a tile that doesn't"].append(one)
+	for k in sets:
+		for g in sets[k]:
+			g.visible = false
+		var now: String = await read.call()
+		for g in sets[k]:
+			g.visible = true
+		print("LINKED %-26s %5d hidden: %s, back: %s" % [k, sets[k].size(), now, await read.call()])
+	world.process_mode = Node.PROCESS_MODE_INHERIT
+
+
+## PIVOT_LOOK=loose: which small things have left the tiles (tiles.gd) without anybody touching them,
+## some seconds after the town's there. (Headless.)
+func _look_loose() -> void:
+	for sec in [0.0, 1.0, 4.0]:
+		await get_tree().create_timer(maxf(0.1, sec)).timeout
+		var by := {}
+		var n := 0
+		for p in world.find_children("*", "Node3D", true, false):
+			if not p.has_meta("prop") or not p.has_node("Merged") or not p.get_node("Merged").has_meta("keep"):
+				continue
+			n += 1
+			if p.has_meta("tiles"):
+				continue
+			var k := str(p.get_meta("prop"))
+			by[k] = by.get(k, [0, p.global_position])
+			by[k][0] += 1
+		var sum := 0
+		for k in by:
+			sum += by[k][0]
+		print("LOOSE after %.0f s: %d of %d" % [sec, sum, n])
+		for k in by:
+			print("LOOSE   %4d %s at %s" % [by[k][0], k, by[k][1]])
 
 
 ## PIVOT_LOOK=vis: what a few typical views draw, by what it is (no renderer needed: in the
@@ -2670,7 +2752,9 @@ func _look_vis() -> void:
 						sm = gi.material_override
 					what = mesh.resource_name if mesh.resource_name != "" else (sm.resource_name if sm != null and sm.resource_name != "" else (sm.get_class() if sm != null else mesh.get_class()))
 				key = "%s %s" % [gi.get_class().replace("Instance3D", ""), what]
-				if OS.get_environment("PIVOT_VIS_DETAIL") != "":
+				if gi.has_meta("sort"):
+					key = "tiles: " + str(gi.get_meta("sort"))
+				elif OS.get_environment("PIVOT_VIS_DETAIL") != "":
 					# (the names above it that somebody gave it)
 					var pn := ""
 					var up: Node = gi

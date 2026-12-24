@@ -68,7 +68,7 @@ static func town(two_sided: bool) -> ShaderMaterial:
 
 
 ## How a piece of material `m` goes into a merged mesh: [colour (its alpha: how rough), the other
-## four bytes, both sides?, its own uv?], or nothing if it can't: glass, lamps, leaves, pictures.
+## four bytes, both sides?, its own uv?], or nothing if it can't: glass, leaves, pictures.
 static var _codes: Dictionary = {}
 
 static func code(m: Material) -> Array:
@@ -82,8 +82,6 @@ static func code(m: Material) -> Array:
 	return _codes[id]
 
 
-static var with_lamps := false      # (tools/prop_bake.gd: what glows goes in with the rest)
-
 static func _code(m: Material) -> Array:
 	if m is ShaderMaterial:
 		if not m.has_meta("tex") or m.has_meta("rides"):
@@ -94,7 +92,7 @@ static func _code(m: Material) -> Array:
 			m.has_meta("thin"), m.has_meta("own_uv")]
 	var b := m as BaseMaterial3D
 	if b == null or b.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or b.shading_mode != BaseMaterial3D.SHADING_MODE_PER_PIXEL \
-			or b.emission_enabled and not (with_lamps and b.emission_texture == null) or b.next_pass != null or b.billboard_mode != BaseMaterial3D.BILLBOARD_DISABLED \
+			or b.emission_enabled and (b.emission_texture != null or b.has_meta("lamp")) or b.next_pass != null or b.billboard_mode != BaseMaterial3D.BILLBOARD_DISABLED \
 			or b.distance_fade_mode != BaseMaterial3D.DISTANCE_FADE_DISABLED or b.clearcoat_enabled or b.rim_enabled or b.vertex_color_use_as_albedo \
 			or b.albedo_texture != null or b.normal_texture != null or b.roughness_texture != null or b.metallic_texture != null \
 			or b.grow or b.no_depth_test or b.cull_mode == BaseMaterial3D.CULL_FRONT:

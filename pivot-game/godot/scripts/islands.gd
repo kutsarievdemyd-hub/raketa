@@ -68,7 +68,6 @@ const SNOW_ZS := [-640.0, -576.0]
 const CONTAINER_COLS := ["#C0392B", "#2E5AAC", "#2A9D8F", "#E9C46A", "#3E7D5A", "#E76F51", "#8D99AE", "#B5651D"]
 
 static var _water_mat: ShaderMaterial = null
-static var _box_mesh: Mesh = null
 
 
 ## Everything here, in order. `c` is the city's build dictionary (City.build).
@@ -507,28 +506,20 @@ static func _port(c: Dictionary) -> void:
 
 ## A shipping container (ribbed steel, lock bars on the doors), stacked where it's put.
 static func _container(c: Dictionary, ctr: Vector3, col: String, turned: bool, rng: RandomNumberGenerator) -> void:
-	var root: Node3D = c["root"]
-	if _box_mesh == null:
-		var st := SurfaceTool.new()
-		st.append_from(Art.rounded_box(Vector3(6.06, 2.58, 2.42), 0.05), 0, Transform3D.IDENTITY)
-		var rib := Art.rounded_box(Vector3(0.12, 2.3, 0.06), 0.02)
-		for k in 11:
-			var x := -2.75 + k * 0.55
-			for sz in [-1.0, 1.0]:
-				st.append_from(rib, 0, Transform3D(Basis(), Vector3(x, 0, sz * 1.22)))
-		var bar := Art.rounded_box(Vector3(0.05, 2.4, 0.05), 0.015)
-		for zz in [-0.75, -0.3, 0.3, 0.75]:
-			st.append_from(bar, 0, Transform3D(Basis(), Vector3(3.05, 0, zz)))
-		var rail := Art.rounded_box(Vector3(6.1, 0.14, 2.46), 0.03)
-		for yy in [-1.24, 1.24]:
-			st.append_from(rail, 0, Transform3D(Basis(), Vector3(0, yy, 0)))
-		_box_mesh = st.commit()
 	var yaw := (PI / 2 if turned else 0.0) + rng.randf_range(-0.03, 0.03)
-	var body := Art.solid(root, ctr, Vector3(6.1, 2.6, 2.44), null, Basis(Vector3.UP, yaw), false)
-	var mi := MeshInstance3D.new()
-	mi.mesh = _box_mesh
-	mi.material_override = Art.surface("metal", 1.2, Color(col))
-	body.add_child(mi)
+	var body := Art.solid(c["root"], ctr, Vector3(6.1, 2.6, 2.44), null, Basis(Vector3.UP, yaw), false)
+	body.add_child(Art.made("container " + col, func() -> Node3D:
+		var m := Node3D.new()
+		var tin := Art.surface("metal", 1.2, Color(col))
+		Art.mesh_box(m, Vector3.ZERO, Vector3(6.06, 2.58, 2.42), tin, Basis(), 0.05)
+		for k in 11:
+			for sz in [-1.0, 1.0]:
+				Art.mesh_box(m, Vector3(-2.75 + k * 0.55, 0, sz * 1.22), Vector3(0.12, 2.3, 0.06), tin, Basis(), 0.02)
+		for zz in [-0.75, -0.3, 0.3, 0.75]:
+			Art.mesh_box(m, Vector3(3.05, 0, zz), Vector3(0.05, 2.4, 0.05), tin, Basis(), 0.015)
+		for yy in [-1.24, 1.24]:
+			Art.mesh_box(m, Vector3(0, yy, 0), Vector3(6.1, 0.14, 2.46), tin, Basis(), 0.03)
+		return m))
 
 
 ## A ship-to-shore crane: four legs, a beam across, a boom out over the water (`out`).

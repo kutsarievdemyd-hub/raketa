@@ -25,6 +25,7 @@ const Rides = preload("res://scripts/rides.gd")
 const Interiors = preload("res://scripts/interiors.gd")
 const Skins = preload("res://scripts/skins.gd")
 const Tarmac = preload("res://scripts/tarmac.gd")
+const Tiles = preload("res://scripts/tiles.gd")
 const Letters = preload("res://scripts/letters.gd")
 
 const ROAD_X := [-166.0, -102.0, -38.0, 26.0, 90.0, 154.0, 218.0, 282.0]  # centres of the roads that run along z
@@ -105,7 +106,6 @@ static func build(root: Node3D) -> Dictionary:
 	# the last town's mesh variants and window materials went with it: let go of them too (a
 	# new game is built for every job, and holding on cost ~30 MB a job)
 	_variant_meshes.clear()
-	_win_mats.clear()
 	var c := {
 		"rng": rng,
 		"root": root,
@@ -144,7 +144,7 @@ static func build(root: Node3D) -> Dictionary:
 		],
 		"shop_i": 0,
 		"shop_windows": [],
-		"bendables": [],
+		"batches": {},    # (the same, on their way into the tiles: _mm)
 		"markers": [],
 		"houses": [],
 		"buildings": [],  # everything with walls (shells.gd)
@@ -201,6 +201,9 @@ static func build(root: Node3D) -> Dictionary:
 	Net.step(0.5, "flush")
 	_lod_pass(root)
 	Net.step(0.55, "lod pass")
+	if not loose:
+		Tiles.lay(root, draw_k(), c["batches"])
+	Net.step(0.74, "tiles")
 	_instance_pass(root)
 	Net.step(0.78, "instance pass")
 	Letters.gather(root, draw_k())
@@ -325,7 +328,7 @@ static func build(root: Node3D) -> Dictionary:
 	for w in c["walks"]:
 		ppl.add_way(w, 9, prng3, "lava")
 	Net.step(0.86, "people")
-	return {"markers": c["markers"], "houses": c["houses"], "traffic": tr, "air": air, "woods": woods, "lift": lift, "skiers": skiers, "park": park, "people": ppl, "shops": c["shop_windows"], "bendables": c["bendables"],
+	return {"markers": c["markers"], "houses": c["houses"], "traffic": tr, "air": air, "woods": woods, "lift": lift, "skiers": skiers, "park": park, "people": ppl, "shops": c["shop_windows"],
 		"buildings": c["buildings"], "landmarks": c["landmark_spots"], "transport": c["transport"], "isle_houses": c["isle_houses"], "main_houses": c["main_houses"]}
 
 
@@ -423,7 +426,6 @@ static func _free_spot(c: Dictionary, p: Vector3) -> bool:
 ## chunk (10-48 m, by how far the thing is visible): far fewer draw calls, no extra vertex memory. Only plain static geometry is
 ## touched: nothing with a script, a group, a physics body that moves, or a "keep" tag.
 static var _variant_meshes := {}
-static var _awning_mats := {}
 
 static var loose := OS.has_environment("PIVOT_ZF")   # (for autotest's _look_zfight: nothing batched)
 
@@ -871,6 +873,9 @@ static func rescale_ranges(root: Node, ratio: float) -> void:
 		return
 	for g in root.find_children("*", "GeometryInstance3D", true, false):
 		var gi := g as GeometryInstance3D
+		if gi.has_meta("reach"):
+			Tiles.stretch(gi, draw_k())
+			continue
 		if gi.visibility_range_end > 0.0:
 			gi.visibility_range_end *= ratio
 		if gi.visibility_range_begin > 0.0:
@@ -961,8 +966,6 @@ static func _prop(c: Dictionary, model_name: String, pos: Vector3, yaw: float, c
 	p.rotation.y = yaw
 	root.add_child(p)
 	_fade(p, fade)
-	if model_name in ["street_lamp", "traffic_light"]:
-		c["bendables"].append(p)   # (a bent one leaves its multimesh: Smash.unmerge)
 	var col: Node3D = null
 	if collider != Vector3.ZERO:
 		var b := Basis(Vector3.UP, yaw)
@@ -1423,38 +1426,36 @@ static func _on_lawn(c: Dictionary, rect: Rect2) -> bool:
 	return false
 
 
-static var _win_shader: Shader = null
-
-
-static var _win_mats: Dictionary = {}
-
-static func _window_mat(lit: float, curtain: float, frame: Color = Color(0.95, 0.94, 0.9)) -> ShaderMaterial:
-	if _win_shader == null:
-		_win_shader = load("res://shaders/window.gdshader")
-	var key := "%.2f_%.2f_%s" % [lit, curtain, frame.to_html()]
-	if _win_mats.has(key):
-		return _win_mats[key]
-	var m := ShaderMaterial.new()
-	m.shader = _win_shader
-	m.set_shader_parameter("lit", lit)
-	m.set_shader_parameter("curtain", curtain)
-	m.set_shader_parameter("frame_col", frame)
-	_win_mats[key] = m
-	return m
+## A window pane as shaders/panes.gdshader wants it: how much of a lamp is on inside, whether the
+## curtains are drawn, and the colour of its frame.
+static func pane(lit: float, curtain: bool, frame: Color) -> Color:
+	return Color(frame, lit * 0.49 + (0.5 if curtain else 0.0))
 
 
 ## Day or night: windows with a lamp on glow at night, and only just show by day. The street
 ## lamps are on at night only, too.
 static func set_daylight(k: float) -> void:
-	for m in _win_mats.values():
-		(m as ShaderMaterial).set_shader_parameter("daylight", k)
+	Tiles.panes_look().set_shader_parameter("daylight", k)
 	for sides in [false, true]:
 		Skins.town(sides).set_shader_parameter("lamps", lerpf(1.0, 0.06, k))
 
 
-static func _mm(c: Dictionary, key: String, mesh: Mesh, m: Material, shadows: bool = false) -> void:
-	var xs: Array = c[key]
+## A batch of equal pieces from all over the town (where they are: c[`key`]), worth drawing up to
+## `far` metres off on Low (0: always). They go into the tiles with everything else (tiles.gd). `m` is
+## what they're made of, or, for window panes, how they look (pane()). See-through ones stay a batch.
+static func _mm(c: Dictionary, key: String, mesh: Mesh, m: Variant, shadows: bool = false, far: float = 0.0, of: String = "") -> void:
+	var xs: Array = c[key if of == "" else of]
 	if xs.is_empty():
+		return
+	if m is Color and loose:
+		var some: Array = []
+		for x in xs:
+			some.append([x, m])
+		c["root"].add_child(Tiles.panes(some))
+		return
+	if not loose and (m is Color or not Skins.code(m).is_empty()):
+		c["batches"][key] = [mesh, m, xs, shadows, far, c["taken"].get(key, {})]
+		Shells.batches[key] = [{"mesh": mesh}, m]
 		return
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -1471,32 +1472,6 @@ static func _mm(c: Dictionary, key: String, mesh: Mesh, m: Material, shadows: bo
 	mmi.material_override = m
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	c["root"].add_child(mmi)
-
-
-## The same in squares of `cell` metres, gone past `far`: for fine detail.
-static func _mm_cells(c: Dictionary, key: String, mesh: Mesh, m: Material, cell: float, far: float) -> void:
-	var cells := {}
-	for x: Transform3D in c[key]:
-		var q := Vector2i(floori(x.origin.x / cell), floori(x.origin.z / cell))
-		if not cells.has(q):
-			cells[q] = []
-		cells[q].append(x)
-	for q in cells:
-		var xs: Array = cells[q]
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = mesh
-		mm.instance_count = xs.size()
-		for i in xs.size():
-			mm.set_instance_transform(i, xs[i])
-		var mmi := MultiMeshInstance3D.new()
-		mmi.name = "MM_%s_%d_%d" % [key, q.x, q.y]
-		mmi.multimesh = mm
-		mmi.material_override = m
-		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mmi.visibility_range_end = far
-		mmi.visibility_range_end_margin = 8.0
-		c["root"].add_child(mmi)
 
 
 ## Boxes welded into one mesh: [[centre, size, basis (optional)], ...].
@@ -1537,21 +1512,30 @@ static func _quad(size: Vector2) -> QuadMesh:
 
 
 static func _flush(c: Dictionary) -> void:
+	# what's on a building's ground floor has to come out of the tiles when that opens (shells.gd)
+	c["taken"] = {}
+	for b: Dictionary in c["buildings"]:
+		for e: Array in b.get("mm", []):
+			if not c["taken"].has(e[0]):
+				c["taken"][e[0]] = {}
+			var bit := {}
+			c["taken"][e[0]][e[1]] = bit
+			e.append(bit)
 	# windows look into little rooms (interior mapping shader), each one a bit different;
 	# cream frames on most buildings, dark steel on lofts and art deco, graphite on modern ones
 	for pre in ["", "l", "m"]:
 		var fc: Color = {"": Color("#F4F1EA"), "l": Color("#2E3238"), "m": Color("#5A5F66")}[pre]
 		_mm(c, pre + "win_frame", _quad(Vector2(1.5, 1.8)), Art.flat(fc, 0.5, 0.3 if pre != "" else 0.0))
-		_mm(c, pre + "win_lit", _quad(Vector2(1.2, 1.5)), _window_mat(1.0, 0.0, fc))
-		_mm(c, pre + "win_dark", _quad(Vector2(1.2, 1.5)), _window_mat(0.0, 0.0, fc))
-		_mm(c, pre + "win_sky", _quad(Vector2(1.2, 1.5)), _window_mat(0.15, 0.0, fc))
-		_mm(c, pre + "win_curtain", _quad(Vector2(1.2, 1.5)), _window_mat(0.3, 1.0, fc))
+		_mm(c, pre + "win_lit", null, pane(1.0, false, fc))
+		_mm(c, pre + "win_dark", null, pane(0.0, false, fc))
+		_mm(c, pre + "win_sky", null, pane(0.15, false, fc))
+		_mm(c, pre + "win_curtain", null, pane(0.3, true, fc))
 	var trim: Material = c["trim"]
-	_mm(c, "lintel", _box(Vector3(1.95, 0.24, 0.16)), Art.flat(Color("#CFC8BA"), 0.85), true)
+	_mm(c, "lintel", _box(Vector3(1.95, 0.24, 0.16)), Art.flat(Color("#CFC8BA"), 0.85), true, 150.0)
 	_mm(c, "spandrel", _box(Vector3(1.3, 0.7, 0.05)), Art.flat(Color("#5A4632"), 0.45, 0.5))
-	_mm(c, "bracket", _box(Vector3(0.16, 0.32, 0.34)), trim, true)
-	_mm(c, "bulb", _box(Vector3(0.1, 0.1, 0.1)), Art.glow(Color("#FFE8A3"), 2.6))
-	_mm(c, "solar", _box(Vector3(1.05, 0.05, 1.7)), Art.flat(Color("#23345C"), 0.15, 0.6), true)
+	_mm(c, "bracket", _box(Vector3(0.16, 0.32, 0.34)), trim, false, 60.0)
+	_mm(c, "bulb", _box(Vector3(0.1, 0.1, 0.1)), Art.glow(Color("#FFE8A3"), 2.6), false, 60.0)
+	_mm(c, "solar", _box(Vector3(1.05, 0.05, 1.7)), Art.flat(Color("#23345C"), 0.15, 0.6), true, 150.0)
 	_mm(c, "gbal_slab", _box(Vector3(2.3, 0.16, 1.24)), Art.flat(Color("#E8E6E1"), 0.7), true)
 	var bal_glass := StandardMaterial3D.new()
 	bal_glass.albedo_color = Color(0.75, 0.88, 0.95, 0.4)
@@ -1560,28 +1544,28 @@ static func _flush(c: Dictionary) -> void:
 	bal_glass.metallic_specular = 0.9
 	_mm(c, "gbal_glass", _box(Vector3(2.28, 0.95, 0.03)), bal_glass)
 	var iron := Art.flat(Color("#2B2F36"), 0.5, 0.6)
-	_mm(c, "sill", _box(Vector3(1.6, 0.08, 0.16)), trim)
-	_mm(c, "ac", _box(Vector3(0.62, 0.42, 0.45)), Art.flat(Color("#C9CED6"), 0.5, 0.3), true)
-	_mm(c, "flower", _box(Vector3(1.1, 0.22, 0.24)), Art.flat(Color("#FF6B9A"), 0.7), true)
+	_mm(c, "sill", _box(Vector3(1.6, 0.08, 0.16)), trim, false, 150.0)
+	_mm(c, "ac", _box(Vector3(0.62, 0.42, 0.45)), Art.flat(Color("#C9CED6"), 0.5, 0.3), true, 60.0)
+	_mm(c, "flower", _box(Vector3(1.1, 0.22, 0.24)), Art.flat(Color("#FF6B9A"), 0.7), true, 60.0)
 	_mm(c, "bal_slab", _box(Vector3(1.98, 0.12, 0.98)), trim, true)
 	# railings: the frames everywhere, the bars (which cast no shadows) up close
 	for e in [["bal_rail", 2.0, false], ["bal_side", 0.95, true], ["fe_rail", 2.4, false]]:
-		_mm(c, e[0], _railing(e[1], 0.9, e[2], false), iron, true)
-		_mm_cells(c, e[0], _railing(e[1], 0.9, e[2], true), iron, 26.0, 75.0)
+		_mm(c, e[0], _railing(e[1], 0.9, e[2], false), iron, true, 150.0)
+		_mm(c, e[0] + "_bars", _railing(e[1], 0.9, e[2], true), iron, false, 35.0, e[0])
 	# fire escapes: slatted landings, flights of steps between two strings, a ladder at the bottom
 	var slats: Array = [[Vector3(0, -0.02, -0.4), Vector3(2.4, 0.07, 0.05)], [Vector3(0, -0.02, 0.4), Vector3(2.4, 0.07, 0.05)]]
 	for k in 5:
 		slats.append([Vector3(0, 0.02, -0.46 + k * 0.23), Vector3(2.4, 0.035, 0.17)])
-	_mm(c, "fe_plat", _welded(slats), iron, true)
+	_mm(c, "fe_plat", _welded(slats), iron, true, 150.0)
 	var level := Basis(Vector3.BACK, -0.78)
 	var steps: Array = [[Vector3(0, 0, -0.33), Vector3(4.1, 0.14, 0.04)], [Vector3(0, 0, 0.33), Vector3(4.1, 0.14, 0.04)]]
 	for k in 12:
 		steps.append([Vector3(-1.9 + k * 0.345, 0, 0), Vector3(0.24, 0.035, 0.64), level])
-	_mm(c, "fe_stair", _welded(steps), iron, true)
+	_mm(c, "fe_stair", _welded(steps), iron, true, 150.0)
 	var rungs: Array = [[Vector3(-0.22, 0, 0), Vector3(0.04, 2.0, 0.04)], [Vector3(0.22, 0, 0), Vector3(0.04, 2.0, 0.04)]]
 	for k in 7:
 		rungs.append([Vector3(0, -0.85 + k * 0.28, 0), Vector3(0.44, 0.03, 0.03)])
-	_mm(c, "fe_ladder", _welded(rungs), iron, true)
+	_mm(c, "fe_ladder", _welded(rungs), iron, true, 60.0)
 	# no grass growing inside the houses (it shows once the truck opens one up)
 	var cells := {}
 	for b in c["buildings"]:
@@ -3115,17 +3099,7 @@ static func _shop(c: Dictionary, base: Vector3, t: Vector3, n: Vector3, width: f
 	aw.scale = Vector3(ww / 3.0, 1, 1)
 	Smash.refresh(aw)
 	var col: Color = Color(SIGN_COLORS[rng.randi() % SIGN_COLORS.size()])
-	for mi in aw.find_children("*", "MeshInstance3D", true, false):
-		for s in mi.mesh.get_surface_count():
-			var sm: Material = mi.mesh.surface_get_material(s)
-			if sm != null and sm.resource_name == "AwnA":
-				# one stripe material per colour, shared, so the awnings still batch
-				var akey := "%d_%s" % [sm.get_instance_id(), col.to_html()]
-				if not _awning_mats.has(akey):
-					var copy: StandardMaterial3D = sm.duplicate()
-					copy.albedo_color = col
-					_awning_mats[akey] = copy
-				mi.set_surface_override_material(s, _awning_mats[akey])
+	Art.dye(aw, Color("#E63946"), col)
 	# the sign
 	Art.mesh_box(root, base + Vector3(0, 3.95, 0) + n * 0.17, Vector3(_sign_w(spec[0], width), 0.9, 0.34), Art.flat(col, 0.5), b)
 	var l := Art.label(root, base + Vector3(0, 4.05, 0) + n * 0.35, spec[0], 72, Color("#FFF6E5"), false)
@@ -3157,6 +3131,7 @@ static func _room_behind(g: MeshInstance3D, w: float, look: int, up: float, ceil
 	g.set_instance_shader_parameter("kind", look)
 	g.set_instance_shader_parameter("dims", Vector3(up, ceiling, deep))
 	g.set_meta("keep", true)
+	g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF     # (the wall it's in does)
 
 
 static var _shop_mat: ShaderMaterial = null
@@ -4388,16 +4363,19 @@ static func _district_gates(c: Dictionary, r: Rect2, kind: String) -> void:
 
 ## A plywood hoarding panel on two concrete feet; knock it over with the truck.
 static func _hoarding(c: Dictionary, pos: Vector3, yaw: float, poster: String, col: Color) -> void:
-	var m := Node3D.new()
-	var ply := Art.flat(Color("#D9BC8C"), 0.85)
-	Art.mesh_box(m, Vector3(0, 1.3, 0), Vector3(2.38, 2.2, 0.05), ply)
-	Art.mesh_box(m, Vector3(0, 1.3, 0), Vector3(0.02, 2.2, 0.06), Art.flat(Color("#B89A6C"), 0.85))
-	Art.mesh_box(m, Vector3(0, 2.25, 0.0), Vector3(2.4, 0.32, 0.07), Art.flat(Color("#2E5AAC"), 0.6))
-	for sx in [-0.85, 0.85]:
-		Art.mesh_box(m, Vector3(sx, 0.1, 0), Vector3(0.28, 0.2, 0.7), Art.flat(Color("#A8A49C"), 0.9))
-		Art.mesh_box(m, Vector3(sx, 1.2, -0.06), Vector3(0.07, 2.3, 0.07), Art.flat(Color("#B08860"), 0.8))
+	var m := Art.made("hoarding %s" % (col.to_html() if poster != "" else ""), func() -> Node3D:
+		var m := Node3D.new()
+		var ply := Art.flat(Color("#D9BC8C"), 0.85)
+		Art.mesh_box(m, Vector3(0, 1.3, 0), Vector3(2.38, 2.2, 0.05), ply)
+		Art.mesh_box(m, Vector3(0, 1.3, 0), Vector3(0.02, 2.2, 0.06), Art.flat(Color("#B89A6C"), 0.85))
+		Art.mesh_box(m, Vector3(0, 2.25, 0.0), Vector3(2.4, 0.32, 0.07), Art.flat(Color("#2E5AAC"), 0.6))
+		for sx in [-0.85, 0.85]:
+			Art.mesh_box(m, Vector3(sx, 0.1, 0), Vector3(0.28, 0.2, 0.7), Art.flat(Color("#A8A49C"), 0.9))
+			Art.mesh_box(m, Vector3(sx, 1.2, -0.06), Vector3(0.07, 2.3, 0.07), Art.flat(Color("#B08860"), 0.8))
+		if poster != "":
+			Art.mesh_box(m, Vector3(0, 1.3, 0.035), Vector3(2.0, 1.2, 0.01), Art.flat(col, 0.7))
+		return m)
 	if poster != "":
-		Art.mesh_box(m, Vector3(0, 1.3, 0.035), Vector3(2.0, 1.2, 0.01), Art.flat(col, 0.7))
 		for k in 2:
 			var l := Art.label(m, Vector3(0, 1.3, 0.045 if k == 0 else -0.045), poster, 34, Color("#FFF6E5"), false)
 			l.outline_size = 4

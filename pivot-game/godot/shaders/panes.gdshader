@@ -1,27 +1,33 @@
-// A window you can look INTO: a fake room behind the glass (interior mapping), with a floor,
-// walls, a ceiling lamp and a bit of furniture, plus glass reflections and a window cross.
-// Every window gets its own room from a hash of its position, so streets don't look copy-pasted.
+// Windows you can look INTO: a fake room behind each pane (interior mapping), with a floor, walls, a
+// ceiling lamp and a bit of furniture, plus glass reflections and a window cross. Every window gets
+// its own room from a hash of its position, so streets don't look copy-pasted. All the panes of a
+// bit of town are one mesh (tiles.gd): four corners each, that know which way their window faces
+// (normal, tangent) and how much it's stretched (UV2).
 shader_type spatial;
 render_mode cull_back, diffuse_burley, specular_schlick_ggx;
 
-uniform float lit : hint_range(0.0, 1.0) = 0.0;      // lamp on inside
-uniform float curtain : hint_range(0.0, 1.0) = 0.0;  // curtains half drawn
 uniform float daylight : hint_range(0.0, 1.0) = 1.0; // by day a lamp inside barely shows
 uniform vec3 sky_tint : source_color = vec3(0.62, 0.76, 0.92);
-uniform vec2 pane = vec2(1.2, 1.5);
-uniform vec3 frame_col : source_color = vec3(0.95, 0.94, 0.9);
 
-
-varying vec3 v_obj;
-varying vec3 v_cam;
+varying vec3 v_obj;        // where on the pane (its middle is 0; as big as it was before it was stretched)
+varying vec3 v_cam;        // where that's seen from
 varying flat vec3 v_seed;  // (flat: a hash of it must be the same for the whole pane)
+varying flat vec4 v_look;  // its frame's colour; how much of a lamp is on inside (up to 0.49), 0.5 more: curtains
 
 float h1(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
 
+vec3 to_light(vec3 c) {
+	return mix(pow((c + vec3(0.055)) / 1.055, vec3(2.4)), c / 12.92, lessThan(c, vec3(0.04045)));
+}
+
 void vertex() {
-	v_obj = VERTEX;
-	v_cam = (inverse(MODEL_MATRIX) * vec4(CAMERA_POSITION_WORLD, 1.0)).xyz;
-	v_seed = floor(MODEL_MATRIX[3].xyz * 1.7);
+	v_obj = vec3((UV.x - 0.5) * 1.2, (0.5 - UV.y) * 1.5, 0.0);
+	vec3 up = cross(NORMAL, TANGENT);
+	vec3 mid = (MODEL_MATRIX * vec4(VERTEX - TANGENT * v_obj.x * UV2.x - up * v_obj.y * UV2.y, 1.0)).xyz;
+	vec3 c = CAMERA_POSITION_WORLD - mid;      // (the tiles aren't turned)
+	v_cam = vec3(dot(c, TANGENT) / UV2.x, dot(c, up) / UV2.y, dot(c, NORMAL));
+	v_seed = floor(mid * 1.7 + 0.0137);        // (a bit off: where windows are is often a round number)
+	v_look = vec4(to_light(COLOR.rgb), COLOR.a);
 }
 
 vec3 palette(float k) {
@@ -31,7 +37,8 @@ vec3 palette(float k) {
 }
 
 void fragment() {
-	float L = lit * mix(1.0, 0.3, daylight);
+	bool drawn = v_look.a > 0.495;
+	float L = (v_look.a - (drawn ? 0.5 : 0.0)) / 0.49 * mix(1.0, 0.3, daylight);
 	float s1 = h1(v_seed);
 	float s2 = h1(v_seed + 7.3);
 	float s3 = h1(v_seed + 19.1);
@@ -81,7 +88,7 @@ void fragment() {
 	vec3 col = mix(day, night, L);
 	vec2 uv = UV;
 	// curtains
-	float cur = curtain > 0.5 ? 0.24 + 0.06 * s2 : 0.04 + 0.05 * s3;
+	float cur = drawn ? 0.24 + 0.06 * s2 : 0.04 + 0.05 * s3;
 	float wave = 0.5 + 0.5 * sin(uv.x * 70.0);
 	vec3 cur_col = mix(palette(fract(s3 + 0.6)), vec3(0.96, 0.62, 0.72), step(0.7, s1)) * (0.75 + 0.25 * wave);
 	bool in_cur = uv.x < cur || uv.x > 1.0 - cur;
@@ -97,7 +104,7 @@ void fragment() {
 	float fy = abs(uv.y - 0.36);
 	bool frame = fx < 0.018 || fy < 0.014 || uv.x < 0.02 || uv.x > 0.98 || uv.y < 0.015 || uv.y > 0.985;
 	if (frame) {
-		ALBEDO = frame_col;
+		ALBEDO = v_look.rgb;
 		ROUGHNESS = 0.6;
 		EMISSION = vec3(0.0);
 	} else {

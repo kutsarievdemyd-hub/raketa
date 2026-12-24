@@ -73,15 +73,47 @@ static func folded(name: String) -> Node3D:
 static func made(key: String, make: Callable) -> Node3D:
 	if not _merged.has(key):
 		var src: Node3D = make.call()
-		var mesh := merge_mesh(src, [], false)
-		src.free()
-		_merged[key] = [mesh, Transform3D.IDENTITY, [], null]
-		var p := plain(mesh)
+		_merged[key] = [merge_mesh(src, [], false), Transform3D.IDENTITY, [], null]
+		# (from afar its rounded edges are sharp ones, and its slats and ribs are gone; they don't cast either)
+		var some := 0
+		for mi: MeshInstance3D in src.find_children("*", "MeshInstance3D", true, false):
+			var s: Vector3 = mi.mesh.get_aabb().size
+			if mi.mesh.has_meta("box"):
+				s = mi.mesh.get_meta("box")[0]
+				var bm := BoxMesh.new()
+				bm.size = s
+				mi.mesh = bm
+			if s.x + s.y + s.z - maxf(s.x, maxf(s.y, s.z)) - minf(s.x, minf(s.y, s.z)) < MADE_LEAST:
+				mi.set_meta("slat", true)
+			else:
+				some += 1
+		var p := plain(merge_mesh(src, [], false))
 		if p[0] != null:
 			var a: Array = p[0]
-			_fars[key] = [a[Mesh.ARRAY_VERTEX], a[Mesh.ARRAY_NORMAL], a[Mesh.ARRAY_COLOR], (a[Mesh.ARRAY_CUSTOM0] as PackedByteArray).to_int32_array(), a[Mesh.ARRAY_INDEX], a[Mesh.ARRAY_INDEX]]
-			_shades[key] = [a[Mesh.ARRAY_VERTEX], a[Mesh.ARRAY_INDEX]]
+			var looks := (a[Mesh.ARRAY_CUSTOM0] as PackedByteArray).to_int32_array()
+			var ix: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+			_fars[key] = [a[Mesh.ARRAY_VERTEX], a[Mesh.ARRAY_NORMAL], a[Mesh.ARRAY_COLOR], looks, ix, ix]
+			_shades[key] = [a[Mesh.ARRAY_VERTEX], ix]
+			if some > 0:
+				for mi in src.find_children("*", "MeshInstance3D", true, false):
+					if mi.has_meta("slat"):
+						mi.free()
+				var b: Array = plain(merge_mesh(src, [], false))[0]
+				_shades[key] = [b[Mesh.ARRAY_VERTEX], b[Mesh.ARRAY_INDEX]]
+				# (both levels' corners in one list)
+				var n := (a[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+				var less := PackedInt32Array()
+				for i: int in b[Mesh.ARRAY_INDEX]:
+					less.append(n + i)
+				_fars[key] = [(a[Mesh.ARRAY_VERTEX] as PackedVector3Array) + (b[Mesh.ARRAY_VERTEX] as PackedVector3Array),
+					(a[Mesh.ARRAY_NORMAL] as PackedVector3Array) + (b[Mesh.ARRAY_NORMAL] as PackedVector3Array),
+					(a[Mesh.ARRAY_COLOR] as PackedColorArray) + (b[Mesh.ARRAY_COLOR] as PackedColorArray),
+					looks + (b[Mesh.ARRAY_CUSTOM0] as PackedByteArray).to_int32_array(), ix, less]
+		src.free()
 	return folded(key)
+
+
+const MADE_LEAST := 0.15      # (m: from further off a made thing's thinner bits aren't there)
 
 
 static var _fars := {}
@@ -173,6 +205,7 @@ static func dye(p: Node3D, was: Color, now: Color) -> void:
 		_dyed[key] = out
 	(p.get_node("Merged") as MeshInstance3D).mesh = _dyed[key]
 	p.set_meta("dye", [was, now])
+	p.set_meta("cols", (p.get_meta("cols") as Array).map(func(c: Color) -> Color: return now if c.to_rgba32() >> 8 == was.to_rgba32() >> 8 else c))
 
 
 static func dyed(cols: PackedColorArray, dye_: Array) -> PackedColorArray:
@@ -202,9 +235,6 @@ static func _from_book(name: String) -> Array:
 static func props() -> Dictionary:
 	if _book == null and not unbaked and ResourceLoader.exists(PROPS):
 		_book = load(PROPS)
-		if _shadow_mat == null:
-			_shadow_mat = StandardMaterial3D.new()
-			_shadow_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 		for i in _book.names.size():
 			_number[_book.names[i]] = i
 			var mesh: ArrayMesh = _book.meshes[i]
@@ -212,7 +242,7 @@ static func props() -> Dictionary:
 				if _book.looks[i][s] != "":
 					mesh.surface_set_material(s, Skins.town(_book.looks[i][s] == "thin"))
 			for s in _book.shadows[i].get_surface_count():
-				_book.shadows[i].surface_set_material(s, _shadow_mat)
+				_book.shadows[i].surface_set_material(s, shadow_look())
 			_shadow_meshes[mesh.get_instance_id()] = _book.shadows[i]
 			_boxes[_book.names[i]] = _book.boxes[i]
 	return _number
@@ -336,12 +366,9 @@ static func shadow_of(parts: Array, off: float) -> MeshInstance3D:
 	arrays[Mesh.ARRAY_VERTEX] = verts
 	arrays[Mesh.ARRAY_NORMAL] = norms
 	arrays[Mesh.ARRAY_INDEX] = idx
-	if _shadow_mat == null:
-		_shadow_mat = StandardMaterial3D.new()
-		_shadow_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var mi := MeshInstance3D.new()
-	mi.mesh = _thinned(arrays, off, _shadow_mat)
-	mi.material_override = _shadow_mat
+	mi.mesh = _thinned(arrays, off, shadow_look())
+	mi.material_override = shadow_look()
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 	return mi
 
@@ -356,6 +383,14 @@ static func no_shadow(gi: GeometryInstance3D) -> void:
 
 static var _shadow_meshes: Dictionary = {}   # mesh id -> its shadow twin
 static var _shadow_mat: StandardMaterial3D
+
+## What's only there for its shadow (from both sides: thin things cast from either).
+static func shadow_look() -> StandardMaterial3D:
+	if _shadow_mat == null:
+		_shadow_mat = StandardMaterial3D.new()
+		_shadow_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return _shadow_mat
+
 
 ## All of `mesh` that blocks light (so not the glass), as one surface: into the shadow maps it
 ## goes in one draw, where the mesh itself would take one per material, in every cascade.
@@ -379,15 +414,12 @@ static func shadow_mesh(mesh: Mesh) -> ArrayMesh:
 		idx.resize(at + pi.size())
 		for i in pi.size():
 			idx[at + i] = base + pi[i]
-	if _shadow_mat == null:
-		_shadow_mat = StandardMaterial3D.new()
-		_shadow_mat.cull_mode = BaseMaterial3D.CULL_DISABLED  # (as the models': thin things cast from both sides)
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
 	arrays[Mesh.ARRAY_NORMAL] = norms
 	arrays[Mesh.ARRAY_INDEX] = idx
-	var out := _thinned(arrays, 0.012, _shadow_mat)
+	var out := _thinned(arrays, 0.012, shadow_look())
 	_shadow_meshes[id] = out
 	return out
 
@@ -461,7 +493,7 @@ static func merge_mesh(src: Node3D, skip: Array = [], lods: bool = true) -> Arra
 		if not shown:
 			continue
 		for s in mi.mesh.get_surface_count():
-			if mi.mesh.surface_get_primitive_type(s) != Mesh.PRIMITIVE_TRIANGLES:
+			if mi.mesh is ArrayMesh and (mi.mesh as ArrayMesh).surface_get_primitive_type(s) != Mesh.PRIMITIVE_TRIANGLES:
 				continue
 			var mat: Material = mi.get_surface_override_material(s)
 			if mat == null:

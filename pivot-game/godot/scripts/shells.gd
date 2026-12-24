@@ -19,7 +19,7 @@ const RING := 3.4      # how high the walls that come apart go, unless a buildin
 
 static var bs: Array = []          # the town's buildings (city.gd _register)
 static var _grid := {}             # squares of CELL metres -> the buildings that touch them
-static var batches := {}           # "win_frame", "sill"... -> [its MultiMesh, its material]
+static var batches := {}           # "win_frame", "sill"... -> [what has its mesh, its material]
 
 var world: Node
 var opened := {}                   # building -> its Shell
@@ -293,9 +293,10 @@ static func lift_out(b: Dictionary, out: bool) -> void:
 			continue       # (a post of its porch that somebody drove into: solids.gd)
 		Solids.show_bit(bit, not out)
 	for e in b["mm"]:
-		var src: Array = batches.get(e[0], [])
-		if not src.is_empty():
-			(src[0] as MultiMesh).set_instance_transform(e[1], GONE if out else e[2])
+		if (e[4] as Dictionary).has("rid"):
+			Solids.show_bit(e[4], not out)
+		elif batches.has(e[0]) and batches[e[0]][0] is MultiMesh:
+			(batches[e[0]][0] as MultiMesh).set_instance_transform(e[1], GONE if out else e[2])
 
 
 # ------------------------------------------------------------------ opening and shutting

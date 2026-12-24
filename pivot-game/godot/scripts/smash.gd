@@ -11,6 +11,7 @@ const Art = preload("res://scripts/art.gd")
 const Fx = preload("res://scripts/fx.gd")
 const Crumple = preload("res://scripts/crumple.gd")
 const Ruin = preload("res://scripts/ruin.gd")
+const Tiles = preload("res://scripts/tiles.gd")
 const Solids = preload("res://scripts/solids.gd")
 const Interiors = preload("res://scripts/interiors.gd")
 
@@ -317,9 +318,10 @@ static func merged(idx: int, mmi: MultiMeshInstance3D, i: int) -> void:
 		items[idx]["mm"].append([mmi, i])
 
 
-## `node`'s meshes went into the multimeshes (City._instance_pass): give it its own again, so
-## it can move by itself (a lamp post the truck leans on).
+## `node`'s meshes went into the tiles (tiles.gd) or the multimeshes (City._instance_pass): give it
+## its own again, so it can move by itself (a lamp post the truck leans on).
 static func unmerge(node: Node3D) -> void:
+	Tiles.loose(node)
 	for i in items.size():
 		var e: Dictionary = items[i]
 		if e["node"] != node:
@@ -588,6 +590,7 @@ static func _hide(e: Dictionary) -> void:
 		Solids.hide(e)
 		return
 	var node: Node3D = e["node"]
+	Tiles.loose(node)
 	for g in node.find_children("*", "GeometryInstance3D", true, false):
 		(g as GeometryInstance3D).visible = false
 	for part in e["mm"]:
@@ -883,6 +886,7 @@ static func knocked(world: Node, b: RigidBody3D, kind: String, other: Node, v: f
 	if v < float(spec[0]):
 		return false
 	b.set_meta("smashed", true)
+	Tiles.let_go(b)
 	if b.has_meta("room"):
 		# (it doesn't come back when the room's furnished again)
 		var no: Array = b.get_meta("room")

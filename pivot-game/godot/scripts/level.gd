@@ -10,6 +10,7 @@ const Fx = preload("res://scripts/fx.gd")
 const Shells = preload("res://scripts/shells.gd")
 const Walkup = preload("res://scripts/walkup.gd")
 const Smash = preload("res://scripts/smash.gd")
+const Tiles = preload("res://scripts/tiles.gd")
 const Letters = preload("res://scripts/letters.gd")
 
 const FLOOR2 := 3.2
@@ -60,7 +61,7 @@ static func build(root: Node3D) -> Dictionary:
 	# (a little city of its own, for the helpers in city.gd)
 	var crng := RandomNumberGenerator.new()
 	crng.seed = 99
-	var c := {"root": lv, "rng": crng, "town": "", "bendables": city["bendables"], "buildings": city["buildings"], "lawns": [],
+	var c := {"root": lv, "rng": crng, "town": "", "buildings": city["buildings"], "lawns": [],
 		"trim": m["trim"], "roof": Art.surface("concrete", 2.0, Color(0.62, 0.62, 0.66)), "planted": city["woods"].planted}
 	_street(c)
 	# the walls first: they break like everybody else's
@@ -112,7 +113,6 @@ static func build(root: Node3D) -> Dictionary:
 		"shops": city["shops"],
 		"buildings": city["buildings"],
 		"houses": city["houses"],
-		"bendables": city["bendables"],
 		"landmarks": city["landmarks"],
 		"transport": city["transport"],
 		"isle_houses": city["isle_houses"],
@@ -240,7 +240,7 @@ static func _facade(root: Node3D, m: Dictionary, c: Dictionary) -> void:
 		Art.mesh_box(root, e[0], e[1], m["trim"])
 
 
-## A window you can look into (a room is painted behind the glass: see window.gdshader), with a
+## A window you can look into (a room is painted behind the glass: see panes.gdshader), with a
 ## frame and a sill. The panes are collected in `looks` and drawn together (_glass).
 static func _window(root: Node3D, center: Vector3, m: Dictionary, look: String, looks: Dictionary) -> void:
 	Art.mesh_box(root, center + Vector3(0, 0, 0.02), Vector3(1.46, 1.76, 0.05), m["frame"])
@@ -252,20 +252,12 @@ static func _window(root: Node3D, center: Vector3, m: Dictionary, look: String, 
 
 static func _glass(root: Node3D, looks: Dictionary) -> void:
 	var fc := Color("#F4F1EA")
+	var all: Array = []
 	for k in looks:
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = City._quad(Vector2(1.2, 1.5))
-		mm.instance_count = looks[k].size()
-		for i in looks[k].size():
-			mm.set_instance_transform(i, looks[k][i])
-		var mmi := MultiMeshInstance3D.new()
-		mmi.name = "Windows_" + k
-		mmi.multimesh = mm
-		var p: Array = {"lit": [1.0, 0.0], "dark": [0.0, 0.0], "sky": [0.15, 0.0], "curtain": [0.3, 1.0]}[k]
-		mmi.material_override = City._window_mat(p[0], p[1], fc)
-		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		root.add_child(mmi)
+		var p: Array = {"lit": [1.0, false], "dark": [0.0, false], "sky": [0.15, false], "curtain": [0.3, true]}[k]
+		for x in looks[k]:
+			all.append([x, City.pane(p[0], p[1], fc)])
+	root.add_child(Tiles.panes(all))
 
 
 static func _lobby(root: Node3D, m: Dictionary) -> void:

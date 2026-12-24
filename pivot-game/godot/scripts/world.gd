@@ -45,6 +45,7 @@ const City = preload("res://scripts/city.gd")
 const Heaven = preload("res://scripts/heaven.gd")
 const Shells = preload("res://scripts/shells.gd")
 const Smash = preload("res://scripts/smash.gd")
+const Tiles = preload("res://scripts/tiles.gd")
 const Crash = preload("res://scripts/crash.gd")
 const Folk = preload("res://scripts/folk.gd")
 const Traffic = preload("res://scripts/traffic.gd")
@@ -1194,6 +1195,7 @@ func _make_stolen(a: Array) -> void:
 						looks = b.model
 						hurt = b.damage
 						b.remove_child(looks)
+					Tiles.let_go(b)
 					b.queue_free()
 					break
 	var air := Planes.has(String(a[1]))
@@ -2176,6 +2178,7 @@ func _fleet_snapshot() -> Array:
 func _physics_process(delta: float) -> void:
 	var t0 := Time.get_ticks_usec()
 	_do_physics_process(delta)
+	Tiles.tick()
 	Net.slow(t0, "world tick", 6.0)
 
 

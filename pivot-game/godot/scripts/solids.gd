@@ -434,14 +434,16 @@ static func show_bit(bit: Dictionary, on: bool) -> void:
 				for k in n:
 					bytes.encode_u16(k * 2, part[k])
 		RenderingServer.mesh_surface_update_index_region(bit["rid"], 0, int(bit["from"]) * step, bytes)
-		for twin in bit.get("more", []):
-			show_bit(twin, on)
-	elif bit.has("mm"):
+	if bit.has("mm"):
 		(bit["mm"] as MultiMesh).set_instance_transform(bit["i"], bit["x"] if on else GONE)
 	elif bit.has("arch"):
 		bit["arch"].show_part(bit["part"], on)      # (arch.gd)
 	elif bit.has("node") and is_instance_valid(bit["node"]):
 		(bit["node"] as Node3D).visible = on
+	# (its other surfaces, its shadow, how it looks from afar: tiles.gd)
+	for twin: Dictionary in bit.get("more", []):
+		if not twin.has("lost"):
+			show_bit(twin, on)
 
 
 ## Takes solid `e` out of whatever it ended up in when the town was baked.
