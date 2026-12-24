@@ -944,6 +944,25 @@ task.spawn(function() -- показуємо лише зони, які зараз
 	end
 end)
 
+---------------------------------------------------------------- ЖИТТЯ В ПОВІТРІ: сніг, пелюстки, іскри, птахи, хмари
+task.spawn(function()
+	repeat task.wait(0.3) until core
+	local folder = new("Folder", { Name = "Life" }, world)
+	local ok, life = pcall(function() return Epic.life(envFor(folder, origin)) end)
+	if not ok then warn("[Anchor] повітря: " .. tostring(life)) return end
+	local conn conn = Run.RenderStepped:Connect(function(dt)
+		local good, e = pcall(function()
+			local eye = origin:PointToObjectSpace(workspace.CurrentCamera.CFrame.Position)
+			local z = math.floor((Map.START - eye.Z) / Map.LEN) + 1
+			local w = "base"
+			if math.abs(eye.X) > 700 or math.abs(eye.Y) > 700 or z > #Islands.Worlds then w = nil
+			elseif z >= 1 then w = Islands.Worlds[z].id life.mid = Map.START - (z - 0.5) * Map.LEN end
+			life:step(math.min(dt, 0.05), w, eye)
+		end)
+		if not good then warn("[Anchor] повітря: " .. tostring(e)) conn:Disconnect() folder:Destroy() end
+	end)
+end)
+
 ---------------------------------------------------------------- ОСТРОВИ НА БАЗАХ
 local shown = {} -- [мітка] = { folder, ... }
 local function tagIsland(mark)

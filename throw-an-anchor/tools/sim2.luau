@@ -27,7 +27,7 @@ local function harbor(count) for _,q in H.Parts do local p=mk(q.kit) p.cf=q.cf p
   local pad=mk("b_pad") pad.cf=CF(s.pad+V3(0,.4,0)) pad.size=native.b_pad
   local pts=H.chain(i,s.near and 9 or 17) for k=1,#pts-1 do local a,b=pts[k],pts[k+1] local p=mk("p_fxlink",rb.Color3.fromHex("8a96a8"),false) p.cf=CFW.lookAt((a+b)/2,b)*rb.CFrame.Angles(math.pi/2,(k%2)*math.pi/2,0) p.size=native.p_fxlink*V3(3,(b-a).Magnitude*.62,3) end end end
 local function camT(e,l) return CFW.lookAt(e,l) end
-local out={frames={}}
+local LF local out={frames={}}
 local LOFF=V3(0,0,0) local function lamps(l) local r={} for i=1,math.min(6,l and #l or 0) do local q=l[i] local p=q[1]+LOFF table.insert(r,{f3(p.X),f3(p.Y),f3(p.Z),q[2]:ToHex(),q[3],f3(q[4])}) end return r end
 local add add=function(cam,fov,x) local c={cam:GetComponents()} for i,v in c do c[i]=f3(v) end local f={p=ser(parts),cam=c,fov=f3(fov),sky=1,flash=f3(x.flash or 0),inv=f3(x.invert or 0),bloom=f3(x.bloom or .55),dark=f3(x.dark or 0),title=0,mult=0,bars=f3(x.bars or 0),tint=(x.tint or rb.Color3.new(1,1,1)):ToHex(),sk={},hud=x.hud,night=x.night,mg=x.manga and x.manga>.02 and f3(x.manga) or nil,L=lamps(x.lights),ec=x.ec} for i=1,3 do f.sk[i]="#"..x.sky[i]:ToHex() end table.insert(out.frames,f) end
 local hex=rb.Color3.fromHex
@@ -40,7 +40,7 @@ elseif mode=="base" then
 
  harbor(16) out.static=ser(parts) parts={}
  local T=tonumber(process.args[3]) or 8
- for i=0,T*fps-1 do local u=i/(T*fps) local a=.5+u*1.9 local r=330-u*60 add(camT(V3(math.sin(a)*r,150-u*70,math.cos(a)*r-10),V3(0,-6,-10)),46,{sky=DAY}) end
+ for i=0,T*fps-1 do local u=i/(T*fps) local a=.5+u*1.9 local r=330-u*60 LF=LF or load('Epic').life(env) purge() LF:step(1/fps,'base',V3(math.sin(a)*r,150-u*70,math.cos(a)*r-10)) add(camT(V3(math.sin(a)*r,150-u*70,math.cos(a)*r-10),V3(0,-6,-10)),46,{sky=DAY}) end
 elseif mode=="storm" then
  local St=load("Storm") local kinds=string.split(process.args[3],",") harbor(16) out.static=ser(parts) parts={}
  local D=tonumber(process.args[4]) or 6 local W=load("Fx") local t=0
@@ -60,7 +60,7 @@ elseif mode=="throw" then
   if v.st=="ready" and t>go then local sp for q=1,SP do sp=sp or {} sp[q]=Cf.Specials[q] end v:go({dist=dist,rounds=3,green=.2,orbs=Cf.Orbs(dist),special=sp}) end if v.st=="fly" and v.orbs then v.steer=0 for _,b in v.orbs do if not b.done then v.steer=b.x/22 break end end end
   if v.st=="hook" and not v.pressed and v.needle and v.t>v.needleT+.55 then local off=math.abs((v.needle-v.gm+.5)%1-.5) if off<(v.round==2 and .07 or .03) then v:press() end end
   if v.st=="wait" then wt=wt or t if t-wt>.55 then v:bite({id=isl,m=mult}) end end
-  local d=v:step(1/fps) do local lst={} for _,q in LOW do local dz=v.pos.Z-q.cf.Position.Z if dz>-40 and dz<430 then table.insert(lst,q) if not q.on then q.on=true table.insert(parts,q.part) end elseif q.on then q.on=nil local i=table.find(parts,q.part) if i then table.remove(parts,i) end end end load('Epic').props(v,lst) end me.cf=CF(H.Launch+V3(0,3.2,0))*rb.CFrame.Angles(0,math.pi+(v.out.spin or 0),0) purge()
+  local d=v:step(1/fps) do local lst={} for _,q in LOW do local dz=v.pos.Z-q.cf.Position.Z if dz>-40 and dz<430 then table.insert(lst,q) if not q.on then q.on=true table.insert(parts,q.part) end elseif q.on then q.on=nil local i=table.find(parts,q.part) if i then table.remove(parts,i) end end end load('Epic').props(v,lst) end LF=LF or load('Epic').life(env) do local ey=v.out.cam and v.out.cam.Position if ey then local z=math.clamp(math.floor((M.START-ey.Z)/400)+1,0,18) LF.mid=M.START-(z-.5)*400 LF:step(1/fps,z<1 and 'base' or I.Worlds[z].id,ey) end end me.cf=CF(H.Launch+V3(0,3.2,0))*rb.CFrame.Angles(0,math.pi+(v.out.spin or 0),0) purge()
   local o=v.out shot(o,{st=o.state,power=f3(o.power),zone=o.zone and I.Worlds[o.zone].en,zi=o.zone,luck=o.luck,dist=o.dist and math.floor(o.dist),hook=o.hook and {a=f3(o.hook.a%1),m=f3(o.hook.m),s=f3(o.hook.s),i=o.hook.i,n=o.hook.n,r=o.hook.r},word=o.word and {t=(o.word.r==2 and "PERFECT! " or "")..(o.word.r==0 and "MISS" or o.word.r==2 and "+20% " or "+10% ").. (o.word.r==0 and "" or ""..Th.Names[math.max(1,o.word.n)]),r=o.word.r,age=f3(o.word.age)},mult=o.mult and o.mult>0 and f3(o.mult),mh=o.multHit and f3(v.real-o.multHit),cl=v.st=="fly" and o.gotAt and v.real-o.gotAt<.6 and f3(v.real-o.gotAt) or nil,om=o.omen and o.omen.def and {odds=o.omen.def.odds,c="#"..o.omen.color:ToHex(),en=o.omen.def.en,luck=o.omen.def.luck,b=f3(o.omenT-(o.omen.at or 0)),nm=o.omen.nameAt and f3(o.omenT-o.omen.nameAt)} or nil})
  until d or n>1600 print("throw",n/fps,"s",d,"hits",v.hits,"perfect",v.perfects)
  local G=v.G v:leave()

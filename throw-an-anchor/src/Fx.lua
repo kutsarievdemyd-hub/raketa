@@ -129,7 +129,9 @@ function Fx:update(dt)
 			local cf, s, tr = f.fn(k, dt)
 			if self.eye then -- ніщо не затуляє камеру
 				local d = (cf.Position - self.eye).Magnitude
-				if d < 18 then s *= max(0.03, (d - 7) / 11) end
+				local b = typeof(s) == "number" and 1 or max(s.X, s.Y, s.Z)
+				local far = (f.key:sub(1, 2) == "b_" and b > 20 or b < 9) and 18 or 26
+				if d < far then s *= max(0.03, (d - 7) / (far - 7)) end
 			end
 			self:set(f.p, cf, s)
 			f.p.Transparency = Fx.clamp01(tr or 0)

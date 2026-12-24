@@ -282,6 +282,73 @@ function Epic.props(T, list)
 end
 function Epic.restore(T, list) for _, q in ipairs(list) do if (T.moved and T.moved[q]) or q.dirty then q.dirty = nil T.fx:set(q.part, q.cf, q.size) end end T.moved = nil end
 
+---------------------------------------------------------------- LIFE IN THE AIR: weather and flyers of every world, birds and clouds over the base
+-- mote: mesh, colours, size, fall, sway, how many | flyer: model, size, how many
+local LIFE = {
+	base = { "fxpetal", { "ffffff", "ffe98a" }, 0.6, 1.4, 5, 14, "n_blob_bird", 7, 6 },
+	meadow = { "fxpetal", { "ffffff", "ffe45a", "ff9ad0" }, 0.8, 2, 6, 26, "n_monarch", 5, 4 }, desert = { "fxball", { "ffe0a0", "e8b868" }, 0.4, 0.6, 16, 34, "n_wyvern", 11, 2 },
+	jungle = { "fxpetal", { "5ad04a", "b8ff6a", "2f9a3f" }, 1, 5, 7, 26, "n_pebble_flyer", 7, 3 }, pirate = { "fxball", { "ffffff", "c8f8ff" }, 0.5, -3, 3, 24, "n_blob_bird", 6, 4 },
+	frost = { "fxball", { "ffffff", "e0f4ff" }, 0.7, 11, 5, 44, "n_pebble_flyer", 6, 2 }, sakura = { "fxpetal", { "ffb0d4", "ff8abf", "ffffff" }, 1, 5, 9, 40, "n_monarch", 5, 3 },
+	inferno = { "fxstar", { "ff8a2a", "ffd24a", "ff4a1c" }, 0.9, -9, 5, 38, "n_dragon_whelp", 9, 3 }, candy = { "fxball", { "ff6fb0", "7fe3ff", "fff0a0", "ffffff" }, 0.8, 5, 3, 30, "p_balloon", 11, 3 },
+	haunted = { "fxball", { "8affa0", "d0ffd8" }, 0.6, -1.6, 8, 26, "n_bat", 6, 5 }, city = { "fxstar", { "fff0b0", "ff8ad0" }, 0.5, 1, 4, 18, "n_robot_flyer", 6, 4 },
+	cosmos = { "fxstar", { "ffffff", "6ffff0", "ff8aea" }, 0.9, 0.4, 3, 36, "x_craft_speederA", 12, 3 }, feast = { "fxstar", { "ffe07a", "ffffff" }, 0.6, 3, 4, 20, "n_bee", 6, 4 },
+	fairy = { "fxstar", { "9affd8", "ffb0f0", "fff6a0" }, 0.8, -1.5, 8, 36, "n_fluffy_flyer", 6, 4 }, clock = { "fxball", { "ffd890", "ffffff" }, 0.5, -5, 3, 22, "p_zeppelin", 20, 2 },
+	olympus = { "fxpetal", { "ffffff", "ffe9a0" }, 0.9, 3, 7, 24, "n_fluffy_flyer", 6, 3 }, toys = { "fxpetal", { "ff5a5a", "ffd84a", "4ab8ff", "5ad67a" }, 0.9, 6, 6, 36, "p_balloon", 11, 4 },
+	treasure = { "fxstar", { "ffd84a", "fff4b0", "7de8ff" }, 0.9, 4, 2, 34, "n_bat", 5, 3 }, void = { "fxshard", { "c25aff", "ff5ac8", "6a3ad0" }, 1.1, -3, 6, 32, "p_eyeball", 6, 4 },
+}
+local Life = {}
+Life.__index = Life
+function Epic.life(env) return setmetatable({ fx = Fx.new(env), t = 0, own = {} }, Life) end
+function Life:_set(w) -- another world: other weather
+	for _, q in ipairs(self.own) do self.fx:drop(q.p) end
+	self.own, self.w = {}, w
+	if not w then return end
+	local L, fx = LIFE[w], self.fx
+	local weak = fx.env.weak
+	for i = 1, weak and floor(L[6] / 3) or L[6] do
+		table.insert(self.own, { p = fx:mesh(L[1], hex(L[2][i % #L[2] + 1]), true, 0.1), o = V3(fx:rnd() * 120, fx:rnd() * 70, fx:rnd() * 120), k = fx:rnd(0.6, 1.4) })
+	end
+	for i = 1, weak and 1 or L[9] do table.insert(self.own, { p = fx:mesh(L[7]), fly = i, a = fx:rnd() * 6.28, r = fx:rnd(16, 32), h = fx:rnd(26, 44), v = fx:rnd(0.5, 0.9), z = fx:rnd(-70, 30) }) end
+	if w == "base" then
+		for i = 1, weak and 5 or 16 do table.insert(self.own, { p = fx:mesh("k_cloud_big", WHITE), cloud = i, a = i / 16 * 2 * pi * (weak and 3.2 or 1), r = fx:rnd(300, 620), h = fx:rnd(-130, 120), z = fx:rnd(60, 130) }) end
+		for i = 1, 3 do table.insert(self.own, { p = fx:mesh(i == 3 and "p_zeppelin" or "p_balloon"), ship = i, a = i * 2.1, r = 210 + i * 40, h = 40 + i * 22, z = i == 3 and 60 or 26 }) end
+	end
+end
+-- w: id of the world, "base" or nil (nothing); eye: where the camera is
+function Life:step(dt, w, eye)
+	if w ~= self.w then self:_set(w) end
+	if not w then return end
+	self.t += dt
+	local L, fx, t = LIFE[w], self.fx, self.t
+	for n, q in ipairs(self.own) do
+		if q.o then
+			local s = t * q.k
+			local x = V3((q.o.X + sin(s * 0.7 + n) * L[5] - eye.X) % 120 - 60, (q.o.Y - s * L[4] - eye.Y) % 70 - 35, (q.o.Z + cos(s * 0.5 + n) * L[5] + t * 3 - eye.Z) % 120 - 60)
+			-- small at the borders of the box and in front of the lens
+			local e = min(1, (60 - max(abs(x.X), abs(x.Z))) / 10, (35 - abs(x.Y)) / 6, max(0, x.Magnitude - 5) / 8)
+			if (eye + x).Y < 0.4 and w ~= "base" then e = 0 end
+			local z = max(0.02, L[3] * q.k * e * (0.8 + 0.2 * sin(s * 6 + n)))
+			fx:set(q.p, CF(eye + x) * ang(s * 2, s * 1.3 + n, s), V3(z, z, z))
+		elseif q.fly then
+			local base = w == "base"
+			local a = q.a + t * q.v * (q.fly % 2 == 0 and -1 or 1)
+			local dir = q.fly % 2 == 0 and -1 or 1
+			local r = base and 70 + q.r * 2 or q.r
+			local c = base and V3(0, 20, 0) or V3(0, 0, self.mid or 0)
+			local at = c + V3(cos(a) * r, q.h + 3 * sin(t * 2.4 + n), sin(a) * r * (base and 1 or 3.2) + (base and 0 or q.z))
+			local near = max(0.03, smooth(((at - eye).Magnitude - 14) / 14))
+			fx:set(q.p, CF(at) * ang(0, -a + (dir > 0 and 0 or pi), 0) * ang(0.12 * sin(t * 9 + n), 0, 0.3 * dir), fx:dim(L[7], L[8] * near) * V3(1 + 0.1 * sin(t * 16 + n), 1, 1))
+		elseif q.cloud then
+			local a = q.a + t * 0.006
+			fx:set(q.p, CF(cos(a) * q.r, q.h + 4 * sin(t * 0.3 + n), sin(a) * q.r) * ang(0, n, 0), fx:dim("k_cloud_big", q.z))
+		else
+			local a = q.a + t * 0.05
+			fx:set(q.p, CF(cos(a) * q.r, q.h + 5 * sin(t * 0.7 + n), sin(a) * q.r) * ang(0, -a, 0.05 * sin(t)), fx:dim(q.ship == 3 and "p_zeppelin" or "p_balloon", q.z))
+		end
+	end
+end
+function Life:destroy() self:_set(nil) self.fx:destroy() end
+
 ---------------------------------------------------------------- RITUALS: every world charges the core in its own way
 local RIT = {}
 local viewA = 1.35 -- where the camera is: nothing big may stand there
