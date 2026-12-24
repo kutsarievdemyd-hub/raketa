@@ -67,6 +67,8 @@ func _ready() -> void:
 	# the physics runs 60 times a second and a laptop's screen draws 144 pictures or more: what moves
 	# with the physics is drawn in between (Art.smooth turns it on for each of those things)
 	get_tree().root.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	if not _find_surfaces():
+		return
 	get_tree().auto_accept_quit = false
 	_args = OS.get_cmdline_user_args()
 	_setup_input()
@@ -81,6 +83,30 @@ func _ready() -> void:
 	meet = Meet.new()
 	meet.name = "Meet"
 	add_child(meet)
+
+
+## The town's surfaces are most of the game's size and hardly ever change, so they may come in a
+## file of their own (tools/surfaces_pack.gd; the number goes up when they do change): beside the
+## game, or wherever else a browser may have left it.
+const SURFACES := "FragileMovers_Textures_1"
+
+func _find_surfaces() -> bool:
+	var there := "res://assets/textures/town_skins.res"
+	if ResourceLoader.exists(there) or OS.has_feature("editor"):
+		return true
+	var here := OS.get_executable_path().get_base_dir()
+	for dir: String in [OS.get_environment("PIVOT_SURFACES"), here, here.get_base_dir(), here.get_base_dir().get_base_dir(),
+			OS.get_system_dir(OS.SYSTEM_DIR_DOWNLOADS), OS.get_system_dir(OS.SYSTEM_DIR_DESKTOP), OS.get_user_data_dir()]:
+		if dir == "" or not DirAccess.dir_exists_absolute(dir):
+			continue
+		for f in DirAccess.get_files_at(dir):
+			# (a second download is called "… (1).pck")
+			if f.begins_with(SURFACES) and f.ends_with(".pck") and ProjectSettings.load_resource_pack(dir.path_join(f), false) and ResourceLoader.exists(there):
+				return true
+	OS.alert("The file %s.pck is missing (or didn't download completely).\n\nPut it in the same folder as FragileMovers.exe and start the game again:\n%s" % [SURFACES, here], "Fragile Movers")
+	OS.shell_open(here)
+	OS.kill(OS.get_process_id())
+	return false
 
 
 func has_arg(a: String) -> bool:
