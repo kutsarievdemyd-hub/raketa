@@ -3,15 +3,17 @@
 // the wall, a laundrette's machines, a barber's mirrors, racks of boxes, an office, a lobby...
 // The furniture in the middle is flat cut-outs: they slide against the back wall as you walk
 // past and read as solid. Every place gets its own colours from its position.
+// All the shop windows of a bit of town are one mesh (tiles.gd): four corners each, that know which
+// way their window faces (normal, tangent), where on it they are (UV) and what's behind it.
 shader_type spatial;
 render_mode cull_back, diffuse_burley, specular_schlick_ggx;
 
-instance uniform float half_w = 2.5;                 // half the glass's width (m)
-instance uniform vec3 dims = vec3(1.45, 3.05, 4.6);  // glass centre above the floor, ceiling height, depth (m)
-instance uniform int kind = 0;                       // what's inside: City.WINDOW_LOOKS
 uniform vec3 sky_tint : source_color = vec3(0.62, 0.76, 0.92);
 
 
+varying flat float half_w;                           // half the glass's width (m)
+varying flat vec3 dims;                              // glass centre above the floor, ceiling height, depth (m)
+varying flat int kind;                               // what's inside: City.WINDOW_LOOKS
 varying vec3 v_obj;
 varying vec3 v_cam;
 varying flat vec3 v_seed;  // (flat: a hash of it must be the same for the whole pane)
@@ -20,9 +22,15 @@ float h1(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 437
 float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 
 void vertex() {
-	v_obj = VERTEX;
-	v_cam = (inverse(MODEL_MATRIX) * vec4(CAMERA_POSITION_WORLD, 1.0)).xyz;
-	v_seed = floor(MODEL_MATRIX[3].xyz * 1.3);
+	v_obj = vec3(UV, 0.0);
+	vec3 up = cross(NORMAL, TANGENT);
+	vec3 mid = (MODEL_MATRIX * vec4(VERTEX - TANGENT * UV.x - up * UV.y, 1.0)).xyz;
+	vec3 c = CAMERA_POSITION_WORLD - mid;      // (the tiles aren't turned)
+	v_cam = vec3(dot(c, TANGENT), dot(c, up), dot(c, NORMAL));
+	v_seed = floor(mid * 1.3 + 0.0137);
+	half_w = UV2.x;
+	kind = int(UV2.y + 0.5);
+	dims = CUSTOM0.xyz;
 }
 
 vec3 stock(float k) {

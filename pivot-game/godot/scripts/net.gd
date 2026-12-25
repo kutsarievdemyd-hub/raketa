@@ -37,6 +37,8 @@ var subtitles: bool = true
 ## graphics quality: 0 low, 1 medium, 2 high, 3 ultra (Settings; --low or PIVOT_GFX override it)
 var gfx: int = 2
 const GFX_NAMES := ["Low", "Medium", "High", "Ultra"]
+var gfx_auto := true             # the game picks it, by what the card can do (pace.gd)...
+var gfx_for := ""                # ... and this is the card it was picked for
 ## the 3D picture is drawn at this share of the window's pixels and sharpened back up (FSR);
 ## by itself (pace.gd) unless the player picks a size
 var auto_res: bool = true
@@ -67,6 +69,8 @@ func _ready() -> void:
 	# the physics runs 60 times a second and a laptop's screen draws 144 pictures or more: what moves
 	# with the physics is drawn in between (Art.smooth turns it on for each of those things)
 	get_tree().root.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	# (a machine that can't keep up goes slow for a moment, instead of falling further and further behind)
+	Engine.max_physics_steps_per_frame = 4 if DisplayServer.get_name() != "headless" and not OS.get_cmdline_user_args().has("--autotest") else 8
 	if not _find_surfaces():
 		return
 	get_tree().auto_accept_quit = false
@@ -179,6 +183,15 @@ func _setup_input() -> void:
 	_key("view", [KEY_V])
 	_key("seat", [KEY_C])
 	_key("photo", [KEY_F12, KEY_P])
+	# in the air: the throttle and the rudder on one side, the stick on the other (push it, and down goes the nose)
+	_key("fly_power", [KEY_W])
+	_key("fly_slow", [KEY_S])
+	_key("fly_rudder_left", [KEY_A])
+	_key("fly_rudder_right", [KEY_D])
+	_key("fly_nose_down", [KEY_UP, KEY_KP_8])
+	_key("fly_nose_up", [KEY_DOWN, KEY_KP_5, KEY_KP_2])
+	_key("fly_left", [KEY_LEFT, KEY_KP_4])
+	_key("fly_right", [KEY_RIGHT, KEY_KP_6])
 	_mouse("grab", MOUSE_BUTTON_LEFT)
 	_mouse("throw", MOUSE_BUTTON_RIGHT)
 	_mouse("pull", MOUSE_BUTTON_WHEEL_UP)
@@ -200,6 +213,14 @@ func _setup_input() -> void:
 	_pad_axis("throw", JOY_AXIS_TRIGGER_LEFT, 1.0)
 	_pad_button("pull", JOY_BUTTON_RIGHT_SHOULDER)
 	_pad_button("push", JOY_BUTTON_LEFT_SHOULDER)
+	_pad_axis("fly_power", JOY_AXIS_TRIGGER_RIGHT, 1.0)
+	_pad_axis("fly_slow", JOY_AXIS_TRIGGER_LEFT, 1.0)
+	_pad_button("fly_rudder_left", JOY_BUTTON_LEFT_SHOULDER)
+	_pad_button("fly_rudder_right", JOY_BUTTON_RIGHT_SHOULDER)
+	_pad_axis("fly_nose_down", JOY_AXIS_LEFT_Y, -1.0)
+	_pad_axis("fly_nose_up", JOY_AXIS_LEFT_Y, 1.0)
+	_pad_axis("fly_left", JOY_AXIS_LEFT_X, -1.0)
+	_pad_axis("fly_right", JOY_AXIS_LEFT_X, 1.0)
 
 
 # ---------------------------------------------------------------- sessions
@@ -418,6 +439,10 @@ func lift_curtain() -> void:
 			if n != _card_no:
 				return
 		await warm.look_round(world, 9.0)
+		if n == _card_no and pace != null and gfx_auto and gfx_for != RenderingServer.get_video_adapter_name():
+			await pace.tune(world)
+			if n != _card_no:
+				return
 	else:
 		for i in 5:
 			await get_tree().process_frame
@@ -674,7 +699,10 @@ func _load_settings() -> void:
 		music_volume = c.get_value("audio", "music", music_volume)
 		subtitles = c.get_value("audio", "subtitles", subtitles)
 		tutorial = c.get_value("player", "tutorial", tutorial)
+		var was := gfx
 		gfx = clampi(int(c.get_value("video", "quality", gfx)), 0, GFX_NAMES.size() - 1)
+		gfx_auto = bool(c.get_value("video", "quality_auto", gfx == was))      # (somebody's own choice stays theirs)
+		gfx_for = String(c.get_value("video", "quality_for", ""))
 		render_scale = clampf(float(c.get_value("video", "render_scale", render_scale)), 0.5, 1.0)
 		auto_res = bool(c.get_value("video", "auto_res", auto_res))
 		auto_step = int(c.get_value("video", "auto_step", auto_step))
@@ -719,6 +747,14 @@ func set_scale(k: float) -> void:
 	vp.fsr_sharpness = 0.35
 	# (the textures as sharp as at full size)
 	vp.texture_mipmap_bias = log(k) / log(2.0) * 0.75 if k < 0.99 else 0.0
+	set_detail()
+
+
+## How many pixels off a simpler version of something may be before the better one's drawn. (Pixels of the
+## picture as it's drawn, not of the window it's blown up to: the engine only knows the window.)
+func set_detail() -> void:
+	var vp := get_tree().root
+	vp.mesh_lod_threshold = [2.2, 1.6, 1.2, 1.0][gfx] / clampf(vp.scaling_3d_scale, 0.5, 1.0)
 
 
 ## Out of the game, at once: the engine's own tidying up can take its time, or never come to an
@@ -787,6 +823,8 @@ func save_settings() -> void:
 	c.set_value("player", "tutorial", tutorial)
 	c.set_value("video", "fullscreen", DisplayServer.window_get_mode() in [DisplayServer.WINDOW_MODE_FULLSCREEN, DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN])
 	c.set_value("video", "quality", gfx)
+	c.set_value("video", "quality_auto", gfx_auto)
+	c.set_value("video", "quality_for", gfx_for)
 	c.set_value("video", "render_scale", render_scale)
 	c.set_value("video", "auto_res", auto_res)
 	c.set_value("video", "auto_step", auto_step)

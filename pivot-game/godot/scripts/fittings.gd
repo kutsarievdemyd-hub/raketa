@@ -42,7 +42,7 @@ static func _weld(key: String, parts: Callable) -> ArrayMesh:
 		else:
 			m = Art.rounded_box(size, r, 1)
 		list.append([m, 0, Transform3D(p[4] if p.size() > 4 else Basis(), p[0]), p[2]])
-	var am := Art.merge_parts(list, false)
+	var am := Art.merge_parts(list, false, true)
 	_meshes[key] = am
 	return am
 

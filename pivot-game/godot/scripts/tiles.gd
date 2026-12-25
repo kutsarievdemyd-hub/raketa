@@ -46,8 +46,12 @@ static func lay(root: Node3D, k: float, batches: Dictionary) -> void:
 	var shade := {}
 	var glass := {}
 	var things: Array = []
+	var shops := {}
 	for g in root.find_children("*", "MeshInstance3D", true, false):
 		var mi := g as MeshInstance3D
+		if mi.has_meta("room"):
+			_shop(mi, root, shops)
+			continue
 		if mi.mesh == null or not mi.visible or mi.get_child_count() > 0 or mi.has_meta("keep") \
 				or not mi.get_groups().is_empty() or mi.get_script() != null:
 			continue
@@ -86,6 +90,8 @@ static func lay(root: Node3D, k: float, batches: Dictionary) -> void:
 		jobs.append({"q": q, "list": main[q], "how": 1 if own_uv else 0})
 	for q in glass:
 		jobs.append({"q": q, "list": glass[q], "how": 2})
+	for q in shops:
+		jobs.append({"q": q, "list": shops[q], "how": 6})
 	for q in shade:
 		jobs.append({"q": q, "list": shade[q], "how": 3})
 	for q in mids:
@@ -97,7 +103,7 @@ static func lay(root: Node3D, k: float, batches: Dictionary) -> void:
 		var j: Dictionary = jobs[i]
 		var how: int = j["how"]
 		j["out"] = _weld(j["list"], how == 1) if how < 2 else _weld_panes(j["list"]) if how == 2 else _weld_shade(j["list"]) if how == 3 \
-			else _weld_things(j["list"])
+			else _weld_shops(j["list"]) if how == 6 else _weld_things(j["list"])
 	var id := WorkerThreadPool.add_group_task(weld, jobs.size(), -1, true, "welding the town")
 	while not WorkerThreadPool.is_group_task_completed(id):
 		Net.step(0.6)
@@ -137,6 +143,8 @@ static func lay(root: Node3D, k: float, batches: Dictionary) -> void:
 				mi = _mesh(w, "Far", Skins.town(true), true)
 				reach(mi, FAR[1], FAR[2], FAR[3], FAR[4], k)
 				far_at[q] = mi
+			6:
+				mi = _mesh(w, "Shops", _shop_look, false, true)
 		mi.set_meta("sort", "%s %d" % [mi.name, q.x if j["how"] in [0, 1, 3] else 0])
 		root.add_child(mi)
 	if OS.has_environment("PIVOT_STEPS"):
@@ -163,7 +171,7 @@ static func _tell(jobs: Array) -> void:
 	for j in jobs:
 		var q: Vector4i = j["q"]
 		var how: int = j["how"]
-		var key: String = ["town %d%s" % [q.x, [" ", " both sides", " wide", " wide, both sides"][q.y & 3]], "", "panes", "shadows %d" % q.x, "things", "far things"][0 if how == 1 else how]
+		var key: String = ["town %d%s" % [q.x, [" ", " both sides", " wide", " wide, both sides"][q.y & 3]], "", "panes", "shadows %d" % q.x, "things", "far things", "shops"][0 if how == 1 else how]
 		if not by.has(key):
 			by[key] = [0, 0, 0, 0, 0]
 		var t: int = (j["out"][0][Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3
@@ -722,11 +730,76 @@ static func _weld_panes(list: Array) -> Array:
 	return [arrays, center, bits]
 
 
+## A shop window with a room painted behind it (city.gd: _room_behind).
+static var _shop_look: Material
+static var shop_list: Array = []      # (tests only: [where, what's behind it], ...)
+
+static func _shop(mi: MeshInstance3D, root: Node3D, shops: Dictionary) -> void:
+	var xf := mi.transform
+	var up: Node = mi.get_parent()
+	while up != root:
+		if not up is Node3D:
+			return
+		xf = (up as Node3D).transform * xf
+		up = up.get_parent()
+	_shop_look = mi.material_override
+	if Net.automated():
+		shop_list.append([xf, mi.get_meta("room")])
+	var ab := mi.mesh.get_aabb()
+	var bit = mi.get_meta("bit") if mi.has_meta("bit") else null
+	var t := _tile(xf.origin, 128.0)
+	_put(shops, Vector4i(ALWAYS, 0, t.x, t.y), [xf, ab.size, mi.get_meta("room"), bit, xf * ab])
+	if bit != null:
+		bit.erase("node")
+	mi.free()
+
+
+static func _weld_shops(list: Array) -> Array:
+	var center := _middle(list, 4)
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var tangs := PackedFloat32Array()
+	var uvs := PackedVector2Array()
+	var what := PackedVector2Array()
+	var dims := PackedFloat32Array()
+	var idx := PackedInt32Array()
+	var bits: Array = []
+	for e in list:
+		var xf: Transform3D = e[0]
+		var size: Vector3 = e[1]
+		var room: Array = e[2]
+		var b := xf.basis.orthonormalized()
+		var mid := xf * Vector3(0, 0, size.z * 0.5) - center
+		var base := verts.size()
+		for c: Vector2 in [Vector2(-0.5, 0.5), Vector2(0.5, 0.5), Vector2(0.5, -0.5), Vector2(-0.5, -0.5)]:
+			var p := c * Vector2(size.x, size.y)
+			verts.append(mid + b.x * p.x + b.y * p.y)
+			norms.append(b.z)
+			tangs.append_array(PackedFloat32Array([b.x.x, b.x.y, b.x.z, 1.0]))
+			uvs.append(p)
+			what.append(Vector2(room[0], room[1]))
+			dims.append_array(PackedFloat32Array([room[2].x, room[2].y, room[2].z, 0.0]))
+		if e[3] != null:
+			bits.append([e[3], idx.size(), 6])
+		idx.append_array(PackedInt32Array([base, base + 1, base + 2, base, base + 2, base + 3]))
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_TANGENT] = tangs
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_TEX_UV2] = what
+	arrays[Mesh.ARRAY_CUSTOM0] = dims
+	arrays[Mesh.ARRAY_INDEX] = idx
+	return [arrays, center, bits]
+
+
 ## What came out of the welding, as a mesh in its place; the bits learn where they are in it.
-static func _mesh(w: Array, name: String, look: Material, coded: bool) -> MeshInstance3D:
+static func _mesh(w: Array, name: String, look: Material, coded: bool, rooms := false) -> MeshInstance3D:
 	var am := ArrayMesh.new()
 	var ix: PackedInt32Array = w[0][Mesh.ARRAY_INDEX]
-	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, w[0], [], {}, Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT if coded else 0)
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, w[0], [], {}, Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT if coded \
+		else Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT if rooms else 0)
 	var wide := (w[0][Mesh.ARRAY_VERTEX] as PackedVector3Array).size() > 65536
 	for e in w[2]:
 		var bit: Dictionary = e[0]

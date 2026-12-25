@@ -477,7 +477,28 @@ func _physics_process(delta: float) -> void:
 	Net.slow(t0, "truck tick", 6.0)
 
 
+## Parked, nobody in it and nobody anywhere near: then now and then is often enough for it.
+var _alone := false
+var _alone_t := 0
+var _dozed := 0.0
+
+func _dozing() -> bool:
+	if world == null or not is_host or linear_velocity.length_squared() > 0.02 or crashes > _damage_shown \
+			or seats.any(func(id: int) -> bool: return id != 0):
+		return false
+	var now := Engine.get_physics_frames()
+	if now >= _alone_t:
+		_alone_t = now + 20
+		_alone = true
+		for p in world.players.values():
+			if is_instance_valid(p) and (p as Node3D).global_position.distance_squared_to(global_position) < 6400.0:
+				_alone = false
+	return _alone
+
+
 func _do_physics_process(delta: float) -> void:
+	if (Engine.get_physics_frames() + get_index()) % 6 != 0 and _dozing():
+		return
 	_skids(delta)
 	_swing_toys(delta)
 	if not is_host:
@@ -1022,7 +1043,11 @@ func _do_process(delta: float) -> void:
 		_damage_shown += 1
 		_show_damage(_damage_shown)
 		get_tree().call_group("flocks", "scare_from", global_position)
-	_animate(delta)
+	_dozed += delta
+	if (Engine.get_process_frames() + get_index()) % 8 != 0 and _dozing():
+		return
+	_animate(_dozed)
+	_dozed = 0.0
 
 
 ## The wheels turning, the steering wheel, the exhaust and the engine's sound.

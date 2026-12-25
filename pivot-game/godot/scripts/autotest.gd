@@ -721,9 +721,7 @@ func _trip_airstart() -> void:
 	var p = world.local_player()
 	_check("in the plane's seat", v.seat_of(p.peer_id) == 0)
 	v.place(Vector3(-330.0, 45.0, -150.0), 0.0)
-	v.linear_velocity = Vector3(0, 0, -38.0)
-	v.power = 0.6
-	v.air_k = 1.0
+	v.launch(Vector3(0, 0, -38.0))
 	for k in 6:
 		await _secs(0.5)
 		print("  airstart t=%.1f pos=%s v=%s alt=%.1f air=%.2f" % [0.5 * (k + 1), str(v.global_position), str(v.linear_velocity), v.altitude, v.air_k])
@@ -851,6 +849,26 @@ func _trip_train() -> void:
 	_check("train: the door opens onto the platform", v.ramp_open and absf(tip.y - 1.1) < 0.35, "step %.0f deg, its edge at %s" % [rad_to_deg(v.ramp_angle), str(tip)])
 
 
+## A plane flown by somebody who knows the keys (one step of it): `turn` is A and D, `vy` how fast it should climb
+## (m/s), `lever` where the throttle should be.
+func _fly_it(v, p, turn: float, vy: float, lever: float, brake := 0.0) -> void:
+	if v.air_k < 0.5 and v.altitude < 1.5:
+		p.test_drive = Vector3(lever, turn, brake)
+		p.test_yaw = 0.0
+		p.test_lift = 1.0 if lever > 0.5 and v.speed > v.v_fly * 0.9 and v.global_basis.z.y > -0.2 else 0.0
+		return
+	var off: float = vy - v.linear_velocity.y
+	p.test_drive = Vector3(clampf((lever - v.lever) * 6.0, -1.0, 1.0) if absf(lever - v.lever) > 0.03 or lever < 0.0 else 0.0, 0.0, brake)
+	p.test_yaw = turn if absf(turn) > 0.06 else 0.0
+	p.test_lift = clampf(off * 0.12, -1.0, 1.0) if absf(off) > 1.2 else 0.0
+
+
+func _hands_off(p) -> void:
+	p.test_drive = Vector3.ZERO
+	p.test_yaw = 0.0
+	p.test_lift = 0.0
+
+
 func _trip_plane() -> void:
 	var v = await _pilot_in(39)
 	var p = world.local_player()
@@ -860,49 +878,47 @@ func _trip_plane() -> void:
 	var phase := "taxi"
 	var top_alt := 0.0
 	var touch := Vector3.INF
+	var hard := 0.0
 	while t < 200.0:
 		var pos: Vector3 = v.global_position
-		var th := 0.0
-		var st := 0.0
-		var hb := 0.0
 		match phase:
 			"taxi":
 				# out along the taxiway and onto the runway, nose south
 				var tgt := Vector3(rx + 2.0, 0, 92.0)
-				st = _steer_to(v, tgt, 2.5)
-				th = clampf((5.0 - v.speed) * 0.5, -1.0, 1.0)
+				_fly_it(v, p, _steer_to(v, tgt, 2.5), 0.0, clampf((5.0 - v.speed) * 0.5, -1.0, 1.0))
 				if Vector2(pos.x - tgt.x, pos.z - tgt.z).length() < 6.0:
 					phase = "roll"
 			"roll", "climb":
-				st = _steer_to(v, Vector3(rx, 0, pos.z - 80.0), 1.6)
-				th = 1.0
+				_fly_it(v, p, _steer_to(v, Vector3(rx, 0, pos.z - 80.0), 1.6), 6.0, 1.0)
 				if v.altitude > 22.0:
 					phase = "cruise"
 			"cruise":
-				st = _steer_to(v, Vector3(rx, 0, pos.z - 120.0), 1.2)
+				_fly_it(v, p, _steer_to(v, Vector3(rx, 0, pos.z - 120.0), 1.2), 0.0, 0.6)
 				# start down so as to touch down just past the start of Palm Isle's strip
-				if pos.z < -580.0 + (v.altitude / 6.0 + 1.5) * v.speed:
+				if pos.z < -560.0 + v.altitude * 5.5 + 60.0:
 					phase = "descend"
 			"descend":
-				st = _steer_to(v, Vector3(rx, 0, pos.z - 120.0), 1.2)
-				th = -1.0
+				# (S held, and a hand on the rudder)
+				p.test_drive = Vector3(-1.0, 0.0, 0.0)
+				p.test_lift = 0.0
+				p.test_yaw = _steer_to(v, Vector3(rx, 0, pos.z - 120.0), 1.2)
+				if v.altitude > 0.5:
+					hard = v.linear_velocity.y
 				if v.air_k < 0.1 and v.altitude < 0.6:
 					phase = "brake"
 					touch = pos
 			"brake":
-				st = _steer_to(v, Vector3(rx, 0, pos.z - 60.0), 1.5)
-				th = -1.0
-				hb = 1.0
+				_fly_it(v, p, _steer_to(v, Vector3(rx, 0, pos.z - 60.0), 1.5), 0.0, -1.0, 1.0)
 				if absf(v.speed) < 0.4:
 					break
 		top_alt = maxf(top_alt, v.altitude)
-		p.test_drive = Vector3(th, st, hb)
 		await _frames(6)
 		t += 0.1
 		if fmod(t, 5.0) < 0.1 or phase == "descend" and fmod(t, 0.5) < 0.1:
 			print("  plane t=%.1f %s at %s speed %.1f alt %.1f vy %.1f air %.2f" % [t, phase, str(pos.round()), v.speed, v.altitude, v.linear_velocity.y, v.air_k])
 	var pos2: Vector3 = v.global_position
-	print("  plane: %.0f s, top %.0f m, touched down at %s, stopped at %s" % [world.time - t0, top_alt, str(touch), str(pos2.round())])
+	_hands_off(p)
+	print("  plane: %.0f s, top %.0f m, touched down at %s with %.1f m/s, stopped at %s, crashes %d" % [world.time - t0, top_alt, str(touch), hard, str(pos2.round()), v.crashes])
 	_check("plane: takes off, flies to Palm Isle and lands on the strip", phase == "brake" and touch.z < -520.0 and pos2.z > -890.0 and pos2.y > -0.5 and v.is_upright() and top_alt > 15.0,
 		"phase %s, top %.0f m, touched %s, stopped %s" % [phase, top_alt, str(touch), str(pos2)])
 	# taxi in to the apron, hop out, ramp down
@@ -2805,7 +2821,7 @@ func _look_small() -> void:
 	var under: Node = world.find_child(OS.get_environment("PIVOT_UNDER") if OS.has_environment("PIVOT_UNDER") else "Walkup", true, false)
 	var by := {}
 	for mi in under.find_children("*", "GeometryInstance3D", true, false):
-		if not mi.is_visible_in_tree() or mi.visibility_range_end > 0.0 or mi is Label3D and mi.text == "":
+		if not mi.is_visible_in_tree() or mi.visibility_range_end > 0.0 or mi is Label3D and mi.text == "" or mi.has_meta("under"):
 			continue
 		var path := ""
 		var up: Node = mi
@@ -3830,8 +3846,7 @@ func _look_airhit() -> void:
 				pl = w
 		var b0: Basis = f.body.global_transform.basis
 		pl.place(at - b0.x * 40.0 + Vector3(0, 0.5, 0), atan2(-b0.x.x, -b0.x.z))
-		pl.linear_velocity = b0.x * 40.0
-		pl.power = 1.0
+		pl.launch(b0.x * 40.0)
 		_put(p, Vector3(at.x, 0.2, at.z) + Vector3(30, 0, 0), null)
 		p.global_position = at + Vector3(60, 0, 40)
 		var down: Node3D = null
@@ -4601,9 +4616,7 @@ func _look_vehicles() -> void:
 				await _shot("look_veh_train_run_1.png")
 			"plane":
 				v.place(Vector3(-330.0, 45.0, -150.0), 0.0)
-				v.linear_velocity = Vector3(0, 0, -38.0)
-				v.power = 0.6
-				v.air_k = 1.0
+				v.launch(Vector3(0, 0, -38.0))
 				await _secs(2.5)
 				for k in 2:
 					var b: Basis = v.global_basis
@@ -4613,9 +4626,10 @@ func _look_vehicles() -> void:
 					await _frames(3)
 					await _shot("look_veh_plane_fly_%d.png" % k)
 				_fp(true)
-				p.test_drive = Vector3(0, 0.6, 0)
+				p.test_yaw = 0.6
 				await _secs(1.0)
 				await _shot("look_veh_plane_fly_2.png")
+				p.test_yaw = 0.0
 		p.test_drive = Vector3.ZERO
 
 
@@ -5061,7 +5075,7 @@ func _look_walls() -> void:
 		# where the truck's middle line meets the outside wall
 		var miss := INF
 		for h in holes:
-			if h[0] < 4:
+			if h[0] < sh.outside:
 				var p: Vector3 = h[1] - hit
 				p.y = 0.0
 				miss = minf(miss, absf(p.dot(along)))
@@ -6047,15 +6061,16 @@ func _look_fly() -> void:
 		v.seats[0] = p.peer_id
 		var low: bool = v.way != "wing" and v.way != "sea"
 		v.place(Vector3(-430.0, 22.0 if low else 34.0, 260.0), -0.25)
-		v.linear_velocity = -v.global_basis.z * (v.v_cruise if not low else v.v_cruise * 0.6)
-		v._forget_speed()
+		v.launch(-v.global_basis.z * (v.v_cruise if not low else v.v_cruise * 0.6))
 		v.air_k = 1.0
 		v._air_t = 1.0
 		v.altitude = 34.0
 		v.power = 0.7
 		v.rig.rev = 0.9
 		v.rig.set_gear(1.0 if v.rig.notes.has("folds") else 0.0)
-		p.test_drive = Vector3(0.4 if v.way != "balloon" else 1.0, 0.35, 0.0)
+		p.test_drive = Vector3({"balloon": 1.0, "ship": 0.4}.get(v.way, 0.0), 0.0, 0.0)
+		p.test_lift = -0.4 if v.way == "heli" else 0.0
+		p.test_yaw = 0.35
 		p.yaw = v.global_rotation.y
 		p.pitch = -0.1
 		await _secs(1.2)
@@ -6082,12 +6097,48 @@ func _look_fly() -> void:
 					_shoot_cam(v.global_position + b * Vector3(-l * 0.95, l * 0.28 + v.hull_c.y, -l * 0.75), v.global_position + Vector3(0, v.hull_c.y if v.way != "balloon" else 9.0, 0), 50.0)
 					await _frames(2)
 					await _shot("fly_%s_side.png" % kind)
-		p.test_drive = Vector3.ZERO
+		_hands_off(p)
 		v.seats[0] = 0
 		world._event_all("seat", [p.peer_id, -1, vi])
 		await _frames(2)
 		world.vehicles[vi] = null
 		v.queue_free()
+
+
+## PIVOT_LOOK=land: coming in to land at the airport (or PIVOT_FROM="x,y,z,yaw") with the hud on, S held; a picture
+## every PIVOT_EVERY seconds.
+func _look_land() -> void:
+	var p = world.local_player()
+	var kind := OS.get_environment("PIVOT_AIR")
+	var v = world.PlaneScript.new()
+	v.configure(kind if kind != "" else "air_light")
+	v.setup(world, true)
+	world.level_root.add_child(v)
+	world.vehicles.append(v)
+	var vi: int = world.vehicles.size() - 1
+	world._event_all("seat", [p.peer_id, 0, vi])
+	v.seats[0] = p.peer_id
+	var from := OS.get_environment("PIVOT_FROM").split_floats(",") if OS.has_environment("PIVOT_FROM") else PackedFloat64Array([-300.0, 62.0, 640.0, 0.1])
+	v.place(Vector3(from[0], from[1], from[2]), from[3])
+	v.launch(-v.global_basis.z * v.v_cruise * 0.9)
+	_fp(true)
+	world.hud.visible = true
+	var every := float(OS.get_environment("PIVOT_EVERY")) if OS.has_environment("PIVOT_EVERY") else 2.5
+	var most := int(OS.get_environment("PIVOT_N")) if OS.has_environment("PIVOT_N") else 9
+	for i in most:
+		var t := 0.0
+		while t < every:
+			var d: float = v.global_position.x + 330.0
+			var yaw := wrapf(v.global_rotation.y - clampf(d * 0.012, -0.5, 0.5), -PI, PI)
+			p.test_drive = Vector3(-1.0, 0.0, 0.0)
+			p.test_yaw = clampf(yaw * 2.5, -1.0, 1.0) if absf(yaw) > 0.03 else 0.0
+			_blind(_quick)
+			await get_tree().physics_frame
+			await get_tree().physics_frame
+			t += 2.0 / 60.0
+		print("LAND %d at %s speed %.1f vy %.1f alt %.1f spot %s" % [i, v.global_position.round(), v.speed, v.linear_velocity.y, v.altitude, str(v.landing_spot())])
+		await _snap("land_%02d.png" % i)
+	_hands_off(p)
 
 
 ## PIVOT_LOOK=who: who's within 20 m of PIVOT_AT="x,y,z;..." and what they're doing, twice.
@@ -6349,6 +6400,10 @@ func _look_flights() -> void:
 	var want := OS.get_environment("PIVOT_AIR")
 	var list: Array = Planes.KINDS.keys() if want == "" else Array(want.split(","))
 	var left := [list.size()]
+	# (the town may sleep meanwhile)
+	for k in ["traffic", "air", "woods", "lift", "skiers", "park", "people"]:
+		if world.anchors.get(k) is Node:
+			world.anchors[k].process_mode = Node.PROCESS_MODE_DISABLED
 	for i in list.size():
 		_fly_one(list[i], i, left)
 	while left[0] > 0:
@@ -6357,26 +6412,44 @@ func _look_flights() -> void:
 
 
 func _fly_one(kind: String, lane: int, left: Array) -> void:
-	var x := -900.0 - 120.0 * lane
+	const H := 250.0     # (over all the hills)
+	var x := -900.0 - 450.0 * lane
 	var strip := StaticBody3D.new()
 	world.level_root.add_child(strip)
-	Art.shape_box(strip, Vector3(x, -0.5, 0.0), Vector3(60, 1, 1400))
+	Art.shape_box(strip, Vector3(x, H - 0.5, 0.0), Vector3(60, 1, 1400))
 	var v = world.PlaneScript.new()
 	v.configure(kind)
 	v.setup(world, true)
 	world.level_root.add_child(v)
-	v.place(Vector3(x, 0.02, 600), 0.0)
+	v.place(Vector3(x, H + 0.02, 600), 0.0)
 	v.home = v.global_transform
 	world.vehicles.append(v)
 	var say := func(what: String) -> void:
 		var b: Basis = v.global_basis
-		print("  %-16s %-9s z %5.0f x %4.0f alt %5.1f speed %5.1f vy %5.1f bank %5.2f pitch %5.2f yaw %5.2f power %.2f gear %.1f on %d" % [kind, what, v.global_position.z, v.global_position.x - x, v.altitude, v.linear_velocity.length(), v.linear_velocity.y,
-			-asin(clampf(b.x.y, -1, 1)), asin(clampf(-b.z.y, -1, 1)), atan2(b.z.x, b.z.z), v.power, v.rig.gear, v._grounded])
-	var fly := func(th: float, st: float, up: float, jump := false) -> void:
+		print("  %-16s %-9s z %5.0f x %4.0f alt %5.1f speed %5.1f vy %5.1f bank %5.2f pitch %5.2f yaw %5.2f power %.2f lever %.2f gear %.1f on %d" % [kind, what, v.global_position.z, v.global_position.x - x, v.altitude, v.linear_velocity.length(), v.linear_velocity.y,
+			-asin(clampf(b.x.y, -1, 1)), asin(clampf(-b.z.y, -1, 1)), atan2(b.z.x, b.z.z), v.power, v.lever, v.rig.gear, v._grounded])
+	# (as from the keys: W and S, left and right, down and up arrow (+: pulling), A and D, Space)
+	var high := func() -> float:
+		return v.global_position.y - H
+	var fly := func(th: float, roll: float, pull: float, rudder := 0.0, space := false) -> void:
 		v.throttle = th
-		v.steer_input = st
-		v.lift_input = up
-		v.handbrake = jump
+		v.steer_input = roll
+		v.lift_input = pull
+		v.yaw_input = rudder
+		v.handbrake = space
+	var air := func(at: Vector3, speed: float) -> void:
+		v.place(at, 0.0)
+		v.linear_velocity = Vector3(0, 0, -speed)
+		v._forget_speed()
+		v.air_k = 1.0
+		v._air_t = 1.0
+		v._loose = 1.0
+		v.altitude = at.y - H if at.y > 100.0 else at.y + 1.2
+		v.power = 0.58
+		v.lever = 0.58
+		v.climb = 0.0
+		v.stalled = 0.0
+		v.crashes = 0
 	if OS.has_environment("PIVOT_REST"):
 		for k in 24:
 			await _secs(0.25)
@@ -6384,9 +6457,10 @@ func _fly_one(kind: String, lane: int, left: Array) -> void:
 			print("      ", v._comp, " ", v.linear_velocity, " ", v.angular_velocity)
 	await _secs(2.0)
 	say.call("parked")
-	var rest_y: float = v.global_position.y
+	var rest_y: float = v.global_position.y - H
 	_check("%s: stands still by itself" % kind, v.linear_velocity.length() < 0.1 and v.is_upright() and absf(rest_y) < 0.35, "y %.2f v %.2f" % [rest_y, v.linear_velocity.length()])
 	v.seats[0] = 99
+	var tells := OS.has_environment("PIVOT_TELL")
 	match v.way:
 		"wing", "sea":
 			fly.call(1.0, 0.0, 0.0)
@@ -6395,88 +6469,176 @@ func _fly_one(kind: String, lane: int, left: Array) -> void:
 			while t < 40.0 and v.altitude < 45.0:
 				await _frames(6)
 				t += 0.1
+				# (the hint on the screen says when)
+				fly.call(1.0, 0.0, 1.0 if v.speed > v.v_fly * 0.9 and v.global_basis.z.y > -0.22 else 0.0)
+				if tells and fmod(t, 0.5) < 0.1:
+					say.call("takes off")
 				if off == INF and v.altitude > 1.0:
 					off = 600.0 - v.global_position.z
 					say.call("off")
 			say.call("up")
-			_check("%s: takes off" % kind, v.altitude >= 45.0, "after %.0f m, 45 m up after %.0f s" % [off, t])
+			_check("%s: takes off" % kind, v.altitude >= 45.0 and off < 420.0, "after %.0f m, 45 m up after %.0f s" % [off, t])
+			# level: a touch of the stick, the throttle back to the middle, hands off
+			t = 0.0
+			while t < 8.0 and v.linear_velocity.y > 1.5:
+				fly.call(-1.0 if v.lever > 0.6 else 0.0, 0.0, -0.6)
+				await _frames(3)
+				t += 0.05
 			fly.call(0.0, 0.0, 0.0)
-			await _secs(5.0)
+			while v.lever > 0.6:
+				fly.call(-1.0, 0.0, 0.0)
+				await _frames(3)
+			fly.call(0.0, 0.0, 0.0)
+			await _secs(6.0)
 			say.call("level")
-			_check("%s: flies level" % kind, absf(v.linear_velocity.y) < 1.2 and absf(v.speed - v.v_cruise) < v.v_cruise * 0.2, "vy %.1f, %.0f of %.0f m/s" % [v.linear_velocity.y, v.speed, v.v_cruise])
-			var y0: float = v.global_rotation.y
-			fly.call(0.0, 1.0, 0.0)
+			var h0: float = v.altitude
 			await _secs(3.0)
-			say.call("right")
+			_check("%s: keeps its height with nobody on the stick" % kind, absf(v.altitude - h0) < 5.0 and absf(v.global_basis.x.y) < 0.06 and v.speed > v.v_fly * 1.3 and v.speed < v.v_cruise * 1.2, "%.1f m in 3 s, %.0f of %.0f m/s" % [v.altitude - h0, v.speed, v.v_cruise])
+			# up arrow: nose down; down arrow: nose up
+			fly.call(0.0, 0.0, -1.0)
+			await _secs(1.0)
+			var fell: float = v.linear_velocity.y
+			say.call("pushed")
+			fly.call(0.0, 0.0, 1.0)
+			await _secs(2.0)
+			say.call("pulled")
+			_check("%s: pushing the stick goes down, pulling goes up" % kind, fell < -3.0 and v.linear_velocity.y > fell + 10.0, "%.1f, then %.1f m/s" % [fell, v.linear_velocity.y])
+			fly.call(0.0, 0.0, -0.5)
+			while v.linear_velocity.y > 1.0:
+				await _frames(3)
 			fly.call(0.0, 0.0, 0.0)
-			var turned: float = wrapf(y0 - v.global_rotation.y, -PI, PI)
-			await _secs(3.0)
+			await _secs(2.0)
+			# round the corner with D
+			var y0: float = v.global_rotation.y
+			var h1: float = high.call()
+			var turned := 0.0
+			fly.call(0.0, 0.0, 0.0, 1.0)
+			for k in 20:
+				await _secs(0.2)
+				turned += wrapf(y0 - v.global_rotation.y, -PI, PI)
+				y0 = v.global_rotation.y
+			say.call("right")
+			var lost: float = high.call() - h1
+			fly.call(0.0, 0.0, 0.0)
+			await _secs(4.0)
 			say.call("straight")
-			_check("%s: turns right and levels out" % kind, turned > 0.35 and absf(v.global_basis.x.y) < 0.12, "%.2f rad in 3 s" % turned)
+			_check("%s: D turns right and it levels out" % kind, turned > 0.5 and absf(v.global_basis.x.y) < 0.1 and absf(lost) < 9.0 + v.v_fly * 0.1, "%.2f rad in 4 s, %.1f m lower" % [turned, -lost])
+			# the right arrow rolls it all the way round
+			air.call(Vector3(x, H + 150.0, 500.0), v.v_cruise * 1.15)
+			fly.call(0.4, 1.0, 0.0)
+			var over := 1.0
+			for k in int((TAU / float(v.spec["roll"]) + 1.3) * 10.0):
+				await _frames(6)
+				over = minf(over, v.global_basis.y.y)
+			fly.call(0.0, 0.0, 0.0)
+			await _secs(4.0)
+			say.call("rolled")
+			_check("%s: the right arrow rolls it over, and it rights itself" % kind, over < -0.85 and v.global_basis.y.y > 0.9 and high.call() > 40.0, "%.0f m left of 150" % high.call())
+			# too slow
+			air.call(Vector3(x, H + 150.0, 500.0), v.v_fly * 1.1)
+			var stall := false
+			t = 0.0
+			while t < 14.0 and not stall:
+				fly.call(-1.0, 0.0, 1.0)
+				await _frames(6)
+				t += 0.1
+				stall = v.stalled > 0.0
+			var hs: float = high.call()
+			fly.call(1.0, 0.0, 0.0)
+			var lowest := INF
+			for k in 30:
+				await _secs(0.2)
+				lowest = minf(lowest, high.call())
+			say.call("stalled")
+			_check("%s: too slow, it stalls; W, and it catches itself" % kind, stall and hs - lowest < 60.0 and v.stalled <= 0.0 and v.linear_velocity.y > -2.0, "after %.0f s, from %.0f m down to %.0f m" % [t, hs, lowest])
 			if v.spec.has("stunts"):
 				for st in [0.0, 1.0, -1.0]:
-					var h: float = v.altitude
-					fly.call(0.0, st, 0.0, true)
+					air.call(Vector3(x, H + 90.0, 500.0), v.v_cruise)
+					await _secs(0.5)
+					var h: float = high.call()
+					fly.call(0.0, 0.0, 0.0, st, true)
 					await _secs(0.2)
 					fly.call(0.0, 0.0, 0.0)
 					var low := INF
 					var top := -INF
-					var over := 1.0
+					over = 1.0
 					for k in 24:
 						await _secs(0.16)
-						low = minf(low, v.altitude)
-						top = maxf(top, v.altitude)
+						low = minf(low, high.call())
+						top = maxf(top, high.call())
 						over = minf(over, v.global_basis.y.y)
 					say.call("stunt")
-					_check("%s: %s" % [kind, "a loop" if st == 0.0 else "a roll"], over < -0.8 and v.global_basis.y.y > 0.95, "height %.0f, between %.0f and %.0f" % [h, low, top])
-			# coming in over the end of the strip, S held
-			v.place(Vector3(x, 40.0, 560.0 + 40.0 / float(v.spec["sink"]) * v.v_cruise * 0.9), 0.0)
-			v.linear_velocity = Vector3(0, 0, -v.v_cruise)
-			v._forget_speed()
-			v.air_k = 1.0
-			v._air_t = 1.0
-			v.altitude = 40.0
-			v.power = 0.6
-			fly.call(-1.0, 0.0, 0.0)
+					_check("%s: %s" % [kind, "a loop" if st == 0.0 else "a roll"], over < -0.8 and v.global_basis.y.y > 0.93, "height %.0f, between %.0f and %.0f" % [h, low, top])
+			# coming in the way anybody would: S held, nothing else, and the ground comes up
+			air.call(Vector3(x, H + 45.0, 640.0), v.v_cruise * 0.9)
 			t = 0.0
 			var down := INF
 			var hard := 0.0
+			var was := 0.0
 			while t < 60.0:
+				fly.call(-1.0, 0.0, 0.0, clampf((x - v.global_position.x) * 0.03 + v.global_rotation.y * 1.5, -1.0, 1.0))
 				await _frames(3)
 				t += 0.05
+				if tells and fmod(t, 0.5) < 0.05:
+					say.call("lands")
 				if down == INF and v._grounded > 0:
 					down = v.global_position.z
-					hard = v.linear_velocity.y
+					hard = was
 					say.call("down")
+				was = v.linear_velocity.y
 				if down != INF and v.linear_velocity.length() < 0.6:
 					break
 			say.call("stopped")
-			_check("%s: lands" % kind, down != INF and v.linear_velocity.length() < 0.6 and v.is_upright() and v.crashes == 0, "down at %.0f, stopped after %.0f m, crashes %d" % [down, down - v.global_position.z, v.crashes])
+			_check("%s: lands with S held and nothing else" % kind, down != INF and v.linear_velocity.length() < 0.6 and v.is_upright() and v.crashes == 0 and hard > -3.5, "down at %.0f with %.1f m/s, stopped after %.0f m, crashes %d" % [down, hard, down - v.global_position.z, v.crashes])
+			# and the way it shouldn't be done
+			air.call(Vector3(x, H + 120.0, 500.0), v.v_cruise)
+			t = 0.0
+			while t < 14.0 and not v.burnt:
+				fly.call(0.0, 0.0, -1.0)
+				await _frames(6)
+				t += 0.1
+			say.call("crashed")
+			_check("%s: straight into the ground, and that's the end of it" % kind, v.burnt, "after %.1f s, wings %s, tail %.1f" % [t, v._wing, v._tail])
+			v.mend()
+			world.boom._on.erase("v%d" % world.vehicles.find(v))
+			v.seats[0] = 99
 		"heli", "ship":
-			fly.call(0.0, 0.0, 1.0)
+			var heli: bool = v.way == "heli"
+			var up := func(k: float) -> void:
+				fly.call(k if heli else 0.0, 0.0, 0.0 if heli else k)
+			var go := func(k: float, rudder := 0.0) -> void:
+				fly.call(0.0 if heli else k, 0.0, -k if heli else 0.0, rudder)
+			up.call(1.0)
 			await _secs(8.0)
 			say.call("up")
 			_check("%s: goes up" % kind, v.altitude > 12.0 and v.is_upright(), "%.0f m in 8 s" % v.altitude)
-			fly.call(0.0, 0.0, 0.0)
+			up.call(0.0)
 			await _secs(3.0)
 			var h: float = v.altitude
 			await _secs(2.0)
 			say.call("hover")
 			_check("%s: stays where it is" % kind, absf(v.altitude - h) < 0.6 and v.linear_velocity.length() < 1.0, "%.1f m/s" % v.linear_velocity.length())
-			fly.call(1.0, 0.0, 0.0)
+			go.call(1.0)
 			await _secs(8.0)
 			say.call("ahead")
 			_check("%s: flies ahead" % kind, v.speed > v.v_cruise * 0.6 and absf(v.altitude - h) < 6.0, "%.0f m/s, %.0f m lower" % [v.speed, h - v.altitude])
 			var y1: float = v.global_rotation.y
-			fly.call(1.0, 1.0, 0.0)
-			await _secs(2.0 if v.way == "heli" else 5.0)
+			go.call(1.0, 1.0)
+			await _secs(2.0 if heli else 5.0)
 			say.call("right")
 			_check("%s: turns" % kind, wrapf(y1 - v.global_rotation.y, -PI, PI) > 0.3)
-			fly.call(0.0, 0.0, 0.0)
+			go.call(0.0)
 			await _secs(6.0)
-			v.place(Vector3(x, 25.0, 0.0), 0.0)
+			if heli:
+				v.place(Vector3(x, H + 25.0, 0.0), 0.0)
+				v.altitude = 25.0
+				fly.call(0.0, 1.0, 0.0)
+				await _secs(4.0)
+				say.call("aside")
+				_check("%s: leans over and goes sideways" % kind, v.linear_velocity.dot(v.global_basis.x) > 5.0 and v.is_upright(), "%.1f m/s" % v.linear_velocity.dot(v.global_basis.x))
+			v.place(Vector3(x, H + 25.0, 0.0), 0.0)
 			v.altitude = 25.0
-			fly.call(0.0, 0.0, -1.0)
+			up.call(-1.0)
 			var t2 := 0.0
 			while t2 < 30.0 and (v.altitude > 0.3 or v.linear_velocity.length() > 0.5):
 				await _frames(6)
@@ -6503,7 +6665,8 @@ func _fly_one(kind: String, lane: int, left: Array) -> void:
 			_check("%s: sets down" % kind, v.altitude < 0.4 and v.is_upright() and v.crashes == 0, "%.0f s, crashes %d" % [t3, v.crashes])
 	if v.floats:
 		# and off the water
-		v.place(Vector3(x + 60.0, -1.2, 500.0), 0.0)
+		var sea := Vector3(2300.0, -1.2, 500.0)
+		v.place(sea, 0.0)
 		fly.call(0.0, 0.0, 0.0)
 		v.seats[0] = 0
 		await _secs(4.0)
@@ -6511,23 +6674,17 @@ func _fly_one(kind: String, lane: int, left: Array) -> void:
 		var wl: float = v.global_position.y + float(v.rig.notes["floats"])
 		_check("%s: floats" % kind, absf(wl - v.SEA_LEVEL) < 0.25 and v.is_upright() and v.linear_velocity.length() < 0.6, "waterline at %.2f (the sea at %.2f)" % [wl, v.SEA_LEVEL])
 		v.seats[0] = 99
-		fly.call(1.0, 0.0, 0.0)
 		var t := 0.0
 		while t < 30.0 and v.altitude < 25.0:
+			fly.call(1.0, 0.0, 0.8 if v.speed > v.v_fly * 0.9 and v.global_basis.z.y > -0.2 else 0.0)
 			await _frames(6)
 			t += 0.1
 		say.call("off water")
 		_check("%s: takes off from the water" % kind, v.altitude >= 25.0, "%.0f s, %.0f m" % [t, 500.0 - v.global_position.z])
-		v.place(Vector3(x + 60.0, 25.0, 900.0), 0.0)
-		v.crashes = 0
-		v.linear_velocity = Vector3(0, 0, -v.v_cruise)
-		v._forget_speed()
-		v.air_k = 1.0
-		v._air_t = 1.0
-		v.altitude = 25.0
-		fly.call(-1.0, 0.0, 0.0)
+		air.call(Vector3(sea.x, 25.0, 900.0), v.v_cruise * 0.9)
 		t = 0.0
-		while t < 40.0 and (v.altitude > 1.0 or v.linear_velocity.length() > 2.0):
+		while t < 50.0 and (v.altitude > 1.0 or v.linear_velocity.length() > 2.0):
+			fly.call(-1.0, 0.0, 0.0)
 			await _frames(6)
 			t += 0.1
 		say.call("on water")
@@ -6825,13 +6982,10 @@ func _try_env() -> void:
 ## PIVOT_LOOK=fronts: a pane of every kind you can look into (shops, the diner, the hotel, MEGA
 ## MART...), two of each, from the pavement; then streets with houses. PIVOT_KINDS=1,2 picks.
 func _look_fronts() -> void:
-	var City = load("res://scripts/city.gd")
 	var by_kind := {}
-	for mi in world.level_root.find_children("*", "MeshInstance3D", true, false):
-		if mi.material_override != City._shop_mat or City._shop_mat == null:
-			continue
-		var k: int = mi.get_instance_shader_parameter("kind")
-		var w: float = mi.get_instance_shader_parameter("half_w")
+	for mi: Array in load("res://scripts/tiles.gd").shop_list:
+		var k: int = mi[1][1]
+		var w: float = mi[1][0]
 		var key := "%d_%s" % [k, "big" if w > 3.4 or absf(w - 1.3) < 0.02 or absf(w - 1.5) < 0.02 else "shop"]
 		if not by_kind.has(key):
 			by_kind[key] = []
@@ -6845,13 +6999,13 @@ func _look_fronts() -> void:
 			continue
 		var list: Array = by_kind[key]
 		for j in mini(2, list.size()):
-			var g: MeshInstance3D = list[(j * (list.size() / 2)) % list.size()]
-			var n: Vector3 = g.global_basis.z.normalized()
-			var t: Vector3 = g.global_basis.x.normalized()
-			var w: float = g.get_instance_shader_parameter("half_w")
-			var from := g.global_position + n * (4.0 + w * 0.7) + t * 1.2
+			var g: Transform3D = list[(j * (list.size() / 2)) % list.size()][0]
+			var n: Vector3 = g.basis.z.normalized()
+			var t: Vector3 = g.basis.x.normalized()
+			var w: float = list[(j * (list.size() / 2)) % list.size()][1][0]
+			var from := g.origin + n * (4.0 + w * 0.7) + t * 1.2
 			from.y = 1.7
-			_shoot_cam(from, g.global_position + Vector3(0, 0.35, 0), 66.0)
+			_shoot_cam(from, g.origin + Vector3(0, 0.35, 0), 66.0)
 			await _frames(5)
 			await _shot("look_front_%s_%d.png" % [key, j])
 	_check("panes with a room behind them", by_kind.size() >= 9, str(keys))
@@ -8358,6 +8512,7 @@ func _t3_plane() -> void:
 	v.launch(Vector3(0, 0, -17.0))
 	v.power = 1.0
 	p.test_drive = Vector3(1, 0, 0)
+	p.test_lift = 0.6
 	_scam.fov = 50.0
 	_scam.global_position = Vector3(-313.0, 1.0, 44.0)
 	_scam.look_at(v.global_position + Vector3(0, 2.2, 0))
@@ -8370,9 +8525,7 @@ func _t3_plane() -> void:
 	# 12. over the sea, Palm Isle ahead
 	v.place(Vector3(-330.0, 40.0, -240.0), 0.0)
 	v.launch(Vector3(0, 0, -38.0))
-	v.power = 0.6
-	v.air_k = 1.0
-	p.test_drive = Vector3.ZERO
+	_hands_off(p)
 	await _frames(2)
 	var off0 := Vector3(-12.0, 1.0, -10.0)
 	var off1 := Vector3(-15.0, 4.5, 15.0)
@@ -8390,7 +8543,7 @@ func _t3_plane() -> void:
 	p.test_look_at = null
 	p.yaw = v.global_rotation.y
 	p.pitch = -0.07
-	p.test_drive = Vector3(0, 0.35, 0)
+	p.test_yaw = 0.35
 	_t3_view(true)
 	_t3_live()
 	await _frames(6)
@@ -8398,7 +8551,7 @@ func _t3_plane() -> void:
 	await _secs(2.4)
 	_t3_skip()
 	_t3_view(false)
-	p.test_drive = Vector3.ZERO
+	_hands_off(p)
 
 
 ## The truck through everything in town: a lamp post, a bus shelter, the fountain, a school bus,

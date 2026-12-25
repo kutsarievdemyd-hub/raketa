@@ -151,6 +151,7 @@ func raise() -> void:
 		var s = slabs[w[0]]
 		_fit(w[0], Rect2(_u(s, w[1]) - w[3] * 0.5, w[2], w[3], w[4]), {"kind": "win"} if w[5] == "win" else {"kind": "door", "style": w[5]})
 	_see_through()
+	dress()
 
 
 ## What the rooms level.gd doesn't do up have for floors and ceilings.

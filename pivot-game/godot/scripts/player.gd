@@ -61,9 +61,15 @@ var _was_in = null
 var _settle := 0.0     # just sat down: the head turns from the door to the windscreen
 static var _other_view: Dictionary = {}   # V: the kinds of vehicle (chase_cam or not) you watch the other way round
 var _look_t := -99.0   # when the mouse last moved the view
+var _ref := 0.0        # which way the vehicle pointed when yaw was last set by it
+var _fly_dir := Vector3.FORWARD
+var _fly_up := Vector3.UP
+var _fly_over := 0.0
+var _chase_at := Vector3.ZERO
 var test_interact := false
 var test_drive := Vector3.ZERO  # throttle, steer, handbrake (tests)
 var test_lift := 0.0
+var test_yaw := 0.0
 
 # --- automated test input (used only by autotest.gd) ---
 var test_move := Vector2.ZERO
@@ -195,6 +201,8 @@ func _physics_process(delta: float) -> void:
 func _changed_seats() -> void:
 	_was_in = vehicle
 	_jumped = true
+	if vehicle != null:
+		_ref = _heading(vehicle)
 	if vehicle != null and vehicle.kind == "ride":
 		# (on a ride you look about you from where the seat points, whichever way up that is just then)
 		yaw = wrapf(yaw - _yaw_of(vehicle.global_basis), -PI, PI)
@@ -223,6 +231,7 @@ func flip_view() -> void:
 		return
 	_other_view[vehicle.chase_cam] = not bool(_other_view.get(vehicle.chase_cam, false))
 	yaw = _yaw_of(vehicle.global_basis)
+	_ref = yaw
 	pitch = -0.08
 	_chase_pos = Vector3.INF
 	world.sfx.play("step", -14.0, 1.6)
@@ -275,7 +284,10 @@ func _local_physics(delta: float) -> void:
 
 	# sitting in the truck: steer it instead of walking
 	if seat >= 0 and truck != null:
-		yaw += _yaw_of(truck.frame_delta.basis)
+		# (you keep looking the same way out of it, whichever way it turns: also right over the top of a loop)
+		var off := wrapf(yaw - _ref, -PI, PI)
+		_ref = _heading(truck)
+		yaw = _ref + off
 		if _settle > 0.0:
 			_settle -= delta
 			yaw = lerp_angle(yaw, _heading(truck), minf(1.0, delta * 9.0))
@@ -292,18 +304,25 @@ func _local_physics(delta: float) -> void:
 			var th := 0.0
 			var sr := 0.0
 			var hb := false
-			var up := 0.0     # (up and down, for what hovers)
+			var up := 0.0     # (what flies: the stick, back and forth, and the rudder)
+			var rd := 0.0
 			if world.test_mode:
 				th = test_drive.x
 				sr = test_drive.y
 				hb = test_drive.z > 0.5
 				up = test_lift
+				rd = test_yaw
+			elif can_act and truck.kind == "plane":
+				th = Input.get_axis("fly_slow", "fly_power")
+				sr = Input.get_axis("fly_left", "fly_right")
+				up = Input.get_axis("fly_nose_down", "fly_nose_up")
+				rd = Input.get_axis("fly_rudder_left", "fly_rudder_right")
+				hb = Input.is_action_pressed("jump")
 			elif can_act:
 				th = Input.get_action_strength("move_forward") - Input.get_action_strength("move_back")
 				sr = Input.get_action_strength("move_right") - Input.get_action_strength("move_left")
 				hb = Input.is_action_pressed("jump")
-				up = Input.get_action_strength("jump") - Input.get_action_strength("sprint")
-			world.send_drive(th, sr, hb, up)
+			world.send_drive(th, sr, hb, up, rd)
 		if can_act and Input.is_action_just_pressed("honk"):
 			world.request_honk()
 		if can_act and Input.is_action_just_pressed("seat"):
@@ -700,12 +719,15 @@ func _update_camera(delta: float) -> void:
 	var want_fov := 78.0 + (8.0 if hspeed > WALK + 0.5 else 0.0)
 	var v = vehicle
 	if chasing():
-		_chase_camera(v, delta, jitter)
+		if v.kind == "plane" and v.way in ["wing", "sea"]:
+			_chase_plane(v, delta, jitter)
+		else:
+			_chase_camera(v, delta, jitter)
 		return
 	_chase_pos = Vector3.INF
 	if seat >= 0 and v != null:
 		# in the cab the view tilts with the truck (as it is on the screen; yaw is from the last step)
-		head.global_basis = (v.rider_frame() if v.kind == "ride" else Art.shown(v)).basis.orthonormalized() * Basis(Vector3.UP, yaw - _heading(v)) * Basis(Vector3.RIGHT, pitch)
+		head.global_basis = (v.rider_frame() if v.kind == "ride" else Art.shown(v)).basis.orthonormalized() * Basis(Vector3.UP, yaw - _ref) * Basis(Vector3.RIGHT, pitch)
 		want_fov = 78.0 + clampf(absf(v.speed) - 8.0, 0.0, 12.0) * 0.8
 		jitter += _wobbly(_shake_t * 11.0) * clampf(absf(v.speed) / 18.0, 0.0, 1.0) * 0.003
 	camera.transform = Transform3D(Basis(), jitter)
@@ -726,15 +748,14 @@ func _chase_camera(v, delta: float, jitter: Vector3) -> void:
 	var vb: Basis = vx.basis.orthonormalized()
 	# (yaw turns with the steps of the physics, the car on the screen in between them)
 	var vyaw := _yaw_of(vb)
-	var tyaw := _yaw_of(v.global_basis)
 	# the mouse turns the view around the car (yaw is kept relative to it, as in the cab);
 	# left alone while it's going somewhere, the view drifts back behind it
-	var look := wrapf(yaw - tyaw, -PI, PI)
+	var look := wrapf(yaw - _ref, -PI, PI)
 	if absf(v.speed) > 3.0 and Time.get_ticks_msec() * 0.001 - _look_t > 1.2:
 		var k := minf(1.0, delta * 1.6)
 		look = lerpf(look, 0.0, k)
 		pitch = lerpf(pitch, -0.08, k)
-		yaw = tyaw + look
+		yaw = _ref + look
 	var heading := vyaw
 	if v.speed < -1.5:
 		heading += PI  # reversing: look the way it's going
@@ -759,6 +780,69 @@ func _chase_camera(v, delta: float, jitter: Vector3) -> void:
 	var cx := Transform3D(Basis.looking_at(fwd.normalized(), up), _chase_pos) * Transform3D(Basis(), jitter)
 	camera.transform = (Art.shown(self) * head.transform).affine_inverse() * cx
 	camera.fov = lerpf(camera.fov, 72.0 + clampf(absf(v.speed) - 10.0, 0.0, 20.0) * 0.5, minf(1.0, delta * 4.0))
+
+
+## Behind a plane: the view looks along the way it flies, up and down as well, and goes over the top with it.
+func _chase_plane(v, delta: float, jitter: Vector3) -> void:
+	var vx: Transform3D = Art.shown(v)
+	var vb: Basis = vx.basis.orthonormalized()
+	var look := wrapf(yaw - _ref, -PI, PI)
+	if absf(v.speed) > 3.0 and Time.get_ticks_msec() * 0.001 - _look_t > 1.2:
+		var k := minf(1.0, delta * 1.6)
+		look = lerpf(look, 0.0, k)
+		pitch = lerpf(pitch, -0.08, k)
+		yaw = _ref + look
+	var vel: Vector3 = v.linear_velocity if v.is_host else v.seen_velocity
+	var to := -vb.z
+	if v.altitude > 1.0 and vel.length() > 6.0:
+		to = (to + vel.normalized() * 1.4).normalized()
+	else:
+		to = Vector3(to.x, to.y * 0.2, to.z).normalized()
+	if _chase_pos == Vector3.INF:
+		_fly_dir = Vector3(-vb.z.x, 0, -vb.z.z).normalized()
+		_fly_up = Vector3.UP
+		_fly_over = 0.0
+	# over the top: what's up for the plane is up for you, until it's level again
+	if absf(to.y) > 0.8 and v.altitude > 3.0:
+		_fly_over = 1.0
+	elif vb.y.y > 0.3 and absf(to.y) < 0.6:
+		_fly_over -= delta * 3.0
+	else:
+		_fly_over -= delta * 0.35
+	if _fly_dir.dot(to) > -0.98:
+		_fly_dir = _fly_dir.slerp(to, 1.0 - exp(-delta * 4.5)).normalized()
+	var up_to := vb.y if _fly_over > 0.0 else Vector3.UP
+	if _fly_up.dot(up_to) > -0.98:
+		_fly_up = _fly_up.slerp(up_to, 1.0 - exp(-delta * 4.0)).normalized()
+	else:
+		_fly_up = (_fly_up + vb.x * 0.1).normalized()
+	var side := _fly_dir.cross(_fly_up)
+	if side.length() < 0.05:
+		side = vb.x
+	side = side.normalized()
+	var up := side.cross(_fly_dir).normalized()
+	# (the mouse looks round it)
+	var d := _fly_dir.rotated(up, look)
+	side = d.cross(up).normalized()
+	d = d.rotated(side, clampf((pitch + 0.08) * 0.9, -1.2, 0.8))
+	up = side.cross(d).normalized()
+	var dist: float = v.chase_back + clampf(absf(v.speed) / 30.0, 0.0, 2.0) * 1.0
+	var target: Vector3 = vx * Vector3(0, v.hull_c.y, 0)
+	var want := target - d * dist + up * dist * 0.24
+	if v.altitude < 20.0:
+		want.y = maxf(want.y, vx.origin.y - v.altitude + 1.2)
+	var q := PhysicsRayQueryParameters3D.create(target, want, 1)
+	q.exclude = v._ray_exclude + [v._proxy.get_rid(), get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if not hit.is_empty():
+		want = target + (hit["position"] - target) * 0.9
+	# (it goes with the plane, and only sways a little behind it)
+	var from := target if _chase_pos == Vector3.INF else _chase_at
+	_chase_pos = want if _chase_pos == Vector3.INF else (_chase_pos + target - from).lerp(want, minf(1.0, delta * 9.0))
+	_chase_at = target
+	var cx := Transform3D(Basis.looking_at(d.rotated(side, -0.09), up), _chase_pos) * Transform3D(Basis(), jitter)
+	camera.transform = (Art.shown(self) * head.transform).affine_inverse() * cx
+	camera.fov = lerpf(camera.fov, 72.0 + clampf(absf(v.speed) - 20.0, 0.0, 30.0) * 0.3, minf(1.0, delta * 4.0))
 
 
 func _update_model(delta: float) -> void:

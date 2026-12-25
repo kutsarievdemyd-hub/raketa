@@ -88,7 +88,7 @@ const LINES := {
 		"Train job! E in the cab. W gets her going, S slows her down, Space brakes. She stays on the rails. You stay on the train."
 	],
 	"tut_plane": [
-		"Plane job! E in the cockpit. Hold W down the runway until she lifts. W climbs, S descends, A and D turn. Land slow, on the wheels, not in the sea."
+		"Plane job! Hold W down the runway, then pull with the DOWN arrow: nose up. UP arrow: nose down. A and D turn. To land: S till she's slow, let her sink, and Space for the brakes."
 	],
 	"sunk": [
 		"...and it's in the sea. The sea is not a road. We've fished it out and put it back where it started. You're paying for the fishing.",
@@ -103,6 +103,19 @@ const LINES := {
 	"no_exit": [
 		"Do NOT open the door up there. Land first. Then get out.",
 		"Please stay seated until the plane has come to a complete stop. On the ground. Ideally not in the sea."
+	],
+	"hard_landing": [
+		"That was a landing the way falling down the stairs is walking.",
+		"Pull the nose up a bit before the ground does it for you.",
+		"The wheels go UNDER the plane. They were there this morning.",
+		"I felt that one. I'm in an office."
+	],
+	"plane_down": [
+		"Mayday? No, it's fine. It's only the whole plane.",
+		"So the plane is now also in several places. Good for reach.",
+		"That was not on the flight plan. I've looked. There's no fire on it anywhere.",
+		"You were supposed to deliver the cargo, not the crater.",
+		"The insurance company just hung up on me before I said anything."
 	],
 	"tut_strap": [
 		"Strap the cargo down: look at it and press F. Loose cargo is flying cargo."

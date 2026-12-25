@@ -5,6 +5,7 @@
 extends RefCounted
 
 const Art = preload("res://scripts/art.gd")
+const Skins = preload("res://scripts/skins.gd")
 const EPS := 0.004
 
 var org := Vector3.ZERO     # the foot of its outer face, where u = 0
@@ -607,21 +608,59 @@ static func weld(parts: Array) -> Dictionary:
 	return all
 
 
-## `out` as a mesh, about `origin`. (Its materials are mapped by world position: no UVs.)
+## `out` as a mesh, about `origin`. (Its materials are mapped by world position: no UVs.) What it's made of
+## goes along in its corners (skins.gd), so however many papers and paints there are, it's drawn in one go.
 static func mesh_of(out: Dictionary, origin: Vector3) -> ArrayMesh:
 	var am := ArrayMesh.new()
+	var off := Transform3D(Basis(), -origin)
+	var coded := {}      # one side or both -> [corners, normals, colours, looks, triangles]
 	for m in out:
 		var s: Array = out[m]
 		var vs: PackedVector3Array = s[0]
 		if vs.is_empty():
 			continue
+		var code := Skins.code(m)
+		if code.is_empty() or code[0] == null or code[3]:
+			var a := []
+			a.resize(Mesh.ARRAY_MAX)
+			a[Mesh.ARRAY_VERTEX] = off * vs
+			a[Mesh.ARRAY_NORMAL] = s[1]
+			a[Mesh.ARRAY_INDEX] = s[2]
+			am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+			am.surface_set_material(am.get_surface_count() - 1, m)
+			continue
+		if not coded.has(code[2]):
+			coded[code[2]] = [PackedVector3Array(), PackedVector3Array(), PackedColorArray(), PackedInt32Array(), PackedInt32Array()]
+		var g: Array = coded[code[2]]
+		var base: int = g[0].size()
+		g[0].append_array(off * vs)
+		g[1].append_array(s[1])
+		var c := PackedColorArray()
+		c.resize(vs.size())
+		c.fill(code[0])
+		g[2].append_array(c)
+		var l := PackedInt32Array()
+		l.resize(vs.size())
+		l.fill(code[1])
+		g[3].append_array(l)
+		if base == 0:
+			g[4].append_array(s[2])
+		else:
+			var ix: PackedInt32Array = (s[2] as PackedInt32Array).duplicate()
+			for i in ix.size():
+				ix[i] += base
+			g[4].append_array(ix)
+	for both in coded:
+		var g: Array = coded[both]
 		var a := []
 		a.resize(Mesh.ARRAY_MAX)
-		a[Mesh.ARRAY_VERTEX] = Transform3D(Basis(), -origin) * vs
-		a[Mesh.ARRAY_NORMAL] = s[1]
-		a[Mesh.ARRAY_INDEX] = s[2]
-		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
-		am.surface_set_material(am.get_surface_count() - 1, m)
+		a[Mesh.ARRAY_VERTEX] = g[0]
+		a[Mesh.ARRAY_NORMAL] = g[1]
+		a[Mesh.ARRAY_COLOR] = g[2]
+		a[Mesh.ARRAY_CUSTOM0] = (g[3] as PackedInt32Array).to_byte_array()
+		a[Mesh.ARRAY_INDEX] = g[4]
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+		am.surface_set_material(am.get_surface_count() - 1, Skins.town(both))
 	return am
 
 

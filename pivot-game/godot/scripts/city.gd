@@ -876,6 +876,12 @@ static func rescale_ranges(root: Node, ratio: float) -> void:
 		if gi.has_meta("reach"):
 			Tiles.stretch(gi, draw_k())
 			continue
+		if gi.has_meta("blades"):
+			# (thinner grass at once, thicker with the next town)
+			var mm := (gi as MultiMeshInstance3D).multimesh
+			mm.visible_instance_count = int(mm.instance_count * clampf(BLADES[Net.gfx] / maxf(BLADES[gi.get_meta("blades")], 0.01), 0.12, 1.0))
+			gi.visibility_range_end = GRASS_FAR[Net.gfx]
+			continue
 		if gi.visibility_range_end > 0.0:
 			gi.visibility_range_end *= ratio
 		if gi.visibility_range_begin > 0.0:
@@ -1150,10 +1156,13 @@ static func _tufts(c: Dictionary, rect: Rect2, per_m2: float) -> void:
 	c["lawns"].append(rect)
 
 
+const BLADES := [0.0, 0.9, 1.6, 2.6]             # a square metre, by quality
+const GRASS_FAR := [45.0, 70.0, 90.0, 115.0]
+
 ## Grass: clumps of curved blades swaying in the wind, thick on Settings > Graphics > High.
 ## Grouped in 24 m cells that fade out with distance, so only the lawns near you are drawn.
 static func _grass(c: Dictionary, building_cells: Dictionary) -> void:
-	var per_m2: float = [0.0, 0.9, 1.6, 2.6][Net.gfx]
+	var per_m2: float = BLADES[Net.gfx]
 	var bare := {}
 	for r: Rect2 in c["no_grass"]:
 		for gx in range(int(floor(r.position.x / 16.0)), int(floor(r.end.x / 16.0)) + 1):
@@ -1189,9 +1198,16 @@ static func _grass(c: Dictionary, building_cells: Dictionary) -> void:
 		cells[key].append(t)
 	var mesh := _grass_clump()
 	var mat := _grass_material()
-	var far: float = [45.0, 70.0, 90.0, 115.0][Net.gfx]
+	var far: float = GRASS_FAR[Net.gfx]
+	var mix := RandomNumberGenerator.new()
+	mix.seed = 77
 	for key in cells:
 		var list: Array = cells[key]
+		for i in range(list.size() - 1, 0, -1):      # (any first so many of them are spread over all of it)
+			var j := mix.randi_range(0, i)
+			var was = list[i]
+			list[i] = list[j]
+			list[j] = was
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.mesh = mesh
@@ -1200,6 +1216,7 @@ static func _grass(c: Dictionary, building_cells: Dictionary) -> void:
 			mm.set_instance_transform(i, list[i])
 		var mmi := MultiMeshInstance3D.new()
 		mmi.name = "Grass"
+		mmi.set_meta("blades", Net.gfx)
 		mmi.multimesh = mm
 		mmi.material_override = mat
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -3127,9 +3144,7 @@ static func _lpane(c: Dictionary, f: Transform3D, ctr: Vector3, size: Vector3, l
 
 
 static func _room_behind(g: MeshInstance3D, w: float, look: int, up: float, ceiling: float, deep: float) -> void:
-	g.set_instance_shader_parameter("half_w", w * 0.5)
-	g.set_instance_shader_parameter("kind", look)
-	g.set_instance_shader_parameter("dims", Vector3(up, ceiling, deep))
+	g.set_meta("room", [w * 0.5, look, Vector3(up, ceiling, deep)])       # (tiles.gd: every window of a bit of town is one mesh)
 	g.set_meta("keep", true)
 	g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF     # (the wall it's in does)
 

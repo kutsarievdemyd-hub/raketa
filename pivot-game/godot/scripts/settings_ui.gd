@@ -272,6 +272,33 @@ static func hint(parent: Node, text: String) -> Label:
 	return l
 
 
+## How fast it's running and what's holding it back, while you watch.
+static func _speed(parent: Node) -> void:
+	if Net.pace == null:
+		return
+	var box := PanelContainer.new()
+	box.add_theme_stylebox_override("panel", flat(PAPER2, 10))
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 4)
+	box.add_child(col)
+	var say := label("", 17, TEXT)
+	say.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(say)
+	var nums := hint(col, "")
+	parent.add_child(box)
+	var tell := func() -> void:
+		if Net.pace != null:
+			say.text = Net.pace.verdict()
+			nums.text = Net.pace.report()
+	var t := Timer.new()
+	t.wait_time = 0.5
+	t.autostart = true
+	t.process_mode = Node.PROCESS_MODE_ALWAYS
+	t.timeout.connect(tell)
+	box.add_child(t)
+	tell.call()
+
+
 ## The page itself, in a scroll box that fills whatever it is put in.
 ## in_game: leaves out what only makes sense between jobs (wiping the career).
 static func build(sfx: Node, in_game: bool, music: AudioStreamPlayer = null) -> ScrollContainer:
@@ -318,13 +345,19 @@ static func build(sfx: Node, in_game: bool, music: AudioStreamPlayer = null) -> 
 		Net.save_settings())
 
 	v.add_child(label("Graphics", 24, TEXT, UI.title()))
-	segmented(v, "Quality", Net.GFX_NAMES, Net.gfx, sfx, func(i):
-		Net.gfx = i
+	# (left on Auto, the first button says what it came to)
+	var auto_name := "Auto" if not Net.gfx_auto or Net.gfx_for == "" else "Auto: " + String(Net.GFX_NAMES[Net.gfx])
+	segmented(v, "Quality", [auto_name] + Net.GFX_NAMES, 0 if Net.gfx_auto else Net.gfx + 1, sfx, func(i):
+		Net.gfx_auto = i == 0
+		if i > 0:
+			Net.gfx = i - 1
+		else:
+			Net.gfx_for = ""      # (it measures again behind the next loading card)
 		Net.save_settings()
 		Net.apply_video()
 		if Engine.get_main_loop() != null:
 			(Engine.get_main_loop() as SceneTree).call_group("world", "apply_gfx"))
-	hint(v, "Low runs on anything. Medium suits most laptops. High: thick grass, far shadows, reflections. Ultra adds sunbeams and bounce light (a strong desktop card). Grass and draw distance change from the next job.")
+	hint(v, "Auto measures your graphics card behind the loading screen and picks what runs smoothly. Low runs on anything. High: thick grass, far shadows, reflections. Ultra adds sunbeams and bounce light (a strong card). Grass changes from the next job.")
 	var ri := 0
 	if not Net.auto_res:
 		for i in range(1, RES_STEPS.size()):
@@ -337,6 +370,7 @@ static func build(sfx: Node, in_game: bool, music: AudioStreamPlayer = null) -> 
 		Net.apply_video()
 		Net.save_settings())
 	hint(v, "Auto watches your graphics card and draws as many pixels as it can manage smoothly, sharpened back up (AMD FSR). Pick a number to fix it yourself.")
+	_speed(v)
 
 	v.add_child(label("Game", 24, TEXT, UI.title()))
 	check(v, "Street chatter (what passers-by say, in bubbles)", Net.subtitles, func(on):

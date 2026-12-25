@@ -496,6 +496,7 @@ static func loosen(root: Node3D, n: Node3D, vel: Vector3, spin: Vector3) -> Rigi
 	b.set_meta("box", AABB(box.position * sc, box.size * sc))
 	b.set_meta("kind", kind)
 	b.set_meta("model", n)
+	Art.outside(n)
 	b.contact_monitor = true
 	b.max_contacts_reported = 2
 	b.body_entered.connect(_on_bump.bind(b))
@@ -758,6 +759,9 @@ static func _on_bump(other: Node, b: RigidBody3D) -> void:
 		return
 	if v < 1.5:
 		return
+	if v > 3.0 and not b.has_meta("out"):
+		b.set_meta("out", true)
+		Art.outside(b)
 	var now := Time.get_ticks_msec() * 0.001
 	if now - float(b.get_meta("last_snd", -10.0)) < 0.3:
 		return

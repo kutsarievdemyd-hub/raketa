@@ -427,6 +427,8 @@ func _brush() -> void:
 
 
 func _process(_delta: float) -> void:
+	for i in opened:
+		(opened[i] as Shell).wear()
 	# a room (or a part of one) a frame
 	while not _queue.is_empty():
 		var sh: Shell = _queue[0]

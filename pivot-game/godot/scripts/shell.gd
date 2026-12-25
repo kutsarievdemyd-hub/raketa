@@ -12,6 +12,8 @@ const Fittings = preload("res://scripts/fittings.gd")
 const Interiors = preload("res://scripts/interiors.gd")
 const Burst = preload("res://scripts/burst.gd")
 const Smash = preload("res://scripts/smash.gd")
+const Skins = preload("res://scripts/skins.gd")
+const Tiles = preload("res://scripts/tiles.gd")
 
 const FLOOR := 0.035   # (a room's floor is this far above its frame: interiors.gd)
 
@@ -64,6 +66,7 @@ func raise() -> void:
 	_fit_out()
 	_trim()
 	_see_through()
+	dress()
 
 
 func _seed(rm: Dictionary) -> int:
@@ -391,6 +394,152 @@ func _band(bit: Dictionary, i: int) -> void:
 			trims.append({"i": "b%d_%d_%d" % [i, side, int(sp.x * 10.0)], "side": side, "r": Rect2(sp.x, y0, sp.y - sp.x, y1 - y0), "node": mi, "band": bit})
 
 
+# ------------------------------------------------------------------ drawn as one
+
+## Some fifty frames, sills, ledges, lamps and panes make up a house. While nobody breaks any, one mesh
+## stands in for them all, one for the glass, and one for what they cast: the welding is done off the main
+## thread, _wear() puts it on when it's ready, and undress() takes it off again in time for a piece to go.
+var _suit: Array = []        # those meshes
+var _under: Array = []       # what they stand in for
+var _tailor := -1            # the thread's number while it's being made
+var _made := {}
+var dress_at := -1           # when to do it again (ms; -1: it's dressed, or being dressed)
+
+func dress() -> void:
+	if _tailor >= 0:
+		return
+	dress_at = -1
+	var solid := {}          # one side or both -> pieces, the way tiles.gd welds them
+	var glass: Array = []
+	var shade: Array = []
+	var list: Array = []     # [mesh instance, where it is in here]
+	for e in trims:
+		if is_instance_valid(e["node"]):
+			list.append([e["node"], (e["node"] as Node3D).transform])
+	for fit in fits:
+		var node = fit.get("node")
+		if not is_instance_valid(node) or (node as Node).is_queued_for_deletion():
+			continue
+		for ch in (node as Node).get_children():
+			if ch is MeshInstance3D:
+				list.append([ch, (node as Node3D).transform * (ch as Node3D).transform])
+	_under.clear()
+	for e in list:
+		var mi: MeshInstance3D = e[0]
+		var mesh := mi.mesh
+		if mesh == null or not mi.visible or mi.is_queued_for_deletion():
+			continue
+		var xf: Transform3D = e[1]
+		var ab: AABB = xf * mesh.get_aabb()
+		if mi.material_override == Fittings.glass_mat():
+			glass.append([mesh, 0, xf, [], null, Art.fetch(mesh, 0), ab])
+			_under.append(mi)
+			continue
+		var codes: Array = []
+		for s in mesh.get_surface_count():
+			var m := mi.material_override
+			if m == null:
+				m = mi.get_surface_override_material(s)
+			if m == null:
+				m = mesh.surface_get_material(s)
+			var code := Skins.code(m)
+			if code.is_empty():
+				break
+			codes.append(code)
+		if codes.is_empty() or codes.size() < mesh.get_surface_count():
+			continue
+		for s in codes.size():
+			var both: bool = codes[s][2]
+			if not solid.has(both):
+				solid[both] = []
+			solid[both].append([mesh, s, xf, codes[s], null, Art.fetch(mesh, s), ab])
+		if mi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+			shade.append([Tiles.shape_of(mesh), xf, null, ab])
+		_under.append(mi)
+	if _under.size() < 2:
+		return
+	_made = {}
+	var out := _made
+	_tailor = WorkerThreadPool.add_task(func() -> void:
+		for both in solid:
+			out["both" if both else "one"] = Tiles._weld(solid[both], solid[both].any(func(e): return e[3][3]))
+		if not glass.is_empty():
+			out["glass"] = _glazing(glass)
+		if not shade.is_empty():
+			out["shade"] = Tiles._weld_shade(shade)
+		, false, "a house's frames")
+
+
+static func _glazing(list: Array) -> Array:
+	var center := Tiles._middle(list, 6)
+	var off := Transform3D(Basis(), -center)
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var idx := PackedInt32Array()
+	for e in list:
+		var xf: Transform3D = off * (e[2] as Transform3D)
+		var base := verts.size()
+		verts.append_array(xf * (e[5][Mesh.ARRAY_VERTEX] as PackedVector3Array))
+		norms.append_array(Tiles._turned(e[5][Mesh.ARRAY_NORMAL], xf.basis))
+		Tiles._add(idx, e[5][Mesh.ARRAY_INDEX], base, xf.basis.determinant() < 0.0)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_INDEX] = idx
+	return [arrays, center, []]
+
+
+## Once a frame (shells.gd): is it ready? Is it time to put it on again?
+func wear() -> void:
+	if _tailor < 0:
+		if dress_at >= 0 and Time.get_ticks_msec() > dress_at:
+			dress()
+		return
+	if not WorkerThreadPool.is_task_completed(_tailor):
+		return
+	WorkerThreadPool.wait_for_task_completion(_tailor)
+	_tailor = -1
+	if dress_at >= 0:        # (something's been broken in the meantime)
+		_under.clear()
+		return
+	for key in _made:
+		var w: Array = _made[key]
+		var mi: MeshInstance3D
+		match key:
+			"glass":
+				mi = Tiles._mesh(w, "Glass", Fittings.glass_mat(), false)
+			"shade":
+				mi = Tiles._mesh(w, "Shade", Art.shadow_look(), false)
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+			_:
+				mi = Tiles._mesh(w, "Frames", Skins.town(key == "both"), true)
+		mi.layers |= Art.INDOORS
+		add_child(mi)
+		_suit.append(mi)
+	_made = {}
+	for mi in _under:
+		if is_instance_valid(mi):
+			RenderingServer.instance_set_visible((mi as MeshInstance3D).get_instance(), false)
+			if Net.automated():
+				(mi as Node).set_meta("under", _suit[0])      # (for the looks that count)
+
+
+func undress() -> void:
+	dress_at = Time.get_ticks_msec() + 2500
+	if _suit.is_empty():
+		return
+	for mi in _suit:
+		(mi as Node).queue_free()
+		(mi as Node3D).visible = false
+	_suit.clear()
+	for mi in _under:
+		if is_instance_valid(mi) and (mi as Node).is_inside_tree():
+			RenderingServer.instance_set_visible((mi as MeshInstance3D).get_instance(), (mi as Node3D).is_visible_in_tree())
+			(mi as Node).remove_meta("under")
+	_under.clear()
+
+
 # ------------------------------------------------------------------ what hides what
 
 ## The solid parts of its walls hide what's behind them (as the whole building does when shut).
@@ -400,8 +549,7 @@ func _see_through() -> void:
 		occ = null
 	var vs := PackedVector3Array()
 	var ix := PackedInt32Array()
-	for k in outside:
-		var s = slabs[k]
+	for s in slabs:
 		for r in s.boxes():
 			if r.size.x < 0.5 or r.size.y < 1.6:
 				continue
@@ -455,6 +603,10 @@ func unfurnish() -> void:
 
 func _exit_tree() -> void:
 	_all_out()
+	if _tailor >= 0:
+		WorkerThreadPool.wait_for_task_completion(_tailor)
+		_tailor = -1
+		dress_at = 0
 
 
 func _all_out() -> void:
@@ -520,7 +672,7 @@ func _furnish(k: int, bay: int, bays: int) -> void:
 	_keep_clear(root, bw, d, H)
 	Interiors.fixtures(root, looks[k], bw, d, H)
 	Interiors.furnish(root, rm["theme"], bw, d, H, rng, rm["kind"])
-	Art.indoors(root)
+	Art.inside_only(root)
 	_who_is_in(root, rm["theme"], _seed(rm) + 31 * bay)
 	# what was broken in here stays that way
 	var gone := _gone(root)
@@ -587,6 +739,7 @@ func theme_at(w: Vector3) -> String:
 func cut(k: int, poly: PackedVector2Array, vel: Vector3, rng: RandomNumberGenerator, show: bool) -> void:
 	if k < 0 or k >= slabs.size():
 		return
+	undress()
 	var s = slabs[k]
 	var t0 := Time.get_ticks_usec()
 	if show:
@@ -782,6 +935,7 @@ func _fling(node: Node3D, size: Vector2, vel: Vector3, rng: RandomNumberGenerato
 func lose(fit: Dictionary, vel: Vector3, rng: RandomNumberGenerator, show: bool) -> void:
 	if fit.has("lost"):
 		return
+	undress()
 	fit["lost"] = true
 	b["lost"][fit["i"]] = true
 	if show and fit.has("glass") and not fit.has("smashed"):
@@ -826,6 +980,7 @@ func smash_glass(i: int, vel: Vector3, show := true) -> bool:
 	var fit: Dictionary = fits[i]
 	if fit.has("lost") or fit.has("smashed") or not fit.has("glass"):
 		return false
+	undress()
 	fit["smashed"] = true
 	b["lost"]["g%d" % i] = true
 	if show:

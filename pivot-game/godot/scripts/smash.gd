@@ -808,6 +808,9 @@ static func bendable() -> Array:
 	for k in LOOSE:
 		if LOOSE[k][1] is String:
 			out.append(k)
+	for k in MADE["metal"]:
+		if not k in out and not LOOSE.has(k):
+			out.append(k)
 	return out
 
 

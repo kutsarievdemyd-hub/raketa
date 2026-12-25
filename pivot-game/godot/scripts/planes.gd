@@ -9,25 +9,26 @@ const AirBody = preload("res://scripts/air_body.gd")
 
 ## way: how it flies: "wing" (needs a runway), "sea" (the same, and it swims), "heli", "ship" (an
 ## airship) or "balloon". v: [stalls below, properly flying from, cruises at] m/s; for what hovers
-## [ahead, back]. push: m/s² flat out. bank (rad), turn (rad/s), climb and sink (m/s). com: its
+## [ahead, back]. push: m/s² flat out. bank (rad) and turn (rad/s): what A and D do. climb and sink (m/s): what
+## hovers. roll (rad/s) and g: how quickly it rolls, and how hard it can be pulled round. com: its
 ## centre of mass. tough: how much of a beating it takes next to the freighter. engine: what it
 ## sounds like. own: it keeps the paint it was made with.
 const KINDS := {
-	"air_freighter": {"name": "freighter", "way": "wing", "mass": 5000.0, "v": [16.0, 26.0, 42.0], "push": 3.2, "bank": 0.6, "turn": 0.36, "climb": 7.0, "sink": 6.0,
+	"air_freighter": {"name": "freighter", "way": "wing", "mass": 5000.0, "v": [16.0, 26.0, 42.0], "push": 3.2, "bank": 0.6, "turn": 0.36, "climb": 7.0, "sink": 6.0, "roll": 0.95, "g": 2.3,
 		"com": Vector3(0, 1.9, -0.4), "tough": 1.0, "engine": "plane", "own": true},
-	"air_light": {"name": "little plane", "way": "wing", "mass": 1100.0, "v": [12.0, 19.0, 36.0], "push": 4.0, "bank": 0.75, "turn": 0.6, "climb": 6.5, "sink": 5.0,
+	"air_light": {"name": "little plane", "way": "wing", "mass": 1100.0, "v": [12.0, 19.0, 36.0], "push": 4.0, "bank": 0.75, "turn": 0.6, "climb": 6.5, "sink": 5.0, "roll": 1.7, "g": 3.0,
 		"com": Vector3(0, 1.35, -0.05), "tough": 0.55, "engine": "plane", "pitch": 1.25},
-	"air_biplane": {"name": "stunt plane", "way": "wing", "mass": 900.0, "v": [11.0, 17.0, 38.0], "push": 6.0, "bank": 1.1, "turn": 0.9, "climb": 10.0, "sink": 9.0,
+	"air_biplane": {"name": "stunt plane", "way": "wing", "mass": 900.0, "v": [11.0, 17.0, 38.0], "push": 6.0, "bank": 1.0, "turn": 0.6, "climb": 10.0, "sink": 9.0, "roll": 3.4, "g": 5.0,
 		"com": Vector3(0, 1.4, -0.3), "tough": 0.5, "engine": "plane", "pitch": 1.1, "own": true, "stunts": true},
-	"air_bizjet": {"name": "private jet", "way": "wing", "mass": 7000.0, "v": [20.0, 32.0, 72.0], "push": 5.5, "bank": 0.8, "turn": 0.42, "climb": 15.0, "sink": 10.0,
+	"air_bizjet": {"name": "private jet", "way": "wing", "mass": 7000.0, "v": [20.0, 32.0, 72.0], "push": 5.5, "bank": 0.8, "turn": 0.42, "climb": 15.0, "sink": 10.0, "roll": 1.6, "g": 3.2,
 		"com": Vector3(0, 1.7, -0.3), "tough": 0.9, "engine": "jet", "pitch": 1.15, "own": true},
-	"air_liner": {"name": "airliner", "way": "wing", "mass": 38000.0, "v": [24.0, 38.0, 68.0], "push": 3.6, "bank": 0.5, "turn": 0.24, "climb": 10.0, "sink": 7.0,
+	"air_liner": {"name": "airliner", "way": "wing", "mass": 38000.0, "v": [24.0, 38.0, 68.0], "push": 3.6, "bank": 0.5, "turn": 0.24, "climb": 10.0, "sink": 7.0, "roll": 0.75, "g": 2.0,
 		"com": Vector3(0, 3.0, -0.6), "tough": 1.9, "engine": "jet", "own": true},
-	"air_liner2": {"name": "airliner", "way": "wing", "mass": 38000.0, "v": [24.0, 38.0, 68.0], "push": 3.6, "bank": 0.5, "turn": 0.24, "climb": 10.0, "sink": 7.0,
+	"air_liner2": {"name": "airliner", "way": "wing", "mass": 38000.0, "v": [24.0, 38.0, 68.0], "push": 3.6, "bank": 0.5, "turn": 0.24, "climb": 10.0, "sink": 7.0, "roll": 0.75, "g": 2.0,
 		"com": Vector3(0, 3.0, -0.6), "tough": 1.9, "engine": "jet", "own": true},
-	"air_flyboat": {"name": "flying boat", "way": "sea", "mass": 3200.0, "v": [13.0, 21.0, 36.0], "push": 3.8, "bank": 0.6, "turn": 0.45, "climb": 6.5, "sink": 5.5,
+	"air_flyboat": {"name": "flying boat", "way": "sea", "mass": 3200.0, "v": [13.0, 21.0, 36.0], "push": 3.8, "bank": 0.6, "turn": 0.45, "climb": 6.5, "sink": 5.5, "roll": 1.05, "g": 2.4,
 		"com": Vector3(0, 1.75, -0.35), "tough": 0.85, "engine": "plane", "own": true},
-	"air_hauler": {"name": "heavy hauler", "way": "wing", "mass": 36000.0, "v": [18.0, 30.0, 48.0], "push": 3.2, "bank": 0.45, "turn": 0.26, "climb": 7.0, "sink": 6.0,
+	"air_hauler": {"name": "heavy hauler", "way": "wing", "mass": 36000.0, "v": [18.0, 30.0, 48.0], "push": 3.2, "bank": 0.45, "turn": 0.26, "climb": 7.0, "sink": 6.0, "roll": 0.65, "g": 2.1,
 		"com": Vector3(0, 3.0, -0.35), "tough": 2.2, "engine": "plane", "pitch": 0.8, "own": true},
 	"air_heli": {"name": "helicopter", "way": "heli", "mass": 1700.0, "v": [38.0, 12.0], "push": 7.0, "bank": 0.42, "turn": 1.15, "climb": 9.0, "sink": 7.0,
 		"com": Vector3(0, 1.45, -0.1), "tough": 0.55, "engine": "heli", "own": true},

@@ -27,7 +27,17 @@ var power := 0.0            # the throttle the engines are actually at (0..1)
 var air_k := 0.0            # 0 on the wheels, 1 flying
 var altitude := 0.0         # above the ground (or the sea)
 var over_sea := false
-var lift_input := 0.0       # what hovers: up, down
+var lift_input := 0.0       # the stick: +1 pulled (nose up), -1 pushed (nose down)
+var yaw_input := 0.0        # the rudder: A and D
+var lever := 0.6            # with wings, in the air: where the throttle's lever is (0..1)
+var climb := 0.0            # rad: the way up or down it keeps to while nobody touches the stick
+var stalled := 0.0          # it's falling because it was too slow
+var flaps := 0.0            # 0..1: wheels and flaps out
+var spoiler := 0.0          # 0..1: the brakes on the wings
+var _loose := 0.0           # 0 on its wheels, 1 off them
+var _corner := 0.0
+var _insists := 0.0
+var _planes := 0.0
 var trick := false          # showing off (it leaves smoke)
 var v_stall := 16.0         # m/s: no lift below this
 var v_fly := 26.0           # full lift from here
@@ -152,7 +162,7 @@ func _build() -> void:
 			var h: Array = hot[i % hot.size()]
 			var off := 0 if hot == pipes else 1
 			steam_spots.append(Vector3(h[off], float(h[off + 1]) + 0.3, h[off + 2]))
-	chase_cam = plane_kind != "air_freighter"     # (the movers' own: from the cockpit)
+	chase_cam = true
 	chase_back = clampf(maxf(l, float(n["roof"])) * 0.8 + 5.0, 10.0, 34.0)
 	if way == "balloon":
 		chase_high = 7.5
@@ -242,6 +252,21 @@ func place(pos: Vector3, yaw: float) -> void:
 	_stunt = {}
 
 
+## Off it goes at `v`. (Put up in the air like that it flies on by itself, the throttle at the middle.)
+func launch(v: Vector3) -> void:
+	super(v)
+	_forget_speed()
+	if (way == "wing" or way == "sea") and v.length() > v_fly * 0.8:
+		air_k = 1.0
+		_air_t = 1.0
+		_loose = 1.0
+		power = 0.58
+		lever = 0.58
+		climb = 0.0
+		stalled = 0.0
+		altitude = maxf(altitude, 12.0)
+
+
 # ---------------------------------------------------------------- physics (host)
 
 ## The invisible walls in the shallows keep trucks and people out of the sea, not planes: she
@@ -317,11 +342,17 @@ func _stand(state: PhysicsDirectBodyState3D, braking: bool, skids := false) -> v
 		if f.length() > cap:
 			f = f.normalized() * cap
 		state.apply_force(f, p - xf.origin)
+	if _grounded > 0 and _air_t > 0.4 and v.y < -4.6 - tough and is_host:
+		_touched.call_deferred(-v.y)
 	_air_t = _air_t + dt if _grounded == 0 else 0.0
 	air_k = move_toward(air_k, 1.0 if _air_t > 0.25 else 0.0, dt * 2.0)
 
 
-## With wings.
+const CARRY := 0.14        # rad: how far above the way it's going the nose has to be, to carry its weight at v_fly
+const TEARS := 0.3         # rad: further than this and the air comes off the wing
+
+## With wings. The stick asks for lift: pull, and the way it's going bends up (or round the corner, if it's
+## leaning over); let go, and it keeps to the way it was going. The throttle is a lever that stays where you put it.
 func _fly(state: PhysicsDirectBodyState3D) -> void:
 	var dt := state.step
 	var xf := state.transform
@@ -330,106 +361,181 @@ func _fly(state: PhysicsDirectBodyState3D) -> void:
 	var fwd := -b.z
 	var v := state.linear_velocity
 	var w := state.angular_velocity
+	var fast := v.length()
 	var pilot := driver() != 0 and not burnt
 	var th := throttle if pilot else 0.0
-	var st := steer_input if pilot else 0.0
+	var roll := steer_input if pilot else 0.0
+	var pull := lift_input if pilot else 0.0
+	var turn := yaw_input if pilot else 0.0
+	var brake := handbrake and pilot
 	var wet := xf.origin.y < SEA_LEVEL + 0.3 and not floats
 	var home_dir := _turn_back(xf.origin, fwd)
 	if home_dir != 0.0:
-		st = home_dir
+		turn = home_dir
+		roll = 0.0
 
-	var v_abs := absf(speed)
-	var nose := st * clampf(0.55 - v_abs * 0.018, 0.08, 0.55)
-	steer = move_toward(steer, nose, dt * 1.8)
-	var braking := not pilot or (handbrake and air_k < 0.5) or (th < 0.0 and speed > 0.5 and air_k < 0.5)
-	_stand(state, braking)
+	# --- on its wheels (or its hull)
+	var st := clampf(turn + roll, -1.0, 1.0)
+	steer = move_toward(steer, st * clampf(0.55 - absf(speed) * 0.018, 0.08, 0.55), dt * 1.8)
+	_stand(state, not pilot or ((brake or (th < 0.0 and speed > 0.5)) and air_k < 0.5))
 	var swims := _swim(state, pilot, st) if floats else 0.0
 	if swims > 0.0:
 		_air_t = 0.0
 		air_k = move_toward(air_k, 0.0, dt * 2.0)
 	if not _stunt.is_empty():
 		_do_stunt(state)
+		climb = 0.0
 		return
+	var down := _grounded > 0 or swims > 0.0
+	_loose = move_toward(_loose, 0.0 if down else 1.0, dt * 7.0)
 
 	# --- the engines
 	var want := 0.0
+	var spoil := 0.0
 	if pilot and not wet:
-		if air_k < 0.5:
+		if air_k < 0.5 and (down or altitude < 1.5):
 			# (S on the way down the runway: the engines blow the other way; standing: it backs up)
-			want = 1.0 if th > 0.0 else ((-0.75 if speed > 9.0 else -0.25 if speed < 0.5 else 0.0) if th < 0.0 else 0.0)
+			want = th if th > 0.05 else ((-0.75 if speed > 9.0 else -0.25 if speed < 0.5 else 0.0) if th < -0.05 else 0.0)
+			lever = maxf(want, 0.0)
 		else:
-			var v_t := v_cruise + (v_cruise * 0.19 if th > 0.0 else 0.0) - (v_cruise * 0.33 if th < 0.0 else 0.0)
-			want = clampf(0.55 + (v_t - speed) * 0.15, 0.0, 1.0)
-			if th < 0.0 and speed > v_t + 1.0:
-				state.apply_central_force(-fwd * mass * 1.6)      # (flaps, wheels, everything out)
+			lever = clampf(lever + th * dt * 0.55, 0.0, 1.0)
+			want = lever
+			if (brake and not spec.has("stunts")) or (th < -0.05 and lever <= 0.0):
+				spoil = 1.0
+	elif not pilot:
+		lever = 0.0
 	power = move_toward(power, want, dt * 0.9)
 	var push: float = spec["push"]
-	state.apply_central_force(fwd * power * mass * push * _engines * (1.0 - limp * 0.6))
-	if v.length() > 0.5:
-		state.apply_central_force(-v.normalized() * mass * push * 0.58 / (v_cruise * v_cruise) * v.length_squared())
+	var q := pow(maxf(speed, 0.0) / v_fly, 2.0)      # how hard the air blows: 1 is what it takes to fly
+	flaps = move_toward(flaps, 1.0 if pilot and lever < 0.5 and fast < v_fly * 1.5 and altitude < 130.0 and not down else 0.0, dt * 0.5)
+	# (the brakes on the wings go in again before it gets too slow to fly)
+	spoiler = move_toward(spoiler, spoil * clampf((fast / v_fly - 1.12) / 0.3, 0.0, 1.0), dt * 3.0)
+	var acc := fwd * power * push * _engines * (1.0 - limp * 0.6)
 
-	# --- the wings: lift with speed, a climb or descent the pilot asks for, no sideslip
+	# --- the wings
 	var left: float = _wing[0]
 	var right: float = _wing[1]
-	var lf := smoothstep(v_stall, v_fly, speed)
+	var wings := (left + right) * 0.5 * (1.0 + 0.25 * flaps)
+	var vd := v / maxf(fast, 0.01)
+	var vl := b.inverse() * v
+	var ahead := maxf(-vl.z, 0.01)
+	var alpha := atan2(-vl.y, ahead) if fast > 3.0 else 0.0      # how far the nose is above the way it's going...
+	var beta := atan2(vl.x, ahead) if fast > 3.0 else 0.0        # ...and how far it slips to the right
+	# (a hull planes along with its nose up all by itself, and comes unstuck)
+	_planes = move_toward(_planes, 1.0 if swims > 0.0 and th > 0.05 and (pull > 0.08 or q > 1.7) else 0.0, dt * 1.6)
+	alpha += 0.14 * _planes
+	var top := TEARS / CARRY
+	var cl := alpha / CARRY
+	if absf(alpha) > TEARS:
+		cl = signf(alpha) * lerpf(top, top * 0.45, clampf((absf(alpha) - TEARS) / 0.3, 0.0, 1.0))
+	var most_g: float = spec.get("g", 2.4)
+	var n := clampf(q * cl * wings, -most_g, most_g * 1.15)
 	if wet or burnt:
-		lf = 0.0
-	var vs_t := 0.0
-	if th > 0.0:
-		vs_t = spec["climb"]
-	elif th < 0.0:
-		# the flare: the faster it's coming down, the higher it starts levelling off
-		vs_t = -float(spec["sink"]) if altitude > 3.0 + absf(minf(v.y, 0.0)) * 0.7 + (v_cruise - 40.0) * 0.1 else -1.4
-	if xf.origin.y > CEILING:
-		vs_t = minf(vs_t, (CEILING - xf.origin.y) * 0.5)
-	if left + right < 1.9 or _tail < 0.5:
-		vs_t = minf(vs_t, -2.0)
-	var lift := mass * lf * (9.8 + clampf(1.5 * (vs_t - v.y), -8.0, 8.0)) * (left + right) * 0.5
-	if _grounded > 0 and th <= 0.0:
-		lift = minf(lift, mass * 9.8 * lf * (0.85 if th == 0.0 else 0.2))   # it only leaves the ground if you ask it to
-	state.apply_central_force(Vector3.UP * lift)
+		n = 0.0
+	if down and th <= 0.05 and lever < 0.3:
+		n = minf(n, 0.55 if th > -0.05 else 0.15)      # (down is down)
+	var ld := up - vd * up.dot(vd)
+	if ld.length() > 0.05:
+		acc += ld.normalized() * n * 9.8
 	if left != right:
 		# (the one that's left goes up, and over she goes)
-		state.apply_torque(b * Vector3(0, 0, (right - left) * _inertia.z * 2.6 * lf))
-	var hf := Vector3(fwd.x, 0, fwd.z)
-	var vh := Vector3(v.x, 0, v.z)
-	if hf.length() > 0.1 and vh.length() > 2.0:
-		# (it goes where its nose points, without losing its speed over it)
-		var going := vh.normalized()
-		var off := clampf(going.signed_angle_to(hf.normalized(), Vector3.UP), -0.8, 0.8)
-		state.apply_central_force(Vector3.UP.cross(going) * vh.length() * off * mass * 2.4 * air_k * lf)
+		state.apply_torque(b * Vector3(0, 0, (right - left) * _inertia.z * 2.6 * minf(q, 1.6)))
+	# it goes where its nose points, and round the corner a bit quicker than a real one
+	var blows := minf(q * 1.5, 1.0) * _loose
+	acc -= b.x * vl.x * 2.4 * blows
+	_corner = move_toward(_corner, turn, dt * 2.2)
+	var flat := Vector3(vd.x, 0, vd.z)
+	if flat.length() > 0.2 and _corner != 0.0:
+		acc += flat.normalized().cross(Vector3.UP) * _corner * minf(fast, v_cruise * 1.1) * float(spec["turn"]) * 0.55 * blows
+	# what holds it back: the air, the lift it makes, the wheels and flaps, the brakes
+	var drag := push * 0.58 / (v_cruise * v_cruise) * fast * fast + 0.28 * n * n / maxf(q, 0.3) * minf(q, 1.0) \
+		+ 0.4 * flaps * minf(q, 2.0) + spoiler * minf(0.8 + fast * 0.06, 3.4) + maxf(0.0, fast - v_cruise * 1.5) * 0.6
+	if not down and altitude < 9.0:
+		drag *= lerpf(0.45, 1.0, altitude / 9.0)      # (it floats a bit on the air between the wings and the ground)
+	if fast > 0.5:
+		acc -= vd * drag
+	state.apply_central_force(acc * mass)
 
-	# --- attitude in the air: nose along the flight path, bank into turns, turn
-	var auth := clampf(speed / (v_fly * 0.85), 0.15, 1.0) * air_k * lerpf(0.25, 1.0, _tail) * (1.0 if left == right else 0.35)
+	# --- where the nose goes
+	var gam := asin(clampf(vd.y, -1.0, 1.0)) if fast > 3.0 else 0.0
+	var bank := -asin(clampf(b.x.y, -1.0, 1.0))
+	if up.y < 0.0:
+		bank = (PI if bank >= 0.0 else -PI) - bank
+	var most := minf(most_g, q * wings * top * 0.93)
+	# (what keeps it level, however it leans; past leaning a lot it just goes down)
+	var hold := lerpf(cos(gam) / maxf(cos(bank), 0.4), cos(gam) * cos(bank), smoothstep(1.05, 1.45, absf(bank)))
+	hold = minf(hold, most)
+	var asks := hold
+	if absf(pull) > 0.08:
+		climb = clampf(gam + pull * 0.05, -0.9, 0.75)
+		if absf(climb) < 0.045:
+			climb = 0.0
+		asks = hold + (pull * maxf(most - hold, 0.3) if pull > 0.0 else pull * 1.6)
+	else:
+		var to := climb
+		if xf.origin.y > CEILING:
+			to = minf(to, (CEILING - xf.origin.y) * 0.01)
+		# (never up so steeply that it gets too slow to fly: it trades some height for speed instead)
+		if fast < v_fly * 1.6:
+			to = minf(to, maxf((power * push * _engines - drag) / 9.8 + (fast / v_fly - 1.15) * 1.5, -0.5))
+		if left + right < 1.9 or _tail < 0.5:
+			to = minf(to, -0.12)
+		# (close to the ground it comes down gently)
+		var close := altitude < 14.0 and pilot and v.y < 0.0
+		if close:
+			to = maxf(to, -(0.8 + 0.34 * altitude) / maxf(fast, 6.0))
+		asks = hold + clampf((to - gam) * fast * (0.34 if close else 0.2), -1.2, 1.2 if to - gam < 0.3 else maxf(1.2, minf(most - hold, 2.4))) * clampf(cos(bank) * 1.5, -1.0, 1.0)
+	var nose := clampf(CARRY * minf(asks, most_g) / maxf(q * wings, 0.05), -0.16, TEARS * 0.95)
+	if _loose > 0.9 and fast < v_fly * 0.72 and stalled <= 0.0 and altitude > 3.0:
+		stalled = 0.6
+	if stalled > 0.0:
+		# the nose drops, and it falls until it's fast enough again
+		stalled = maxf(0.0 if fast > v_fly * 0.95 or down else 0.05, stalled - dt)
+		nose = minf(nose, 0.07)
+	var auth := clampf(fast / (v_fly * 0.6), 0.12, 1.0) * lerpf(0.2, 1.0, _tail) * (1.0 if left == right else 0.35)
 	if burnt:
 		auth = 0.0
-	if auth > 0.0:
-		var lw := b.inverse() * w
-		var pitch_now := asin(clampf(fwd.y, -1.0, 1.0))
-		var bank_now := -asin(clampf(b.x.y, -1.0, 1.0))
-		if up.y < 0.0:
-			bank_now = signf(bank_now) * PI - bank_now
-		var pitch_t := clampf(atan2(v.y, maxf(speed, 8.0)) + 0.05, -0.4, 0.45)
-		if lf < 0.5:
-			pitch_t = minf(pitch_t, -0.15)   # stalling: the nose drops
+	var lw := b.inverse() * w
+	if down:
+		# rolling: the nose comes up when it's fast enough and you pull (or much too fast not to)
+		var enough := speed > v_fly * 0.7 and pull > 0.08 or speed > v_fly * 1.32 and th > 0.05
+		if enough and swims < 0.9:
+			var tilt := asin(clampf(fwd.y, -1.0, 1.0))
+			var goal := 0.17 if pull > 0.08 else 0.09
+			state.apply_torque(b * Vector3(_inertia.x * clampf(9.0 * (goal - tilt) - 4.0 * lw.x, -0.5, 3.0) * auth, 0, 0))
+			climb = 0.07
+	if _loose > 0.0 and auth > 0.0:
+		var spin: float = spec.get("roll", 1.0)
+		var quick := 1.4 + spin * 0.25
+		var stiff := clampf(sqrt(q), 1.0, 2.0)
+		var lean := -1.5 * bank
+		# (a steep turn is easy; over on its back only if you insist)
+		_insists = _insists + dt if absf(roll) > 0.08 and bank * roll > 0.95 * absf(roll) and up.y > 0.0 else 0.0
+		if absf(roll) > 0.08:
+			lean = roll * spin * (0.12 if _insists > 0.0 and _insists < 0.7 and bank * signf(roll) < 1.25 and not spec.has("stunts") else 1.0)
+		elif absf(turn) > 0.05:
+			lean = 2.6 * (turn * float(spec["bank"]) - bank)
+		lean = clampf(lean, -spin, spin) if absf(roll) > 0.08 or absf(turn) > 0.05 else clampf(lean, -spin * 0.6, spin * 0.6)
+		if absf(fwd.y) > 0.96:
+			lean *= 0.2
+		if stalled > 0.0:
+			lean = lean * 0.4 + sin(_t * 2.3) * 0.5
 		if _tail < 0.5:
-			pitch_t = sin(_t * 1.9) * 0.5 - 0.35
-		var bank_t := st * float(spec["bank"])
-		var yaw_t := -st * float(spec["turn"]) + ((1.0 - _tail) * sin(_t * 1.3) * 0.8)
-		var lt := b.inverse() * Vector3(0, yaw_t, 0)      # (banked, going round is partly nose up)
-		var tq := Vector3(_inertia.x * (6.0 * (pitch_t - pitch_now) - 4.0 * (lw.x - lt.x)),
-			0.0,
-			_inertia.z * (-6.0 * (bank_t - bank_now) - 4.0 * (lw.z - lt.z)))
-		state.apply_torque(b * tq * auth)
-		state.apply_torque(Vector3(0, _inertia.y * 2.5 * (yaw_t - w.y), 0) * auth)
+			nose = sin(_t * 1.9) * 0.3 - 0.1
+		var bends := b.inverse() * (v.cross(acc + Vector3(0, -9.8, 0)) / maxf(fast * fast, 80.0))
+		var wish := Vector3(clampf(bends.x + 5.0 * stiff * (nose - alpha), -quick, quick),
+			clampf(bends.y - 2.5 * beta, -1.5, 1.5) + (1.0 - _tail) * sin(_t * 1.3) * 0.8,
+			clampf(bends.z, -1.0, 1.0) - lean)
+		state.apply_torque(b * (_inertia * Vector3(8.0 * stiff * (wish.x - lw.x), 6.0 * (wish.y - lw.y), 8.0 * (wish.z - lw.z))) * auth * _loose)
 
 	# --- showing off
 	_stunt_cd -= dt
-	if handbrake and pilot and spec.has("stunts") and air_k > 0.9 and altitude > 9.0 and speed > v_fly and _stunt_cd <= 0.0 and left + right > 1.9 and _tail > 0.5:
-		_begin_stunt(st, th)
+	if brake and spec.has("stunts") and air_k > 0.9 and altitude > 9.0 and fast > v_fly and _stunt_cd <= 0.0 and left + right > 1.9 and _tail > 0.5:
+		_begin_stunt(clampf(roll + turn, -1.0, 1.0), th)
 
 	# --- the sea: hitting it hurts, then she sinks
 	if wet and not _was_wet:
+		_ditch(v)
 		state.linear_velocity = v * 0.35
 		state.angular_velocity = w * 0.4
 	_was_wet = wet
@@ -505,6 +611,8 @@ func _do_stunt(state: PhysicsDirectBodyState3D) -> void:
 	s["t"] = float(s["t"]) + state.step
 	var k := clampf(float(s["t"]) / float(s["for"]), 0.0, 1.0)
 	if k >= 1.0 or crashes > int(s["contacts"]) or _grounded > 0 or _wing[0] + _wing[1] < 1.9:
+		if k >= 1.0:
+			state.angular_velocity *= 0.1
 		_stunt = {}
 		_stunt_cd = 0.35
 		return
@@ -552,17 +660,26 @@ func _hover(state: PhysicsDirectBodyState3D) -> void:
 	var v := state.linear_velocity
 	var w := state.angular_velocity
 	var pilot := driver() != 0 and not burnt
-	var th := throttle if pilot else 0.0
-	var st := steer_input if pilot else 0.0
-	var rise := lift_input if pilot else 0.0
 	var heli := way == "heli"
-	if way == "balloon":
-		# (one burner, one string: W or Space, S or Shift; the rest is up to the wind)
+	# W and S: up and down; the stick: which way it leans, and so where it goes; A and D: round
+	var rise := clampf(throttle + (1.0 if handbrake else 0.0), -1.0, 1.0) if pilot else 0.0
+	var th := -lift_input if pilot else 0.0
+	var aside := steer_input if pilot and heli else 0.0
+	var st := yaw_input if pilot else 0.0
+	if way == "ship":
+		# (an airship: propellers, and a nose to point up and down)
+		th = throttle if pilot else 0.0
+		rise = clampf(lift_input + (1.0 if handbrake else 0.0), -1.0, 1.0) if pilot else 0.0
+	elif way == "balloon":
+		# (one burner, one string; the rest is up to the wind)
 		rise = clampf(rise + th, -1.0, 1.0)
 		th = 1.0 if altitude > 1.5 else 0.0
+	if not heli and pilot:
+		st = clampf(st + steer_input, -1.0, 1.0)
 	var home_dir := _turn_back(xf.origin, fwd)
 	if home_dir != 0.0:
 		st = home_dir
+		aside = 0.0
 	steer = move_toward(steer, st * 0.5, dt * 2.0)
 	if legs.is_empty():
 		_grounded = 1 if altitude < 0.12 else 0
@@ -583,8 +700,6 @@ func _hover(state: PhysicsDirectBodyState3D) -> void:
 		state.apply_torque(Vector3(0, _inertia.y * 2.2 * (6.5 - w.y), 0) * holds)
 		rise = -0.6
 	var vy := rise * float(spec["climb"] if rise > 0.0 else spec["sink"])
-	if heli and th > 0.0 and altitude < 2.6 and rise == 0.0:
-		vy = 2.4                        # (W alone gets it off the ground as well)
 	if vy < 0.0 and altitude < 5.0:
 		vy = maxf(vy, -1.2 - altitude * 0.6)
 	if not pilot:
@@ -608,8 +723,10 @@ func _hover(state: PhysicsDirectBodyState3D) -> void:
 	var push: float = spec["push"]
 	var a := clampf((want - ahead) * (0.9 if heli else 0.5), -push, push) * air_k * holds
 	state.apply_central_force(hf * a * mass)
-	var slip := v.dot(side)
-	state.apply_central_force(-side * slip * mass * (1.6 if heli else 0.6) * air_k * holds)
+	# (leaning over: sideways when it's slow, round the corner when it isn't)
+	var going := clampf(absf(ahead) / 16.0, 0.0, 1.0)
+	var slip := v.dot(side) - aside * top * 0.42 * (1.0 - going)
+	state.apply_central_force(-side * clampf(slip, -7.0, 7.0) * mass * (1.6 if heli else 0.6) * air_k * holds)
 	if _grounded > 0 and legs.is_empty():
 		state.apply_central_force(-Vector3(v.x, 0, v.z) * mass * 3.0)
 	# --- which way up
@@ -620,11 +737,12 @@ func _hover(state: PhysicsDirectBodyState3D) -> void:
 		bank_now = signf(bank_now) * PI - bank_now
 	var bank: float = spec["bank"]
 	var pitch_t := -clampf(a / 9.8 * 0.9 + 0.16 * ahead / top, -bank, bank) if heli else (0.12 * v.y / 4.0 if way == "ship" else 0.0)
-	var bank_t := st * bank * clampf(absf(ahead) / 14.0, 0.12, 1.0)
+	var bank_t := st * bank * clampf(absf(ahead) / 14.0, 0.12, 1.0) + aside * bank * lerpf(0.75, 1.0, going)
+	bank_t = clampf(bank_t, -bank * 1.25, bank * 1.25)
 	var hold := maxf(holds, 0.3) if heli else 1.0
 	if _grounded > 1 and heli:
 		hold *= 0.15
-	var yaw_t := -st * float(spec["turn"]) * lerpf(1.0, 0.62, clampf(absf(ahead) / top, 0.0, 1.0))
+	var yaw_t := -(st * lerpf(1.0, 0.62, clampf(absf(ahead) / top, 0.0, 1.0)) + aside * going * 0.6 * (1.0 if ahead > -1.0 else -1.0)) * float(spec["turn"])
 	if _grounded > 0 and heli:
 		yaw_t *= smoothstep(0.6, 0.8, power) * 0.6
 	var lt := b.inverse() * Vector3(0, yaw_t, 0)
@@ -640,6 +758,10 @@ func _do_physics_process(delta: float) -> void:
 	super(delta)
 	if not is_host:
 		_t += delta
+	else:
+		stick = Vector3(clampf(steer_input + yaw_input * 0.7, -1.0, 1.0), lift_input, yaw_input) if driver() != 0 else Vector3.ZERO
+	var vy := linear_velocity.y if is_host else seen_velocity.y
+	sinks = lerpf(sinks, -vy, minf(1.0, delta * 6.0))
 	# how high (every few frames, on every peer): above the ground, or the sea
 	_alt_tick += 1
 	if _alt_tick % 4 == 0 and is_inside_tree():
@@ -651,7 +773,10 @@ func _do_physics_process(delta: float) -> void:
 		altitude = maxf(0.0, global_position.y - ground_y + (float(rig.notes.get("floats", 0.0)) if over_sea and floats else 0.0))
 
 
-var _sway := Vector2.ZERO
+var _sway := Vector3.ZERO
+var stick := Vector3.ZERO   # what the pilot's doing (every peer knows): leaning, pulling, the rudder
+var sinks := 0.0            # m/s: how fast it's going down
+var wheels_up := false
 var _seen_yaw := 0.0
 
 func _animate(delta: float) -> void:
@@ -670,17 +795,21 @@ func _animate(delta: float) -> void:
 	var yaw_now := atan2(global_basis.z.x, global_basis.z.z)
 	var turning := clampf(wrapf(yaw_now - _seen_yaw, -PI, PI) / maxf(delta, 0.001) * -1.4, -1.0, 1.0)
 	_seen_yaw = yaw_now
-	_sway = _sway.lerp(Vector2(steer / 0.5 if there else 0.0, throttle if there else 0.0), 1.0 - exp(-delta * 5.0))
-	rig.steer(_sway.x, _sway.y * (1.0 if flying else 0.6), clampf(_sway.x + turning * 0.3, -1.0, 1.0), 1.0 if flying and altitude < 40.0 and throttle < 0.0 else 0.0)
-	var up := flying and altitude > 7.0 and not (throttle < 0.0 and altitude < 45.0 and not over_sea)
-	rig.fold(delta, up or (floats and over_sea and altitude < 7.0))
+	_sway = _sway.lerp(Vector3(stick.x, stick.y, stick.z) if there else Vector3.ZERO, 1.0 - exp(-delta * 7.0))
+	rig.steer(_sway.x, _sway.y, clampf(_sway.z + turning * 0.3, -1.0, 1.0), flaps)
+	# the wheels come out by themselves when it's slow and low
+	if flying and altitude > 14.0 and (altitude > 90.0 or absf(speed) > v_fly * 1.5 or sinks < -1.0):
+		wheels_up = true
+	elif not flying or (altitude < 75.0 and absf(speed) < v_fly * 1.42 and sinks > 0.3) or altitude < 9.0:
+		wheels_up = false
+	rig.fold(delta, wheels_up or (floats and over_sea and altitude < 7.0))
 	_roll += speed * delta if altitude < 3.0 else speed * delta * 0.4
 	var press: Array = []
 	for i in legs.size():
 		press.append(clampf(float(_comp[i]) - 0.15, -0.15, 0.08) if is_host else 0.0)
 	rig.roll(_roll, steer if altitude < 3.0 else 0.0, press)
 	if way == "balloon":
-		var hot := clampf(maxf(lift_input, throttle), 0.0, 1.0) if there else 0.0
+		var hot := clampf(throttle - stick.y, 0.0, 1.0) if there else 0.0
 		if there and hot < 0.1 and flying and fposmod(_t, 5.0) < 0.9:
 			hot = 0.7
 		var lv := global_basis.inverse() * (linear_velocity if is_host else seen_velocity)
@@ -765,6 +894,69 @@ func _smash_sweep() -> void:
 			_through(v, slow.length())
 
 
+# ---------------------------------------------------------------- crashing
+
+## Host: down it came, on its wheels, at `v` m/s. (A bit much and it's a thump; more, and the wheels stay behind.)
+func _touched(v: float) -> void:
+	if burnt or world == null:
+		return
+	world._event_all("sfx", ["thud", global_position, 4.0, 0.6, clampf(v * 0.05, 0.2, 0.7)])
+	if v > 6.4 + tough * 1.4:
+		crashes += 1
+		_damage_shown = crashes
+		world._truck_dent(v, Vector3.UP * v, global_transform * Vector3(0, 0.3, center_of_mass.z), self, 0.0, 0.1)
+		world.dispatch("hard_landing", 12.0)
+	else:
+		world.dispatch("hard_landing", 45.0)
+
+
+## Host: it hit something hard, which changed its speed by `dv` at once. A bump is a dent; much more than that and
+## the wings come off and it burns; more still and there it goes. (False: just a dent, like anybody's.)
+func smash_up(dv: float, dvec: Vector3, at: Vector3) -> bool:
+	if burnt or way == "balloon":
+		return false
+	var limit := 8.0 + 5.0 * tough
+	var inv := global_transform.affine_inverse()
+	var p: Vector3 = inv * at if at != Vector3.INF else hull_c
+	if absf(p.x) > hull_e.x + 1.2 and way != "heli":
+		# (only the wing hit something: that's enough for a wing)
+		if dv > limit * 0.35:
+			world._truck_dent(dv + limit, dvec, at, self, 0.0, 0.3)
+			crashes += 1
+			return true
+		return false
+	if dv < limit:
+		return false
+	world.stats["crashes"] += 1
+	world._event_all("sfx", ["crash", global_position, 9.0, 0.55, 1.0])
+	world._truck_dent(dv, dvec, at, self, 0.0, 0.62)
+	var key := "v%d" % world.vehicles.find(self)
+	if dv > limit * 1.4:
+		world.boom.set_off(key, global_transform * hull_c, world.boom.size_of(self))
+	else:
+		# whatever sticks out goes with the jolt
+		var side := 1.0 if p.x > 0.0 else -1.0
+		for s: float in [side, -side]:
+			if way != "heli" and (s == side or dv > limit * 1.15):
+				world._truck_dent(dv + limit * 0.6, dvec, global_transform * Vector3(s * (hull_e.x + 2.2), hull_c.y, center_of_mass.z), self, 0.0, 0.2)
+		world.boom.light(key, 3, randf_range(1.5, 4.0))
+	world.dispatch("plane_down", 6.0, true)
+	return true
+
+
+## Host: into the sea with something that doesn't swim (or too hard with something that does), going `v`.
+func _ditch(v: Vector3) -> void:
+	var hard := absf(v.y) * 1.35 + maxf(0.0, v.length() - v_fly * 1.15) * 0.55
+	world.on_splash.call_deferred(global_position, clampf(hard * 0.3, 1.5, 4.0))
+	if hard > 7.5 + 4.0 * tough:
+		_drowned.call_deferred(hard, v)
+
+
+func _drowned(hard: float, v: Vector3) -> void:
+	if not burnt:
+		smash_up(hard * 1.2, -v.normalized() * hard, global_transform * (hull_c + Vector3(0, -hull_e.y, -hull_e.z)))
+
+
 # ---------------------------------------------------------------- broken
 
 ## A knock lands on whatever of it is nearest: a wing tip is a long way from the body.
@@ -797,6 +989,15 @@ func dent(p: Vector3, push: Vector3, radius: float, dv: float, seed: int, _wide 
 	var vel := linear_velocity if is_host else seen_velocity
 	var did: Dictionary = model.knock(self, p, push * 1.5, dv, seed, vel)
 	_bind()
+	if push.normalized().y > 0.7 and dv > 5.0:
+		# down too hard: the wheels go their own way
+		var rng := RandomNumberGenerator.new()
+		rng.seed = seed
+		for e in rig.notes.get("wheels", []):
+			var out := Vector3(rng.randf_range(-1.0, 1.0), rng.randf_range(0.2, 1.0), rng.randf_range(-0.6, 0.6)) * 3.0
+			if String(e[0]) != "" and rig.has(e[0]) and model.pieces and rng.randf() < clampf((dv - 4.0) * 0.16, 0.2, 0.95):
+				model.shed(e[0], self, vel * 0.9 + out)
+				(did["gone"] as Array).append(e[0])
 	dents += push.length()
 	_count()
 	if (did["dark"] as Array).has(true) or dv > 9.0:
@@ -851,6 +1052,8 @@ func burn_out(late := false, seed := 0) -> void:
 	throttle = 0.0
 	steer_input = 0.0
 	lift_input = 0.0
+	yaw_input = 0.0
+	stalled = 0.0
 	_stunt = {}
 	model.burn_out(self, late, seed)
 	_bind()
@@ -876,6 +1079,10 @@ func mend() -> void:
 	hurt = 0.0
 	limp = 0.0
 	power = 0.0
+	lever = 0.0
+	climb = 0.0
+	stalled = 0.0
+	flaps = 0.0
 	_steaming = 0
 	_stunt = {}
 	for l in legs:
@@ -906,7 +1113,8 @@ func snapshot() -> Array:
 	s.append(air_k)
 	s.append(power)
 	s.append(trick)
-	s.append(lift_input)
+	s.append(stick)
+	s.append(Vector3(lever, flaps, stalled))
 	return s
 
 
@@ -915,9 +1123,12 @@ func apply_snapshot(s: Array) -> void:
 	if s.size() > 9:
 		air_k = s[8]
 		power = s[9]
-	if s.size() > 11:
+	if s.size() > 12:
 		trick = s[10]
-		lift_input = s[11]
+		stick = s[11]
+		lever = s[12].x
+		flaps = s[12].y
+		stalled = s[12].z
 
 
 func hud_info() -> Dictionary:
@@ -925,20 +1136,61 @@ func hud_info() -> Dictionary:
 	var flying := altitude > 1.5 or air_k > 0.5
 	var keys: Array
 	var alt := "ALT %d ft" % int(altitude * 3.28)
+	var b := Art.shown(self).basis
+	var dials := {"pitch": asin(clampf(-b.z.y, -1.0, 1.0)), "bank": -asin(clampf(b.x.y, -1.0, 1.0)) if b.y.y > 0.0 else PI + asin(clampf(b.x.y, -1.0, 1.0)),
+		"power": power, "lever": lever if way == "wing" or way == "sea" else absf(power), "up": -sinks, "folds": rig.notes.has("folds"), "wheels": rig.gear < 0.5,
+		"flying": flying, "winged": way == "wing" or way == "sea"}
 	match way:
-		"heli", "ship":
-			keys = [["W/S", "ahead / back"], ["A/D", "turn"], ["SPACE", "up"], ["SHIFT", "down"], ["E", "get out"]]
-			return {"enter": "fly", "keys": keys, "horn": "horn", "value": kts, "unit": "knots", "max": 90.0,
+		"heli":
+			keys = [["W/S", "up / down"], ["↑/↓", "forward / back"], ["←/→", "lean"], ["A/D", "turn"], ["E", "get out"]]
+			return {"enter": "fly", "keys": keys, "horn": "", "value": kts, "unit": "knots", "max": 90.0, "flight": dials,
 				"danger": flying and (global_basis.y.y < 0.75 or _tail < 0.5 or _engines < 0.5), "extra": alt + ("   MAYDAY!" if _tail < 0.5 or _engines < 0.5 else "")}
+		"ship":
+			keys = [["W/S", "ahead / back"], ["↑", "nose down"], ["↓", "nose up"], ["A/D", "turn"], ["E", "get out"]]
+			return {"enter": "fly", "keys": keys, "horn": "", "value": kts, "unit": "knots", "max": 50.0, "flight": dials, "danger": false, "extra": alt}
 		"balloon":
 			keys = [["W", "burner"], ["S", "let some out"], ["A/D", "find another wind"], ["E", "get out"]]
-			return {"enter": "climb in", "keys": keys, "horn": "honk", "value": kts, "unit": "knots", "max": 20.0, "danger": false, "extra": alt}
-	keys = [["W", "power / climb"], ["S", "descend / brake"], ["A/D", "turn"], ["E", "get out"]] if flying \
-		else [["W", "power"], ["S", "brake"], ["A/D", "steer"], ["E", "get out"]]
-	if flying and spec.has("stunts"):
-		keys.insert(3, ["SPACE", "loop (with A/D: roll)"])
-	var stall := flying and speed < v_fly * 0.85 and _stunt.is_empty()
+			return {"enter": "climb in", "keys": keys, "horn": "", "value": kts, "unit": "knots", "max": 20.0, "danger": false, "extra": alt}
+	keys = [["W/S", "faster / slower"], ["↑", "nose down"], ["↓", "nose up"], ["←/→", "roll"], ["A/D", "turn"]] if flying \
+		else [["W", "power"], ["S", "brake"], ["A/D", "steer"], ["↓", "take off"], ["E", "get out"]]
+	if flying:
+		keys.append(["SPACE", "loop (with A/D: roll)"] if spec.has("stunts") else ["SPACE", "air brake"])
 	var hurt_bad: bool = _wing[0] + _wing[1] < 1.9 or _tail < 0.5
-	return {"enter": "fly", "keys": keys, "horn": "horn", "value": kts, "unit": "knots", "max": maxf(110.0, v_cruise * 2.5),
-		"danger": hurt_bad or stall or (flying and altitude < 8.0 and global_basis.y.y < 0.85),
-		"extra": alt + ("   MAYDAY!" if hurt_bad else "   STALL!" if stall else "")}
+	var says := alt
+	if hurt_bad:
+		says += "   MAYDAY!"
+	elif stalled > 0.0 and flying:
+		says = "STALL! nose down  ↑"
+	elif flying and absf(speed) < v_fly * 0.86 and altitude > 4.0 and _stunt.is_empty():
+		says = "TOO SLOW!  W"
+	elif not flying and speed > v_fly * 0.88 and power > 0.5:
+		says = "PULL UP!  ↓"
+	return {"enter": "fly", "keys": keys, "horn": "", "value": kts, "unit": "knots", "max": maxf(110.0, v_cruise * 2.7), "flight": dials,
+		"danger": hurt_bad or (flying and stalled > 0.0) or (flying and altitude < 60.0 and sinks > 9.0), "extra": says}
+
+
+## Where it would come down, going on like this: [where, is that a good place] ([]: nowhere in sight). Every peer.
+var _spot_at := Vector3.INF
+var _spot_t := 0
+var _spot_ok := false
+
+func landing_spot() -> Array:
+	if way != "wing" or altitude < 1.5 or altitude > 160.0 or sinks < 0.6:
+		_spot_at = Vector3.INF
+		return []
+	var now := Engine.get_physics_frames()
+	if now >= _spot_t:
+		_spot_t = now + 5
+		var v := linear_velocity if is_host else seen_velocity
+		var from := global_position
+		var q := PhysicsRayQueryParameters3D.create(from, from + v.normalized() * minf(v.length() * 30.0, 1500.0), 1)
+		q.exclude = _ray_exclude
+		var hit := get_world_3d().direct_space_state.intersect_ray(q)
+		if hit.is_empty() or float(hit["position"].y) < SEA_LEVEL + 0.05 or (hit["normal"] as Vector3).y < 0.9:
+			var t := (from.y - SEA_LEVEL) / maxf(-v.y, 0.1)
+			_spot_ok = false
+			_spot_at = hit["position"] if not hit.is_empty() else from + v * t
+		else:
+			_spot_at = hit["position"]
+			_spot_ok = true
+	return [_spot_at, _spot_ok] if _spot_at != Vector3.INF else []

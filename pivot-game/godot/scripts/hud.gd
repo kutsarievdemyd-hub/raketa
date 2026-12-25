@@ -8,6 +8,7 @@ const UI = preload("res://scripts/ui.gd")
 const Planes = preload("res://scripts/planes.gd")
 const SettingsUI = preload("res://scripts/settings_ui.gd")
 const Career = preload("res://scripts/career.gd")
+const AirTraffic = preload("res://scripts/air_traffic.gd")
 const INK := UI.INK
 const CREAM := UI.CREAM
 
@@ -1238,11 +1239,14 @@ func _draw_truck(sz: Vector2, c: Vector2, me, _now: float) -> void:
 		var er := Rect2(dc.x - ew * 0.5, dc.y - 98, ew, 26)
 		draw_style_box(UI.flat(Color(UI.RED if danger else UI.SLATE, 0.9), 13), er)
 		_t(bold, Vector2(er.position.x, er.position.y + 18), extra, 15, CREAM, HORIZONTAL_ALIGNMENT_CENTER, ew)
-	if _show_keys():
+	if info.has("flight"):
+		_draw_flight(sz, dc, info["flight"], truck, me)
+	if _show_keys() or (truck.kind == "plane" and _flown < 90.0):
 		var keys: Array = [["E", "get out"]]
 		if me.seat == 0:
 			keys = (info["keys"] as Array).duplicate()
-			keys.append(["H", info["horn"]])
+			if String(info["horn"]) != "":
+				keys.append(["H", info["horn"]])
 		if truck.kind == "ride":
 			keys = [["E", "get off" if truck.open else "jump off"]]
 		else:
@@ -1250,6 +1254,119 @@ func _draw_truck(sz: Vector2, c: Vector2, me, _now: float) -> void:
 				keys.append(["C", "other seat"])
 			keys.append(["V", "camera"])
 		_key_row(Vector2(c.x, sz.y - 30), keys, _cards_right + 18.0)
+
+
+var _flown := 0.0       # seconds at the controls of something that flies (the hints stay up for the first ones)
+
+## What a pilot needs beside the speed: which way up it is, the throttle, the wheels; where it would touch
+## down going on like this; and where the runway is.
+func _draw_flight(sz: Vector2, dc: Vector2, fl: Dictionary, v, me) -> void:
+	if me.seat == 0 and bool(fl["flying"]):
+		_flown += get_process_delta_time()
+	var c := dc + Vector2(-126, 12)
+	var r := 42.0
+	draw_circle(c, r + 8.0, Color(INK, 0.55))
+	# the horizon: the ground's share of the circle
+	var bank: float = fl["bank"]
+	var off := clampf(float(fl["pitch"]) / 0.7, -0.93, 0.93) * r
+	var down := Vector2(sin(bank), cos(bank))
+	var along := Vector2(down.y, -down.x)
+	draw_circle(c, r, Color("#6DB7E0"))
+	var half := sqrt(maxf(r * r - off * off, 0.0))
+	var a0 := atan2(off, half)
+	var pts := PackedVector2Array()
+	for i in 25:
+		var a := lerpf(a0, PI - a0, i / 24.0)
+		pts.append(c + (along * cos(a) + down * sin(a)) * r)
+	if half > 3.0:
+		draw_colored_polygon(pts, Color("#7DA35A"))
+		draw_line(c + down * off - along * half, c + down * off + along * half, CREAM, 2.5, true)
+	draw_arc(c, r, 0, TAU, 48, Color(CREAM, 0.9), 3.0, true)
+	for s: float in [-1.0, 1.0]:
+		draw_line(c + Vector2(9 * s, 0), c + Vector2(24 * s, 0), INK, 7.0)
+		draw_line(c + Vector2(9 * s, 0), c + Vector2(23 * s, 0), UI.YELLOW, 4.0)
+	draw_circle(c, 4.5, INK)
+	draw_circle(c, 3.0, UI.YELLOW)
+	# the throttle
+	var t := Rect2(c.x - r - 36.0, c.y - 40.0, 14.0, 80.0)
+	draw_style_box(UI.flat(Color(INK, 0.55), 8), t.grow(4.0))
+	var p: float = clampf(fl["power"], -1.0, 1.0)
+	var h := t.size.y * absf(p)
+	if h > 1.0:
+		draw_style_box(UI.flat(UI.RED if p < -0.02 else UI.GREEN, 5), Rect2(t.position.x, t.end.y - h, t.size.x, h))
+	var ly := t.end.y - t.size.y * clampf(float(fl["lever"]), 0.0, 1.0)
+	draw_line(Vector2(t.position.x - 5, ly), Vector2(t.end.x + 5, ly), INK, 8.0)
+	draw_line(Vector2(t.position.x - 4, ly), Vector2(t.end.x + 4, ly), CREAM, 5.0)
+	if bool(fl["folds"]):
+		for i in 3:
+			var g := Vector2(c.x + (i - 1) * 13.0, c.y + r + 17.0 - (3.0 if i == 1 else 0.0))
+			draw_circle(g, 5.5, INK)
+			draw_circle(g, 4.0, UI.GREEN if bool(fl["wheels"]) else Color(CREAM, 0.25))
+	if not bool(fl["flying"]) or not bool(fl["winged"]):
+		return
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var eye: Transform3D = Art.shown(cam)
+	var c0: Vector2 = Art.on_screen(cam, eye * Vector3(0, 0, -10.0))
+	var k := Vector2(sz.x * 0.5 / maxf(c0.x, 1.0), sz.y * 0.5 / maxf(c0.y, 1.0))
+	var spot: Array = v.landing_spot() if v.has_method("landing_spot") else []
+	if not spot.is_empty():
+		var at: Vector3 = spot[0]
+		_spot_seen = at if _spot_seen == Vector3.INF else _spot_seen.lerp(at, 1.0 - exp(-get_process_delta_time() * 9.0))
+		at = _spot_seen
+		var wide := 2.5 + eye.origin.distance_to(at) * 0.035
+		var ring := PackedVector2Array()
+		for i in 33:
+			var q := at + Vector3(cos(TAU * i / 32.0) * wide, 0.2, sin(TAU * i / 32.0) * wide)
+			if eye.basis.z.dot(q - eye.origin) > -1.0:
+				ring.clear()
+				break
+			ring.append(Art.on_screen(cam, q) * k)
+		if ring.size() > 2:
+			draw_polyline(ring, Color(INK, 0.6), 7.0, true)
+			draw_polyline(ring, UI.GREEN if bool(spot[1]) else UI.RED, 3.5, true)
+	else:
+		_spot_seen = Vector3.INF
+	# the runway (the one the job leads to, or the nearest)
+	if v.altitude < 6.0:
+		return
+	var aim: Vector3 = v.global_position
+	if not world.free_roam and v == world.truck and world.anchors.has("dropoff"):
+		aim = world.anchors["dropoff"]
+	var best := Vector3.INF
+	for s: Array in AirTraffic.STRIPS.values():
+		var mid := Vector3(float(s[0]), 0.0, (float(s[2]) + float(s[3])) * 0.5)
+		if best == Vector3.INF or aim.distance_to(mid) < aim.distance_to(best):
+			best = mid
+	var far := Vector2(best.x - v.global_position.x, best.z - v.global_position.z).length()
+	if far > 330.0:
+		_marker(sz, cam, eye, k, best + Vector3(0, 12, 0), "RUNWAY  %s" % (("%d m" % (int(far / 10.0) * 10)) if far < 1000.0 else "%.1f km" % (far * 0.001)), UI.SLATE)
+
+
+var _spot_seen := Vector3.INF
+
+## A little sign over a place in the world; when that's off the screen it sits at the edge and points there.
+func _marker(sz: Vector2, cam: Camera3D, eye: Transform3D, k: Vector2, at: Vector3, text: String, col: Color) -> void:
+	var rel := eye.affine_inverse() * at
+	var mid := sz * 0.5
+	var p: Vector2
+	if rel.z < -0.5:
+		p = Art.on_screen(cam, at) * k
+	else:
+		p = mid + Vector2(rel.x, -rel.y).normalized() * sz.length()
+	var room := Rect2(Vector2(110, 150), sz - Vector2(220, 330))
+	var out := not room.has_point(p)
+	var dir := (p - mid).normalized()
+	if out:
+		var s := minf((room.size.x * 0.5) / maxf(absf(dir.x), 0.001), (room.size.y * 0.5) / maxf(absf(dir.y), 0.001))
+		p = room.get_center() + dir * s
+	var bold := UI.bold()
+	var w := bold.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 26.0
+	draw_style_box(UI.flat(Color(col, 0.9), 13), Rect2(p.x - w * 0.5, p.y - 30, w, 26))
+	_t(bold, Vector2(p.x - w * 0.5, p.y - 12), text, 15, CREAM, HORIZONTAL_ALIGNMENT_CENTER, w)
+	var a := dir.angle() + PI * 0.5 if out else PI
+	draw_colored_polygon(Transform2D(a, p + (dir * 26.0 if out else Vector2(0, 4))) * PackedVector2Array([Vector2(0, -8), Vector2(8, 5), Vector2(-8, 5)]), CREAM)
 
 
 func _draw_results(sz: Vector2) -> void:

@@ -542,14 +542,18 @@ static func eyes_in(n: String) -> Vector3:
 	return at + q * (JOINT[LOOK] - JOINT[HEAD])
 
 
-## Moves everybody. `eye`: where the camera is.
-static func tick(delta: float, eye: Vector3, frame: int) -> void:
+## Moves everybody. `eye`: where the camera is, `look`: which way it looks. (Whoever's behind it, and not so
+## near that their shadow falls into the picture, only moves now and then.)
+static func tick(delta: float, eye: Vector3, frame: int, look := Vector3.ZERO) -> void:
 	for i in all.size():
 		var f: Node3D = all[i]
 		if f.mine or not f.is_visible_in_tree():
 			continue
-		var d2: float = f.global_position.distance_squared_to(eye)
+		var off: Vector3 = f.global_position - eye
+		var d2 := off.length_squared()
 		var every := 1 if d2 < 400.0 else (2 if d2 < 1600.0 else (4 if d2 < 4900.0 else 8))
+		if d2 > 80.0 and off.dot(look) < 0.42 * sqrt(d2) and look != Vector3.ZERO:
+			every = 12
 		f._due += delta
 		if (frame + i) % every != 0:
 			continue

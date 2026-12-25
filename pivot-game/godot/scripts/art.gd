@@ -357,6 +357,21 @@ static func weld(root: Node3D, but: Array = []) -> MeshInstance3D:
 ## (They'd draw half the town otherwise: all its balconies are one multimesh.)
 const INDOORS := 1 << 2
 
+## What stands in a room, though, is no business of the sun's: the house itself casts that shadow, and a
+## street has hundreds of chairs behind its windows. (world.gd: the sun only looks at them on Ultra.)
+static func inside_only(root: Node) -> void:
+	for g in root.find_children("*", "GeometryInstance3D", true, false):
+		g.layers = INDOORS
+
+
+## Until it's knocked out into the street.
+static func outside(root: Node) -> void:
+	for g in root.find_children("*", "GeometryInstance3D", true, false):
+		g.layers = INDOORS | 1
+	if root is GeometryInstance3D:
+		root.layers = INDOORS | 1
+
+
 static func indoors(root: Node) -> void:
 	for gi in root.find_children("*", "GeometryInstance3D", true, false):
 		gi.layers |= INDOORS
@@ -548,12 +563,12 @@ static func merge_mesh(src: Node3D, skip: Array = [], lods: bool = true) -> Arra
 
 
 ## The same of a list of pieces: [[mesh, which surface, where it goes, its material], ...].
-static func merge_parts(list: Array, lods: bool = true) -> ArrayMesh:
+static func merge_parts(list: Array, lods: bool = true, note := false) -> ArrayMesh:
 	var groups := {}
 	var order: Array = []
 	for e in list:
 		_put_in(groups, order, e[0], e[1], e[2], e[3])
-	return _merged_of(groups, order, lods)
+	return _merged_of(groups, order, lods, note)
 
 
 static func _put_in(groups: Dictionary, order: Array, mesh: Mesh, s: int, xf: Transform3D, mat: Material) -> void:
@@ -574,8 +589,9 @@ static func _put_in(groups: Dictionary, order: Array, mesh: Mesh, s: int, xf: Tr
 	groups[id][1].append([fetch(mesh, s), xf, tint, look])
 
 
-static func _merged_of(groups: Dictionary, order: Array, lods: bool) -> ArrayMesh:
+static func _merged_of(groups: Dictionary, order: Array, lods: bool, note := false) -> ArrayMesh:
 	var im := ImporterMesh.new()
+	var all: Array = []
 	for id in order:
 		var mat: Material = groups[id][0]
 		var parts: Array = groups[id][1]
@@ -673,9 +689,14 @@ static func _merged_of(groups: Dictionary, order: Array, lods: bool) -> ArrayMes
 		arrays[Mesh.ARRAY_INDEX] = idx
 		im.add_surface(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, mat, mat.resource_name if mat != null else "",
 			Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+		all.append(arrays)
 	if lods:
 		im.generate_lods(60.0, 25.0, [])
-	return im.get_mesh()
+	var out := im.get_mesh()
+	if note:      # (somebody's going to weld it into something bigger yet)
+		_arrays[out.get_instance_id()] = all
+		_kept.append(out)
+	return out
 
 
 ## A textured surface, laid on in the world's own directions, so that boxes of any size tile nicely

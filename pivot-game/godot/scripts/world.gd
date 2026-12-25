@@ -240,15 +240,16 @@ func apply_gfx() -> void:
 		return
 	# Low / Medium / High / Ultra. The costly screen effects (bounce light, sunbeams) are Ultra
 	# only; High keeps reflections and far shadows; Medium is what a laptop is happy with.
+	# (Everything here is paid for by the pixel, and by what the sun has to draw into its maps: an
+	# RTX 2060 has to manage High at full size on a 1080p screen, sixty times a second.)
 	var q: int = Net.gfx
-	_env.ssil_enabled = q >= 3
 	_env.ssr_enabled = q >= 2
-	_env.ssr_max_steps = 48 if q >= 3 else 32
+	_env.ssr_max_steps = 40 if q >= 3 else 24
+	RenderingServer.environment_set_ssil_quality(RenderingServer.ENV_SSIL_QUALITY_LOW, true, 0.5, 3, 50.0, 200.0)
 	_env.ssao_enabled = q >= 1
 	RenderingServer.environment_set_ssao_quality([RenderingServer.ENV_SSAO_QUALITY_VERY_LOW, RenderingServer.ENV_SSAO_QUALITY_LOW,
 		RenderingServer.ENV_SSAO_QUALITY_MEDIUM, RenderingServer.ENV_SSAO_QUALITY_HIGH][q], q < 3, 0.5, 2, 50.0, 300.0)
 	# a whisper of light in the air: sunbeams between the buildings
-	_env.volumetric_fog_enabled = q >= 3
 	_env.volumetric_fog_density = 0.0012
 	_env.volumetric_fog_albedo = Color("#F2F5FF")
 	_env.volumetric_fog_anisotropy = 0.65
@@ -257,25 +258,31 @@ func apply_gfx() -> void:
 	_env.volumetric_fog_ambient_inject = 0.15
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if q >= 2 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	# (the last cascade draws everything in a box twice this wide: the dearest metres of all)
-	_sun.directional_shadow_max_distance = [60.0, 90.0, 130.0, 250.0][q]
-	_sun.directional_shadow_split_1 = [0.25, 0.22, 0.075, 0.05][q]
-	_sun.directional_shadow_split_2 = [0.22, 0.22, 0.22, 0.15][q]
-	_sun.directional_shadow_split_3 = [0.5, 0.5, 0.5, 0.4][q]
+	_sun.directional_shadow_split_1 = [0.25, 0.22, 0.075, 0.055][q]
+	_sun.directional_shadow_split_2 = [0.22, 0.22, 0.22, 0.17][q]
+	_sun.directional_shadow_split_3 = [0.5, 0.5, 0.5, 0.42][q]
 	_sun.directional_shadow_blend_splits = q >= 3
+	_sun.shadow_caster_mask = 0xFFFFF if q >= 3 else 0xFFFFF & ~Art.INDOORS      # (Art.inside_only)
 	RenderingServer.directional_shadow_atlas_set_size(4096 if q >= 1 else 2048, true)
+	RenderingServer.directional_soft_shadow_filter_set_quality([RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW, RenderingServer.SHADOW_QUALITY_SOFT_LOW,
+		RenderingServer.SHADOW_QUALITY_SOFT_LOW, RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM][q])
+	RenderingServer.positional_soft_shadow_filter_set_quality([RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW, RenderingServer.SHADOW_QUALITY_SOFT_LOW,
+		RenderingServer.SHADOW_QUALITY_SOFT_LOW, RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM][q])
+	apply_strain()
 	var vp := get_viewport()
 	if vp != null:
-		# MSAA keeps edges clean; SMAA instead of FXAA, which smeared the textures
-		vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_2X, Viewport.MSAA_4X][q]
+		# MSAA keeps edges clean; SMAA instead of FXAA, which smeared the textures. (Four samples
+		# and SMAA on top of them look the same as two and SMAA, and cost a third of the picture.)
+		vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_2X, Viewport.MSAA_2X][q]
 		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if q == 0 else Viewport.SCREEN_SPACE_AA_SMAA
+		vp.anisotropic_filtering_level = [Viewport.ANISOTROPY_2X, Viewport.ANISOTROPY_4X, Viewport.ANISOTROPY_8X, Viewport.ANISOTROPY_16X][q]
+		Net.set_detail()
 	if vp != null and OS.has_environment("PIVOT_NO_MSAA"):
 		vp.msaa_3d = Viewport.MSAA_DISABLED      # (the software renderer works out hidden pixels too when it's on)
 	if OS.has_environment("PIVOT_FAST_FX"):
 		# (tests on a software renderer: this preset's geometry and shadows, none of the screen effects)
-		_env.ssil_enabled = false
 		_env.ssr_enabled = false
 		_env.ssao_enabled = false
-		_env.volumetric_fog_enabled = false
 		if vp != null:
 			vp.msaa_3d = Viewport.MSAA_DISABLED
 			vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
@@ -284,6 +291,19 @@ func apply_gfx() -> void:
 	if level_root != null and not is_equal_approx(k, _draw_k):
 		City.rescale_ranges(level_root, k / _draw_k)
 	_draw_k = k
+
+
+## What goes first when the card can't keep up (pace.gd): nothing here needs new programs on the card, so
+## it can come and go while somebody's driving.
+func apply_strain() -> void:
+	if _env == null or _sun == null:
+		return
+	var q: int = Net.gfx
+	var tight: bool = Net.pace != null and Net.pace.tight
+	var fx := not OS.has_environment("PIVOT_FAST_FX")
+	_env.ssil_enabled = q >= 3 and not tight and fx
+	_env.volumetric_fog_enabled = q >= 3 and not tight and fx
+	_sun.directional_shadow_max_distance = [60.0, 90.0, 130.0, 190.0][q] * (0.7 if tight else 1.0)
 
 
 ## A clear day, a golden evening, or a night (see heaven.gd), with the town's lights to go with it.
@@ -1278,19 +1298,19 @@ func _tidy_fleet() -> void:
 
 
 ## The driver sends steering input every frame.
-func send_drive(throttle: float, steer: float, handbrake: bool, lift := 0.0) -> void:
+func send_drive(throttle: float, steer: float, handbrake: bool, lift := 0.0, rudder := 0.0) -> void:
 	if multiplayer.is_server():
-		_apply_drive(multiplayer.get_unique_id(), throttle, steer, handbrake, lift)
+		_apply_drive(multiplayer.get_unique_id(), throttle, steer, handbrake, lift, rudder)
 	else:
-		_c_drive.rpc_id(1, throttle, steer, handbrake, lift)
+		_c_drive.rpc_id(1, throttle, steer, handbrake, lift, rudder)
 
 
 @rpc("any_peer", "unreliable_ordered")
-func _c_drive(throttle: float, steer: float, handbrake: bool, lift: float) -> void:
-	_apply_drive(multiplayer.get_remote_sender_id(), throttle, steer, handbrake, lift)
+func _c_drive(throttle: float, steer: float, handbrake: bool, lift: float, rudder: float) -> void:
+	_apply_drive(multiplayer.get_remote_sender_id(), throttle, steer, handbrake, lift, rudder)
 
 
-func _apply_drive(id: int, throttle: float, steer: float, handbrake: bool, lift: float) -> void:
+func _apply_drive(id: int, throttle: float, steer: float, handbrake: bool, lift: float, rudder: float) -> void:
 	var v = vehicle_of(id)
 	if v == null or v.driver() != id:
 		return
@@ -1299,6 +1319,7 @@ func _apply_drive(id: int, throttle: float, steer: float, handbrake: bool, lift:
 	v.handbrake = handbrake
 	if v.kind == "plane":
 		v.lift_input = clampf(lift, -1.0, 1.0)
+		v.yaw_input = clampf(rudder, -1.0, 1.0)
 
 
 ## C: over to the other seat (from the passenger's to the wheel and back), if nobody's in it.
@@ -1399,6 +1420,8 @@ func _do_honk(id: int) -> void:
 	if v.kind == "bike":
 		_event_all("sfx", ["ding", v.global_position + Vector3(0, 1.0, 0), -4.0, 1.5, 0.0])
 		return
+	if v.kind == "plane":
+		return        # (planes don't honk)
 	if v.kind == "car" and v.has_siren():
 		_event_all("siren", [vehicles.find(v), v.siren == null])
 		return
@@ -1558,6 +1581,8 @@ func _mover_splash(pos: Vector3) -> void:
 func on_truck_crash(dv: float, pre: Vector3 = Vector3.ZERO, dvec: Vector3 = Vector3.ZERO, obj: Object = null, at: Vector3 = Vector3.INF, v = null) -> void:
 	if v == null:
 		v = truck
+	if v.kind == "plane" and v.smash_up(dv, dvec, at):
+		return
 	stats["crashes"] += 1
 	_event_all("sfx", ["crunch" if v.kind != "bike" else "clang", v.global_position, clampf(-14.0 + dv * 1.5, -14.0, 3.0), randf_range(0.8, 1.1), minf(0.5, dv * 0.05)])
 	if dv > 7.0 and _crash_cd <= 0.0:
@@ -2451,7 +2476,7 @@ func _do_process(delta: float) -> void:
 	Heaven.drift(Net.now())
 	var eye := get_viewport().get_camera_3d()
 	if eye != null:
-		Folk.tick(delta, eye.global_position, Engine.get_process_frames())
+		Folk.tick(delta, eye.global_position, Engine.get_process_frames(), -eye.global_basis.z.normalized())
 	var me = local_player()
 	if me != null:
 		var lp: Vector3 = me.global_position
