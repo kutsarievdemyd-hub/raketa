@@ -4442,10 +4442,7 @@ func _look_ghosts() -> void:
 			where = [gi.global_transform]
 			if gi.skeleton != NodePath("") and gi.get_node_or_null(gi.skeleton) is Skeleton3D:
 				continue
-		elif gi is MultiMeshInstance3D and gi.multimesh != null:
-			mesh = gi.multimesh.mesh
-			for i in gi.multimesh.instance_count:
-				where.append(gi.global_transform * gi.multimesh.get_instance_transform(i))
+		# (without a screen a MultiMesh doesn't know where its pieces are)
 		if mesh == null or mesh.get_aabb().get_longest_axis_size() * (where[0] as Transform3D).basis.get_scale().length() < 0.5:
 			continue
 		if not spots.has(mesh):
@@ -4482,14 +4479,20 @@ func _look_ghosts() -> void:
 			var size := (xf.basis.get_scale() * mesh.get_aabb().size).snapped(Vector3.ONE * 0.1)
 			var key := "%s  %s" % [name_, path] if name_ != "" else "%s %s" % [path, size]
 			if not by.has(key):
-				by[key] = [0, size, at.snapped(Vector3.ONE * 0.1), 0.0]
+				var m: Material = gi.material_override if gi.material_override != null else gi.get_active_material(0)
+				var of := mesh.get_class().trim_suffix("Mesh")
+				if m is StandardMaterial3D:
+					of += " #" + (m as StandardMaterial3D).albedo_color.to_html(false) + (" " + str(m.get_meta("tex")) if m.has_meta("tex") else "") + (" glassy" if m.transparency != 0 else "")
+				elif m is ShaderMaterial:
+					of += " " + (m as ShaderMaterial).shader.resource_path.get_file().trim_suffix(".gdshader")
+				by[key] = [0, size, at.snapped(Vector3.ONE * 0.1), 0.0, of]
 			by[key][0] += 1
 			by[key][3] += float(free) / all
 	var keys := by.keys()
 	keys.sort_custom(func(a, b): return by[a][0] * (by[a][1] as Vector3).length() > by[b][0] * (by[b][1] as Vector3).length())
 	print("GHOSTS among %d things: %d sorts" % [seen, keys.size()])
 	for k in keys.slice(0, int(OS.get_environment("PIVOT_N")) if OS.has_environment("PIVOT_N") else 120):
-		print("GHOST %4d x %s  size %s, %d %% free, one at %s" % [by[k][0], k, by[k][1], roundi(by[k][3] / by[k][0] * 100.0), by[k][2]])
+		print("GHOST %4d x %s  size %s, %d %% free, one at %s, %s" % [by[k][0], k, by[k][1], roundi(by[k][3] / by[k][0] * 100.0), by[k][2], by[k][4]])
 
 
 ## `n` places on a mesh, more where there's more of it.

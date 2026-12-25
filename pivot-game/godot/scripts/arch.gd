@@ -218,6 +218,8 @@ static func put(c: Dictionary, name: String, pos: Vector3, yaw: float = 0.0, how
 		which[p["name"]] = Smash.items.size() - base
 		var idx := Smash.items.size()
 		Smash.items.append(item)
+		if body != null:
+			body.set_meta("item", idx)
 		Smash._outline(idx, xf)
 	for p in b.parts:
 		if not p.has("on") or not which.has(p["name"]):

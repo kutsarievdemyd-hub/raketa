@@ -189,6 +189,7 @@ func _parade(root: Node3D, at: Vector3) -> void:
 	Fx.dust(root, at)
 	Fx.shards(root, at, [Color.WHITE, Color.RED], 4, 0.1)
 	Fx.fluff(root, at, 4)
+	Fx.leaves(root, at, 6, Color("#5DAA4A"))
 	Fx.splash(root, at)
 	Fx.steam(root, at)
 	Fx.splinters(root, at, Color("#B08050"), 4)

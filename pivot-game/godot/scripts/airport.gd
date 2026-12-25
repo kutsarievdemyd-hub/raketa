@@ -12,6 +12,7 @@ const City = preload("res://scripts/city.gd")
 const Islands = preload("res://scripts/islands.gd")
 const Marks = preload("res://scripts/marks.gd")
 const Planes = preload("res://scripts/planes.gd")
+const Solids = preload("res://scripts/solids.gd")
 
 const RX := -330.0          # the runway's middle, its half width, its ends
 const RW := 15.0
@@ -291,7 +292,7 @@ static func _lamps(c: Dictionary) -> void:
 	for e in [[-62.0, 1.0], [272.0, -1.0]]:
 		for k in 4:
 			var p := Vector3(RX - RW - 5.0 - k * 2.2, 0.55, e[0])
-			Art.mesh_box(c["root"], p + Vector3(0, -0.12, 0), Vector3(0.9, 0.5, 0.7), Art.flat(Color("#E9573F"), 0.5))
+			City._is(Art.solid(c["root"], p + Vector3(0, -0.18, 0), Vector3(0.9, 0.62, 0.7), Art.flat(Color("#E9573F"), 0.5)), "metal", ["shove", 3.0, 45.0])
 			all.append([p + Vector3(0, 0.05, -0.4 * float(e[1])), Color.WHITE, 2, sin(deg_to_rad([3.5, 3.17, 2.83, 2.5][k])), 0.8])
 	# the way in, on piles in the sea: a row that runs, a bar across
 	var pile := Art.flat(Color("#E9573F"), 0.6)
@@ -301,9 +302,11 @@ static func _lamps(c: Dictionary) -> void:
 			var zz: float = float(e[0]) + float(e[1]) * (12.0 + k * 16.0)
 			var y := 1.5 + k * 0.12
 			var half := 6.0 if k == 4 else 2.2
-			Art.mesh_box(c["root"], Vector3(RX, y - 0.15, zz), Vector3(half * 2.0, 0.14, 0.3), pile)
+			var bar := Art.solid(c["root"], Vector3(RX, y - 0.15, zz), Vector3(half * 2.0, 0.14, 0.3), pile)
+			City._is(bar, "metal", ["burst", 3.0, 30.0 * half, Vector3i(3, 1, 1)])
+			bar.set_meta("whole", true)
 			for sx in ([-1.0, 1.0] if k != 4 else [-1.0, -0.35, 0.35, 1.0]):
-				Art.mesh_box(c["root"], Vector3(RX + sx * (half - 0.4), (y - 5.0) * 0.5 - 0.2, zz), Vector3(0.22, y + 5.0, 0.22), wood)
+				City._is(Art.solid(c["root"], Vector3(RX + sx * (half - 0.4), (y - 5.0) * 0.5 - 0.2, zz), Vector3(0.22, y + 5.0, 0.22), wood), "metal", ["fall", 4.0, 120.0])
 			for q in int(half / 1.1) * 2 + 1:
 				var off := (q - int(half / 1.1)) * 1.1
 				all.append([Vector3(RX + off, y + 0.05, zz), Color("#FFF0D0"), 0, 0.0, 0.45])
@@ -340,6 +343,7 @@ static func _lamps(c: Dictionary) -> void:
 	var stub := Art.flat(Color("#E9B020"), 0.5)
 	for p: Vector3 in stubs:
 		City._cyl(c["root"], Vector3(p.x, p.y * 0.5, p.z), 0.09, 0.13, p.y, stub, Basis(), 8)
+		City._is(Art.solid(c["root"], Vector3(p.x, p.y * 0.5, p.z), Vector3(0.22, p.y, 0.22), null, Basis(), false), "metal", ["shove", 1.6, 2.5])
 
 
 # ------------------------------------------------------------------ people and things in their places
@@ -588,8 +592,12 @@ static func _fences(c: Dictionary) -> void:
 		var z: float = 100.0 + s * 7.2
 		Art.solid(root, Vector3(-227.0, 0.55, z), Vector3(0.4, 1.1, 0.4), Art.flat(Color("#F2C230"), 0.5))
 		var up := Basis(Vector3.RIGHT, s * deg_to_rad(8.0))
+		var from := root.get_child_count()
 		for k in 6:
 			Art.mesh_box(root, Vector3(-227.0, 1.1, z) + up * Vector3(0, 0.45 + k * 0.9, 0), Vector3(0.1, 0.9, 0.1), Art.flat(Color("#D8433A") if k % 2 == 0 else Color("#F4F1EA"), 0.5), up)
+		var arm := Art.solid(root, Vector3(-227.0, 1.1, z) + up * Vector3(0, 2.7, 0), Vector3(0.12, 5.4, 0.12), null, up, false)
+		City._is(arm, "metal", ["fall", 2.0, 14.0])
+		Solids.drawn(arm, root, from)
 
 
 # ------------------------------------------------------------------ the town's side
@@ -701,22 +709,33 @@ static func _monument(c: Dictionary, at: Vector3, rng: RandomNumberGenerator) ->
 	var stone := Art.surface("stone", 2.0, Color(0.92, 0.9, 0.86))
 	for e in [[5.2, 0.32, 0.16], [2.2, 0.9, 0.45]]:
 		City._cyl(root, at + Vector3(0, e[2], 0), e[0], e[0], e[1], stone, Basis(), 32)
-	Art.solid(root, at + Vector3(0, 0.45, 0), Vector3(3.4, 0.9, 3.4), null, Basis(), false)
+	for e in [[5.2, 0.32], [2.2, 0.9]]:      # (the round bed, the block in the middle)
+		var stand := StaticBody3D.new()
+		stand.position = at + Vector3(0, float(e[1]) * 0.5, 0)
+		var cs := CollisionShape3D.new()
+		var drum := CylinderShape3D.new()
+		drum.radius = e[0]
+		drum.height = e[1]
+		cs.shape = drum
+		stand.add_child(cs)
+		root.add_child(stand)
 	City._cyl(root, at + Vector3(0, 0.33, 0), 4.9, 4.9, 0.08, Art.flat(Color("#4A3A2A"), 1.0), Basis(), 32)
-	var cols := [Color("#D8455A"), Color("#F2C230"), Color("#F1EEE6"), Color("#E98AA6"), Color("#3F7FD6")]
 	for k in 90:
 		var a := rng.randf() * TAU
 		var r := rng.randf_range(2.5, 4.7)
 		var p := at + Vector3(cos(a) * r, 0.36, sin(a) * r)
-		City._cyl(root, p + Vector3(0, 0.12, 0), 0.11, 0.16, 0.24, Art.flat(Color("#3E7D3A"), 0.9), Basis(), 6)
-		City._cyl(root, p + Vector3(0, 0.28, 0), 0.12, 0.05, 0.1, Art.flat(cols[(k / 6) % 5], 0.7), Basis(), 7)
+		c["planted"].append([&"poppy_a" if (k / 6) % 2 == 0 else &"daisy_a", p, a, 0.60 + 0.05 * (k % 5), Color.WHITE])
 	var pole := Basis(Vector3.BACK, 0.10)
+	var from := root.get_child_count()
 	City._cyl(root, at + Vector3(-0.25, 3.0, 0), 0.10, 0.16, 5.0, Art.flat(Color("#8D99AE"), 0.35, 0.7), pole, 12)
 	var plane := Planes.proxy("air_biplane", Color("#F2C230"))
 	plane.name = "Hero"
 	plane.set_meta("keep", true)
 	plane.transform = Transform3D(Basis(Vector3.UP, 0.5) * Basis(Vector3.RIGHT, 0.30) * Basis(Vector3.BACK, 0.35), at + Vector3(-0.5, 4.6, 0))
 	root.add_child(plane)
+	var holds := Art.solid(root, at + Vector3(-0.25, 3.0, 0), Vector3(0.3, 5.0, 0.3), null, pole, false)
+	City._is(holds, "metal", ["fall", 4.0, 420.0])
+	Solids.drawn(holds, root, from)
 	Art.mesh_box(root, at + Vector3(0, 0.62, 2.22), Vector3(1.7, 0.42, 0.06), Art.flat(Color("#C9A04A"), 0.3, 0.7))
 	var l := Art.label(root, at + Vector3(0, 0.62, 2.26), "SHE FLEW ONCE", 40, Color("#2B2F36"), false)
 	l.outline_size = 0

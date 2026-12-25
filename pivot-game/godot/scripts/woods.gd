@@ -22,9 +22,12 @@ const REACH := {
 	&"bush": [30.0, 125.0, 2.5, true], &"bloom": [30.0, 125.0, 2.5, true], &"berry": [30.0, 125.0, 2.5, true], &"jungle_c": [30.0, 125.0, 2.5, true], &"banana": [34.0, 130.0, 1.5, true],
 	&"fern": [20.0, 58.0, 6.0, false], &"daisy": [24.0, 60.0, 9.0, false], &"poppy": [24.0, 60.0, 9.0, false], &"straw": [24.0, 72.0, 7.0, false], &"reed": [30.0, 120.0, 6.0, false],
 	&"corn": [28.0, 118.0, 6.0, true], &"sunflower": [28.0, 118.0, 6.0, true], &"wheat": [24.0, 92.0, 9.0, false], &"cabbage": [22.0, 80.0, 0.0, false],
+	&"hedge": [30.0, 128.0, 0.5, true],
 	&"rock": [42.0, 140.0, 0.0, true], &"rock_d": [24.0, 90.0, 0.0, false], &"log": [36.0, 130.0, 0.0, true], &"stump": [24.0, 90.0, 0.0, false],
 }
 const TOWN := 5                       # (the towns' trees come after the five islands')
+## Bushes: how far out they're thick (m), and how heavy (kg) at their full size.
+const SOFT := {&"bush_a": [0.95, 45.0], &"bush_b": [1.35, 80.0], &"bloom_a": [0.9, 40.0], &"berry_a": [0.9, 40.0], &"jungle_c": [1.15, 55.0], &"banana_a": [0.5, 60.0]}
 const CROPS := [&"corn_a", &"sunflower_a", &"wheat_a", &"cabbage_a", &"daisy_a", &"poppy_a", &"straw_a", &"reed_a", &"fern_a"]
 
 class Grove:                    # 256 metres of it
@@ -44,6 +47,7 @@ class Tile:                     # 64 metres
 	var body: StaticBody3D = null
 	var stems: Array = []       # [row, foot, radius, height, shape owner]: what's solid and can fall
 	var cells := {}             # Vector2i (2 m) -> rows of the crops there
+	var soft: Array = []        # the bushes: [group, row, where, how far round, how heavy]
 	var dirty := {}             # which groups have to be sent to the card again
 	var asked := -100.0
 
@@ -191,6 +195,9 @@ func settle() -> void:
 		if q[3]:
 			g.trees += 1
 		var one: Array = q[4]
+		if one.size() < 6:
+			one.append(i)
+		one[5] = i                   # (which row it is: flatten())
 		var t: Tile = tiles.get([q[2], at])
 		if t == null:
 			t = Tile.new()
@@ -418,7 +425,9 @@ func _physics_process(delta: float) -> void:
 	if _tick % 2 == 0:
 		for v in world.vehicles:
 			if v != null and is_instance_valid(v) and v.linear_velocity.length_squared() > 1.5 and v.kind != "ship":
-				_trample(v)
+				var push := _trample(v)
+				if push > 0.0 and v.is_host:
+					v.linear_velocity *= float(v.mass) / (float(v.mass) + minf(push, 600.0))
 	Net.slow(t0, "woods tick", 5.0)
 
 
@@ -448,6 +457,7 @@ func _harden() -> void:
 				t.body = null
 			t.stems.clear()
 			t.cells.clear()
+			t.soft.clear()
 			_solid.remove_at(i)
 	for t: Tile in need:
 		if t.body == null and not _solid.has(t):
@@ -485,7 +495,15 @@ func _make_solid(t: Tile) -> void:
 	var b := plants()
 	var g := t.grove
 	var body: StaticBody3D = null
-	for q in t.groups:
+	for i in t.groups.size():
+		var q: Array = t.groups[i]
+		if SOFT.has(q[0]):
+			for row in range(int(q[1]), int(q[1]) + int(q[2])):
+				var xf := _xf(g.isle, row, g.mid)
+				var s := xf.basis.get_scale().y
+				if xf.basis.y.y > s * 0.6:           # (still upright)
+					t.soft.append([i, row, xf.origin, float(SOFT[q[0]][0]) * s, float(SOFT[q[0]][1]) * s * s * s])
+			continue
 		var its: Dictionary = b.info[q[0]]
 		var rock: bool = its.has("stone") and q[0] != &"rock_d"
 		if not rock and not (its.has("stem") and float(its["h"]) > 3.0):
@@ -701,8 +719,9 @@ func _fall(delta: float) -> void:
 		n.global_transform = Transform3D(Basis(f[2], f[3]) * (f[8] as Basis), f[1])
 
 
-## The crops and flowers under a vehicle lie down, the way it went.
-func _trample(v) -> void:
+## The crops, the flowers and the bushes under a vehicle lie down, the way it went. (A bush is something
+## to get through: gives how many kilos of them it had to push over.)
+func _trample(v) -> float:
 	var p: Vector3 = v.global_position
 	var t: Tile = null
 	for o: Tile in _solid:
@@ -710,19 +729,8 @@ func _trample(v) -> void:
 			t = o
 			break
 	if t == null:
-		return
-	if not t.cells.has("read"):
-		t.cells["read"] = true
-		for i in t.groups.size():
-			var q: Array = t.groups[i]
-			if not CROPS.has(q[0]):
-				continue
-			var rows: PackedFloat32Array = _isles[t.grove.isle][1]
-			for row in range(int(q[1]), int(q[1]) + int(q[2])):
-				var c := Vector2i(floori((rows[row * PER + 3] + t.grove.mid.x) * 0.5), floori((rows[row * PER + 11] + t.grove.mid.z) * 0.5))
-				if not t.cells.has(c):
-					t.cells[c] = [i, PackedInt32Array()]
-				(t.cells[c][1] as PackedInt32Array).append(row)
+		return 0.0
+	_read(t)
 	var xf: Transform3D = v.global_transform
 	var inv := xf.affine_inverse()
 	var lo: Vector3 = v.sweep_lo
@@ -731,38 +739,116 @@ func _trample(v) -> void:
 	var ahead: Vector3 = v.linear_velocity.normalized()
 	var flat := Vector3(ahead.x, 0, ahead.z).normalized()
 	if flat == Vector3.ZERO:
-		return
-	var isle: Array = _isles[t.grove.isle]
+		return 0.0
+	var mid := t.grove.mid
 	var some := {}
+	var down := PackedInt32Array()
 	for i in range(floori((p.x - reach) * 0.5), floori((p.x + reach) * 0.5) + 1):
 		for j in range(floori((p.z - reach) * 0.5), floori((p.z + reach) * 0.5) + 1):
 			var c = t.cells.get(Vector2i(i, j))
 			if c == null:
 				continue
-			var rows: PackedInt32Array = c[1]
 			var left := PackedInt32Array()
-			for row in rows:
-				var at := _xf(t.grove.isle, row, t.grove.mid)
-				var q := inv * at.origin
+			for row in c[1]:
+				var q := inv * _xf(t.grove.isle, row, mid).origin
 				if q.x < lo.x or q.x > hi.x or q.z < lo.z or q.z > hi.z or q.y > hi.y or q.y < lo.y - 1.2:
 					left.append(row)
 					continue
-				# (lying down, each a bit differently)
-				var turn := Basis(flat.cross(Vector3.UP).normalized() * -1.0, 1.42 - 0.12 * float(row % 3)) * Basis(Vector3.UP, 0.25 * float(row % 5 - 2))
-				var b := turn * at.basis
-				var data: PackedFloat32Array = isle[1]
-				var o := row * PER
-				for k in 3:
-					data[o + k] = b[k].x
-					data[o + 4 + k] = b[k].y
-					data[o + 8 + k] = b[k].z
-				data[o + 7] += 0.05
-				isle[1] = data
+				down.append(row)
 				some[c[0]] = true
 			c[1] = left
+	var heavy := 0.0
+	for k in range(t.soft.size() - 1, -1, -1):
+		var b: Array = t.soft[k]      # [group, row, where, how far round, how heavy]
+		var q := inv * (b[2] as Vector3)
+		var r: float = b[3] * 0.55
+		if q.x < lo.x - r or q.x > hi.x + r or q.z < lo.z - r or q.z > hi.z + r or q.y > hi.y or q.y < lo.y - 1.6:
+			continue
+		t.soft.remove_at(k)
+		down.append(b[1])
+		some[b[0]] = true
+		heavy += b[4]
+		if heavy < 400.0:
+			Fx.leaves(self, (b[2] as Vector3) + Vector3(0, 0.6, 0), 22 + int(14.0 * float(b[3])), Color("#6B9A3E"), Vector3(1.0, 0.6, 1.0) * float(b[3]) * 0.6, v.linear_velocity)
+			world.sfx.play_at("rustle", b[2], 4.0, randf_range(0.8, 1.05))
+	if down.is_empty():
+		return 0.0
+	_lay(t.grove.isle, down, flat)
 	if not t.live.is_empty():
 		for i in some:
 			t.dirty[i] = true
+	return heavy
+
+
+## Which crops stand where in square `t`, once somebody's going through it.
+func _read(t: Tile) -> void:
+	if t.cells.has("read"):
+		return
+	t.cells["read"] = true
+	var rows: PackedFloat32Array = _isles[t.grove.isle][1]
+	for i in t.groups.size():
+		var q: Array = t.groups[i]
+		if not CROPS.has(q[0]):
+			continue
+		for row in range(int(q[1]), int(q[1]) + int(q[2])):
+			var c := Vector2i(floori((rows[row * PER + 3] + t.grove.mid.x) * 0.5), floori((rows[row * PER + 11] + t.grove.mid.z) * 0.5))
+			if not t.cells.has(c):
+				t.cells[c] = [i, []]
+			(t.cells[c][1] as Array).append(row)
+	for c in t.cells:
+		if c is Vector2i:
+			t.cells[c][1] = PackedInt32Array(t.cells[c][1])
+
+
+## Plants `rows` lie down the way `flat` points, each a bit differently.
+func _lay(isle: int, rows: PackedInt32Array, flat: Vector3) -> void:
+	var data: PackedFloat32Array = _isles[isle][1]
+	_isles[isle][1] = null           # (or every one of them would cost a copy of the whole island)
+	var over := flat.cross(Vector3.UP).normalized() * -1.0
+	for row in rows:
+		var o := row * PER
+		var own := Basis(Vector3(data[o], data[o + 4], data[o + 8]), Vector3(data[o + 1], data[o + 5], data[o + 9]), Vector3(data[o + 2], data[o + 6], data[o + 10]))
+		var b := Basis(over, 1.42 - 0.12 * float(row % 3)) * Basis(Vector3.UP, 0.25 * float(row % 5 - 2)) * own
+		for k in 3:
+			data[o + k] = b[k].x
+			data[o + 4 + k] = b[k].y
+			data[o + 8 + k] = b[k].z
+		data[o + 7] += 0.05
+	_isles[isle][1] = data
+
+
+## Every peer: one of the towns' plants (an entry of `planted`) went down with what it grew on (smash.gd).
+func flatten(p: Array, dir: Vector3) -> void:
+	if p.size() < 6:
+		return
+	var flat := Vector3(dir.x, 0, dir.z)
+	flat = flat.normalized() if flat.length() > 0.05 else Vector3.RIGHT
+	var at: Vector3 = p[1]
+	var row: int = p[5]
+	for t: Tile in _grid.get(_key(at.x, at.z), []):
+		if t.grove.isle != TOWN:
+			continue
+		for i in t.groups.size():
+			var q: Array = t.groups[i]
+			if row >= q[1] and row < q[1] + q[2]:
+				_lay(TOWN, PackedInt32Array([row]), flat)
+				if not t.live.is_empty():
+					t.dirty[i] = true
+				return
+
+
+## How deep in a bush is somebody with their feet at `p`? 0 (not at all) to 1.
+func thick(p: Vector3) -> float:
+	var most := 0.0
+	for t: Tile in _solid:
+		if p.x < t.at.x - 2.0 or p.x > t.at.x + TILE + 2.0 or p.z < t.at.y - 2.0 or p.z > t.at.y + TILE + 2.0:
+			continue
+		for b in t.soft:
+			var at: Vector3 = b[2]
+			var d := Vector2(at.x - p.x, at.z - p.z).length() / float(b[3])
+			if d < 1.0 and absf(at.y - p.y) < 1.6:
+				most = maxf(most, 1.0 - d * d)
+	return most
 
 
 ## For somebody who comes later: every tree that's down.

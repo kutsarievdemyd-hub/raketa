@@ -31,7 +31,7 @@ static func find(root: Node3D, owned: Dictionary, indoors: Callable) -> Array:
 		var wb: AABB = e[1] * box
 		if wb.position.y > 0.9:
 			decks[e[0]] = true      # (what's up on posts comes down with them)
-		if wb.end.y < 0.34 or wb.position.y > 5.0 or box.size.y < 0.24 or wb.size.y < 0.24:
+		if (wb.end.y < 0.34 or box.size.y < 0.24 or wb.size.y < 0.24) and not e[0].has_meta("spec") or wb.position.y > 5.0:
 			continue      # (floors, kerbs, doorsteps; what nothing can reach)
 		var across := maxf(box.size.x, box.size.z)
 		var thin := minf(box.size.x, box.size.z)
@@ -158,13 +158,16 @@ static func _one(root: Node3D, e: Array, cells: Dictionary, out: Array) -> void:
 		body.remove_meta("drawn")
 		_note(body, xf, all, own, out)
 		var e2: Dictionary = out[out.size() - 1]
-		e2["spec"] = _how(box.size, e2["made"])
+		if not body.has_meta("spec"):
+			e2["spec"] = _how(box.size, e2["made"])
 		e2["slim"] = box
 		e2["wb"] = wb
 		return
 	for ch in body.get_children():
 		if ch is MeshInstance3D and ch.visible and (ch as MeshInstance3D).mesh != null:
 			own.append([ch, xf * (ch as Node3D).transform])
+		elif ch.get_class() == "Node3D":
+			_meshes(ch, xf, own)         # (something put together in code: Art.made)
 	var inv := xf.affine_inverse()
 	var room := box.grow(0.3)
 	room.size.y += 0.7
@@ -174,11 +177,11 @@ static func _one(root: Node3D, e: Array, cells: Dictionary, out: Array) -> void:
 			for t in cells.get(Vector2i(cx, cz), []):
 				if is_instance_valid(t[0]) and wb.grow(1.0).encloses(t[2]) and room.encloses(inv * (t[2] as AABB)):
 					more.append([t[0], t[1]])
-	if own.is_empty() and more.is_empty():
+	if own.is_empty() and more.is_empty() and not body.has_meta("plants"):
 		return       # (nothing to see there: it's the edge of the map)
 	var s := box.size
 	var across := maxf(s.x, s.z)
-	if across > LONG and minf(s.x, s.z) < 0.9 and s.y < 9.0 and own.size() == 1:
+	if across > LONG and minf(s.x, s.z) < 0.9 and s.y < 9.0 and own.size() == 1 and not body.has_meta("whole"):
 		_lengths(root, body, xf, box, own[0][0], more, out)
 		return
 	_note(body, xf, box, own + more, out)
@@ -229,8 +232,13 @@ static func _note(body: StaticBody3D, xf: Transform3D, box: AABB, drawn: Array, 
 		else:
 			bit = {"xf": t[1], "node": n, "shade": true}     # (lettering: it goes, nothing's left of it)
 		bits.append(bit)
-	var made := _made_of(bits)
-	out.append({"node": body, "xf": xf, "box": box, "bits": bits, "made": made, "spec": _how(box.size, made)})
+	# (whoever put it there may know better what it's made of, how it goes, and what grows on it)
+	var made: String = body.get_meta("made") if body != null and body.has_meta("made") else _made_of(bits)
+	var e := {"node": body, "xf": xf, "box": box, "bits": bits, "made": made, "spec": body.get_meta("spec") if body != null and body.has_meta("spec") else _how(box.size, made)}
+	for key in ["plants", "tone"]:
+		if body != null and body.has_meta(key):
+			e[key] = body.get_meta(key)
+	out.append(e)
 
 
 ## What rests on the solids that were found, and what rests on that: boards, canopies, floors. Each
@@ -278,6 +286,8 @@ static func _held(cells: Dictionary, out: Array, indoors: Callable, decks: Dicti
 	# who holds whom: what's lower down than you, or, if nothing is, what you hang from
 	for i in out.size():
 		var e: Dictionary = out[i]
+		if not e.has("walls") and (e["wb"] as AABB).position.y > 0.6:
+			e["walls"] = 0        # (solid itself, but it doesn't stand on the ground)
 		if not e.has("walls"):
 			continue
 		var ab: AABB = e["wb"]
@@ -351,7 +361,7 @@ static func busy(n: int) -> bool:
 
 
 static func _how_held(s: Vector3, made: String) -> Array:
-	var heavy: float = {"stone": 1600.0, "metal": 900.0, "wood": 500.0, "glass": 900.0}[made]
+	var heavy: float = {"stone": 1600.0, "metal": 900.0, "wood": 500.0, "glass": 900.0, "leaf": 90.0}[made]
 	var mass := clampf(s.x * s.y * s.z * heavy * 0.4, 4.0, 3000.0)
 	if s[s.max_axis_index()] < 4.2:
 		return ["fall", 2.0, mass]
@@ -399,6 +409,8 @@ static func _how(s: Vector3, made: String) -> Array:
 	var thin := minf(s.x, s.z)
 	var across := maxf(s.x, s.z)
 	var vol := s.x * s.y * s.z
+	if made == "leaf":
+		return ["leaf", 1.6, clampf(vol * 110.0, 25.0, 170.0)]
 	var heavy: float = {"stone": 2000.0, "metal": 2600.0, "wood": 650.0, "glass": 1500.0}[made]
 	if s.y > 8.5 and across < 7.0 and across > 0.3:
 		return ["tower", 6.5 if thin < 1.3 else 8.5, clampf(vol * 260.0, 400.0, 9000.0), Vector3i(1, clampi(roundi(s.y / 3.4), 3, 9), 1)]

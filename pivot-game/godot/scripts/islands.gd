@@ -173,20 +173,31 @@ static func _fence(c: Dictionary, a: Vector3, b: Vector3, h: float = 6.0, group:
 	return body
 
 
-## A railing you can see (on top of an invisible wall), for promenades and bridges.
-static func _railing(c: Dictionary, a: Vector3, b: Vector3, col: Color = Color("#F4F1EA")) -> void:
-	var root: Node3D = c["root"]
+## A railing for promenades, quays and bridges, in lengths between two posts each (every `gap`th is left out:
+## the way through). A car that wants to swim takes one along.
+static func _railing(c: Dictionary, a: Vector3, b: Vector3, col: Color = Color("#F4F1EA"), gap: int = 0) -> void:
 	var along := b - a
-	var length := along.length()
-	var t := along / length
+	var n := ceili(along.length() / 2.5)
+	var one := along.length() / n
+	var t := along.normalized()
 	var basis := Basis(t, Vector3.UP, t.cross(Vector3.UP))
+	for k in n:
+		if gap > 0 and k % gap == gap >> 1:
+			continue
+		City._thing(c, "railing %s %d" % [col.to_html(false), roundi(one * 100.0)], _rail_length.bind(one, col), Transform3D(basis, a + t * (k + 0.5) * one),
+			[[Vector3(0, 0.55, 0), Vector3(one, 1.1, 0.08)]], "metal", ["shove", 3.2, 38.0])
+
+
+static func _rail_length(long: float, col: Color) -> Node3D:
+	var node := Node3D.new()
 	var m := Art.flat(col, 0.4, 0.5)
-	Art.mesh_box(root, (a + b) * 0.5 + Vector3(0, 1.05, 0), Vector3(length, 0.07, 0.07), m, basis)
-	Art.mesh_box(root, (a + b) * 0.5 + Vector3(0, 0.55, 0), Vector3(length, 0.04, 0.04), m, basis)
-	var k := 0.0
-	while k <= length:
-		Art.mesh_box(root, a + t * k + Vector3(0, 0.53, 0), Vector3(0.06, 1.06, 0.06), m)
-		k += 2.5
+	Art.mesh_box(node, Vector3(0, 1.05, 0), Vector3(long, 0.07, 0.07), m)
+	for y in [0.32, 0.68]:
+		Art.mesh_box(node, Vector3(0, y, 0), Vector3(long - 0.06, 0.035, 0.035), m)
+	for s in [-1.0, 1.0]:
+		Art.mesh_box(node, Vector3(s * (long * 0.5 - 0.035), 0.52, 0), Vector3(0.06, 1.04, 0.06), m)
+		Art.mesh_box(node, Vector3(s * (long * 0.5 - 0.035), 0.02, 0), Vector3(0.14, 0.04, 0.14), m)
+	return node
 
 
 static var _sand_mat: ShaderMaterial = null
@@ -294,7 +305,9 @@ static func _sign(c: Dictionary, p: Vector3, face: Vector3, text: String, sub: S
 	var post := Art.flat(Color("#55585E"), 0.5, 0.5)
 	for sx in [-0.42, 0.42]:
 		Art.solid(root, p + b * Vector3(sx * w, 1.4, -0.05), Vector3(0.14, 2.8, 0.11), post, b)
-	Art.mesh_box(root, p + b * Vector3(0, 2.9, -0.05), Vector3(w, 1.6, 0.14), Art.flat(col, 0.5), b)
+	var board := Art.solid(root, p + b * Vector3(0, 2.9, -0.05), Vector3(w, 1.6, 0.14), Art.flat(col, 0.5), b)
+	City._is(board, "metal", ["burst", 3.5, 30.0 + 14.0 * w, Vector3i(clampi(roundi(w / 1.6), 2, 5), 1, 1)])
+	board.set_meta("whole", true)
 	var l := Art.label(root, p + b * Vector3(0, 3.15, 0.04), text, 80, Color("#FFFFFF"), false)
 	l.rotation.y = yaw
 	l.outline_size = 10
@@ -372,11 +385,6 @@ static func _main_coast(c: Dictionary) -> void:
 	# quays: south (the port), east (the station). In the west the country begins (isle.gd)
 	_quay(c, Vector3(x0, 0, z1), Vector3(x1, 0, z1), Vector3(0, 0, 1), true, BERTH_X)
 	_quay(c, Vector3(x1, 0, z0), Vector3(x1, 0, z1), Vector3(1, 0, 0))
-	# the walls along the water (gaps: the ferry berth, the rail bridge)
-	_fence(c, Vector3(x0, 0, z1), Vector3(BERTH_X - 15.0, 0, z1))
-	_fence(c, Vector3(BERTH_X + 15.0, 0, z1), Vector3(x1, 0, z1))
-	_fence(c, Vector3(x1, 0, z0), Vector3(x1, 0, RAIL_Z - 3.2))
-	_fence(c, Vector3(x1, 0, RAIL_Z + 3.2), Vector3(x1, 0, z1))
 	# railings along the east quay (round the station)
 	_railing(c, Vector3(x1 - 0.5, 0, z0 + 2.0), Vector3(x1 - 0.5, 0, RAIL_Z - 4.0))
 	_railing(c, Vector3(x1 - 0.5, 0, RAIL_Z + 9.0), Vector3(x1 - 0.5, 0, z1 - 2.0))
@@ -533,8 +541,9 @@ static func _gantry(c: Dictionary, base: Vector3, out: Vector3) -> void:
 	var dark := Art.flat(Color("#2B2F36"), 0.5, 0.5)
 	for sx in [-7.0, 7.0]:
 		for sz in [-9.0, 4.0]:
-			Art.solid(node, Vector3(sx, 14.0, sz), Vector3(1.0, 28.0, 1.0), paint)
-			Art.mesh_box(node, Vector3(sx, 0.5, sz), Vector3(1.6, 1.0, 2.2), dark)  # the wheel bogie
+			var leg := Art.solid(node, Vector3(sx, 14.0, sz), Vector3(1.0, 28.0, 1.0), paint)
+			Art.shape_box(leg, Vector3(0, -13.5, 0), Vector3(1.6, 1.0, 2.2))       # the wheel bogie
+			Art.mesh_box(leg, Vector3(0, -13.5, 0), Vector3(1.6, 1.0, 2.2), dark)
 		Art.mesh_box(node, Vector3(sx, 28.5, -2.5), Vector3(1.2, 1.2, 14.4), paint)
 		Art.mesh_box(node, Vector3(sx, 10.0, -2.5), Vector3(0.6, 0.6, 13.0), paint)
 		# diagonal bracing
@@ -577,7 +586,7 @@ static func _beach(c: Dictionary) -> void:
 	City._flat(c, Rect2(x0, ez0 - 9.0, x1 - x0, 9.0), 0.02, boards)
 	City._flat(c, Rect2(x0, z0, x1 - x0, ez0 - 9.0 - z0), 0.025, _sand())
 	_shore(c, Vector3(x1, 0, z0), Vector3(x0, 0, z0), Vector3(0, 0, -1))
-	_railing(c, Vector3(x0 + 1.0, 0.02, ez0 - 9.0), Vector3(x1 - 1.0, 0.02, ez0 - 9.0), Color("#FFFFFF"))
+	_railing(c, Vector3(x0 + 1.0, 0.02, ez0 - 9.0), Vector3(x1 - 1.0, 0.02, ez0 - 9.0), Color("#FFFFFF"), 9)
 	# palms along the promenade, umbrellas and towels on the sand, a lifeguard
 	var x := x0 + 8.0
 	while x < x1 - 6.0:
@@ -591,10 +600,14 @@ static func _beach(c: Dictionary) -> void:
 		for sz in [-1.0, 1.0]:
 			Art.solid(root, lg + Vector3(sx * 1.1, 1.3, sz * 1.1), Vector3(0.16, 2.6, 0.16), wood)
 	Art.solid(root, lg + Vector3(0, 2.7, 0), Vector3(2.8, 0.15, 2.8), wood)
-	Art.mesh_box(root, lg + Vector3(0, 3.6, 0), Vector3(2.4, 1.6, 2.4), Art.flat(Color("#E63946"), 0.6))
+	City._is(Art.solid(root, lg + Vector3(0, 3.6, 0), Vector3(2.4, 1.6, 2.4), Art.flat(Color("#E63946"), 0.6)), "wood", ["burst", 3.0, 240.0, Vector3i(2, 1, 2)])
 	Art.mesh_box(root, lg + Vector3(0, 4.5, 0), Vector3(2.9, 0.2, 2.9), Art.flat(Color("#FFFFFF"), 0.6))
 	for k in 5:
-		Art.mesh_box(root, lg + Vector3(0, 0.3 + k * 0.5, 1.9 + k * 0.1), Vector3(0.9, 0.06, 0.3), wood)
+		Art.mesh_box(root, lg + Vector3(0, 0.3 + k * 0.5, 2.3 - k * 0.19), Vector3(0.9, 0.06, 0.3), wood)
+	var steps := Art.solid(root, lg + Vector3(0, 1.3, 1.92), Vector3(1.0, 2.7, 0.1), null, Basis(Vector3.RIGHT, -0.36), false)
+	City._is(steps, "wood", ["burst", 2.5, 25.0, Vector3i(1, 3, 1)])
+	for sx in [-0.5, 0.5]:
+		Art.mesh_box(root, lg + Vector3(sx, 1.3, 1.92), Vector3(0.07, 2.8, 0.12), wood, Basis(Vector3.RIGHT, -0.36))
 	var l := Art.label(root, lg + Vector3(0, 3.7, -1.22), "LIFEGUARD\n(on lunch)", 40, Color("#FFFFFF"), false)
 	l.rotation.y = PI
 	City._fade(l, 80.0)
@@ -607,11 +620,40 @@ static func _umbrellas(c: Dictionary, r: Rect2, n: int, rng: RandomNumberGenerat
 	for k in n:
 		var p := Vector3(rng.randf_range(r.position.x, r.end.x), 0.03, rng.randf_range(r.position.y, r.end.y))
 		var col := Color(cols[rng.randi() % cols.size()])
-		City._cyl(root, p + Vector3(0, 1.1, 0), 0.03, 0.03, 2.2, Art.flat(Color("#F4F1EA"), 0.5), Basis(), 6)
-		City._cyl(root, p + Vector3(0, 2.25, 0), 0.05, 1.3, 0.45, Art.flat(col, 0.6), Basis(), 12)
+		City._knock_node(c, Art.made("umbrella " + col.to_html(false), _umbrella.bind(col)), "Knock_umbrella", 7.0, p, fposmod(p.x, TAU), Vector3(0.42, 2.3, 0.42), 55.0, "thud")
 		var towel := Art.mesh_box(root, p + Vector3(0.8, 0.01, 0.4), Vector3(0.8, 0.012, 1.8), Art.flat(Color(cols[rng.randi() % cols.size()]), 0.9),
 			Basis(Vector3.UP, rng.randf_range(-0.5, 0.5)))
 		towel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+## One of them: a pole, and eight panels, every other one white.
+static func _umbrella(col: Color) -> Node3D:
+	var node := Node3D.new()
+	var white := Art.flat(Color("#FFFDF6"), 0.7)
+	City._cyl(node, Vector3(0, 1.15, 0), 0.028, 0.028, 2.3, Art.flat(Color("#F4F1EA"), 0.5), Basis(), 6)
+	City._cyl(node, Vector3(0, 2.5, 0), 0.02, 0.04, 0.12, Art.flat(Color("#F4F1EA"), 0.5), Basis(), 6)
+	for turn in 2:
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for k in range(turn, 8, 2):
+			var top := Vector3(0, 2.46, 0)
+			var e: Array = []
+			for j in 2:
+				var a := TAU * (k + j) / 8.0
+				e.append(Vector3(cos(a) * 1.3, 2.02, sin(a) * 1.3))
+			var mid: Vector3 = ((e[0] as Vector3) + (e[1] as Vector3)) * 0.5 + Vector3(0, 0.03, 0)
+			var low := Vector3(0, -0.13, 0)
+			for q in [[top, e[0], mid], [top, mid, e[1]], [e[0], (e[0] as Vector3) + low, mid], [mid, (e[1] as Vector3) + low, e[1]]]:
+				for way in 2:
+					var n: Vector3 = ((q[1] as Vector3) - q[0]).cross((q[2] as Vector3) - q[0]).normalized() * (-1.0 if way == 0 else 1.0)
+					for i in [0, 1, 2] if way == 0 else [0, 2, 1]:
+						st.set_normal(n)
+						st.add_vertex(q[i])
+		var mi := MeshInstance3D.new()
+		mi.mesh = st.commit()
+		mi.material_override = Art.flat(col, 0.7) if turn == 0 else (white if col.v < 0.98 or col.s > 0.1 else Art.flat(Color("#4FA8D8"), 0.7))
+		node.add_child(mi)
+	return node
 
 
 # ------------------------------------------------------------------ the railway (east)
@@ -685,7 +727,7 @@ static func _buffer(c: Dictionary, x: float, face: float) -> void:
 	Art.solid(root, Vector3(x, 0.8, RAIL_Z), Vector3(0.8, 1.2, 2.6), Art.flat(Color("#55585E"), 0.5, 0.5))
 	for sz in [-0.7, 0.7]:
 		City._cyl(root, Vector3(x + face * 0.55, 1.05, RAIL_Z + sz), 0.2, 0.2, 0.4, red, Basis(Vector3.BACK, PI / 2), 12)
-	Art.mesh_box(root, Vector3(x, 1.65, RAIL_Z), Vector3(0.3, 0.5, 2.0), Art.flat(Color("#FFFFFF"), 0.5))
+	Art.solid(root, Vector3(x, 1.65, RAIL_Z), Vector3(0.3, 0.5, 2.0), Art.flat(Color("#FFFFFF"), 0.5))
 	Art.mesh_box(root, Vector3(x + face * 0.16, 1.65, RAIL_Z), Vector3(0.02, 0.2, 1.6), red)
 
 
@@ -706,7 +748,6 @@ static func _station(c: Dictionary) -> void:
 		"name": "Pivot Central, Platform 1", "x_min": xa + 0.9, "x_max": CRATE.position.x + 71.2,
 		"spawn": Vector3(xa + 8.3, PLATFORM_Y, RAIL_Z + 4.6), "face": Vector3(1, 0, 0), "lay": [-6.5, 6.5, -2.2, 1.5]}
 	# a fence between the track and the street to the south, and the bridge
-	_fence(c, Vector3(ex1 + 1.0, 0, RAIL_Z - 2.6), Vector3(x1, 0, RAIL_Z - 2.6), 2.4, "")
 	_railing(c, Vector3(ex1 + 1.0, 0, RAIL_Z - 2.6), Vector3(x1 - 1.0, 0, RAIL_Z - 2.6), Color("#55585E"))
 	_bridge(c, x1, CRATE.position.x)
 	# the rail gate: trucks stay off the bridge (trains and people go through it)
@@ -754,7 +795,6 @@ static func _bridge(c: Dictionary, a: float, b: float) -> void:
 			Art.mesh_box(root, Vector3(s0 + span * t0, sin(t0 * PI) * 16.0, RAIL_Z), Vector3(0.4, 0.4, 6.2), steel)
 	for sz in [-1.0, 1.0]:
 		_railing(c, Vector3(a, 0, RAIL_Z + sz * 3.05), Vector3(b, 0, RAIL_Z + sz * 3.05), Color("#2E5AAC"))
-		_fence(c, Vector3(a - 0.5, 0, RAIL_Z + sz * 3.4), Vector3(b + 0.5, 0, RAIL_Z + sz * 3.4), 2.0)
 
 
 # ------------------------------------------------------------------ the airport (west)
@@ -919,7 +959,6 @@ static func _walls(c: Dictionary, r: Rect2, sides: Array) -> void:
 		var a: Vector3 = corners[s]
 		var b: Vector3 = corners[(s + 1) % 4]
 		_quay(c, a, b, normals[s])
-		_fence(c, a, b)
 
 
 static func _crate_island(c: Dictionary) -> void:
@@ -929,8 +968,6 @@ static func _crate_island(c: Dictionary) -> void:
 	# quays all round; the railway comes in through the west one
 	_walls(c, r, [true, true, true, false])
 	_quay(c, Vector3(r.position.x, 0, r.end.y), Vector3(r.position.x, 0, r.position.y), Vector3(-1, 0, 0))
-	_fence(c, Vector3(r.position.x, 0, r.position.y), Vector3(r.position.x, 0, RAIL_Z - 3.2))
-	_fence(c, Vector3(r.position.x, 0, RAIL_Z + 3.2), Vector3(r.position.x, 0, r.end.y))
 	# the station: the line ends here
 	var xa := r.position.x
 	_track(c, xa, xa + 72.0, RAIL_Y)
@@ -963,8 +1000,6 @@ static func _cove(c: Dictionary) -> void:
 	_land(c, r, Art.surface("grass", 3.0, Color(0.86, 0.95, 0.8)), -0.04)      # (the land lies on it: isle.gd)
 	# the harbour quay faces the city; round the rest there's a proper coast (isle.gd)
 	_quay(c, Vector3(r.position.x, 0, r.position.y), Vector3(r.end.x, 0, r.position.y), Vector3(0, 0, -1), true, BERTH_X)
-	_fence(c, Vector3(r.position.x, 0, r.position.y), Vector3(BERTH_X - 15.0, 0, r.position.y))
-	_fence(c, Vector3(BERTH_X + 15.0, 0, r.position.y), Vector3(r.end.x, 0, r.position.y))
 	# the harbour front: cobbles, crates of fish, lobster pots
 	City._flat(c, Rect2(r.position.x, r.position.y, r.size.x, 10.0), 0.012, Art.surface("stone", 1.8, Color(0.82, 0.8, 0.76)))
 	var rng := RandomNumberGenerator.new()
@@ -1007,6 +1042,14 @@ static func _dinghy(c: Dictionary, p: Vector3, rng: RandomNumberGenerator) -> vo
 	Art.mesh_box(node, Vector3(0, 1.6, 0.18), Vector3(1.2, 0.5, 0.04), Art.flat(Color("#2C3E55"), 0.1, 0.4))
 	Art.mesh_box(node, Vector3(0, 2.8, -0.8), Vector3(0.1, 4.2, 0.1), Art.flat(Color("#8A6B4A"), 0.8))
 	City._fade(node, 260.0)
+	var body := StaticBody3D.new()
+	body.transform = node.transform
+	Art.shape_box(body, Vector3(0, 0.3, 0.0), Vector3(2.2, 0.95, 5.2))
+	Art.shape_box(body, Vector3(0, 1.4, 1.0), Vector3(1.4, 1.2, 1.6))
+	Art.shape_box(body, Vector3(0, 2.8, -0.8), Vector3(0.12, 4.2, 0.12))
+	City._is(body, "wood", ["burst", 4.0, 900.0, Vector3i(2, 1, 3)])
+	body.set_meta("drawn", [node])
+	c["root"].add_child(body)
 
 
 ## A striped lighthouse with a glowing lamp room on top, and the keeper's cottage.
@@ -1016,7 +1059,15 @@ static func _lighthouse(c: Dictionary, p: Vector3) -> void:
 	var red := Art.flat(Color("#D62828"), 0.6)
 	var h := 22.0
 	var bands := 6
-	var tower := Art.solid(root, p + Vector3(0, h * 0.5, 0), Vector3(4.4, h, 4.4), null, Basis(), false)
+	var tower := StaticBody3D.new()
+	tower.position = p + Vector3(0, h * 0.5, 0)
+	var round_ := CollisionShape3D.new()
+	var drum := CylinderShape3D.new()
+	drum.radius = 2.75
+	drum.height = h
+	round_.shape = drum
+	tower.add_child(round_)
+	root.add_child(tower)
 	var from := root.get_child_count()
 	for k in bands:
 		var t0 := float(k) / bands

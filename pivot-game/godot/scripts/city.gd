@@ -245,6 +245,7 @@ static func build(root: Node3D) -> Dictionary:
 	Net.step(0.84, "air traffic")
 	var woods := Woods.new()
 	woods.planted = c["planted"]
+	Smash.woods = woods
 	root.add_child(woods)
 	Net.step(0.845, "woods")
 	# what goes round by the clock: the lift, the skiers
@@ -947,7 +948,7 @@ const KNOCKABLE := {
 	"shopping_cart": 18.0, "porta_potty": 70.0, "gas_pump": 150.0, "pallet_boxes": 40.0, "stroller": 12.0,
 	"gnome": 6.0, "vase": 2.0, "piano": 230.0, "couch": 45.0, "lamp": 5.0, "box": 7.0, "drum": 5.0,
 	"hay_bale": 18.0, "hay_round": 210.0, "milk_churn": 14.0, "wheelbarrow": 15.0, "mailbox_farm": 14.0, "bbq": 11.0,
-	"slalom_red": 2.0, "slalom_blue": 2.0, "sledge": 7.0, "fire_bowl": 24.0,
+	"slalom_red": 2.0, "slalom_blue": 2.0, "sledge": 7.0, "fire_bowl": 24.0, "rope_post": 9.0,
 	"sign_works": 16.0, "sign_yard": 3.0, "sign_park": 48.0, "sign_lake": 48.0, "sign_wheel": 48.0, "sign_skate": 48.0,
 }
 const CLANGY := ["mailbox_blue", "news_box", "barrier", "trash_can", "bicycle", "coat_rack", "shopping_cart", "gas_pump", "stroller"]
@@ -973,12 +974,73 @@ static func _prop(c: Dictionary, model_name: String, pos: Vector3, yaw: float, c
 	root.add_child(p)
 	_fade(p, fade)
 	var col: Node3D = null
-	if collider != Vector3.ZERO:
+	if SHAPES.has(model_name):
+		col = StaticBody3D.new()
+		col.transform = p.transform
+		for q in SHAPES[model_name]:
+			Art.shape_box(col, q[0], q[1], Basis.from_euler(q[2]) if q.size() > 2 else Basis())
+		root.add_child(col)
+	elif collider != Vector3.ZERO:
 		var b := Basis(Vector3.UP, yaw)
 		col = Art.solid(root, pos + Vector3(0, collider.y * 0.5, 0), collider, null, b, false)
 	if Smash.KINDS.has(model_name):
 		Smash.add(model_name, p, col)
 	return p
+
+
+## Props you can get into, or under: what of them is solid, [middle, size(, how it's turned)].
+const SHAPES := {
+	"bus_stop": [[Vector3(0, 1.3, 0.62), Vector3(3.1, 2.5, 0.1)], [Vector3(-1.5, 1.3, 0.05), Vector3(0.09, 2.5, 1.2)], [Vector3(1.5, 1.3, 0.05), Vector3(0.09, 2.5, 1.2)],
+		[Vector3(0, 2.55, 0), Vector3(3.2, 0.12, 1.4)], [Vector3(0, 0.27, 0.36), Vector3(2.4, 0.54, 0.44)]],
+	"soccer_goal": [[Vector3(-3.66, 1.24, 0), Vector3(0.12, 2.48, 0.12)], [Vector3(3.66, 1.24, 0), Vector3(0.12, 2.48, 0.12)], [Vector3(0, 2.44, 0), Vector3(7.44, 0.12, 0.12)],
+		[Vector3(0, 1.1, 1.35), Vector3(7.3, 2.45, 0.06), Vector3(-0.42, 0, 0)], [Vector3(-3.66, 0.75, 0.85), Vector3(0.05, 1.5, 1.6)], [Vector3(3.66, 0.75, 0.85), Vector3(0.05, 1.5, 1.6)]],
+}
+
+
+## Something put together in code that's solid: `make` builds it (Art.made: all of a kind are one mesh), `boxes`
+## [[middle, size]...] are what you run into, `made` what it's of and `spec` how it goes (solids.gd).
+static func _thing(c: Dictionary, key: String, make: Callable, xf: Transform3D, boxes: Array, made: String, spec: Array = []) -> Node3D:
+	var m := Art.made(key, make)
+	m.transform = xf
+	c["root"].add_child(m)
+	var sb := StaticBody3D.new()
+	sb.transform = xf
+	for q in boxes:
+		Art.shape_box(sb, q[0], q[1])
+	_is(sb, made, spec)
+	sb.set_meta("drawn", [m])
+	c["root"].add_child(sb)
+	return m
+
+
+## Says what a solid's made of and how it gives way, where that can't be seen from its size and its look (solids.gd).
+static func _is(body: Node, made: String, spec: Array = []) -> Node:
+	body.set_meta("made", made)
+	if not spec.is_empty():
+		body.set_meta("spec", spec)
+	return body
+
+
+## A clipped hedge from `a` to `b`: leaves (woods.gd draws them) round a dark inside, in lengths. Each goes
+## when something drives into it.
+static func _hedge(c: Dictionary, a: Vector3, b: Vector3, high: float = 0.9) -> void:
+	var along := b - a
+	var one := 1.76 * high / 0.94
+	var n := maxi(1, roundi(along.length() / one))
+	one = along.length() / n
+	var yaw := atan2(-along.z, along.x)
+	var basis := Basis(Vector3.UP, yaw)
+	var snow: bool = c.get("town", "") == "snow"
+	for k in n:
+		var at := a.lerp(b, (k + 0.5) / n)
+		var sb := Art.solid(c["root"], at + Vector3(0, high * 0.46, 0), Vector3(one, high * 0.92, high * 0.64), Art.flat(Color("#46642F"), 0.95), basis, true, 0.0)
+		if snow:
+			Art.mesh_box(sb, Vector3(0, high * 0.56, 0), Vector3(one, high * 0.2, high * 0.86), c["hedge"], Basis(), 0.06)
+		var v := fposmod(at.x * 0.731 + at.z * 1.377, 1.0)
+		var grown := [&"hedge_a" if k % 2 == 0 else &"hedge_b", at, yaw + (PI if v > 0.5 else 0.0), high / 0.94, Color(0.90 + 0.14 * v, 1.0, 0.88 + 0.12 * v)]
+		c["planted"].append(grown)
+		_is(sb, "leaf")
+		sb.set_meta("plants", [grown])
 
 
 ## What grows in each town's streets and gardens: [kind, size]. A block has trees of one kind.
@@ -2561,11 +2623,11 @@ static func _church(c: Dictionary, sr: RandomNumberGenerator, F: Transform3D, w:
 		var x0: float = s * 2.4
 		var x1: float = s * nw * 0.5
 		_flat(c, _lrect(F, minf(x0, x1), 0.3, maxf(x0, x1), 4.5), 0.02, c["grass"])
-		Art.mesh_box(root, F * Vector3((x0 + x1) * 0.5, 0.35, 0.5), Vector3(absf(x1 - x0) - 0.3, 0.7, 0.6), c["hedge"], F.basis)
+		_hedge(c, F * Vector3(minf(x0, x1) + 0.15, 0, 0.5), F * Vector3(maxf(x0, x1) - 0.15, 0, 0.5), 0.8)
 	var bx := -(nw * 0.5 + 2.4) * 0.5
-	_lbox(c, F, Vector3(bx, 1.45, 1.6), Vector3(2.0, 1.1, 0.1), Art.flat(Color("#3B2A1E"), 0.6), false)
+	_is(_lbox(c, F, Vector3(bx, 1.45, 1.6), Vector3(2.0, 1.1, 0.1), Art.flat(Color("#3B2A1E"), 0.6)), "wood", ["burst", 2.5, 24.0, Vector3i(3, 1, 1)])
 	for s in [-1.0, 1.0]:
-		_lbox(c, F, Vector3(bx + s * 0.9, 0.75, 1.6), Vector3(0.1, 1.5, 0.1), Art.flat(Color("#3B2A1E"), 0.6), false)
+		_is(_lbox(c, F, Vector3(bx + s * 0.9, 0.75, 1.6), Vector3(0.1, 1.5, 0.1), Art.flat(Color("#3B2A1E"), 0.6)), "wood")
 	_llabel(c, F, Vector3(bx, 1.7, 1.54), "ST. JUDE'S", 54, Color("#F2E6C8"), Vector3(0, 0, -1), 0.005, 60.0)
 	_llabel(c, F, Vector3(bx, 1.3, 1.54), "Patron saint of lost parcels\nSunday 10 am · all welcome", 22, Color("#F2E6C8"), Vector3(0, 0, -1), 0.005, 40.0)
 
@@ -2699,6 +2761,7 @@ static func _hotel(c: Dictionary, sr: RandomNumberGenerator, F: Transform3D, rec
 	_lbox(c, F, Vector3(0, 3.5, -1.45), Vector3(cw, 0.32, 2.9), green, false)
 	for s in [-1.0, 1.0]:
 		_cyl(root, F * Vector3(s * (cw * 0.5 - 0.15), 1.67, -2.75), 0.05, 0.05, 3.34, brass)
+		_is(Art.solid(root, F * Vector3(s * (cw * 0.5 - 0.15), 1.67, -2.75), Vector3(0.11, 3.34, 0.11), null, F.basis, false), "metal", ["fall", 2.5, 22.0])
 	var nm: String = ["HOTEL GRAND OOPS", "THE BUBBLE WRAP INN", "HOTEL FRAGILE", "THE LUMBAR SUITES"][sr.randi() % 4]
 	var cl := _llabel(c, F, Vector3(0, 3.5, -2.92), nm, 40, Color("#F2D58A"), Vector3(0, 0, -1), 0.005, 70.0)
 	cl.outline_size = 0
@@ -2854,8 +2917,8 @@ static func _garage(c: Dictionary, sr: RandomNumberGenerator, F: Transform3D, re
 						_fade(car, 120.0)
 					x += 2.7
 	# the entrance: a barrier and the big blue P
-	_lbox(c, F, Vector3(-w * 0.5 + 2.4, 1.0, -0.2), Vector3(3.0, 0.1, 0.1), Art.flat(Color("#E63946"), 0.5), false)
-	_lbox(c, F, Vector3(-w * 0.5 + 0.8, 0.55, -0.2), Vector3(0.3, 1.1, 0.3), Art.flat(Color("#FFC93C"), 0.5), false)
+	_is(_street(_lbox(c, F, Vector3(-w * 0.5 + 2.4, 1.0, -0.2), Vector3(3.0, 0.1, 0.1), Art.flat(Color("#E63946"), 0.5))), "wood", ["burst", 1.8, 8.0, Vector3i(3, 1, 1)])
+	_is(_street(_lbox(c, F, Vector3(-w * 0.5 + 0.8, 0.55, -0.2), Vector3(0.3, 1.1, 0.3), Art.flat(Color("#FFC93C"), 0.5))), "metal", ["shove", 3.0, 60.0])
 	var blue := Art.glow(Color("#2E6FD8"), 1.2)
 	_lbox(c, F, Vector3(w * 0.5 - 1.0, hh - 1.2, -0.12), Vector3(1.6, 1.6, 0.16), blue, false)
 	var pl := _llabel(c, F, Vector3(w * 0.5 - 1.0, hh - 1.2, -0.22), "P", 240, Color("#FFFFFF"), Vector3(0, 0, -1), 0.005, 220.0)
@@ -3249,7 +3312,7 @@ static func _suburb(c: Dictionary, r: Rect2, has_pickup: bool) -> void:
 		var into := 1.0 if side == 0 else -1.0
 		for k in range(1, lots):
 			var hx := inner.position.x + lw * k
-			Art.mesh_box(c["root"], Vector3(hx, 0.45, edge + into * 4.2), Vector3(0.7, 0.9, 7.0), c["hedge"])
+			_hedge(c, Vector3(hx, 0, edge + into * 0.7), Vector3(hx, 0, edge + into * 7.7))
 	# back gardens: a line of trees between the rows
 	for k in 6:
 		var p := Vector3(inner.position.x + 4.0 + k * (inner.size.x - 8.0) / 5.0, 0, inner.get_center().y + rng.randf_range(-2.0, 2.0))
@@ -3457,6 +3520,17 @@ static func _house_window(c: Dictionary, sr: RandomNumberGenerator, hn: Node3D, 
 const FLOOR_H := 0.12    # how far up a house's floor (and its porch) is
 
 ## A porch, a doorstep or a floor that's a little way up: you walk (or drive) onto it from any side.
+## A length of porch railing, its feet at 0.
+static func _porch_rail(long: float) -> Node3D:
+	var m := Node3D.new()
+	var white := Art.flat(Color("#F4F1EA"), 0.6)
+	Art.mesh_box(m, Vector3(0, 0.85, 0), Vector3(long, 0.08, 0.08), white)
+	Art.mesh_box(m, Vector3(0, 0.15, 0), Vector3(long, 0.06, 0.06), white)
+	for k in int(long / 0.18):
+		Art.mesh_box(m, Vector3(-long * 0.5 + 0.09 + k * 0.18, 0.5, 0), Vector3(0.04, 0.7, 0.04), white)
+	return m
+
+
 static func _low_step(parent: Node3D, r: Rect2, h: float) -> void:
 	var body := StaticBody3D.new()
 	var cs := CollisionShape3D.new()
@@ -3610,20 +3684,20 @@ static func _proc_house(c: Dictionary, sr: RandomNumberGenerator, front: Vector3
 		Art.mesh_box(hn, Vector3(0, py * 0.5, -pd * 0.5), Vector3(pw, py, pd), deck)
 		_low_step(hn, Rect2(-pw * 0.5, -pd, pw, pd + 0.5), py)
 		var top := minf(wh, 3.0) - 0.25
-		var npost := 2 if pw < 4.0 else 3 if pw < 7.0 else 4
-		for k in npost:
-			var x := -pw * 0.5 + 0.12 + k * (pw - 0.24) / (npost - 1)
-			Art.mesh_box(hn, Vector3(x, py + (top - py) * 0.5, -pd + 0.12), Vector3(0.14, top - py, 0.14), post)
+		# (all of it stands on its own feet, not on the house: posts, rails and the roof they hold up go one by one)
+		var way := hn.transform
 		for s in [-1.0, 1.0]:
-			var rx: float = s * (pw * 0.25 + 0.4)
+			_is(Art.solid(root, way * Vector3(s * (pw * 0.5 - 0.12), py + (top - py) * 0.5, -pd + 0.12), Vector3(0.14, top - py, 0.14), post, way.basis), "wood")
+			if pw > 4.0:      # (a post each side of the way in, or just the end of the rail)
+				_is(Art.solid(root, way * Vector3(s * 0.83, py + (top - py) * 0.5, -pd + 0.12), Vector3(0.14, top - py, 0.14), post, way.basis), "wood")
+			else:
+				_is(Art.solid(root, way * Vector3(s * 0.85, py + 0.5, -pd + 0.12), Vector3(0.12, 1.0, 0.12), post, way.basis), "wood")
 			var rl := pw * 0.5 - 1.0
-			if rl > 0.3:
-				Art.mesh_box(hn, Vector3(rx, py + 0.85, -pd + 0.12), Vector3(rl, 0.08, 0.08), post)
-				Art.mesh_box(hn, Vector3(rx, py + 0.15, -pd + 0.12), Vector3(rl, 0.06, 0.06), post)
-				for k in int(rl / 0.18):
-					Art.mesh_box(hn, Vector3(rx - rl * 0.5 + 0.09 + k * 0.18, py + 0.5, -pd + 0.12), Vector3(0.04, 0.7, 0.04), post)
-		var proof := Art.mesh_box(hn, Vector3(0, top + 0.12, -pd * 0.5 - 0.05), Vector3(pw + 0.3, 0.14, pd + 0.4), _shingle_mat(roof_tint))
-		proof.basis = Basis(Vector3.RIGHT, 0.12)
+			_thing(c, "porch rail %d" % roundi(rl * 100.0), _porch_rail.bind(rl), way * Transform3D(Basis(), Vector3(s * (pw * 0.25 + 0.4), py, -pd + 0.12)),
+				[[Vector3(0, 0.45, 0), Vector3(rl, 0.9, 0.09)]], "wood", ["burst", 2.2, 14.0, Vector3i(3, 1, 1)])
+		var proof := Art.solid(root, way * Vector3(0, top + 0.12, -pd * 0.5 - 0.05), Vector3(pw + 0.3, 0.14, pd + 0.4), _shingle_mat(roof_tint), way.basis * Basis(Vector3.RIGHT, 0.12))
+		_is(proof, "wood", ["fall", 2.0, 90.0] if pw < 4.0 else ["burst", 2.5, 60.0 + 12.0 * pw, Vector3i(3, 1, 1)])
+		proof.set_meta("whole", true)
 	else:
 		Art.mesh_box(hn, Vector3(0, FLOOR_H * 0.5, -0.5), Vector3(1.9, FLOOR_H, 1.0), c["plinth"])
 		_low_step(hn, Rect2(-0.95, -1.0, 1.9, 1.5), FLOOR_H)
@@ -3807,34 +3881,25 @@ static func _park(c: Dictionary, r: Rect2, big: bool) -> void:
 	var bed_cols := [Color("#FF6B9A"), Color("#FFD23F"), Color("#B388FF"), Color("#FF7A1A"), Color("#FFFFFF")]
 	for q in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
 		var bc: Vector2 = ctr + q * 6.5
-		Art.mesh_box(root, _v(bc, 0.12), Vector3(4.0, 0.24, 4.0), Art.flat(Color("#6B4A2F"), 0.95))
+		Art.mesh_box(root, _v(bc, 0.10), Vector3(4.0, 0.20, 4.0), Art.surface("dirt", 4.0, Color(0.62, 0.52, 0.46)))
+		Art.ring_box(root, _v(bc, 0.11), Vector3(4.16, 0.24, 4.16), 0.14, c["curb"])
+		_low_step(root, Rect2(bc - Vector2(2.08, 2.08), Vector2(4.16, 4.16)), 0.22)
 		c["no_grass"].append(Rect2(bc - Vector2(2.2, 2.2), Vector2(4.4, 4.4)))
+		# (a flowering bush in the middle, wild flowers all round it)
+		c["planted"].append([&"bloom_a" if q.x > 0.0 else &"berry_a", _v(bc, 0.18), q.angle(), 0.72, Color(1, 1, 1)])
 		for k in 14:
-			var fl := MeshInstance3D.new()
-			var sm := SphereMesh.new()
-			sm.radius = 0.16
-			sm.height = 0.26
-			sm.radial_segments = 8
-			sm.rings = 4
-			fl.mesh = sm
-			fl.material_override = Art.flat(bed_cols[rng.randi() % bed_cols.size()], 0.6)
-			fl.position = _v(bc + Vector2(rng.randf_range(-1.7, 1.7), rng.randf_range(-1.7, 1.7)), 0.3)
-			root.add_child(fl)
-			_fade(fl, 70.0)
+			var which := rng.randi() % bed_cols.size()
+			var fp := Vector2(rng.randf_range(-1.7, 1.7), rng.randf_range(-1.7, 1.7))
+			for turn in [0.0, PI * 0.5, PI]:
+				var p2 := fp.rotated(turn)
+				if p2.length() > 0.55:
+					c["planted"].append([&"daisy_a" if (which + int(turn)) % 2 == 0 else &"poppy_a", _v(bc + p2 * 0.98, 0.18), turn + k, 0.62 + 0.06 * (k % 5), Color(1, 1, 1)])
 	for k in 10:
 		var bp := inner.position + Vector2(rng.randf_range(3, inner.size.x - 3), rng.randf_range(3, inner.size.y - 3))
 		if absf(bp.x - ctr.x) < 4.0 or absf(bp.y - ctr.y) < 4.0 or bp.distance_to(ctr) < 9.0:
 			continue
-		var bush := MeshInstance3D.new()
-		var bs := SphereMesh.new()
-		bs.radial_segments = 20
-		bs.rings = 10
-		bs.radius = rng.randf_range(0.6, 1.1)
-		bs.height = bs.radius * 1.5
-		bush.mesh = bs
-		bush.material_override = c["hedge"]
-		bush.position = _v(bp, bs.radius * 0.5)
-		root.add_child(bush)
+		var round_ := rng.randf_range(0.6, 1.1)
+		c["planted"].append([[&"bush_a", &"bloom_a", &"bush_a", &"berry_a"][k % 4], _v(bp), bp.x * 1.7 + bp.y, round_ * 1.02, Color(0.94, 1.0, 0.92)])
 	for s in [-1.0, 1.0]:
 		_prop(c, "bench", _v(ctr + Vector2(s * 9.0, -2.4)), 0.0, Vector3(1.7, 0.48, 0.55), 70.0)
 		_prop(c, "bench", _v(ctr + Vector2(-2.4, s * 9.0)), PI / 2, Vector3(1.7, 0.48, 0.55), 70.0)
@@ -4383,8 +4448,9 @@ static func _low_at(c: Dictionary, f: Transform3D, r: Rect2, h: float) -> void:
 
 
 ## Marks something that stands in front of a building but isn't part of it (a column, steps).
-static func _street(mi: Node) -> void:
+static func _street(mi: Node) -> Node:
 	mi.set_meta("street", true)
+	return mi
 
 
 static func _lbuilding(c: Dictionary, f: Transform3D, x0: float, z0: float, x1: float, z1: float, h: float, wall: Material,
@@ -4516,7 +4582,7 @@ static func _works(c: Dictionary, r: Rect2) -> void:
 			for y in [2.2, 4.4, 6.6, 8.8, 11.0]:
 				for sz in [sz0 - 0.5, sz0 + 0.5]:
 					_lbox(c, f, Vector3(sx + 1.2, y + 0.9, sz), Vector3(2.4, 0.05, 0.05), tube, false)
-				_lbox(c, f, Vector3(sx + 1.2, y, sz0), Vector3(2.38, 0.05, 1.0), plank, false)
+				_is(_lbox(c, f, Vector3(sx + 1.2, y, sz0), Vector3(2.38, 0.05, 1.0), plank, y < 5.0), "wood", ["fall", 2.0, 16.0])
 		sx += 2.4
 	# the crane, the couch swinging off it toward the street
 	var crane := _lprop(c, f, "crane", -15.0, 41.0, Vector3(0.28, 0, -1.0), Vector3.ZERO, 900.0)
@@ -4767,6 +4833,9 @@ static func _gas(c: Dictionary, r: Rect2) -> void:
 			b.position = _lp(f, wx + s * 3.0, wz0 + 4.0 + bk * 4.0, 2.2)
 			c["root"].add_child(b)
 			b.set_meta("keep", true)
+			var soft := Art.solid(c["root"], b.position, Vector3(0.8, 3.6, 0.8), null, Basis(), false)
+			_is(soft, "wood", ["fall", 1.8, 22.0])
+			soft.set_meta("drawn", [b])
 			var tw := b.create_tween().set_loops()
 			tw.tween_property(b, "rotation:y", TAU * s, 1.2 + bk * 0.2).as_relative()
 	# the diner and its neighbours along the back of the block
@@ -5121,10 +5190,10 @@ static func _lake(c: Dictionary, r: Rect2) -> void:
 	var pz := z1 + 0.3
 	while pz < z0:
 		for s in [-1.0, 1.0]:
-			Art.mesh_box(root, Vector3(jx + s * 1.0, 0.2, pz), Vector3(0.18, 0.55, 0.18), post)
+			Art.solid(root, Vector3(jx + s * 1.0, 0.2, pz), Vector3(0.18, 0.55, 0.18), post)
 		pz += 2.2
 	for s in [-1.0, 1.0]:
-		Art.mesh_box(root, Vector3(jx + s * 1.0, 0.75, z1 + 0.1), Vector3(0.14, 0.8, 0.14), post)
+		Art.solid(root, Vector3(jx + s * 1.0, 0.75, z1 + 0.1), Vector3(0.14, 0.8, 0.14), post)
 	# a rowing boat tied up at the end
 	var boat := Node3D.new()
 	boat.position = Vector3(jx - 2.4, 0.05, z1 + 1.2)
@@ -5145,6 +5214,12 @@ static func _lake(c: Dictionary, r: Rect2) -> void:
 	Art.mesh_box(boat, Vector3(0, 0.44, 1.38), Vector3(1.32, 0.06, 0.06), Art.flat(Color("#FFFFFF"), 0.5))
 	for s in [-1.0, 1.0]:
 		Art.mesh_box(boat, Vector3(s * 0.75, 0.5, 0.1), Vector3(0.06, 0.05, 2.1), wood, Basis(Vector3.UP, s * 0.12))
+	var floats := StaticBody3D.new()
+	floats.transform = boat.transform
+	Art.shape_box(floats, Vector3(0, 0.22, -0.1), Vector3(1.3, 0.44, 3.1))
+	_is(floats, "wood", ["burst", 2.5, 110.0, Vector3i(2, 1, 3)])
+	floats.set_meta("drawn", [boat])
+	root.add_child(floats)
 	# ducks, slowly going round
 	var rides := Rides.new()
 	rides.name = "Ducks"
@@ -5351,6 +5426,7 @@ static func _fair(c: Dictionary, r: Rect2) -> void:
 			cabs.append(cab)
 		rides.cabins.append([cab, TAU * k / 12.0])
 		cab.position = Vector3(cos(TAU * k / 12.0) * 10.4, sin(TAU * k / 12.0) * 10.4, 0.0)
+		rides.solid(cab, [[Vector3(0, -1.6, 0), Vector3(1.45, 1.45, 1.05)]])
 	# the boarding deck under it
 	Art.solid(root, Vector3(hub_pos.x, 0.15, hub_pos.z), Vector3(3.0, 0.3, 2.6), Art.flat(Color("#3D5A80"), 0.6))
 	_junk(c, Transform3D(), "sign_wheel", hub_pos.x + 3.6, hub_pos.z + 2.6, Vector3(0, 0, 1), 160.0)
@@ -5467,6 +5543,11 @@ static func _fair(c: Dictionary, r: Rect2) -> void:
 			Art.mesh_box(horse, Vector3(0, -0.5, lz), Vector3(0.12, 0.6, 0.12), hc, Basis(Vector3.RIGHT, lz * 0.9))
 		Art.weld(horse)
 	Art.weld(car, rides.horses.map(func(h): return h[0]))
+	var hard: Array = [[Vector3(0, 2.5, 0), Vector3(0.9, 4.4, 0.9)]]
+	for h in rides.horses:
+		var hn: Node3D = h[0]
+		hard.append([hn.position + hn.basis * Vector3(0, -0.05, -0.1), Vector3(0.44, 1.3, 1.6), hn.basis])
+	rides.solid(car, hard)
 	# --- snack stands down the east side of the south half
 	var stands := [["CORN DOGS", "#FFC93C"], ["COTTON CANDY", "#FF9EC4"], ["HOOK-A-DUCK", "#4FC3F7"], ["DEEP-FRIED BUTTER", "#FF7A1A"]]
 	var counter := Art.flat(Color("#F4F1EA"), 0.6)
@@ -5476,7 +5557,7 @@ static func _fair(c: Dictionary, r: Rect2) -> void:
 		Art.solid(root, sp + Vector3(0, 0.55, 0), Vector3(0.9, 1.1, 3.4), counter)
 		Art.solid(root, sp + Vector3(2.0, 1.3, 0), Vector3(0.2, 2.6, 3.6), col)
 		for s in [-1.0, 1.0]:
-			Art.mesh_box(root, sp + Vector3(1.0, 1.3, s * 1.75), Vector3(2.1, 2.6, 0.12), col)
+			_is(Art.solid(root, sp + Vector3(1.0, 1.3, s * 1.75), Vector3(2.1, 2.6, 0.12), col), "wood")
 			Art.mesh_box(root, sp + Vector3(-0.4, 1.8, s * 1.7), Vector3(0.1, 1.4, 0.1), counter)
 		for st in 4:
 			var stripe := col if st % 2 == 0 else counter
@@ -5489,7 +5570,7 @@ static func _fair(c: Dictionary, r: Rect2) -> void:
 	var hs := Vector3(ctr.x + 4.5, 0.0, ctr.y + 16.0)
 	Art.solid(root, hs + Vector3(0, 2.6, 0), Vector3(0.3, 5.2, 0.3), Art.flat(Color("#FFF6E5"), 0.6))
 	Art.mesh_box(root, hs + Vector3(0, 5.35, 0), Vector3(0.6, 0.35, 0.6), gold)
-	Art.mesh_box(root, hs + Vector3(0, 0.2, 0.55), Vector3(0.8, 0.4, 0.6), Art.flat(Color("#E63946"), 0.5))
+	Art.solid(root, hs + Vector3(0, 0.2, 0.55), Vector3(0.8, 0.4, 0.6), Art.flat(Color("#E63946"), 0.5))
 	for k in 5:
 		Art.mesh_box(root, hs + Vector3(0, 1.0 + k * 0.85, 0.16), Vector3(0.34, 0.08, 0.02), Art.flat(Color(["#2DA44E", "#9BD13A", "#FFC93C", "#FF7A1A", "#E63946"][k]), 0.5))
 	# --- the gate on the street side

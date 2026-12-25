@@ -483,6 +483,28 @@ def bush(seed, H, R, cell, n=15, size=1.15):
     return out, dict(h=H, r=R)
 
 
+def hedge(seed, L, H, W, cell, step=0.31, size=0.60):
+    """A trimmed length of hedge, along x: sprays lying on the sides and the top of a block (city.gd stands a dark one inside)."""
+    out = []
+    for lod in (0, 1):
+        r = np.random.default_rng(seed)
+        g = Mesh()
+        s = step if lod == 0 else step * 1.65
+        z = size if lod == 0 else size * 1.6
+        nx, ny, nz = max(2, round(L / s)), max(1, round(H / s)), max(1, round(W / s))
+        at = [((i + 0.5) / nx - 0.5, (j + 0.5) / ny, sg * 0.5, (0, 0, sg)) for sg in (-1, 1) for i in range(nx) for j in range(ny)]
+        at += [((i + 0.5) / nx - 0.5, 1.0, (k + 0.5) / nz - 0.5, (0, 1, 0)) for i in range(nx) for k in range(nz)]
+        for x, y, w, o in at:
+            o = np.array(o, float)
+            p = np.array([x * L + r.uniform(-0.06, 0.06), y * H, w * W]) + o * r.uniform(-0.05, 0.035)
+            if o[1] < 0.5:
+                p[1] = min(p[1] + r.uniform(-0.05, 0.05), H - 0.1)
+            g.card(p, unit(o + r.normal(0, 0.13, 3)), z * r.uniform(0.88, 1.12), cell, r.uniform(0, 6.28), r.random(), p - o * 1.6,
+                   0.22, float(np.clip(0.42 + 0.58 * (y if o[1] < 0.5 else 1.0), 0.3, 1)), 0.08, round_=0.4)
+        out.append(g)
+    return out, dict(h=H, r=L / 2)
+
+
 def fern(seed, R, n=9):
     out = []
     for lod in (0, 1):
@@ -636,6 +658,8 @@ KINDS = {
     "berry_a": lambda: bush(114, 1.5, 1.05, "berry"),
     "jungle_c": lambda: bush(115, 1.7, 1.4, "jungle", 11, 1.5),
     "fern_a": lambda: fern(121, 1.05),
+    "hedge_a": lambda: hedge(116, 1.76, 0.94, 0.66, "bush"),
+    "hedge_b": lambda: hedge(117, 1.76, 0.94, 0.66, "bush"),
     "reed_a": lambda: tuft(131, "reed", 0.85, 2.1, 4, 2, 0.15),
     "daisy_a": lambda: tuft(132, "daisy", 0.75, 0.72, 3, 2, 0.03),
     "poppy_a": lambda: tuft(133, "poppy", 0.75, 0.74, 3, 2, 0.03),

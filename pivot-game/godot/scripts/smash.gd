@@ -60,6 +60,7 @@ const KINDS := {
 ## Loose things (already rigid bodies) that break when something sends them off this fast
 ## (m/s): [speed, pieces], or [speed, "dent"] for metal ones, which bend instead.
 const LOOSE := {
+	"umbrella": [8.0, Vector3i(2, 2, 2)],
 	"vase": [2.2, Vector3i(2, 3, 2)],
 	"bench": [7.0, Vector3i(3, 1, 1)],
 	"cone": [5.0, Vector3i(1, 2, 1)],
@@ -193,7 +194,10 @@ static var _fallen: Array = []
 static var _cyl: CylinderMesh = null
 
 
+static var woods: Node = null       # (woods.gd: what's green of a hedge is one of its plants)
+
 static func reset() -> void:
+	woods = null
 	items.clear()
 	_grid.clear()
 	_fallen.clear()
@@ -223,6 +227,8 @@ static func add(kind: String, node: Node3D, col: Node3D, box_override := AABB())
 	})
 	for mi in node.find_children("*", "MeshInstance3D", true, false):
 		mi.set_meta("smash", idx)
+	for one in cols:
+		(one as Node3D).set_meta("item", idx)
 	_outline(idx, xf)
 
 
@@ -237,6 +243,8 @@ static func claim(root: Node3D, indoors: Callable) -> void:
 	for s in Solids.find(root, owned, indoors):
 		s["base"] = base         # (who holds up whom is counted from here)
 		var idx := items.size()
+		if s["node"] != null:
+			(s["node"] as Node3D).set_meta("item", idx)
 		var xf: Transform3D = s["xf"]
 		var wb: AABB = s["wb"]
 		s.merge({"kind": "solid", "cols": [s["node"]] if s["node"] != null else [], "sc": Vector3.ONE, "pos": Vector3(wb.get_center().x, wb.position.y, wb.get_center().z),
@@ -291,6 +299,7 @@ static func add_collider(node: Node3D, col: Node3D) -> void:
 	for i in range(items.size() - 1, -1, -1):
 		if items[i]["node"] == node:
 			items[i]["cols"].append(col)
+			col.set_meta("item", i)
 			return
 
 
@@ -357,15 +366,10 @@ static func within(at: Vector3, r: float) -> Array:
 
 ## Which item a collider belongs to (-1: none).
 static func whose(col: Object) -> int:
-	if not (col is Node3D):
+	if not (col is Node3D) or not col.has_meta("item"):
 		return -1
-	var p := (col as Node3D).global_position
-	for cx in range(-1, 2):
-		for cz in range(-1, 2):
-			for idx in _grid.get(Vector2i(floori(p.x / CELL) + cx, floori(p.z / CELL) + cz), []):
-				if (items[idx]["cols"] as Array).has(col) and not items[idx]["broken"]:
-					return idx
-	return -1
+	var idx: int = col.get_meta("item")
+	return idx if idx < items.size() and not items[idx]["broken"] and (items[idx]["cols"] as Array).has(col) else -1
 
 
 ## Every peer: something hit item `idx` too slowly to bring it down, along `dir`: a post leans, a
@@ -469,7 +473,7 @@ static func sweep(world: Node, xf: Transform3D, lo: Vector3, hi: Vector3, vel: V
 				var m: float = spec[2]
 				var cost := speed * m / (mass + m) * 1.3
 				lost += cost
-				if cost > worst:
+				if cost > worst and spec[0] != "leaf":
 					worst = cost
 					hit_r = r
 					hit_at = xf * Vector3(clampf(where.x, lo.x, hi.x), minf(lo.y + 0.75, (lo.y + hi.y) * 0.5), clampf(where.z, lo.z, hi.z))
@@ -525,8 +529,12 @@ static func smash(world: Node, idx: int, vel: Vector3) -> void:
 			Solids.tower(world, parent, e, copy, xf, vel)
 		"burst":
 			_burst(world, parent, e, copy, xf, vel)
+		"leaf":
+			copy.free()
+			_noise(world, parent, e, [], xf * (e["box"] as AABB).get_center(), vel)
 		_:
 			_shove(world, parent, e, copy, xf, vel)
+	_flatten(e, vel)
 	if world != null and world.get("street") != null:
 		world.street.smashed(idx, vel)
 	if world != null and world.has_method("on_city_damage"):
@@ -548,11 +556,19 @@ static func gone(idx: int) -> void:
 	if not e.has("bits"):
 		(e["node"] as Node).set_meta("bent", true)
 	_hide(e)
+	_flatten(e, Vector3(1, 0, 0.3))
 	for col in e["cols"]:
 		if is_instance_valid(col):
 			(col as CollisionObject3D).collision_layer = 0
 			(col as CollisionObject3D).collision_mask = 0
 			(col as Node).queue_free()
+
+
+## What grew there lies down, the way it was hit.
+static func _flatten(e: Dictionary, vel: Vector3) -> void:
+	if e.has("plants") and is_instance_valid(woods):
+		for p in e["plants"]:
+			woods.flatten(p, vel)
 
 
 ## The thing's meshes (wherever they ended up), as a new model in its own space.
@@ -744,6 +760,11 @@ static func _topple(world: Node, parent: Node, e: Dictionary, copy: Node3D, xf: 
 ## What you hear and see of a solid (solids.gd) that gives way, by what it's made of.
 static func _noise(world: Node, parent: Node, e: Dictionary, cols: Array, at: Vector3, vel: Vector3) -> void:
 	var big := clampf(float(spec_of(e)[2]) / 600.0, 0.0, 1.0)
+	if e["made"] == "leaf":
+		var room: Vector3 = (e["wb"] as AABB).size * 0.42
+		Fx.leaves(parent, at, 26 + int(room.x * room.z * 40.0), e.get("tone", Color("#6B9A3E")), room, vel)
+		_sfx(world, "rustle", at, 5.0, randf_range(0.8, 1.05))
+		return
 	match e["made"]:
 		"metal":
 			Fx.shards(parent, at, [Color("#FFD23F"), Color("#FFF2A8"), Color("#FFFFFF")], 8 + int(8.0 * big), 0.03, 4.5)

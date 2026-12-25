@@ -228,7 +228,8 @@ static func _bridge(c: Dictionary, line: Dictionary, from: int, to: int, b: Book
 		Art.solid(root, mid + basis.y * -0.42, Vector3(wide * 2.0 + 1.5, 0.72, along.length() + 0.06), stone, basis, true, 0.0)
 		for s in [-1.0, 1.0]:
 			var side: Vector3 = basis.x * s * (wide + 0.55)
-			Art.solid(root, mid + side + basis.y * 0.26, Vector3(0.32, 0.64, along.length() + 0.04), stone, basis, true, 0.0)
+			var wall := Art.solid(root, mid + side + basis.y * 0.26, Vector3(0.32, 0.64, along.length() + 0.04), stone, basis, true, 0.0)
+			Art.shape_box(wall, Vector3(0, 0.55, 0), Vector3(0.12, 0.44, along.length() + 0.04))      # (up to the rail on it)
 			Art.mesh_box(root, mid + side + basis.y * 0.98, Vector3(0.09, 0.09, along.length() + 0.02), rail, basis, 0.0)
 			Art.mesh_box(root, a + side + basis.y * 0.8, Vector3(0.09, 0.5, 0.12), rail, basis)
 		if (i - from) % 5 == 2:

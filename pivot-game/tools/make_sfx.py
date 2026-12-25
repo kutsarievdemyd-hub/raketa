@@ -272,6 +272,21 @@ def rattle(r):
     return finish(x, -15.0, 1.1)
 
 
+def rustle(r):
+    """Somebody (or something) going through a bush."""
+    x = np.zeros(int(0.62 * SR))
+    for _ in range(46):
+        at = 0.46 * r.beta(1.3, 1.9)
+        f = np.exp(r.uniform(np.log(2200.0), np.log(7600.0)))
+        n = r.uniform(0.018, 0.07)
+        add(x, noise(r, n, f * 0.55, f * 1.7) * np.sin(np.pi * times(n) / n) ** 0.7, at, r.uniform(0.2, 1.0))
+    for _ in range(5):                                            # (a twig or two)
+        f = r.uniform(900.0, 2300.0)
+        add(x, ring(r, 0.05, [f, f * 1.8], [0.004, 0.003], [1.0, 0.5]), r.uniform(0.03, 0.42), r.uniform(0.3, 0.8))
+    add(x, noise(r, 0.6, 1200.0, 6000.0, -3.0) * np.sin(np.pi * times(0.6) / 0.6), 0.0, 0.35)
+    return finish(x, -17.0, 1.1)
+
+
 def whoosh(r):
     """A sofa, briefly airborne."""
     n = 0.42
@@ -582,7 +597,7 @@ SOUNDS = {   # name -> [maker, how many takes]
     "siren": [siren, 1], "chimes": [chimes, 1], "burner": [burner, 1],
     "boom": [boom, 3], "fire": [fire, 1], "punch": [punch, 3], "woof": [woof, 3],
     "crash": [crash, 3], "crunch": [crunch, 4], "shatter": [shatter, 3], "clang": [clang, 3], "clink": [clink, 3],
-    "thud": [thud, 4], "bonk": [bonk, 3], "step": [step, 5], "land": [land, 2], "door": [door, 2], "rattle": [rattle, 2],
+    "thud": [thud, 4], "bonk": [bonk, 3], "step": [step, 5], "land": [land, 2], "door": [door, 2], "rattle": [rattle, 2], "rustle": [rustle, 3],
     "whoosh": [whoosh, 2], "honk": [honk, 1], "airhorn": [airhorn, 1], "drill": [drill, 1], "cash": [cash, 1],
     "win": [win, 1], "lose": [lose, 1], "meow": [meow, 1], "ambience": [ambience, 1],
 }

@@ -197,6 +197,21 @@ func _physics_process(delta: float) -> void:
 		_remote_physics(delta)
 
 
+var _bush := 0.0
+var _bush_t := 0.0
+
+## Bushes let you through, but not as fast (and not without everybody hearing it).
+func _through_the_bushes(delta: float) -> float:
+	_bush_t -= delta
+	if Engine.get_physics_frames() % 5 == 0:
+		var woods = world.anchors.get("woods")
+		_bush = woods.thick(global_position) if woods != null else 0.0
+	if _bush > 0.12 and _bush_t <= 0.0:
+		_bush_t = randf_range(0.42, 0.6)
+		world.sfx.play_at("rustle", global_position + Vector3(0, 0.6, 0), lerpf(-12.0, -3.0, _bush), randf_range(0.95, 1.25))
+	return 1.0 - 0.5 * _bush
+
+
 ## In or out of something just now.
 func _changed_seats() -> void:
 	_was_in = vehicle
@@ -362,6 +377,8 @@ func _local_physics(delta: float) -> void:
 		var it = world.item_by_id(grab_item)
 		if it != null and it.heavy:
 			speed *= 0.6
+	if input != Vector2.ZERO:
+		speed *= _through_the_bushes(delta)
 	var target_vel := dir * speed
 	var a := (ACCEL if not _on_ice() else ICE_ACCEL) if is_on_floor() else AIR_ACCEL
 	velocity.x = move_toward(velocity.x, target_vel.x, a * speed * delta)

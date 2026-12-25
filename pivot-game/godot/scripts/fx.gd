@@ -154,6 +154,64 @@ static func dust(parent: Node, pos: Vector3, strength: float = 1.0, col: Color =
 			n.queue_free())
 
 
+static var _leaf: ArrayMesh = null
+static var _leaf_mat: StandardMaterial3D = null
+
+## Leaves knocked off something green (`room`: how far round `pos` they come from), sailing down.
+static func leaves(parent: Node, pos: Vector3, count: int, col: Color, room := Vector3(0.6, 0.4, 0.6), push := Vector3.ZERO) -> void:
+	if parent == null or not parent.is_inside_tree():
+		return
+	if _leaf == null:
+		var a := []
+		a.resize(Mesh.ARRAY_MAX)
+		a[Mesh.ARRAY_VERTEX] = PackedVector3Array([Vector3(0, 0, -0.55), Vector3(0.27, 0.09, 0), Vector3(0, 0, 0.55), Vector3(-0.27, 0.09, 0)])
+		a[Mesh.ARRAY_NORMAL] = PackedVector3Array([Vector3.UP, Vector3(-0.3, 1, 0).normalized(), Vector3.UP, Vector3(0.3, 1, 0).normalized()])
+		a[Mesh.ARRAY_INDEX] = PackedInt32Array([0, 1, 2, 0, 2, 3])
+		_leaf = ArrayMesh.new()
+		_leaf.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+		_leaf_mat = StandardMaterial3D.new()
+		_leaf_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_leaf_mat.vertex_color_use_as_albedo = true
+		_leaf_mat.roughness = 0.8
+	var p := CPUParticles3D.new()
+	p.one_shot = true
+	p.explosiveness = 0.93
+	p.amount = clampi(count, 6, 90)
+	p.lifetime = 2.2
+	p.lifetime_randomness = 0.4
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	p.emission_box_extents = room
+	p.direction = (Vector3.UP * 1.6 + push * 0.35).normalized()
+	p.spread = 62.0
+	p.initial_velocity_min = 0.8
+	p.initial_velocity_max = 2.6 + push.length() * 0.28
+	p.gravity = Vector3(0, -3.4, 0)
+	p.damping_min = 0.9
+	p.damping_max = 2.2
+	p.particle_flag_align_y = true
+	p.angular_velocity_min = -260.0
+	p.angular_velocity_max = 260.0
+	p.angle_min = 0.0
+	p.angle_max = 360.0
+	p.scale_amount_min = 0.09
+	p.scale_amount_max = 0.17
+	var g := Gradient.new()
+	g.set_color(0, col.darkened(0.3))
+	g.set_color(1, col.lightened(0.18))
+	p.color_initial_ramp = g
+	p.mesh = _leaf
+	p.material_override = _leaf_mat
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(p)
+	p.global_position = pos
+	p.emitting = true
+	var wp: WeakRef = weakref(p)
+	p.get_tree().create_timer(3.4).timeout.connect(func() -> void:
+		var n = wp.get_ref()
+		if n != null:
+			n.queue_free())
+
+
 ## Something fell in the sea: a white burst and a ring of foam on the water.
 static func splash(parent: Node, pos: Vector3, strength: float = 1.0) -> void:
 	if parent == null or not parent.is_inside_tree():
