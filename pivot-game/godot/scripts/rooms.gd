@@ -63,6 +63,10 @@ static func furnish(root: Node3D, theme: String, w: float, d: float, H: float, r
 			_music(root, w, d, H, rng)
 		"den":
 			_den(root, w, d, H, rng)
+		"kids":
+			_kids(root, w, d, H, rng)
+		"attic":
+			_attic(root, w, d, H, rng, kind)
 		_:
 			return false
 	return true
@@ -450,6 +454,40 @@ static func _kids(root: Node3D, w: float, d: float, H: float, rng: RandomNumberG
 	hang(root, ["embroidery", "shelf_wall", "photo_frames", "wall_clock"], 3, w, d, rng, 1.7)
 	words(root, ["DO NOT ENTER\n(knock)", "FUTURE MOVER", "BEWARE OF\nTHE HAMSTER"][rng.randi() % 3], rng.randf_range(-0.2, 0.2) * w, 2.45, w, d, Color("#3E8FC4"), 0.0019)
 	touches(root, w, d, H, rng, true)
+
+
+## Under the roof: all that nobody's had the heart to throw away. (Where there are dormers somebody sleeps in it.)
+static func _attic(root: Node3D, w: float, d: float, H: float, rng: RandomNumberGenerator, kind: String) -> void:
+	var tall := w > 4.5       # (the ridge runs along the room, not into it)
+	var spots: Array = []
+	for k in 40:
+		spots.append(Vector2(rng.randf_range(-0.46, 0.46) * w, -d * rng.randf_range(0.06, 0.94)))
+	# what's high goes under the ridge
+	var ridge := func(t: float) -> Vector2: return Vector2(t * w * 0.5, -d * 0.5) if tall else Vector2(0.0, -d * (0.5 + t * 0.45))
+	if kind == "half":
+		var side := -1.0 if rng.randf() < 0.5 else 1.0
+		var at: Vector2 = ridge.call(side * 0.62)
+		var bed := I.put(root, "bed_single", at.x, at.y, PI * 0.5 if tall else 0.0, 25.0, true, Vector2.RIGHT, 0.6)
+		if bed != null:
+			I.on_top(bed, "teddy", Vector3(0.1, 0.62, 0.35), 0.4).scale = Vector3.ONE * 0.62
+		rug(root, ridge.call(-side * 0.2).x, -d * 0.5, minf(w - 0.8, 1.7), minf(d - 0.5, 1.5), Color("#8AB6D6"), Color("#F4F1EA"))
+	var big := ["rocking_chair", "mannequin", "dresser", "tepee", "crt_tv", "cat_tree", "grandfather_clock", "easel", "stroller", "harp"]
+	for k in 2:
+		var m: String = big.pop_at(rng.randi() % big.size())
+		if I.model_aabb(m).size.y > H - 0.25:
+			continue
+		var at: Vector2 = ridge.call(rng.randf_range(-0.9, 0.9))
+		I.put(root, m, at.x, at.y, rng.randf() * TAU, 18.0, true, Vector2.RIGHT, 1.0)
+	var small := ["box", "box", "parcels", "box", "suitcase", "suitcase", "globe", "guitar", "gnome", "lava_lamp", "vase", "drum", "flamingo", "trophy", "teddy", "banana",
+		"laundry_basket", "embroidery", "knitting_basket", "cat_bed", "pizza_boxes", "dino", "umbrella_stand", "amp"]
+	for k in int(clampf(w * d * 1.1, 6.0, 20.0)):
+		var m: String = small[rng.randi() % small.size()] if rng.randf() < 0.62 else "box"
+		var p: Vector2 = spots.pop_back()
+		var room: float = H - (absf(p.y + d * 0.5) * 1.7 / maxf(d, 1.0) if tall else absf(p.x) * 1.7 / maxf(w, 1.0))
+		if I.model_aabb(m).size.y < room - 0.1:
+			var b := I.put(root, m, p.x, p.y, rng.randf() * TAU, 4.0, true)
+			if b != null and m == "box" and rng.randf() < 0.4:
+				I.on_top(b, "box", Vector3(0, I.model_aabb("box").size.y, 0), rng.randf_range(-0.6, 0.6))
 
 
 static func _music(root: Node3D, w: float, d: float, H: float, rng: RandomNumberGenerator) -> void:

@@ -3217,8 +3217,11 @@ static func _suburb(c: Dictionary, r: Rect2, has_pickup: bool) -> void:
 				hsr.randf()
 			var hwall := _proc_house(c, hsr, front, into, number)
 			c["houses"].append({"front": front, "into": into, "number": number})
-			var hbody := Art.solid(c["root"], front + Vector3(0, 2.6, into * 3.5), Vector3(8.0, 5.2, 7.0), null, Basis(), false)
-			_as_house(_register(c, hbody, Rect2(x - 4.0, minf(front.z, front.z + into * 7.0), 8.0, 7.0), 5.2, "house", hwall, n))
+			var roof: Dictionary = c["last_roof"]
+			var hh: float = roof["wh"]
+			var hbody := Art.solid(c["root"], front + Vector3(0, hh * 0.5, into * 3.5), Vector3(8.0, hh, 7.0), null, Basis(), false)
+			_as_house(_register(c, hbody, Rect2(x - 4.0, minf(front.z, front.z + into * 7.0), 8.0, 7.0), hh, "house", hwall, n), roof,
+				Transform3D(Basis(), -hbody.position) * Transform3D(Basis(Vector3.UP.cross(Vector3(0, 0, into)), Vector3.UP, Vector3(0, 0, into)), front))
 			if pickup:
 				continue
 			rng.randf_range(-0.02, 0.02)
@@ -3253,9 +3256,18 @@ static func _suburb(c: Dictionary, r: Rect2, has_pickup: bool) -> void:
 		_prop(c, "tree", p, rng.randf() * TAU, Vector3(1.1, 0.3, 1.1), 120.0)
 
 
-static func _as_house(reg: Dictionary) -> void:
+## `xf`: from the house's own frame to its collider's.
+static func _as_house(reg: Dictionary, roof: Dictionary, xf: Transform3D) -> void:
 	reg["ring"] = 3.0
 	reg["floor"] = 0.12
+	reg["roof"] = roof
+	# its roof is solid as well (from a bit above the eaves of a low house: a lorry's higher than those)
+	var cs := CollisionShape3D.new()
+	var sh := ConvexPolygonShape3D.new()
+	sh.points = xf * Shells.Storeys.roof_hull(roof, 8.0, 7.0)
+	cs.shape = sh
+	(reg["body"] as Node).add_child(cs)
+	reg["roof_shape"] = cs
 
 
 # ------------------------------------------------------------------ suburban houses, made to order
@@ -3314,21 +3326,10 @@ static func _roof_geo(kind: String, w: float, d: float, rise: float, ov: float) 
 	so.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var gs: SurfaceTool = null
 	var hw := w * 0.5
-	var eaves: Array = []
-	var faces: Array = []  # [poly, e0, e1]
+	var laid := Shells.Storeys.faces(kind, w, d, rise, ov)
+	var faces: Array = laid[0]   # [poly, e0, e1]
+	var eaves: Array = laid[1]
 	if kind == "gx":
-		var t := rise / (d * 0.5)
-		var ey := -ov * t
-		var og := 0.3
-		var r0 := Vector3(-hw - og, rise, d * 0.5)
-		var r1 := Vector3(hw + og, rise, d * 0.5)
-		var f0 := Vector3(-hw - og, ey, -ov)
-		var f1 := Vector3(hw + og, ey, -ov)
-		var b0 := Vector3(-hw - og, ey, d + ov)
-		var b1 := Vector3(hw + og, ey, d + ov)
-		faces.append([[f0, f1, r1, r0], f0, f1])
-		faces.append([[b1, b0, r0, r1], b1, b0])
-		eaves = [[f0, f1], [b0, b1]]
 		gs = SurfaceTool.new()
 		gs.begin(Mesh.PRIMITIVE_TRIANGLES)
 		for sx in [-1.0, 1.0]:
@@ -3342,18 +3343,6 @@ static func _roof_geo(kind: String, w: float, d: float, rise: float, ov: float) 
 				gs.set_uv(Vector2((p as Vector3).z, p.y))
 				gs.add_vertex(p)
 	elif kind == "gz":
-		var t := rise / hw
-		var ey := -ov * t
-		var og := 0.3
-		var r0 := Vector3(0, rise, -og)
-		var r1 := Vector3(0, rise, d + og)
-		var l0 := Vector3(-hw - ov, ey, -og)
-		var l1 := Vector3(-hw - ov, ey, d + og)
-		var q0 := Vector3(hw + ov, ey, -og)
-		var q1 := Vector3(hw + ov, ey, d + og)
-		faces.append([[l0, l1, r1, r0], l0, l1])
-		faces.append([[q1, q0, r0, r1], q1, q0])
-		eaves = [[l0, l1], [q0, q1]]
 		gs = SurfaceTool.new()
 		gs.begin(Mesh.PRIMITIVE_TRIANGLES)
 		for sz in [0.0, 1.0]:
@@ -3367,37 +3356,6 @@ static func _roof_geo(kind: String, w: float, d: float, rise: float, ov: float) 
 				gs.set_normal(n)
 				gs.set_uv(Vector2((p as Vector3).x, p.y))
 				gs.add_vertex(p)
-	else:
-		# hipped: a short ridge along the longer side, every slope the same pitch
-		var t := rise / (minf(w, d) * 0.5)
-		var ey := -ov * t
-		var x0 := -hw - ov
-		var x1 := hw + ov
-		var z0 := -ov
-		var z1 := d + ov
-		var c0: Vector3
-		var c1: Vector3
-		if w >= d:
-			c0 = Vector3(-(hw - d * 0.5), rise, d * 0.5)
-			c1 = Vector3(hw - d * 0.5, rise, d * 0.5)
-		else:
-			c0 = Vector3(0, rise, d * 0.5 - (d * 0.5 - hw))
-			c1 = Vector3(0, rise, d * 0.5 + (d * 0.5 - hw))
-		var p00 := Vector3(x0, ey, z0)
-		var p10 := Vector3(x1, ey, z0)
-		var p01 := Vector3(x0, ey, z1)
-		var p11 := Vector3(x1, ey, z1)
-		if w >= d:
-			faces.append([[p00, p10, c1, c0], p00, p10])
-			faces.append([[p11, p01, c0, c1], p11, p01])
-			faces.append([[p01, p00, c0], p01, p00])
-			faces.append([[p10, p11, c1], p10, p11])
-		else:
-			faces.append([[p00, p10, c0], p00, p10])
-			faces.append([[p11, p01, c1], p11, p01])
-			faces.append([[p01, p00, c0, c1], p01, p00])
-			faces.append([[p10, p11, c1, c0], p10, p11])
-		eaves = [[p00, p10], [p01, p11], [p00, p01], [p10, p11]]
 	for f in faces:
 		_roof_face(st, f[0], f[1], f[2])
 		var low: Array = []
@@ -3411,8 +3369,56 @@ static func _roof_geo(kind: String, w: float, d: float, rise: float, ov: float) 
 	return [st.commit(), so.commit(), gm, eaves]
 
 
+## A dormer on a slope that climbs `t` a metre: `w` wide, its walls `high` at the front, its own little gabled roof `up`
+## higher, sticking out by `ov`. It ends where the slope is, so there's nothing of it in the attic. (0, 0, 0): the middle
+## of its front wall's foot. Returns [roof, what's under that, walls, what of it is solid].
+static func _dormer_geo(t: float, w: float, high: float, up: float, ov: float) -> Array:
+	var hw := w * 0.5
+	var pitch := up / hw
+	var og := 0.2
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var so := SurfaceTool.new()
+	so.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var top := high + up
+	var low := high - ov * pitch
+	for s in [-1.0, 1.0]:
+		var a := Vector3(s * (hw + ov), low, -og)
+		var b := Vector3(s * (hw + ov), low, low / t)
+		var r0 := Vector3(0, top, -og)
+		var r1 := Vector3(0, top, top / t)
+		var poly := [a, b, r1, r0] if s < 0.0 else [b, a, r0, r1]
+		_roof_face(st, poly, poly[0], poly[1])
+		var under: Array = poly.map(func(p: Vector3) -> Vector3: return p - Vector3(0, 0.1, 0))
+		_roof_face(so, under, under[0], under[1], true)
+	st.generate_tangents()
+	var ws := SurfaceTool.new()
+	ws.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var foot := -0.1
+	var f0 := Vector3(-hw, foot, 0)
+	var f1 := Vector3(hw, foot, 0)
+	var g0 := Vector3(-hw, high, 0)
+	var g1 := Vector3(hw, high, 0)
+	var h0 := Vector3(-hw, high, high / t)
+	var h1 := Vector3(hw, high, high / t)
+	var peak := Vector3(0, top - 0.05, 0)
+	var back := Vector3(0, top - 0.05, top / t)
+	for f: Array in [[Vector3(0, 0, -1), f0, f1, g1, peak, g0], [Vector3(-1, 0, 0), f0, g0, h0], [Vector3(1, 0, 0), f1, h1, g1],
+			[Vector3(0, -1, t).normalized(), f0, h0, back, h1, f1]]:
+		var n: Vector3 = f[0]
+		for k in range(2, f.size() - 1):
+			var tri: Array = [f[1], f[k], f[k + 1]]
+			if ((tri[1] as Vector3) - tri[0]).cross((tri[2] as Vector3) - tri[0]).dot(n) > 0.0:
+				tri.reverse()       # (clockwise, seen from outside)
+			for p: Vector3 in tri:
+				ws.set_normal(n)
+				ws.set_uv(Vector2(p.x + p.z, p.y))
+				ws.add_vertex(p)
+	return [st.commit(), so.commit(), ws.commit(), PackedVector3Array([f0, f1, g0, g1, h0, h1, peak, back])]
+
+
 ## A box with an edge from a to b (fascia boards, gutters).
-static func _edge_box(parent: Node, a: Vector3, b: Vector3, size: Vector2, m: Material) -> void:
+static func _edge_box(parent: Node, a: Vector3, b: Vector3, size: Vector2, m: Material) -> MeshInstance3D:
 	var d := b - a
 	var x := d.normalized()
 	var y := Vector3.UP
@@ -3426,6 +3432,7 @@ static func _edge_box(parent: Node, a: Vector3, b: Vector3, size: Vector2, m: Ma
 	mi.material_override = m
 	mi.transform = Transform3D(Basis(x, y, z), (a + b) * 0.5)
 	parent.add_child(mi)
+	return mi
 
 
 ## A window on a house: frame, glass, sill, maybe shutters and a window box (local, facing -z
@@ -3506,17 +3513,18 @@ static func _proc_house(c: Dictionary, sr: RandomNumberGenerator, front: Vector3
 	var trim: Material = c["trim"]
 	if upper != null:
 		_hull(hn, Vector3(0, 0, D * 0.5), Vector3(W, 3.0, D), wall, 3.0)
-		Art.mesh_box(hn, Vector3(0, 3.0 + (wh - 3.0) * 0.5, D * 0.5), Vector3(W, wh - 3.0, D), upper)
+		Art.mesh_box(hn, Vector3(0, 3.0 + (wh - 3.0) * 0.5, D * 0.5), Vector3(W, wh - 3.0, D), upper, Basis(), 0.0).set_meta("upper", true)
 		Art.mesh_box(hn, Vector3(0, 3.07, D * 0.5), Vector3(W + 0.1, 0.16, D + 0.1), trim)
 	else:
 		_hull(hn, Vector3(0, 0, D * 0.5), Vector3(W, wh, D), wall, 3.0)
 	if not c.has("plinth"):
 		c["plinth"] = Art.surface("concrete", 1.5, Color(0.62, 0.6, 0.58))
 	Art.ring_box(hn, Vector3(0, 0.22, D * 0.5), Vector3(W + 0.12, 0.44, D + 0.12), 0.3, c["plinth"])
-	# white corner boards
+	# white corner boards (a piece for each floor)
 	for sx in [-1.0, 1.0]:
 		for sz in [0.0, 1.0]:
-			Art.mesh_box(hn, Vector3(sx * (W * 0.5 - 0.02), wh * 0.5 + 0.11, sz * D + (0.02 if sz == 0.0 else -0.02)), Vector3(0.2, wh - 0.58, 0.2), trim)
+			for y in ([[0.4, wh - 0.18]] if wh < 4.0 else [[0.4, 3.0], [3.0, wh - 0.18]]):
+				Art.mesh_box(hn, Vector3(sx * (W * 0.5 - 0.02), (y[0] + y[1]) * 0.5, sz * D + (0.02 if sz == 0.0 else -0.02)), Vector3(0.2, y[1] - y[0], 0.2), trim)
 	# the roof
 	var kind: String = ["gx", "gx", "gz", "hip", "hip", "gx"][sr.randi() % 6]
 	if plan == "half":
@@ -3533,26 +3541,32 @@ static func _proc_house(c: Dictionary, sr: RandomNumberGenerator, front: Vector3
 	rmi.mesh = geo[0]
 	rmi.material_override = _shingle_mat(roof_tint)
 	rmi.position = Vector3(0, wh, 0)
+	rmi.set_meta("roof", true)
 	hn.add_child(rmi)
+	c["last_roof"] = {"kind": kind, "rise": rise, "ov": ov, "wh": wh, "plan": plan, "m": rmi.material_override, "gable": upper if upper != null else wall, "snow": 0.0}
 	var smi := MeshInstance3D.new()
 	smi.mesh = geo[1]
 	smi.material_override = Art.flat(Color("#EDE8DC"), 0.8)
 	smi.position = Vector3(0, wh, 0)
+	smi.set_meta("roof", true)
 	hn.add_child(smi)
 	if geo[2] != null:
 		var gmi := MeshInstance3D.new()
 		gmi.mesh = geo[2]
 		gmi.material_override = upper if upper != null else wall
 		gmi.position = Vector3(0, wh, 0)
+		gmi.set_meta("roof", true)
 		hn.add_child(gmi)
 	if chalet:
-		_snowed(hn, kind, W, D, wh, rise, ov, sr.randf_range(0.24, 0.42))
+		var deep := sr.randf_range(0.24, 0.42)
+		c["last_roof"]["snow"] = deep
+		_snowed(hn, kind, W, D, wh, rise, ov, deep)
 		if plan == "two":
 			_balcony(hn, sr, W)
 	# fascia boards and gutters along the eaves
 	var gutter := Art.flat(Color("#F4F1EA"), 0.5)
 	for e in geo[3]:
-		_edge_box(hn, (e[0] as Vector3) + Vector3(0, wh - 0.1, 0), (e[1] as Vector3) + Vector3(0, wh - 0.1, 0), Vector2(0.12, 0.2), gutter)
+		_edge_box(hn, (e[0] as Vector3) + Vector3(0, wh - 0.1, 0), (e[1] as Vector3) + Vector3(0, wh - 0.1, 0), Vector2(0.12, 0.2), gutter).set_meta("eave", true)
 	var face := Basis()  # local windows face -z (the street)
 	var shutter: Material = null
 	if sr.randf() < 0.5:
@@ -3619,38 +3633,35 @@ static func _proc_house(c: Dictionary, sr: RandomNumberGenerator, front: Vector3
 	# dormers on a storey-and-a-half
 	if plan == "half":
 		var t := rise / (D * 0.5)
-		var dg := _roof_geo("gz", 1.5, 1.7, 0.6, 0.15)
+		var dg := _dormer_geo(t, 1.5, 1.3, 0.6, 0.15)
 		for x in [-2.2, 2.2]:
 			var zf := 0.6
 			var yf := wh + zf * t
 			var ytop := yf + 1.3
-			Art.mesh_box(hn, Vector3(x, (yf - 0.1 + ytop) * 0.5, zf + 0.8), Vector3(1.5, ytop - yf + 0.1, 1.6), upper if upper != null else wall)
-			var dmi := MeshInstance3D.new()
-			dmi.mesh = dg[0]
-			dmi.material_override = _shingle_mat(roof_tint)
-			dmi.position = Vector3(x, ytop, zf)
-			hn.add_child(dmi)
-			var dso := MeshInstance3D.new()
-			dso.mesh = dg[1]
-			dso.material_override = Art.flat(Color("#EDE8DC"), 0.8)
-			dso.position = Vector3(x, ytop, zf)
-			hn.add_child(dso)
-			var dgm := MeshInstance3D.new()
-			dgm.mesh = dg[2]
-			dgm.material_override = upper if upper != null else wall
-			dgm.position = Vector3(x, ytop, zf)
-			hn.add_child(dgm)
+			var skins := [_shingle_mat(roof_tint), Art.flat(Color("#EDE8DC"), 0.8), upper if upper != null else wall]
+			for k in 3:
+				var dmi := MeshInstance3D.new()
+				dmi.mesh = dg[k]
+				dmi.material_override = skins[k]
+				dmi.position = Vector3(x, yf, zf)
+				dmi.set_meta("on_roof", true)
+				if k == 2:
+					dmi.set_meta("hull", dg[3])
+				hn.add_child(dmi)
 			_house_window(c, sr, hn, Vector3(x, yf + 0.68, zf), face, null, false, Vector2(0.68, 0.6))
 	# a chimney
 	if sr.randf() < 0.55:
 		var cx: float = [-1.0, 1.0][sr.randi() % 2] * (W * 0.5 - 1.0)
 		var ch := wh + rise + 0.9
 		var brick := Art.surface("brick", 2.0, Color(0.86, 0.56, 0.46))
-		Art.mesh_box(hn, Vector3(cx, ch * 0.5, D * 0.62), Vector3(0.8, ch, 0.8), brick)
-		Art.mesh_box(hn, Vector3(cx, ch + 0.05, D * 0.62), Vector3(1.0, 0.12, 1.0), Art.flat(Color("#5B6169"), 0.7))
+		# (a piece of it on every floor)
+		for y in ([[0.0, wh], [wh, ch]] if wh < 4.0 else [[0.0, 3.0], [3.0, wh], [wh, ch]]):
+			Art.mesh_box(hn, Vector3(cx, (y[0] + y[1]) * 0.5, D * 0.62), Vector3(0.8, y[1] - y[0], 0.8), brick, Basis(), 0.0).set_meta("on_roof", true)
+		Art.mesh_box(hn, Vector3(cx, ch + 0.05, D * 0.62), Vector3(1.0, 0.12, 1.0), Art.flat(Color("#5B6169"), 0.7)).set_meta("on_roof", true)
 	# downpipes at the front corners
 	for sx in [-1.0, 1.0]:
-		Art.mesh_box(hn, Vector3(sx * (W * 0.5 + 0.08), (wh - 0.24) * 0.5, -0.08), Vector3(0.09, wh - 0.24, 0.09), gutter)
+		for y in ([[0.0, wh - 0.24]] if wh < 4.0 else [[0.0, 3.0], [3.0, wh - 0.24]]):
+			Art.mesh_box(hn, Vector3(sx * (W * 0.5 + 0.08), (y[0] + y[1]) * 0.5, -0.08), Vector3(0.09, y[1] - y[0], 0.09), gutter)
 	_fade(hn, 220.0)
 	return wall
 
@@ -3701,6 +3712,7 @@ static func _snowed(hn: Node3D, kind: String, w: float, d: float, wh: float, ris
 	mi.mesh = st.commit()
 	mi.material_override = Art.surface("snow", 5.0)
 	mi.position = Vector3(0, wh + 0.03, 0)
+	mi.set_meta("roof", true)
 	hn.add_child(mi)
 
 

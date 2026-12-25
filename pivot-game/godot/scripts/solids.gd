@@ -467,7 +467,7 @@ static func copy(e: Dictionary) -> Node3D:
 			l.transform = inv * (bit["xf"] as Transform3D)
 			out.add_child(l)
 			continue
-		if bit.has("shade"):
+		if bit.has("shade") or bit.has("row"):
 			continue
 		var m := MeshInstance3D.new()
 		m.mesh = bit["mesh"]
@@ -501,7 +501,13 @@ static func fall(parent: Node, e: Dictionary, model: Node3D, xf: Transform3D, ve
 	pm.friction = 0.8
 	pm.bounce = 0.15
 	b.physics_material_override = pm
-	Art.shape_box(b, box.get_center(), (box.size * 0.96).max(Vector3.ONE * 0.06))
+	if e.has("hull"):
+		var cs := CollisionShape3D.new()
+		cs.shape = ConvexPolygonShape3D.new()
+		(cs.shape as ConvexPolygonShape3D).points = Transform3D(Basis.from_scale(Vector3.ONE * 0.95), Vector3.ZERO) * (e["hull"] as PackedVector3Array)
+		b.add_child(cs)
+	else:
+		Art.shape_box(b, box.get_center(), (box.size * 0.96).max(Vector3.ONE * 0.06))
 	b.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 	b.center_of_mass = box.get_center()
 	b.add_child(model)

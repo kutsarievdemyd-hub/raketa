@@ -2,7 +2,8 @@
 ## whatever has been broken out of it since, exactly where it was hit and as often as it was hit.
 ## It's real geometry: you see through the hole, and its collider has the same hole.
 ## Everything on the wall is measured in (u, y): u metres along it from its left end, y up.
-## Floors, ceilings and roofs are the same thing lying down (`flat`): there y runs into the building.
+## Floors, ceilings and flat roofs are the same thing lying down (`flat`): there y runs into the building.
+## The slopes of a house's roof lean over (`leans`): there y runs up the slope, from the eaves.
 extends RefCounted
 
 const Art = preload("res://scripts/art.gd")
@@ -15,6 +16,8 @@ var up := Vector3.UP        # up it (a floor: into the building)
 var n := Vector3.BACK       # out of it
 var flat := false           # it's lying down
 var light := false          # (lying down) it's boards, or a skin of glass: nothing that stops anybody
+var leans := false          # it's one side of a pitched roof
+var corners: Array = []     # what it hasn't got of its rectangle: PackedVector2Array (the slants of a gable or a hipped roof)
 var glassy := false         # it's a pane from end to end: it comes down in shards
 var sole := 0.0             # how much thicker than it looks it is to stand on
 var tops: Array = []        # what's laid on its outside, room by room: [Rect2 in (u, y), material]
@@ -29,7 +32,7 @@ var front: Array = []       # the outside, left to right: [[where it ends, mater
 var back: Array = []        # the inside, the same way (empty: nobody sees it)
 var core: Material          # what's inside the wall, where it's broken
 var reveal: Material        # the sides of its openings (null: the outside's material)
-var ends := 0               # which of its ends show: 1 the left, 2 the right, 4 the top
+var ends := 0               # which of its ends show: 1 the left, 2 the right, 4 the top, 8 the bottom
 var hard := 1.0             # how much it takes to get through (a partition: 0.25)
 var bricks := false         # it breaks along its bricks
 var boards := false         # it's a wooden house's
@@ -58,6 +61,8 @@ func at(p: Vector2, d: float = 0.0) -> Vector3:
 func heft() -> Vector2:
 	if flat:
 		return Vector2(90.0, 3400.0) if light else Vector2(thick * 1500.0, thick * 45000.0)
+	if leans:
+		return Vector2(65.0, 3600.0)      # (boards on rafters, shingles on top)
 	if glassy:
 		return Vector2(70.0, 3000.0)
 	if hard < 0.9:
@@ -161,9 +166,10 @@ func solid(p: Vector2) -> bool:
 	for g in gaps:
 		if (g as Rect2).has_point(p):
 			return false
-	for c in cuts:
-		if Geometry2D.is_point_in_polygon(p, c):
-			return false
+	for list in [cuts, corners]:
+		for c in list:
+			if Geometry2D.is_point_in_polygon(p, c):
+				return false
 	return true
 
 
@@ -231,6 +237,8 @@ func _loose() -> Array:
 				if a.x < EPS or a.x > length - EPS:
 					ok = true
 			elif absf(a.y - b.y) < EPS and absf(a.x - b.x) > 0.06 and (a.y < y0 + EPS or a.y > y1 - EPS):
+				ok = true
+			elif not corners.is_empty() and a.distance_squared_to(b) > 0.02 and _on_corner((a + b) * 0.5):
 				ok = true
 		edges.append(es)
 		held.append(1 if ok else 0)
@@ -352,7 +360,7 @@ func ragged(poly: PackedVector2Array, grow: float, rng: RandomNumberGenerator) -
 						out.append(Vector2(q.x, last.y) if rng.randf() < 0.5 else Vector2(last.x, q.y))
 				v = q
 			out.append(v)
-	if flat:
+	if flat or leans:
 		return _tidy(out)
 	var low := box_of(out).position.y
 	if low < y0 + 0.5:
@@ -396,17 +404,18 @@ func _polys() -> Array:
 
 func _work_out() -> Array:
 	var out: Array = []
-	var bx: Array = cuts.map(func(c: PackedVector2Array) -> Rect2: return box_of(c))
+	var off := corners + cuts
+	var bx: Array = off.map(func(c: PackedVector2Array) -> Rect2: return box_of(c))
 	for r in _rects():
 		var rect: Rect2 = r
 		var ps: Array = [_corners(rect)]
 		var touched := false
-		for i in cuts.size():
+		for i in off.size():
 			if not (bx[i] as Rect2).intersects(rect):
 				continue
 			var next: Array = []
 			for p in ps:
-				next.append_array(_minus(p, cuts[i]))
+				next.append_array(_minus(p, off[i]))
 			ps = next
 			touched = true
 		if not touched:
@@ -473,7 +482,7 @@ func _laid(out: Dictionary, zones: Array, d: float, nrm: Vector3) -> void:
 	for z in zones:
 		var r: Rect2 = z[0]
 		var ps: Array = [_corners(r)]
-		for c in cuts:
+		for c in corners + cuts:
 			if not box_of(c).intersects(r):
 				continue
 			var next: Array = []
@@ -522,7 +531,7 @@ func _edge_of_rect(a: Vector2, b: Vector2) -> int:
 			return 1 if ends & 2 else 0
 	elif absf(a.y - b.y) < EPS:
 		if a.y < y0 + EPS:
-			return 0
+			return 1 if ends & 8 else 0
 		if a.y > y1 - EPS:
 			return 1 if ends & 4 else 0
 	return 1 if _on_gap((a + b) * 0.5) else 0
@@ -539,6 +548,8 @@ func _on_gap(m: Vector2) -> bool:
 
 ## The same for what's left of a broken one: 2 is a broken edge.
 func _edge(a: Vector2, b: Vector2) -> int:
+	if not corners.is_empty() and _on_corner((a + b) * 0.5):
+		return 0         # (the next slope meets it there)
 	if absf(a.x - b.x) > EPS and absf(a.y - b.y) > EPS:
 		return 2
 	var m := (a + b) * 0.5
@@ -546,6 +557,13 @@ func _edge(a: Vector2, b: Vector2) -> int:
 		if _on_line(m, c):
 			return 2
 	return _edge_of_rect(a, b)
+
+
+func _on_corner(m: Vector2) -> bool:
+	for c in corners:
+		if _on_line(m, c):
+			return true
+	return false
 
 
 static func _on_line(m: Vector2, c: PackedVector2Array) -> bool:
@@ -569,6 +587,16 @@ func _face(out: Dictionary, m: Material, p: PackedVector2Array, tri: PackedInt32
 	var ns: PackedVector3Array = s[1]
 	var ix: PackedInt32Array = s[2]
 	var base := vs.size()
+	if m.has_meta("own_uv"):
+		# (shingles lie along the eaves, two metres to a repeat: city.gd _roof_face)
+		var uv: PackedVector2Array = s[3] if s.size() > 3 else PackedVector2Array()
+		uv.resize(base)
+		for v in p:
+			uv.append(Vector2(v.x, -v.y) * 0.5)
+		if s.size() > 3:
+			s[3] = uv
+		else:
+			s.append(uv)
 	for v in p:
 		vs.append(at(v, d))
 		ns.append(nrm)
@@ -625,12 +653,23 @@ static func weld(parts: Array) -> Dictionary:
 			var s: Array = out[m]
 			if not all.has(m):
 				all[m] = [(s[0] as PackedVector3Array).duplicate(), (s[1] as PackedVector3Array).duplicate(), (s[2] as PackedInt32Array).duplicate()]
+				if s.size() > 3:
+					all[m].append((s[3] as PackedVector2Array).duplicate())
 				continue
 			var q: Array = all[m]
 			var vs: PackedVector3Array = q[0]
 			var ns: PackedVector3Array = q[1]
 			var ix: PackedInt32Array = q[2]
 			var base := vs.size()
+			if s.size() > 3 or q.size() > 3:
+				var uv: PackedVector2Array = q[3] if q.size() > 3 else PackedVector2Array()
+				uv.resize(base)
+				if s.size() > 3:
+					uv.append_array(s[3])
+				if q.size() > 3:
+					q[3] = uv
+				else:
+					q.append(uv)
 			vs.append_array(s[0])
 			ns.append_array(s[1])
 			var more: PackedInt32Array = s[2]
@@ -662,6 +701,10 @@ static func mesh_of(out: Dictionary, origin: Vector3) -> ArrayMesh:
 			a[Mesh.ARRAY_VERTEX] = off * vs
 			a[Mesh.ARRAY_NORMAL] = s[1]
 			a[Mesh.ARRAY_INDEX] = s[2]
+			if s.size() > 3:
+				var uv: PackedVector2Array = s[3]
+				uv.resize(vs.size())
+				a[Mesh.ARRAY_TEX_UV] = uv
 			am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
 			am.surface_set_material(am.get_surface_count() - 1, m)
 			continue
@@ -708,7 +751,7 @@ func boxes() -> Array:
 	for r in _rects():
 		var rect: Rect2 = r
 		var near: Array = []
-		for c in cuts:
+		for c in corners + cuts:
 			if box_of(c).intersects(rect):
 				near.append(c)
 		if near.is_empty():

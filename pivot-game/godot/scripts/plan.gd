@@ -65,6 +65,12 @@ func _lay() -> void:
 func _upstairs(c: Vector2) -> void:
 	var sort := _up_there()
 	rng.seed = hash("floor|%.1f|%.1f|%d" % [c.x, c.y, int(b["storey"])])
+	if b.has("attic"):
+		_under_the_roof()
+		return
+	if b["kind"] == "house":
+		_bedrooms()
+		return
 	if float(b["ring"]) < 2.2:
 		return                    # (right under the roof: nobody could stand up in there)
 	if w < 6.4 or d < 6.4:
@@ -87,6 +93,51 @@ func _upstairs(c: Vector2) -> void:
 			_behind_the_scenes(sort)
 		_:
 			_flats()
+
+
+## A house's first floor: the landing with the bathroom beside it at the back, the bedrooms at the front.
+func _bedrooms() -> void:
+	var cut := _split_z(_all(), _clear([LEFT, RIGHT], 4.3, 4.0, 4.8))
+	var k := walls.size() - 1
+	var side := -1.0 if rng.randf() < 0.5 else 1.0
+	var two := _split_x(cut[1], _clear([BACK], side * 1.7, minf(side * 1.2, side * 2.2), maxf(side * 1.2, side * 2.2)))
+	var ka := walls.size() - 1
+	var hall: Rect2 = two[0] if side > 0.0 else two[1]
+	var bath: Rect2 = two[1] if side > 0.0 else two[0]
+	var xs := _split_x(cut[0], _clear([FRONT], 0.0, -1.5, 1.5))
+	_room(hall, "hall")
+	_room(bath, "bath", LEFT if side > 0.0 else RIGHT)
+	_door(d - 1.1, 0.8, "inner", ka)
+	var more: String = ["bedroom", "den", "kids", "music"][rng.randi() % 4]
+	var flip := rng.randf() < 0.5
+	for i in 2:
+		_room(xs[i], "bedroom" if (i == 0) == flip else more, BACK)
+		_door(_mid_door(xs[i], hall), 0.85, "inner", k)
+
+
+## The attic: as much of it as one can stand in with a stoop.
+func _under_the_roof() -> void:
+	var a: Dictionary = b["attic"]
+	var rise: float = b["ring"]
+	var head := 1.0 if a["plan"] == "half" else 1.15
+	var r := _all()
+	var x := 0.0
+	var z := 0.0
+	match a["kind"]:
+		"gx":
+			z = head / (rise / (d * 0.5))
+		"gz":
+			x = head / (rise / (w * 0.5))
+		_:
+			x = head / (rise / (minf(w, d) * 0.5))
+			z = x
+	x = maxf(x - OUT, 0.0)
+	z = maxf(z - OUT, 0.0)
+	r = Rect2(r.position + Vector2(x, z), r.size - Vector2(x, z) * 2.0)
+	if r.size.x < 1.0 or r.size.y < 1.0:
+		r = Rect2(r.get_center() - Vector2(0.8, 0.8), Vector2(1.6, 1.6))
+	_room(r, "attic", FRONT, a["plan"])
+	rooms[-1]["h"] = rise - 0.22
 
 
 func _up_there() -> String:

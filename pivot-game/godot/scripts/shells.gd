@@ -64,10 +64,15 @@ static func sort_out(c: Dictionary) -> void:
 		elif node is Label3D:
 			_take_label(node, (node as Node3D).transform)
 		elif node.has_meta("house"):
+			var mid: Vector3 = (node as Node3D).transform * Vector3(0, 0, 3.5)
+			var own := -1
+			for e in near(Vector2(mid.x, mid.z), 0.0):
+				if bs[e[0]].has("roof"):
+					own = e[0]
 			for sub in node.get_children():
 				var xf: Transform3D = (node as Node3D).transform * (sub as Node3D).transform
 				if sub is MeshInstance3D:
-					_take(sub, xf)
+					_take(sub, xf, own)
 				elif sub is Label3D:
 					_take_label(sub, xf)
 	# windows (their frames say where the openings are), then the panes and the sills to them
@@ -93,18 +98,35 @@ static func house(i: int) -> Dictionary:
 
 ## Every floor of every building within `reach` metres of (x, z) that's somewhere between the heights
 ## `lo` and `hi`: [[its number, how far off], ...].
-static func floors(p: Vector2, reach: float, lo: float, hi: float) -> Array:
+static func floors(p: Vector2, reach: float, lo: float, hi: float, eaves := true) -> Array:
 	var out: Array = []
-	for e in near(p, reach):
+	for e in near(p, reach + 0.85):
 		var b: Dictionary = bs[e[0]]
-		if lo < float(b["ring"]) + (0.3 if b.get("top", false) else 0.0):
+		var off: float = e[1]
+		if off < reach and (lo < float(b["ring"]) + (0.3 if b.get("top", false) else 0.0) or _beside(b, 0, p, reach, lo)):
 			out.append(e)
 		var s := 1
 		for sp: Array in b.get("spans", []):
-			if lo < float(sp[1]) + (0.65 if sp[3] else 0.0) and hi > sp[0]:
-				out.append([e[0] + s * STOREY, e[1]])
+			if sp.size() > 4:
+				# (a pitched roof: its eaves hang out over the walls, and down)
+				if hi > float(sp[0]) - (0.5 if eaves else 0.0) and off - float(sp[4]["ov"]) < reach and (lo < float(sp[1]) + 0.3 or _beside(b, s, p, reach, lo)):
+					out.append([e[0] + s * STOREY, maxf(off - float(sp[4]["ov"]), 0.0)])
+			elif off < reach and hi > sp[0] and (lo < float(sp[1]) + (0.65 if sp[3] else 0.0) or _beside(b, s, p, reach, lo)):
+				out.append([e[0] + s * STOREY, off])
 			s += 1
 	return out
+
+
+## Is there something on the roof over floor `s` of `b` that's higher than `lo` and no further than `reach` from `p`?
+static func _beside(b: Dictionary, s: int, p: Vector2, reach: float, lo: float) -> bool:
+	var list: Array = (b.get("tall", {}) as Dictionary).get(s, [])
+	if list.is_empty():
+		return false
+	var q: Vector3 = (b["F"] as Transform3D).affine_inverse() * Vector3(p.x, 0.0, p.y)
+	for L: AABB in list:
+		if lo < L.end.y and dist(Rect2(L.position.x, L.position.z, L.size.x, L.size.z), Vector2(q.x, q.z)) < reach:
+			return true
+	return false
 
 
 ## What there is to know about a building before it's opened.
@@ -129,6 +151,9 @@ static func _know(b: Dictionary, i: int) -> void:
 	b["open"] = {}         # its floors above this one that are
 	b["high"] = []         # what there is above this one,
 	b["steps"] = []
+	if b.has("roof"):
+		b["steps"].append([b["h"], float(b["h"]) + float(b["roof"]["rise"]), Rect2(float(b["w"]) * -0.5, 0.0, b["w"], b["d"]), true, b["roof"]])
+		b["loose_rows"] = []
 	b["on_roof"] = []      # on its roofs, all in all (Storeys._things sorts it into "over", a list for each roof)
 	b["high_labels"] = []
 	b["rows"] = {}         # and what of the windows, sills, balconies: floor -> batch -> numbers
@@ -207,8 +232,8 @@ static func _box_of(mesh: Mesh) -> AABB:
 	return _boxes[id]
 
 
-## A mesh of the town: if it's part of some building, that building remembers it.
-static func _take(mi: MeshInstance3D, xf: Transform3D) -> void:
+## A mesh of the town: if it's part of some building, that building remembers it. (`own`: whose it is anyway.)
+static func _take(mi: MeshInstance3D, xf: Transform3D, own := -1) -> void:
 	if mi.mesh == null or mi.has_meta("smash") or mi.has_meta("street") or not mi.visible:
 		return
 	var ab: AABB = xf * mi.mesh.get_aabb()
@@ -220,7 +245,15 @@ static func _take(mi: MeshInstance3D, xf: Transform3D) -> void:
 	var over := -1             # whose upper floors or roof it's part of
 	var most := 0.0
 	var flat := Rect2(ab.position.x, ab.position.z, ab.size.x, ab.size.z)
-	for e in near(Vector2(at.x, at.z), 3.2):
+	if own >= 0:
+		var ring: float = bs[own]["ring"]
+		if mi.has_meta("roof") or mi.has_meta("on_roof") or mi.has_meta("eave") or ab.position.y > ring - 0.16 or at.y > ring:
+			Storeys.take_house(bs[own], mi, xf, ab)
+			return
+		if dist(bs[own]["rect"], Vector2(at.x, at.z)) > 1.7:
+			return
+		best = own             # (its porch as well)
+	for e in near(Vector2(at.x, at.z), 3.2) if own < 0 else []:
 		var b: Dictionary = bs[e[0]]
 		if not (b["rect"] as Rect2).grow(0.3).intersects(flat):
 			continue
@@ -615,7 +648,7 @@ func plough(v: RigidBody3D, lo: Vector3, hi: Vector3, delta: float) -> Vector3:
 	var from_y := minf(fills.position.y, fills.position.y + move.y)
 	var to_y := maxf(fills.end.y, fills.end.y + move.y) - (0.0 if flies else 0.45)
 	var tick := Engine.get_physics_frames()
-	for e in floors(Vector2(c.x, c.z), reach, from_y, to_y):
+	for e in floors(Vector2(c.x, c.z), reach, from_y, to_y, flies):
 		var sh = opened.get(e[0])
 		if sh == null:
 			if speed < 3.0 or not _reaches(e[0], xf, lo, hi, move):
@@ -623,10 +656,11 @@ func plough(v: RigidBody3D, lo: Vector3, hi: Vector3, delta: float) -> Vector3:
 			sh = open(e[0])
 		for k in sh.slabs.size():
 			var s = sh.slabs[k]
-			if s.flat and not flies:
+			var lies: bool = s.flat or s.leans
+			if lies and not flies:
 				continue
 			# (a wall that runs the way it's going: that's hit on its end)
-			var along: float = absf(vel.dot(s.t)) if not s.flat else (vel - s.n * vel.dot(s.n)).length()
+			var along: float = absf(vel.dot(s.t)) if not lies else (vel - s.n * vel.dot(s.n)).length()
 			var into := absf(vel.dot(s.n))
 			var end_on := into < maxf(LEAST, along * 0.2)
 			if end_on:
@@ -643,7 +677,7 @@ func plough(v: RigidBody3D, lo: Vector3, hi: Vector3, delta: float) -> Vector3:
 				# (what only grazes its side isn't in its way; and only its foremost half metre finds anything new)
 				var lv := (xf.basis.inverse() * vel).normalized()
 				slim = Vector3(1.0 - absf(lv.x), 0.0, 1.0 - absf(lv.z)) * 0.05
-				if s.flat:
+				if lies:
 					slim.y = minf(0.22, (hi.y - lo.y) * 0.2)
 				if absf(lv.z) > absf(lv.x):
 					if lv.z < 0.0:
@@ -661,7 +695,7 @@ func plough(v: RigidBody3D, lo: Vector3, hi: Vector3, delta: float) -> Vector3:
 				continue
 			# (all of it that's going to be in the way: a corner of it may well come first; and a wall
 			# that's hit on its end splits a good way ahead)
-			p = s.crossing(xf, lo + slim, hi - slim, vel * (0.1 if not end_on else 0.16 if not s.flat else 0.08))
+			p = s.crossing(xf, lo + slim, hi - slim, vel * (0.1 if not end_on else 0.16 if not lies else 0.08))
 			var body: float = INF
 			if flies and not end_on and speed > 9.0 and into > speed * (0.4 if not s.flat else 0.55):
 				body = Slab.area_of(p)
@@ -699,21 +733,17 @@ func plough(v: RigidBody3D, lo: Vector3, hi: Vector3, delta: float) -> Vector3:
 				continue
 			world.wall_cut(e[0], k, torn, vel, seed, v, area)
 			var after := sqrt(2.0 * left / heavy)
-			var way: Vector3 = s.n if not end_on else s.t if not s.flat else (vel - s.n * vel.dot(s.n)).normalized()
+			var way: Vector3 = s.n if not end_on else s.t if not lies else (vel - s.n * vel.dot(s.n)).normalized()
 			vel -= way * signf(vel.dot(way)) * (into - after) + (vel - way * vel.dot(way)) * 0.3 * (1.0 - after / into)
 		for j in sh.over.size():
 			if sh.b["lost"].has("o%d" % j) or speed < 2.5:
 				continue
-			var q: Transform3D = sh.F.affine_inverse() * xf
-			var half := (hi - lo) * 0.45
-			var size := Vector3.ZERO
-			for a in 3:
-				size += (q.basis[a] as Vector3).abs() * half[a]
-			var at := q * ((lo + hi) * 0.5)
 			var mine: AABB = sh.b["over"][j]["L"]
-			if mine.intersects(AABB(at - size, size * 2.0).merge(AABB(at + sh.F.basis.inverse() * move - size, size * 2.0))):
+			if _sweeps(sh.F.affine_inverse() * xf, lo, hi, sh.F.basis.inverse() * move * 1.5, mine):
 				world.wall_cut(e[0], OVER + j, PackedVector2Array(), vel, randi(), v, 1.0)
-				vel *= heavy / (heavy + clampf(mine.get_volume() * 90.0, 10.0, 1500.0))
+				# (a chimney's all brick)
+				var brick: bool = sh.b["kind"] == "house" and mine.size.x < 1.1
+				vel *= heavy / (heavy + clampf(mine.get_volume() * (520.0 if brick else 90.0), 10.0, 1500.0))
 	return v.linear_velocity - vel
 
 
@@ -735,6 +765,22 @@ static func _outline(v: RigidBody3D, s, xf: Transform3D, vel: Vector3, p: Packed
 	return p
 
 
+## Does that box (local `lo`..`hi` of `q`), going along `m`, run into box `mine`?
+static func _sweeps(q: Transform3D, lo: Vector3, hi: Vector3, m: Vector3, mine: AABB) -> bool:
+	var pts := PackedVector2Array()
+	var y0 := INF
+	var y1 := -INF
+	for k in 8:
+		var c := q * Vector3(lo.x if k & 1 else hi.x, lo.y if k & 2 else hi.y, lo.z if k & 4 else hi.z)
+		y0 = minf(y0, c.y + minf(m.y, 0.0))
+		y1 = maxf(y1, c.y + maxf(m.y, 0.0))
+		pts.append(Vector2(c.x, c.z))
+		pts.append(Vector2(c.x + m.x, c.z + m.z))
+	if y1 < mine.position.y or y0 > mine.end.y:
+		return false
+	return not Geometry2D.intersect_polygons(Geometry2D.convex_hull(pts), Slab._corners(Rect2(mine.position.x, mine.position.z, mine.size.x, mine.size.z))).is_empty()
+
+
 ## Does that box (local `lo`..`hi` of `xf`), going along `move`, touch what's shut of building (or floor) `i`?
 static func _reaches(i: int, xf: Transform3D, lo: Vector3, hi: Vector3, move: Vector3) -> bool:
 	var b := house(i)
@@ -747,7 +793,13 @@ static func _reaches(i: int, xf: Transform3D, lo: Vector3, hi: Vector3, move: Ve
 	var size := Vector3.ZERO
 	for a in 3:
 		size += (q.basis[a] as Vector3).abs() * half[a]
-	return mine.intersects(AABB(at - size, size * 2.0).merge(AABB(at + m - size, size * 2.0)))
+	var swept := AABB(at - size, size * 2.0).merge(AABB(at + m - size, size * 2.0))
+	if mine.intersects(swept):
+		return true
+	for th: Dictionary in b.get("over", []):
+		if (th["L"] as AABB).grow(0.2).intersects(swept):
+			return true
+	return false
 
 
 ## Is there a door or a window in wall `k` where polygon `p` is? (A gate that's up isn't in the way.)
@@ -810,6 +862,8 @@ func cut(i: int, k: int, poly: PackedVector2Array, vel: Vector3, seed: int, late
 		_rubble(sh, k, poly, vel, rng, area)
 	if k == sh.ceil_k and b["top"]:
 		_no_roof(sh, s, poly, vel, not late)
+	elif s.leans:
+		_no_slope(sh, vel, not late)
 	Net.slow(t0, "the rubble", 3.0)
 
 
@@ -834,6 +888,26 @@ func _no_roof(sh: Shell, s, poly: PackedVector2Array, vel: Vector3, show: bool) 
 			Smash.smash(world, idx, down)
 
 
+## The same for a house's roof: a chimney or a dormer comes down when there's hardly any roof left round it.
+func _no_slope(sh: Shell, vel: Vector3, show: bool) -> void:
+	for j in sh.over.size():
+		if sh.b["lost"].has("o%d" % j):
+			continue
+		var all := 0.0
+		var left := 0.0
+		for k in sh.slopes:
+			var s = sh.slabs[k]
+			var r: Rect2 = sh.on_slope(k, sh.b["over"][j]["L"], true)
+			var p := Slab._corners(r)
+			left += s.solid_area(p)
+			var held: Array = s.cuts
+			s.cuts = []
+			all += s.solid_area(p)
+			s.cuts = held
+		if left < all * 0.55:
+			_topple(sh, j, Vector3(vel.x * 0.25, minf(vel.y * 0.3, -0.5), vel.z * 0.25), show)
+
+
 ## Every player: number `j` of what stands on a roof goes: down through the hole, or off with whatever hit it.
 func _topple(sh: Shell, j: int, vel: Vector3, show: bool) -> void:
 	var things: Array = sh.b.get("over", [])
@@ -847,6 +921,9 @@ func _topple(sh: Shell, j: int, vel: Vector3, show: bool) -> void:
 	var L: AABB = th["L"]
 	var e := {"xf": sh.F * Transform3D(Basis(), L.get_center()), "bits": th["bits"], "box": AABB(L.size * -0.5, L.size), "wb": sh.F * L}
 	var model := Solids.copy(e) if show else null
+	var hull := Shell.hull_of(th, (e["xf"] as Transform3D).affine_inverse())
+	if not hull.is_empty():
+		e["hull"] = hull
 	for bit in th["bits"]:
 		bit["lost"] = true
 		if bit.has("label"):
@@ -854,6 +931,14 @@ func _topple(sh: Shell, j: int, vel: Vector3, show: bool) -> void:
 				(bit["node"] as Node3D).visible = false
 		else:
 			Solids.show_bit(bit, false)
+	if sh.b["kind"] == "house":
+		# (what's left of a chimney doesn't stay up in the air)
+		var high := sh.F.origin.y + L.end.y
+		var next := house(sh.idx + STOREY)
+		for j2 in (next["over"] as Array).size() if next.has("over") else 0:
+			var M: AABB = next["over"][j2]["L"]
+			if absf((next["F"] as Transform3D).origin.y + M.position.y - high) < 0.25 and Rect2(M.position.x, M.position.z, M.size.x, M.size.z).intersects(Rect2(L.position.x, L.position.z, L.size.x, L.size.z)):
+				cut(sh.idx + STOREY, OVER + j2, PackedVector2Array(), Vector3(vel.x * 0.2, -0.6, vel.z * 0.2), 1, not show)
 	if not show:
 		return
 	# (it's hollow, whatever it is)
@@ -867,6 +952,10 @@ func _topple(sh: Shell, j: int, vel: Vector3, show: bool) -> void:
 	var body := Solids.fall(get_parent(), e, model, e["xf"], vel)
 	if vel.y < 0.0:
 		body.linear_velocity = vel
+	for bit in th["bits"]:
+		if bit.has("row"):
+			Burst.glass(get_parent(), bit["xf"], Vector2(0.8, 0.8), vel, 0.03)
+			break
 	if mass > 300.0:
 		body.contact_monitor = true
 		body.max_contacts_reported = 2
@@ -889,12 +978,13 @@ func _rubble(sh: Shell, k: int, poly: PackedVector2Array, vel: Vector3, rng: Ran
 	if s.flat and k == sh.floor_k:
 		var under := house(sh.idx - STOREY)
 		floor_y = (under["F"] as Transform3D).origin.y + float(under["floor"]) if not under.is_empty() else 0.03
-	var high: bool = sh.idx >= STOREY and k < sh.outside and not s.flat
+	var lies: bool = s.flat or s.leans
+	var high: bool = sh.idx >= STOREY and k < sh.outside and not s.flat or s.leans
 	var out: Array = []
 	var brick: bool = s.bricks or s.hard < 0.5
 	var n := int(clampf(area * (15.0 if s.hard > 0.5 and not s.glassy else 9.0), 8.0, 95.0))
 	var ps: Array = []
-	var flat := Vector3(vel.x, 0.0, vel.z) * (0.45 if s.flat else 1.0)
+	var flat := Vector3(vel.x, 0.0, vel.z) * (0.45 if lies else 1.0)
 	var tries := 0
 	while ps.size() < n and tries < n * 4:
 		tries += 1
@@ -904,20 +994,20 @@ func _rubble(sh: Shell, k: int, poly: PackedVector2Array, vel: Vector3, rng: Ran
 		var p: Vector3 = s.at(q, -s.thick * rng.randf())
 		var big := lerpf(0.05, 0.26, pow(rng.randf(), 2.4))
 		var size := Vector3(big * 1.7, big * 0.75, big) if s.bricks else Vector3(big, big * rng.randf_range(0.3, 0.9), big * rng.randf_range(0.6, 1.3))
-		if s.hard < 0.5:
+		if s.hard < 0.5 or s.leans:
 			size = Vector3(big * 2.0, 0.02, big * 1.4)
 		elif s.glassy:
 			size = Vector3(big * 2.2, 0.01, big * 1.6)
 		var back := rng.randf() < 0.2
 		var v := flat * (rng.randf_range(0.2, 0.85) if not back else -rng.randf_range(0.05, 0.3)) \
 			+ Vector3(rng.randf_range(-1.8, 1.8), rng.randf_range(-0.5, 3.4), rng.randf_range(-1.8, 1.8))
-		if s.flat:
-			v.y = rng.randf_range(-3.0, 1.0) + clampf(vel.y * 0.4, -8.0, 4.0)
+		if lies:
+			v.y = rng.randf_range(-3.0, 1.0 if s.flat else 3.0) + clampf(vel.y * 0.4, -8.0, 4.0)
 		var c := [core, core, tone, paper][rng.randi() % 4] as Color
 		c = c.lightened(rng.randf_range(0.0, 0.12)) if rng.randf() < 0.5 else c.darkened(rng.randf_range(0.0, 0.2))
 		var turn := Basis.from_euler(Vector3(rng.randf(), rng.randf(), rng.randf()) * (0.5 if brick else TAU))
 		(out if high and v.dot(s.n) > 0.0 else ps).append([p, turn.scaled_local(size), v, rng.randf_range(-10.0, 10.0), c, size.y])
-	var kind := "brick" if s.bricks else "wood" if s.hard < 0.5 else "glass" if s.glassy else "chunk"
+	var kind := "brick" if s.bricks else "wood" if s.hard < 0.5 or s.leans else "glass" if s.glassy else "chunk"
 	Burst.throw(parent, kind, ps, floor_y, null, 40.0)
 	Burst.throw(parent, kind, out, 0.03, null, 40.0)
 	var dust := tone.lerp(Color(0.86, 0.8, 0.72), 0.6)

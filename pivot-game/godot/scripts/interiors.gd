@@ -116,6 +116,13 @@ static func look(theme: String, rng: RandomNumberGenerator) -> Dictionary:
 		"light": Color("#FFE2B8"), "energy": 1.1, "fixture": "lamp", "skirt": Color("#F7F3EA")}
 	var pick := func(cols: Array) -> Color: return Color(cols[rng.randi() % cols.size()])
 	match theme:
+		"attic":
+			L["wall"] = Art.inside("planks", 2.4, Color(0.82, 0.66, 0.48))
+			L["floor"] = Art.inside("planks", 2.4, Color(0.70, 0.55, 0.40))
+			L["ceil"] = L["wall"]
+			L["light"] = Color("#FFD59A")
+			L["energy"] = 1.0
+			L["skirt"] = null
 		"office":
 			L["wall"] = Art.inside("plaster", 3.0, Color("#EEF0F2"))
 			L["floor"] = Art.inside("rug", 1.2, pick.call(["#8AA0BA", "#93AB9A", "#B7A592"]))

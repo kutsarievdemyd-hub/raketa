@@ -15,6 +15,7 @@ const Burst = preload("res://scripts/burst.gd")
 const Smash = preload("res://scripts/smash.gd")
 const Skins = preload("res://scripts/skins.gd")
 const Tiles = preload("res://scripts/tiles.gd")
+const Storeys = preload("res://scripts/storeys.gd")
 
 const FLOOR := 0.035   # (a room's floor is this far above its frame: interiors.gd)
 
@@ -28,6 +29,7 @@ var outside := 4               # how many of them are the ones round it
 var floor_k := -1              # which of them is what you stand on (the ground isn't),
 var ceil_k := -1               # and which is what's overhead: the next floor's floor, or the roof
 var over: Array = []           # what stands on that: a body each (b["over"] says what they are)
+var slopes: Array = []         # which of them are the sides of a pitched roof (it's an attic, then)
 var parts: Array = []          # what each of them is made of (Slab.build), and the floors last
 var skins: Array = [null, null] # the two meshes all that's drawn as: the walls outside, the rest
 var bodies: Array = []         # the collider of each
@@ -88,7 +90,9 @@ func _walls() -> void:
 	var z := F.basis.z
 	var fronts: Array = [[F.origin - x * w * 0.5, x, -z, w], [F * Vector3(-w * 0.5, 0, d), x, z, w],
 		[F.origin - x * w * 0.5, z, -x, d], [F.origin + x * w * 0.5, z, x, d]]
-	for side in 4:
+	if b.has("attic"):
+		_gables(fronts)
+	for side in 4 if not b.has("attic") else 0:
 		var e: Array = fronts[side]
 		var s := Slab.new()
 		s.setup(e[0], e[1], e[2], e[3], 0.0, ring, Plan.OUT)
@@ -132,7 +136,7 @@ func _walls() -> void:
 	for k in slabs.size():
 		var s = slabs[k]
 		s.id = k
-		if not s.flat:
+		if not s.flat and not b.has("attic"):
 			if k >= 4:
 				s.front = _papers(s, false)
 			if not s.gaps.is_empty() and (s.gaps[0] as Rect2).position.x < -0.5:
@@ -140,6 +144,118 @@ func _walls() -> void:
 			s.back = _papers(s, true) if not s.glassy else s.front
 		for c in b["cuts"].get(k, []):
 			s.cut(c)
+
+
+## Under a pitched roof there's a wall at either end (or none at all), and nothing along the eaves.
+func _gables(fronts: Array) -> void:
+	var a: Dictionary = b["attic"]
+	var rise: float = b["ring"]
+	for side in 4:
+		var e: Array = fronts[side]
+		var l: float = e[3]
+		var s := Slab.new()
+		s.setup(e[0], e[1], e[2], l, 0.0, rise, 0.2)
+		s.front = [[l, a["gable"]]]
+		s.back = [[l, _boards()]]
+		s.core = _core(a["gable"])
+		s.bricks = _is_brick(a["gable"])
+		s.boards = _is_of(a["gable"], ["siding", "wood", "planks", "shingles"])
+		if a["kind"] == "gx" and side >= 2 or a["kind"] == "gz" and side < 2:
+			_slant(s, l * 0.5, l * 0.5)
+		else:
+			s.gaps = [Rect2(-1.0, -1.0, l + 2.0, rise + 2.0)]
+		slabs.append(s)
+
+
+## Slab `s` gets narrower towards its top, where it only goes from `u0` to `u1`.
+static func _slant(s: Slab, u0: float, u1: float) -> void:
+	var h: float = s.y1
+	if u0 > 0.01:
+		s.corners.append(PackedVector2Array([Vector2(-1.0, -h / u0), Vector2(u0, h), Vector2(u0, h + 1.0), Vector2(-1.0, h + 1.0)]))
+	if u1 < s.length - 0.01:
+		s.corners.append(PackedVector2Array([Vector2(u1, h), Vector2(s.length + 1.0, -h / (s.length - u1)), Vector2(s.length + 1.0, h + 1.0), Vector2(u1, h + 1.0)]))
+
+
+static func _boards() -> Material:
+	return Art.inside("planks", 2.4, Color(0.82, 0.66, 0.48))
+
+
+## The sides of the roof: shingles (or snow) outside, boards inside.
+func _slopes() -> void:
+	var a: Dictionary = b["attic"]
+	var w: float = b["w"]
+	var d: float = b["d"]
+	var snow: float = a["snow"]
+	var white := Art.flat(Color("#EDE8DC"), 0.8)
+	for f: Array in Storeys.faces(a["kind"], w, d, a["rise"], a["ov"])[0]:
+		var pts: Array = f[0]
+		var e0: Vector3 = f[1]
+		var along: Vector3 = (f[2] as Vector3) - e0
+		var l := along.length()
+		along /= l
+		var n: Vector3 = ((pts[1] as Vector3) - pts[0]).cross((pts[2] as Vector3) - pts[0]).normalized()
+		if n.y < 0.0:
+			n = -n
+		var rise: Vector3 = n.cross(along)
+		if rise.y < 0.0:
+			rise = -rise
+		var high := 0.0
+		for p: Vector3 in pts:
+			high = maxf(high, (p - e0).dot(rise))
+		var u0 := l
+		var u1 := 0.0
+		for p: Vector3 in pts:
+			if (p - e0).dot(rise) > high - 0.01:
+				u0 = minf(u0, (p - e0).dot(along))
+				u1 = maxf(u1, (p - e0).dot(along))
+		var lift := (0.05 + snow) * n.y if snow > 0.0 else 0.0
+		high += lift * rise.y / maxf(Vector2(rise.x, rise.z).length(), 0.1)      # (under snow the ridge is higher up as well)
+		var s := Slab.new()
+		s.leans = true
+		s.setup(F * (e0 + n * lift), F.basis * along, F.basis * n, l, 0.0, high, 0.13 + lift)
+		s.up = F.basis * rise
+		s.ends = 11
+		s.front = [[l, Art.surface("snow", 5.0) if snow > 0.0 else a["m"]]]
+		s.back = [[l, white]]
+		s.reveal = s.front[0][1] if snow > 0.0 else white
+		s.core = Art.surface("wood", 1.0, Color(0.92, 0.78, 0.6))
+		# (what's inside the walls has bare boards; what sticks out over them is painted white)
+		var foot: float = float(a["ov"]) / maxf(Vector2(rise.x, rise.z).length(), 0.1)
+		var side: float = 0.3 if a["kind"] != "hip" else 0.0
+		s.unders = [[Rect2(side, foot, l - side * 2.0, high - foot), _boards()]]
+		_slant(s, u0, u1)
+		slopes.append(slabs.size())
+		slabs.append(s)
+
+
+## Which side of the roof a box in this floor's frame is on, and where on it.
+func _slope_of(L: AABB) -> int:
+	var best := -1
+	var off := INF
+	for k in slopes:
+		var s = slabs[k]
+		var p: Vector3 = s.local(F * L.get_center())
+		var o := absf(p.z) + maxf(-p.x, 0.0) + maxf(p.x - s.length, 0.0) + maxf(-p.y, 0.0) + maxf(p.y - s.y1, 0.0)
+		if o < off:
+			off = o
+			best = k
+	return best
+
+
+## Box `L` as a rectangle on side `k` of the roof; `down`: of its foot, straight up or down from where it is.
+func on_slope(k: int, L: AABB, down := false) -> Rect2:
+	var s = slabs[k]
+	var r := Rect2()
+	for i in 8:
+		var p: Vector3 = F * L.get_endpoint(i)
+		if down:
+			p.y -= (p - s.org).dot(s.n) / s.n.y
+		var q: Vector3 = s.local(p)
+		if i == 0:
+			r = Rect2(q.x, q.y, 0.0, 0.0)
+		else:
+			r = r.expand(Vector2(q.x, q.y))
+	return r
 
 
 const LEDGE := 0.13     # (a floor ends inside the walls)
@@ -154,16 +270,21 @@ func _decks() -> void:
 	var d: float = b["d"]
 	var ring: float = b["ring"]
 	var rooms: Array = b["plan"]["rooms"]
-	var core := Art.surface("concrete", 1.0, Color(0.74, 0.7, 0.66))
-	var bare := Art.surface("concrete", 2.0, Color(0.72, 0.71, 0.69))
+	var wooden: bool = b["kind"] == "house"
+	var core := Art.surface("concrete", 1.0, Color(0.74, 0.7, 0.66)) if not wooden else Art.surface("wood", 1.0, Color(0.92, 0.78, 0.6))
+	var bare := Art.surface("concrete", 2.0, Color(0.72, 0.71, 0.69)) if not wooden else _boards()
 	if b.has("storey"):
 		var s := _lying(float(b["floor"]), float(b["floor"]), LEDGE)
+		s.light = wooden
 		s.core = core
 		s.front = [[s.length, bare]]
 		for k in rooms.size():
 			s.tops.append([_on_deck(rooms[k]["r"], LEDGE), looks[k]["floor"]])
 		floor_k = slabs.size()
 		slabs.append(s)
+	if b.has("attic"):
+		_slopes()
+		return
 	var up := ring
 	var top: Array = []       # what's on the roof: [Rect2 in (x, z), material]
 	var under: Material = null
@@ -180,6 +301,7 @@ func _decks() -> void:
 				under = bit["m"]
 	var edge := LEDGE if not b["top"] else ROOF_EDGE
 	var c := _lying(up, up - ring + 0.2, edge)
+	c.light = wooden
 	c.core = core
 	c.back = [[c.length, bare]]
 	for k in rooms.size():
@@ -326,7 +448,7 @@ func _draw_again() -> void:
 
 ## Which of the two meshes slab `k` is in: the walls outside, the floors and the ceilings keep the sun out.
 func _group(k: int) -> int:
-	return 0 if k < outside or k < slabs.size() and slabs[k].flat else 1
+	return 0 if k < outside or k < slabs.size() and (slabs[k].flat or slabs[k].leans) else 1
 
 
 ## Floors and ceilings, room by room, and the slab between this floor and the next.
@@ -343,7 +465,7 @@ func _floors() -> Dictionary:
 	var ctr := Vector3(0, 0, d * 0.5)
 	if floor_k < 0:
 		Slab.add_box(out, under, F * (ctr + Vector3(0, (fl - 0.006) * 0.5, 0)), Vector3(w - 0.3, fl - 0.006, d - 0.3), x, z)
-	if ceil_k < 0:
+	if ceil_k < 0 and slopes.is_empty():
 		Slab.add_box(out, under, F * (ctr + Vector3(0, (hc + 0.004 + ring) * 0.5, 0)), Vector3(w - 0.3, ring - hc - 0.004, d - 0.3), x, z)
 	for k in looks.size():
 		var r: Rect2 = b["plan"]["rooms"][k]["r"]
@@ -356,7 +478,7 @@ func _floors() -> Dictionary:
 		if floor_k < 0:
 			Slab._quad(out, looks[k]["floor"], a + up, e + up, g + up, h + up, Vector3.UP)
 		up = Vector3(0, hc, 0)
-		if ceil_k < 0:
+		if ceil_k < 0 and slopes.is_empty():
 			Slab._quad(out, looks[k]["ceil"], a + up, e + up, g + up, h + up, Vector3.DOWN)
 	if fl > 0.06:
 		_raise_floor(fl)
@@ -455,6 +577,10 @@ func _trim() -> void:
 		mi.visibility_range_end = bit.get("far", 0.0)
 		add_child(mi)
 		var L: AABB = bit["L"]
+		if not slopes.is_empty():
+			var on := _slope_of(L)
+			trims.append({"i": "t%d" % i, "side": on, "r": on_slope(on, L), "node": mi, "bit": bit})
+			continue
 		trims.append({"i": "t%d" % i, "side": bit["side"], "r": _on_side(bit["side"], L), "node": mi, "bit": bit})
 	for e in b["mm"]:
 		if String(e[0]).contains("win_") or b["lost"].has("m%s%d" % [e[0], e[1]]):
@@ -497,7 +623,13 @@ func _stand() -> void:
 		body.name = "Over_%d" % j
 		var at: Vector3 = (th["L"] as AABB).get_center()
 		var inv := Transform3D(F.basis, F * at).affine_inverse()
-		for bit: Dictionary in th["bits"]:
+		var hull := hull_of(th, inv)
+		if not hull.is_empty():
+			var cs := CollisionShape3D.new()
+			cs.shape = ConvexPolygonShape3D.new()
+			(cs.shape as ConvexPolygonShape3D).points = hull
+			body.add_child(cs)
+		for bit: Dictionary in th["bits"] if hull.is_empty() else []:
 			if bit.has("label") or bit["mesh"] == null:
 				continue
 			var ab: AABB = inv * ((bit["xf"] as Transform3D) * (bit["mesh"] as Mesh).get_aabb())
@@ -505,6 +637,14 @@ func _stand() -> void:
 		add_child(body)
 		body.transform = Transform3D(F.basis, F * at - position)
 		over[j] = body
+
+
+## If what stands on a roof isn't just boxes: the corners of what's solid of it, seen from `inv`.
+static func hull_of(th: Dictionary, inv: Transform3D) -> PackedVector3Array:
+	for bit: Dictionary in th["bits"]:
+		if bit.has("hull"):
+			return inv * ((bit["xf"] as Transform3D) * (bit["hull"] as PackedVector3Array))
+	return PackedVector3Array()
 
 
 ## Something that goes all the way round the building: a strip of it on every wall, with gaps
@@ -865,6 +1005,11 @@ func _keep_clear(root: Node3D, w: float, d: float, H: float) -> void:
 		# (which wall: 0 the back one, -1 the left, 1 the right, 2 the front)
 		var which := 0 if along_x and lo.y < -d * 0.5 else 2 if along_x else -1 if lo.x < 0.0 else 1
 		walls.append([which, (lo.x if along_x else lo.y) - 0.1, (hi.x if along_x else hi.y) + 0.1, foot, foot + r.size.y])
+	# (nor where the chimney goes up)
+	for th: Dictionary in b.get("over", []) if b["kind"] == "house" else []:
+		var M: AABB = inv * (F * (th["L"] as AABB))
+		if M.position.y < 1.0:
+			clear.append(Rect2(M.position.x - 0.05, M.position.z - 0.05, M.size.x + 0.1, M.size.z + 0.1))
 	root.set_meta("clear", clear)
 	root.set_meta("low", low)
 	root.set_meta("holes_in", walls)

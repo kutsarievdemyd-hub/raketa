@@ -436,7 +436,7 @@ const ANYONE := {"ped_lady": 3, "ped_business": 2, "ped_office": 3, "ped_student
 	"ped_beach": 1, "ped_girl": 1, "ped_mime": 0.5, "ped_nun": 0.5, "ped_farmer": 0.7, "ped_fisher": 0.5, "ped_police": 0.7, "ped_doctor": 0.7, "ped_driver": 0.7}
 const AT_HOME := {"ped_granny": 3, "ped_grandpa": 3, "ped_lady": 1, "ped_teacher": 1, "ped_student": 2, "ped_girl": 1, "ped_hair": 1, "ped_punk": 1, "ped_farmer": 0.6,
 	"ped_mime": 0.5, "ped_beach": 0.6, "ped_office": 1, "ped_clerk": 1}
-const PRIVATE := ["bath", "bathroom", "bedroom", "wc", "nursery", "kids"]
+const PRIVATE := ["bath", "bathroom", "bedroom", "wc", "nursery", "kids", "attic"]
 ## where one sits on it: [x, z, how high, turned (radians)]
 const SEATS := {"cafe_chair": [[0.0, -0.02, 0.48, 0.0]], "dining_chair": [[0.0, -0.02, 0.49, 0.0]], "office_chair": [[0.0, -0.03, 0.49, 0.0]],
 	"armchair": [[0.0, -0.08, 0.60, 0.0]], "couch": [[-0.48, -0.08, 0.56, 0.0], [0.48, -0.08, 0.56, 0.0]], "stool": [[0.0, 0.0, 0.73, 0.0]],

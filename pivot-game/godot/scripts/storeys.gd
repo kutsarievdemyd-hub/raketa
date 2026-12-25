@@ -41,7 +41,9 @@ static func reset() -> void:
 static func levels(b: Dictionary) -> Array:
 	var ring: float = b["ring"]
 	var h: float = b["h"]
-	if b["kind"] == "house" or b.get("layout", "") == "walkup" or b.get("interior", "") == "parking" or h - ring < 0.35:
+	if b["kind"] == "house":
+		return [ring, h] if h - ring > 2.0 else []
+	if b.get("layout", "") == "walkup" or b.get("interior", "") == "parking" or h - ring < 0.35:
 		return []
 	var out: Array = [ring]
 	var y := 7.5 if b.get("style", "") == "glass" and ring < 5.0 else ring + HIGH
@@ -53,15 +55,132 @@ static func levels(b: Dictionary) -> Array:
 
 
 ## Every floor above the ground floor: [from, to, its outline in the building's (x, z), is its ceiling a roof].
-## Then come the steps back of what's built on top of that, each a floor by itself.
+## Then come the steps back of what's built on top of that, each a floor by itself. (A house has its attic there,
+## with what's to know about its roof as a fifth entry: [..., city.gd's "last_roof"].)
 static func _spans(b: Dictionary) -> Array:
 	var out: Array = []
 	var lv: Array = b["levels"]
 	for s in range(1, lv.size()):
-		out.append([lv[s - 1], lv[s], Rect2(float(b["w"]) * -0.5, 0.0, b["w"], b["d"]), s == lv.size() - 1])
+		out.append([lv[s - 1], lv[s], Rect2(float(b["w"]) * -0.5, 0.0, b["w"], b["d"]), s == lv.size() - 1 and not b.has("roof")])
 	(b["steps"] as Array).sort_custom(func(p: Array, q: Array) -> bool: return p[0] < q[0])
 	out.append_array(b["steps"])
 	return out
+
+
+# ------------------------------------------------------------------ a house's roof
+
+## The slopes of a roof over a `w` x `d` box whose walls stop at y = 0 (x across, z from 0 to d): "gx" gabled with the
+## ridge along x, "gz" along z, "hip" hipped. `rise`: how high the ridge is, `ov`: how far the eaves stick out.
+## Returns [[[its corners, its eave from, to], ...], [[an eave from, to], ...]].
+static func faces(kind: String, w: float, d: float, rise: float, ov: float) -> Array:
+	var hw := w * 0.5
+	var out: Array = []
+	var eaves: Array = []
+	if kind == "gx":
+		var t := rise / (d * 0.5)
+		var ey := -ov * t
+		var og := 0.3
+		var r0 := Vector3(-hw - og, rise, d * 0.5)
+		var r1 := Vector3(hw + og, rise, d * 0.5)
+		var f0 := Vector3(-hw - og, ey, -ov)
+		var f1 := Vector3(hw + og, ey, -ov)
+		var b0 := Vector3(-hw - og, ey, d + ov)
+		var b1 := Vector3(hw + og, ey, d + ov)
+		out.append([[f0, f1, r1, r0], f0, f1])
+		out.append([[b1, b0, r0, r1], b1, b0])
+		eaves = [[f0, f1], [b0, b1]]
+	elif kind == "gz":
+		var t := rise / hw
+		var ey := -ov * t
+		var og := 0.3
+		var r0 := Vector3(0, rise, -og)
+		var r1 := Vector3(0, rise, d + og)
+		var l0 := Vector3(-hw - ov, ey, -og)
+		var l1 := Vector3(-hw - ov, ey, d + og)
+		var q0 := Vector3(hw + ov, ey, -og)
+		var q1 := Vector3(hw + ov, ey, d + og)
+		out.append([[l0, l1, r1, r0], l0, l1])
+		out.append([[q1, q0, r0, r1], q1, q0])
+		eaves = [[l0, l1], [q0, q1]]
+	else:
+		# hipped: a short ridge along the longer side, every slope the same pitch
+		var t := rise / (minf(w, d) * 0.5)
+		var ey := -ov * t
+		var x0 := -hw - ov
+		var x1 := hw + ov
+		var z0 := -ov
+		var z1 := d + ov
+		var c0: Vector3
+		var c1: Vector3
+		if w >= d:
+			c0 = Vector3(-(hw - d * 0.5), rise, d * 0.5)
+			c1 = Vector3(hw - d * 0.5, rise, d * 0.5)
+		else:
+			c0 = Vector3(0, rise, d * 0.5 - (d * 0.5 - hw))
+			c1 = Vector3(0, rise, d * 0.5 + (d * 0.5 - hw))
+		var p00 := Vector3(x0, ey, z0)
+		var p10 := Vector3(x1, ey, z0)
+		var p01 := Vector3(x0, ey, z1)
+		var p11 := Vector3(x1, ey, z1)
+		if w >= d:
+			out.append([[p00, p10, c1, c0], p00, p10])
+			out.append([[p11, p01, c0, c1], p11, p01])
+			out.append([[p01, p00, c0], p01, p00])
+			out.append([[p10, p11, c1], p10, p11])
+		else:
+			out.append([[p00, p10, c0], p00, p10])
+			out.append([[p11, p01, c1], p11, p01])
+			out.append([[p01, p00, c0, c1], p01, p00])
+			out.append([[p10, p11, c1, c0], p10, p11])
+		eaves = [[p00, p10], [p01, p11], [p00, p01], [p10, p11]]
+	return [out, eaves]
+
+
+## What of a shut roof is solid, in the house's frame.
+static func roof_hull(roof: Dictionary, w: float, d: float) -> PackedVector3Array:
+	var wh: float = roof["wh"]
+	var pts := PackedVector3Array()
+	var up := wh + (0.05 + float(roof["snow"]) if roof["snow"] > 0.0 else 0.0)
+	for f in faces(roof["kind"], w, d, roof["rise"], roof["ov"])[0]:
+		for p: Vector3 in f[0]:
+			pts.append(p + Vector3(0, up, 0))
+	var low := 3.45
+	if wh > low:
+		return pts
+	# (cut off at that height)
+	var out := PackedVector3Array()
+	for p in pts:
+		if p.y >= low:
+			out.append(p)
+			continue
+		for q in pts:
+			if q.y > low:
+				out.append(p.lerp(q, (low - p.y) / (q.y - p.y)))
+	return out
+
+
+## A piece of a house that's above its ground floor, or is its roof, or stands on that.
+static func take_house(b: Dictionary, mi: MeshInstance3D, xf: Transform3D, ab: AABB) -> void:
+	var L: AABB = (b["F"] as Transform3D).affine_inverse() * ab
+	var bit := {"mesh": mi.mesh, "xf": xf, "m": mi.material_override, "role": "trim", "L": L, "far": mi.visibility_range_end, "node": mi}
+	if mi.has_meta("on_roof"):
+		if mi.has_meta("hull"):
+			bit["hull"] = mi.get_meta("hull")
+		b["on_roof"].append(bit)
+	else:
+		if mi.has_meta("roof") or mi.has_meta("eave"):
+			bit["step"] = b["steps"][0]
+			if mi.has_meta("roof"):
+				bit["role"] = "attic"
+		elif (b["levels"] as Array).is_empty():
+			return
+		elif mi.has_meta("upper"):
+			bit["role"] = "hull"
+		elif L.size.x > float(b["w"]) - 0.6 and L.size.z > float(b["d"]) - 0.6:
+			bit["role"] = "band"
+		bit["side"] = Shells.side_of(b, L.get_center())
+		b["high"].append(bit)
+	mi.set_meta("bit", bit)
 
 
 ## Which floor of `b` height `y` is on (1: the first above the ground floor).
@@ -76,8 +195,13 @@ static func level_at(b: Dictionary, y: float) -> int:
 ## The same for a piece with box `L`, which may be part of a step.
 static func _whose(b: Dictionary, bit: Dictionary) -> int:
 	if bit.has("step"):
-		return (b["levels"] as Array).size() + (b["steps"] as Array).find(bit["step"])
+		return _after(b) + (b["steps"] as Array).find(bit["step"])
 	return level_at(b, (bit["L"] as AABB).get_center().y)
+
+
+## The number of the first of the steps.
+static func _after(b: Dictionary) -> int:
+	return maxi((b["levels"] as Array).size(), 1)
 
 
 ## A piece of the town that's above building `b`'s ground floor: its place `xf`, and `ab`, the box it fills.
@@ -184,9 +308,17 @@ static func gather(c: Dictionary) -> void:
 					b = Shells.bs[e[0]]
 					rect = b["rect"]
 					break
-			if b.is_empty() or (b["levels"] as Array).is_empty():
+			if b.is_empty():
 				continue
 			var y: float = x.origin.y + lift
+			if b.has("roof") and y > float(b["h"]) + 0.1:
+				# (a dormer's: it goes when that goes)
+				var its := {"mesh": null, "m": null, "xf": x, "row": true, "L": AABB((b["F"] as Transform3D).affine_inverse() * x.origin - Vector3.ONE * 0.2, Vector3.ONE * 0.4)}
+				b["on_roof"].append(its)
+				b["loose_rows"].append([key, i, its])
+				continue
+			if (b["levels"] as Array).is_empty():
+				continue
 			if y < b["levels"][0] or y > float(b["h"]) + (0.1 if key != "bracket" else 1.3):
 				continue
 			var s := level_at(b, y)
@@ -197,14 +329,71 @@ static func gather(c: Dictionary) -> void:
 				rows[s][key] = []
 			(rows[s][key] as Array).append(i)
 	for b in Shells.bs:
-		if b.has("levels") and not (b["levels"] as Array).is_empty():
+		if b.has("roof"):
+			b["spans"] = _spans(b)
+			b["over"] = _things(b, 0, Vector3.ZERO)
+		elif b.has("levels") and not (b["levels"] as Array).is_empty():
 			b["spans"] = _spans(b)
 		elif b.get("top", false):
 			b["over"] = _things(b, 0, Vector3.ZERO)
+		else:
+			continue
+		_harden(b)
+
+
+## A shut roof is as solid as it looks, and so is what's built or stands on it: shapes of its building's own body,
+## for every floor that has a roof over it. (When that opens, its own take their place: shell.gd _make, _stand.)
+static func _harden(b: Dictionary) -> void:
+	var body: Node3D = b["body"]
+	var to := body.transform.affine_inverse() * (b["F"] as Transform3D)
+	var spans: Array = b.get("spans", [])
+	b["hard"] = {}
+	b["tall"] = {}
+	for s in spans.size() + 1:
+		if not (b["top"] if s == 0 else spans[s - 1][3]):
+			continue
+		var shapes: Array = []
+		if s > 0 and (spans[s - 1] as Array).size() > 4:
+			shapes.append(b["roof_shape"])
+		else:
+			var r := Rect2(float(b["w"]) * -0.5, 0.0, b["w"], b["d"]) if s == 0 else spans[s - 1][2] as Rect2
+			var from: float = b["h"] if s == 0 or s < _after(b) else spans[s - 1][0]
+			var up: float = b["h"] if s == 0 else spans[s - 1][1]
+			for bit: Dictionary in b["high"]:
+				if bit["role"] == "roof" and (s == 0 or _whose(b, bit) == s):
+					up = maxf(up, (bit["L"] as AABB).end.y)
+			if up - from > 0.03:
+				shapes.append(Art.shape_box(body, to * Vector3(r.get_center().x, (up + from) * 0.5 - 0.1, r.get_center().y), Vector3(r.size.x, up - from + 0.2, r.size.y), to.basis))
+		var tall: Array = []
+		for th: Dictionary in _things(b, s, Vector3.ZERO):
+			tall.append(th["L"])
+			var hull := PackedVector3Array()
+			for bit: Dictionary in th["bits"]:
+				if bit.has("hull"):
+					hull = body.transform.affine_inverse() * (bit["xf"] as Transform3D) * (bit["hull"] as PackedVector3Array)
+			if not hull.is_empty():
+				var cs := CollisionShape3D.new()
+				var sh := ConvexPolygonShape3D.new()
+				sh.points = hull
+				cs.shape = sh
+				body.add_child(cs)
+				shapes.append(cs)
+				continue
+			for bit: Dictionary in th["bits"]:
+				if bit.has("label") or bit["mesh"] == null:
+					continue
+				var L: AABB = bit["L"]
+				shapes.append(Art.shape_box(body, to * L.get_center(), L.size.max(Vector3.ONE * 0.06), to.basis))
+		b["hard"][s] = shapes
+		b["tall"][s] = tall
 
 
 ## The same for the tiles (city.gd _flush): batch -> {number: the bit it's part of}.
 static func mark(b: Dictionary, taken: Dictionary) -> void:
+	for e: Array in b.get("loose_rows", []):
+		if not taken.has(e[0]):
+			taken[e[0]] = {}
+		taken[e[0]][e[1]] = e[2]
 	for s: int in b["rows"]:
 		var bits: Array = []
 		for key: String in b["rows"][s]:
@@ -230,13 +419,13 @@ static func of(b: Dictionary) -> Array:
 	var out: Array = []
 	var s := 1
 	for sp: Array in b.get("spans", []):
-		out.append(_floor(b, s, sp[0], sp[1], sp[2], sp[3]))
+		out.append(_floor(b, s, sp[0], sp[1], sp[2], sp[3], sp[4] if sp.size() > 4 else {}))
 		s += 1
 	b["storeys"] = out
 	return out
 
 
-static func _floor(b: Dictionary, s: int, y0: float, y1: float, r: Rect2, top: bool) -> Dictionary:
+static func _floor(b: Dictionary, s: int, y0: float, y1: float, r: Rect2, top: bool, attic := {}) -> Dictionary:
 	var F: Transform3D = b["F"]
 	var w := r.size.x
 	var d := r.size.y
@@ -244,13 +433,15 @@ static func _floor(b: Dictionary, s: int, y0: float, y1: float, r: Rect2, top: b
 	var G := Transform3D(F.basis, F * shift)
 	var c0 := G * Vector3(-w * 0.5, 0, 0)
 	var c1 := G * Vector3(w * 0.5, 0, d)
-	var step: bool = s >= (b["levels"] as Array).size()
+	var step: bool = s >= _after(b)
 	var e := {"idx": int(b["idx"]) + s * STOREY, "of": b, "storey": s, "rect": Rect2(c0.x, c0.z, c1.x - c0.x, c1.z - c0.z).abs(), "w": w, "d": d, "n": b["n"],
 		"F": G, "h": y1 - y0, "ring": y1 - y0, "floor": 0.035, "kind": b["kind"], "style": b.get("style", ""), "free": _shut_in, "cuts": {}, "lost": {},
 		"bits": [], "mm": [], "walls": [], "labels": [], "gaps": [], "wall": b["wall"], "top": top, "step": step, "row_bits": b["row_bits"].get(s, [])}
 	for k in ["landmark", "interior", "hall_kind", "shop_kind"]:
 		if b.has(k):
 			e[k] = b[k]
+	if not attic.is_empty():
+		e["attic"] = attic
 	var walls: Array = []
 	for bit: Dictionary in b["high"]:
 		var L: AABB = bit["L"]
@@ -262,7 +453,9 @@ static func _floor(b: Dictionary, s: int, y0: float, y1: float, r: Rect2, top: b
 			var own := bit.duplicate()
 			own["of"] = bit
 			own["L"] = AABB(L.position - shift, L.size)
-			if bit["role"] == "step":
+			if bit["role"] == "attic":
+				own["role"] = "closed"
+			elif bit["role"] == "step":
 				own["role"] = "closed"
 				walls.append({"a": -w * 0.5, "b": w * 0.5, "m": bit["m"]})
 			e["bits"].append(own)
@@ -287,7 +480,7 @@ static func _floor(b: Dictionary, s: int, y0: float, y1: float, r: Rect2, top: b
 		var y: float = (l["L"] as AABB).get_center().y
 		if y >= y0 and (y < y1 or top and not step):
 			e["labels"].append(l["node"])
-	if top:
+	if top or b.has("roof"):
 		e["over"] = _things(b, s, shift)
 	walls.sort_custom(func(p: Dictionary, q: Dictionary) -> bool: return p["b"] < q["b"])
 	e["walls"] = walls
@@ -320,7 +513,16 @@ static func _things(b: Dictionary, s: int, shift: Vector3) -> Array:
 		var on := -1 if s > 0 else 0
 		var best := -INF
 		var k := 0
-		for sp: Array in b.get("spans", []):
+		if b.has("roof"):
+			# (a chimney has a piece on every floor, a dormer's on the roof)
+			on = 0
+			for sp: Array in b["spans"]:
+				k += 1
+				if L.get_center().y > sp[0]:
+					on = k
+			if on != s:
+				continue
+		for sp: Array in b.get("spans", []) if not b.has("roof") else []:
 			k += 1
 			var c := Vector2(L.get_center().x, L.get_center().z)
 			if sp[3] and (sp[2] as Rect2).grow(0.3).has_point(c) and float(sp[1]) < L.position.y + 0.75 and float(sp[1]) > best:
@@ -396,6 +598,11 @@ static func refit(b: Dictionary, ground: bool, parent: Node3D) -> void:
 	var shut := runs(b, ground)
 	_solid(b, shut)
 	_hides(b, shut)
+	for s in b.get("hard", {}):
+		var off: bool = ground if s == 0 else (b["open"] as Dictionary).has(s)
+		for cs in b["hard"][s]:
+			if is_instance_valid(cs):
+				(cs as CollisionShape3D).disabled = off
 	if (b["open"] as Dictionary).is_empty():
 		if b.has("rest"):
 			if is_instance_valid(b["rest"]):
