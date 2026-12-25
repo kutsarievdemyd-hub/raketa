@@ -14,7 +14,7 @@ signal player_joined(id: int)
 signal player_left(id: int)
 
 ## Everybody in a game needs the same one: the town is built on each computer by itself.
-const VERSION := "2026.12.24"
+const VERSION := "2026.12.25"
 const PORT := 7777
 const MAX_PLAYERS := 4
 const FAR := 18000.0       # how far the cameras see (the sea goes on past the horizon)

@@ -40,6 +40,11 @@ func _ready() -> void:
 				await _town_host()
 			else:
 				await _town_guest()
+		elif OS.get_environment("PIVOT_NET") == "fly":
+			if multiplayer.is_server():
+				await _fly_host()
+			else:
+				await _fly_guest()
 		elif multiplayer.is_server():
 			await _net_host()
 		else:
@@ -1289,6 +1294,98 @@ func _town_guest() -> void:
 	_done()
 
 
+## PIVOT_NET=fly (--freeroam on the host and one guest): the guest flies a plane that the host works out:
+## do the keys get through, does it glide on the guest's screen, and do both see it hit the ground?
+func _fly_host() -> void:
+	_check("fly: the guest joins", await _wait_players(2, 90.0), "%d players" % world.players.size())
+	await _rsecs(3.0)
+	var a: int = _guests()[0]
+	var v = world.vehicles.filter(func(q): return q != null and q.kind == "plane")[0]
+	v.place(Vector3(-900, 260, 700), 0.0)
+	v.seats[0] = a
+	world._event_all("seat", [a, 0, world._index_of(v)])
+	v.launch(-v.global_basis.z * v.v_cruise * 0.9)
+	_t_phase.rpc_id(a, "fly")
+	var t := 0.0
+	var pulled := 0.0
+	var banked := 0.0
+	var yaw0: float = v.global_rotation.y
+	while t < 40.0 and not _reports.has(a):
+		await _rsecs(0.1)
+		t += 0.1
+		pulled = maxf(pulled, v.global_position.y - 260.0)
+		banked = maxf(banked, absf(v.global_basis.x.y))
+	_check("fly: the guest's stick gets through", pulled > 12.0 and banked > 0.25, "up %.0f m, banked %.2f, turned %.0f deg" % [pulled, banked, rad_to_deg(wrapf(v.global_rotation.y - yaw0, -PI, PI))])
+	print("  guest says %s" % [_reports.get(a)])
+	# and into the ground with it
+	var land := Vector3(-600, 40, 400)
+	v.place(land, 0.0)
+	v.global_basis = Basis(Vector3.RIGHT, -0.9)
+	v.launch(-v.global_basis.z * v.v_cruise)
+	await _rsecs(6.0)
+	_check("fly: it's a wreck now", v.burnt or v.wear() > 0.3, "burnt %s, wear %.2f, at %s" % [v.burnt, v.wear(), v.global_position.round()])
+	_check("fly: and the guest is out of it", v.seats[0] != a, str(v.seats))
+	_reports.clear()
+	_t_phase.rpc_id(a, "after")
+	t = 0.0
+	while t < 8.0 and not _reports.has(a):
+		await _rsecs(0.1)
+		t += 0.1
+	var r: Dictionary = _reports.get(a, {})
+	_check("fly: the guest sees the same wreck", not r.is_empty() and r["burnt"] == v.burnt and (r["at"] as Vector3).distance_to(v.global_position) < 1.5 and not r["aboard"], "%s, host's at %s" % [r, v.global_position])
+	_t_phase.rpc_id(a, "done")
+	await _rsecs(1.5)
+	_done()
+
+
+func _fly_guest() -> void:
+	var p = world.local_player()
+	var t := 0.0
+	while is_instance_valid(world) and _phase != "done" and t < 120.0:
+		await _rsecs(0.05)
+		t += 0.05
+		if _phase == "fly":
+			_phase = ""
+			t = 0.0
+			while p.seat < 0 and t < 3.0:
+				await _rsecs(0.05)
+				t += 0.05
+			var v = world.vehicle_of(p.peer_id)
+			_check("guest: at the controls", v != null and v.kind == "plane" and p.seat == 0, "seat %d" % p.seat)
+			if v == null:
+				break
+			await _rsecs(1.5)
+			# hands off: how even is it, from one picture to the next?
+			var was: Vector3 = Art.shown(v).origin
+			var steps: Array[float] = []
+			while steps.size() < 150:
+				await get_tree().process_frame
+				var here: Vector3 = Art.shown(v).origin
+				steps.append(here.distance_to(was) / maxf(get_process_delta_time(), 0.0001))
+				was = here
+			var mid := steps.duplicate()
+			mid.sort()
+			print("  shown speed: median %.1f m/s, from %.1f to %.1f; the plane says %.1f" % [mid[75], mid[7], mid[142], v.speed])
+			_check("guest: it glides", mid[75] > 15.0 and mid[142] < mid[75] * 1.6, "median %.1f, 95 %% under %.1f" % [mid[75], mid[142]])
+			var info: Dictionary = v.hud_info()
+			_check("guest: the dials show it", float(info.get("value", 0.0)) > 40.0 and info.has("flight"), "%.0f %s, %s" % [info.get("value", 0.0), info.get("unit", ""), info.get("extra", "")])
+			p.test_lift = 1.0
+			await _rsecs(1.6)
+			p.test_lift = 0.0
+			await _rsecs(1.0)
+			p.test_drive = Vector3(0, 1, 0)
+			await _rsecs(1.2)
+			p.test_drive = Vector3.ZERO
+			await _rsecs(1.0)
+			_t_report.rpc_id(1, {"up": v.global_position.y, "stick": v.stick, "lever": v.lever, "bank": v.global_basis.x.y})
+		elif _phase == "after":
+			_phase = ""
+			var v = world.vehicles.filter(func(q): return q != null and q.kind == "plane")[0]
+			_t_report.rpc_id(1, {"burnt": v.burnt, "at": v.global_position, "aboard": p.seat >= 0, "me": p.global_position.round()})
+	_check("guest: stayed till the end", _phase == "done", "%.0f s" % t)
+	_done()
+
+
 func _no_bike_near(at: Vector3) -> bool:
 	for b in get_tree().get_nodes_in_group("bicycles") + get_tree().get_nodes_in_group("parked_cars"):
 		if (b as Node3D).global_position.distance_to(at) < 9.0:
@@ -1306,6 +1403,9 @@ func _town_steal() -> void:
 		var d: float = (c["body"] as Node3D).global_position.distance_to(p.global_position)
 		var bz: Vector3 = (c["body"] as Node3D).global_basis.z
 		if Cars.KINDS[c["kind"]].get("big", false):
+			continue
+		# (the host stands in front of one himself, right in the way)
+		if world.players.values().any(func(o): return o != p and o.global_position.distance_to((c["body"] as Node3D).global_position) < 13.0):
 			continue
 		if d > 14.0 and d < bd and maxf(absf(bz.x), absf(bz.z)) > 0.99 and _no_bike_near((c["body"] as Node3D).global_position - bz * 9.0):
 			bd = d

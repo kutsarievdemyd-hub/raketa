@@ -709,6 +709,15 @@ func _sparks(root: Node3D, n: int, size: float) -> void:
 	p.emitting = true
 
 
+static var _scorch: Texture2D
+
+## The picture of a burnt spot (kept: it took a third of a second to fetch, right when the first car blew up).
+static func scorch() -> Texture2D:
+	if _scorch == null:
+		_scorch = load("res://assets/textures/scorch.png")
+	return _scorch
+
+
 ## The black star it leaves on the ground.
 func _mark(at: Vector3, size: float, seed: int) -> void:
 	var q := PhysicsRayQueryParameters3D.create(at + Vector3(0, 0.5, 0), at - Vector3(0, 6.0, 0), 1)
@@ -723,7 +732,7 @@ func _mark(at: Vector3, size: float, seed: int) -> void:
 	if hit.is_empty():
 		return
 	var d := Decal.new()
-	d.texture_albedo = load("res://assets/textures/scorch.png")
+	d.texture_albedo = scorch()
 	d.size = Vector3(1, 0, 1) * lerpf(7.5, 9.5, fposmod(seed * 0.001, 1.0)) * size + Vector3(0, 1.1, 0)
 	d.normal_fade = 0.55
 	d.upper_fade = 0.6
