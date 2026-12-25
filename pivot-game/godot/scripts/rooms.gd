@@ -200,11 +200,11 @@ static func touches(root: Node3D, w: float, d: float, H: float, rng: RandomNumbe
 					r.transform = at
 					root.add_child(r)
 		elif wide < 2.0:
-			var s := Art.folded("light_switch")
 			var to: float = h[2] + 0.1 if rng.randf() < 0.5 else h[1] - 0.1
-			s.transform = _by(which, to, 0.012, w, d)
-			s.position.y = 1.18
 			if absf(to) < (w * 0.5 - 0.12 if which in [0, 2] else 99.0):
+				var s := Art.folded("light_switch")
+				s.transform = _by(which, to, 0.012, w, d)
+				s.position.y = 1.18
 				root.add_child(s)
 
 

@@ -4413,6 +4413,119 @@ func _look_solids() -> void:
 		print("SOLID %4d x %s  %s" % [by[k].size(), k, str(by[k].slice(0, 2))])
 
 
+## PIVOT_LOOK=ghosts with PIVOT_ZF=1 (headless, --freeroam): everything one can see but walk, drive (or, with PIVOT_HIGH=1, fly)
+## straight through. Every mesh is asked at some places on its surface: is there anything solid there? PIVOT_UNDER=name: only what's
+## under that node. PIVOT_N: how many lines.
+func _look_ghosts() -> void:
+	await _frames(20)
+	var high := OS.has_environment("PIVOT_HIGH")
+	var lo := 0.3 if not high else 2.5
+	var hi := 2.3 if not high else 60.0
+	var space: PhysicsDirectSpaceState3D = world.get_world_3d().direct_space_state
+	var ball := SphereShape3D.new()
+	ball.radius = 0.16
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = ball
+	q.collision_mask = 1 | 2 | 16
+	var isle: GDScript = load("res://scripts/isle.gd")
+	var spots := {}
+	var by := {}
+	var seen := 0
+	var top: Node = get_tree().root.find_child(OS.get_environment("PIVOT_UNDER"), true, false) if OS.has_environment("PIVOT_UNDER") else get_tree().root
+	for gi in top.find_children("*", "GeometryInstance3D", true, false):
+		if not gi.is_visible_in_tree() or gi.has_meta("blades") or gi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
+			continue
+		var mesh: Mesh = null
+		var where: Array = []
+		if gi is MeshInstance3D:
+			mesh = gi.mesh
+			where = [gi.global_transform]
+			if gi.skeleton != NodePath("") and gi.get_node_or_null(gi.skeleton) is Skeleton3D:
+				continue
+		elif gi is MultiMeshInstance3D and gi.multimesh != null:
+			mesh = gi.multimesh.mesh
+			for i in gi.multimesh.instance_count:
+				where.append(gi.global_transform * gi.multimesh.get_instance_transform(i))
+		if mesh == null or mesh.get_aabb().get_longest_axis_size() * (where[0] as Transform3D).basis.get_scale().length() < 0.5:
+			continue
+		if not spots.has(mesh):
+			spots[mesh] = _on_skin(mesh, 24)
+		var on: PackedVector3Array = spots[mesh]
+		for xf: Transform3D in where:
+			seen += 1
+			var g := maxf(0.0, float(isle.height(xf.origin.x, xf.origin.z)))
+			var free := 0
+			var all := 0
+			var at := Vector3.ZERO
+			for p in on:
+				var w := xf * p
+				if w.y - g < lo or w.y - g > hi:
+					continue
+				all += 1
+				q.transform = Transform3D(Basis(), w)
+				if space.intersect_shape(q, 1).is_empty():
+					free += 1
+					at = w
+			if all < 3 or free < all * 0.6:
+				continue
+			var path := ""
+			var up: Node = gi
+			var name_ := ""
+			for i in 5:
+				if up == null or up == world:
+					break
+				if name_ == "" and up.has_meta("prop"):
+					name_ = "prop " + str(up.get_meta("prop"))
+				if not str(up.name).begins_with("@"):
+					path = str(up.name).rstrip("0123456789@") + "/" + path
+				up = up.get_parent()
+			var size := (xf.basis.get_scale() * mesh.get_aabb().size).snapped(Vector3.ONE * 0.1)
+			var key := "%s  %s" % [name_, path] if name_ != "" else "%s %s" % [path, size]
+			if not by.has(key):
+				by[key] = [0, size, at.snapped(Vector3.ONE * 0.1), 0.0]
+			by[key][0] += 1
+			by[key][3] += float(free) / all
+	var keys := by.keys()
+	keys.sort_custom(func(a, b): return by[a][0] * (by[a][1] as Vector3).length() > by[b][0] * (by[b][1] as Vector3).length())
+	print("GHOSTS among %d things: %d sorts" % [seen, keys.size()])
+	for k in keys.slice(0, int(OS.get_environment("PIVOT_N")) if OS.has_environment("PIVOT_N") else 120):
+		print("GHOST %4d x %s  size %s, %d %% free, one at %s" % [by[k][0], k, by[k][1], roundi(by[k][3] / by[k][0] * 100.0), by[k][2]])
+
+
+## `n` places on a mesh, more where there's more of it.
+func _on_skin(mesh: Mesh, n: int) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var corners := PackedVector3Array()
+	var sum := PackedFloat32Array()
+	var total := 0.0
+	for s in mesh.get_surface_count():
+		var a := mesh.surface_get_arrays(s)
+		if a.is_empty() or a[Mesh.ARRAY_VERTEX] == null:
+			continue
+		var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+		var ix: PackedInt32Array = a[Mesh.ARRAY_INDEX] if a[Mesh.ARRAY_INDEX] != null else PackedInt32Array(range(v.size()))
+		var step := maxi(1, ix.size() / 3 / 3000) * 3
+		for i in range(0, ix.size() - 2, step):
+			total += (v[ix[i + 1]] - v[ix[i]]).cross(v[ix[i + 2]] - v[ix[i]]).length()
+			sum.append(total)
+			corners.append(v[ix[i]])
+			corners.append(v[ix[i + 1]])
+			corners.append(v[ix[i + 2]])
+	if sum.is_empty():
+		return out
+	for i in n:
+		var k := mini(sum.bsearch(rng.randf() * total), sum.size() - 1)
+		var r := rng.randf()
+		var t := rng.randf()
+		if r + t > 1.0:
+			r = 1.0 - r
+			t = 1.0 - t
+		out.append(corners[k * 3] + (corners[k * 3 + 1] - corners[k * 3]) * r + (corners[k * 3 + 2] - corners[k * 3]) * t)
+	return out
+
+
 ## Everything tall that comes down in lengths, and what holds up a lot.
 func _look_towers() -> void:
 	for i in Smash.items.size():
