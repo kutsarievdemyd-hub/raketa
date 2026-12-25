@@ -86,7 +86,30 @@ local F = {
 }
 F.desert[2][2] = { "n_fox", 5 }
 Map.Floor = F
+local Glow = { meadow = "ffd97a", desert = "ffe27a", jungle = "7dff6a", pirate = "ff9a3a", frost = "8ff2ff", sakura = "ffb45a", inferno = "ff6a1c", candy = "fff08a", haunted = "ffd23a", city = "ffe27a", cosmos = "6ffff0", feast = "fff0a0", fairy = "a0ffd8", clock = "a8fff0", olympus = "ffe48a", toys = "fff27a", treasure = "7de8ff", void = "ff6adf" }
 local function fit(e) local n = Harbor.size[e[1]] return e[2] / math.max(n.Y, 0.85 * math.max(n.X, n.Z)) end
+
+-- how the moving parts move: { kind, speed, size }
+local MOVE = {
+	g = { desert = { "spin", 0.35 }, pirate = { "bob", 5, 1.8 }, frost = { "spin", 0.5 }, candy = { "spin", 0.7 }, haunted = { "bob", 1.6, 4 }, city = { "turn", 1.6 }, cosmos = { "spin", 0.6 }, feast = { "turn", 0.5 }, fairy = { "sway", 1.8, 0.14, 3 },
+		clock = { "spin", 0.45 }, olympus = { "spin", 0.8 }, toys = { "sway", 1.7, 0.09, 1 }, treasure = { "turn", 0.5 }, void = { "spin", -0.6 } },
+	s = { meadow = { "bob", 1.3, 1.6 }, desert = { "ride", 7, 260, 0.5 }, pirate = { "sway", 0.8, 0.05, 1.6 }, frost = { "ride", 6, 230, 0.7 }, sakura = { "ride", 34, 520, 6 }, haunted = { "bob", 0.8, 9 }, city = { "ride", 46, 420, 0 },
+		cosmos = { "sway", 0.7, 0.07, 4 }, feast = { "bob", 1, 1.6 }, fairy = { "sway", 0.9, 0.12, 2 }, clock = { "ride", 26, 400, 0.25 }, void = { "turn", 0.7 } },
+	w = { meadow = { "wheel", 0.7 }, pirate = { "rock", 0.9, 1.2 }, candy = { "turn", 0.5 }, city = { "turn", 1.1 }, clock = { "poke", 1.5, 5 }, toys = { "bob", 3.4, 1.7 }, treasure = { "rock", 0.7, 2.4 } },
+}
+-- where a moving piece is at the time t
+function Map.pose(q, t)
+	local m, cf = q.move, q.cf
+	local k, a = m[1], t * m[2] + cf.Position.Z * 0.013
+	if k == "spin" then return cf * ang(0, 0, a) end
+	if k == "turn" then return cf * ang(0, a, 0) end
+	if k == "wheel" then return cf * ang(a, 0, 0) end
+	if k == "rock" then return cf * ang(math.sin(a) * m[3], 0, 0) end
+	if k == "bob" then return cf + V3(0, math.sin(a) * m[3], 0) end
+	if k == "sway" then return cf * ang(0, 0, math.sin(a) * m[3]) + V3(0, math.sin(a * 1.3) * m[4], 0) end
+	if k == "poke" then return cf * CF(-m[3] * math.clamp(math.sin(a) * 4 - 2.6, 0, 1), 0, 0) end
+	return cf + V3((t * m[2] + cf.Position.Z) % m[3] - m[3] / 2, math.sin(t * (m[4] > 2 and 1.6 or 6)) * m[4], 0)
+end
 
 -- piece: { kit, cf, size, color?, neon?, far? } ; far = decoration that weak devices may skip
 function Map.zone(i)
@@ -128,11 +151,23 @@ function Map.zone(i)
 	local x = X[w.id]
 	local sc, sg, gc, lc, k1, k2, vc = hex(x[1][1]), x[1][2] ~= nil, hex(x[2]), hex(x[3]), hex(x[4][1]), hex(x[4][2]), hex(x[5])
 	local dark = c1:Lerp(Color3.new(), 0.35)
-	put("b_mandala", CF(0, 0, z0 - 200) * ang(0, i, 0), V3(1.25, 1, 1.25), f3, glowFloor)
-	put("b_bridge1", CF(0, 0, z0 - 104), 1, c1) put("b_bridge2", CF(0, 0, z0 - 104), 1, c2)
+	-- own buildings of the world (kit7): gate, bridge, floor signs, things on ropes
+	local id, glow = w.id, hex(Glow[w.id])
+	local function own(kind, cf, s, far, c)
+		for _, q in ipairs({ "m", "q" }) do -- the moving part and its lights
+			local k = "b_z" .. kind .. q .. "_" .. id
+			if Harbor.size[k] then put(k, cf, s, q == "q" and glow or nil, q == "q", far) list[#list].move, list[#list].own = MOVE[kind][id], true end
+		end
+		if Harbor.size["b_z" .. kind .. "_" .. id] then put("b_z" .. kind .. "_" .. id, cf, s, nil, nil, far) list[#list].own = true end
+		if Harbor.size["b_z" .. kind .. "n_" .. id] then put("b_z" .. kind .. "n_" .. id, cf, s, c or glow, true, far) list[#list].own = true end
+	end
+	own("g", CF(0, 0, z0 - 3), 1)
+	own("s", CF(0, 0, z0 - 104), 1)
+	for k = 0, 1 do own("m", CF(0, 0.05, z0 - 56 - k * 152) * ang(0, 0, 0), V3(1.35, 0.35, 1.35)) list[#list].cf += V3(0, 0.12, 0) end
 	for k = 1, 4 do
 		local at = CF(0, 0, z0 - 28 - k * 78)
-		put("b_garland1", at, 1, dark, nil, true) put("b_garland2", at, 1, k % 2 == 0 and k1 or k2, nil, true) put("b_garland3", at, 1, k % 2 == 0 and k2 or k1, nil, true)
+		own("h", CF(0, 57, at.Z + 30), 1, true)
+		if k % 2 == 0 then put("b_garland1", at, 1, dark, nil, true) put("b_garland2", at, 1, k1, nil, true) put("b_garland3", at, 1, k2, nil, true) end
 	end
 	for side = -1, 1, 2 do
 		local turn = ang(0, side > 0 and 0 or pi, 0)
@@ -140,10 +175,12 @@ function Map.zone(i)
 		put("b_fall1", CF(side * Map.HALF, 0, fz) * turn, 1, sc, sg) put("b_fall2", CF(side * Map.HALF, 0, fz) * turn, 1, sc:Lerp(Color3.new(1, 1, 1), 0.65), sg)
 		for k = 0, 4 do
 			local zz = z0 - 34 - k * 80
-			put("b_lamp1", CF(side * 43.5, 0, zz) * turn, 1.15, dark) put("b_lamp2", CF(side * 43.5, 0, zz) * turn, 1.15, lc, true)
-			if math.abs(zz - 26 - fz) > 14 then put("b_banner1", CF(side * Map.HALF, 0, zz - 26) * turn, 1, k % 2 == 0 and k1 or k2, nil, true) put("b_banner2", CF(side * Map.HALF, 0, zz - 26) * turn, 1, k % 2 == 0 and k2 or k1, nil, true) end
+			own("l", CF(side * 43.5, 0, zz) * turn, 1.15, nil, lc)
+			local big = k < 4 and k ~= (side > 0 and 1 or 2) -- a big decoration on the wall
+			if big then own("w", CF(side * (Map.HALF + 0.5), 0, zz - 40) * turn, 1) end
+			if not big and math.abs(zz - 26 - fz) > 14 then put("b_banner1", CF(side * Map.HALF, 0, zz - 26) * turn, 1, k % 2 == 0 and k1 or k2, nil, true) put("b_banner2", CF(side * Map.HALF, 0, zz - 26) * turn, 1, k % 2 == 0 and k2 or k1, nil, true) end
 			put("b_vines", CF(side * (Map.HALF + 22), 40.5, zz - 8) * turn, V3(1, 1.3, 1.3), vc, nil, true)
-			if x[6] and math.abs(zz - 40 - fz) > 24 then put("b_fence1", CF(side * 40.5, 0, zz - 40), 1, c2, nil, true) end
+			if x[6] and not big and math.abs(zz - 40 - fz) > 24 then put("b_fence1", CF(side * 40.5, 0, zz - 40), 1, c2, nil, true) end
 		end
 		for k = 1, 15 do
 			local zz = z0 - 12 - k * 25 + rnd(-8, 8)
@@ -182,10 +219,7 @@ function Map.zone(i)
 			stand(fl[3][(k * 2 + math.floor(k / 5)) % #fl[3] + 1], math.sin(a) * rnd(4, 32), z0 - 4 - k * 16.6 + rnd(-6, 6), a)
 		end
 	end
-	-- gate between zones
-	for side = -1, 1, 2 do
-		put("b_pylon1", CF(side * 39, 0, z0 - 3), 1.3, c2:Lerp(c1, 0.45)) put("b_pylon2", CF(side * 39, 0, z0 - 3), 1.3, c3, true)
-	end
+	-- white line between zones
 	table.insert(list, { floor = true, thin = true, cf = CF(0, 0.2, z0 - 3), size = V3(96, 0.6, 4), color = Color3.new(1, 1, 1), neon = true })
 	-- small floating islands above the walls
 	for k = 1, 3 do

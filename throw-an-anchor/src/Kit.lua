@@ -1,6 +1,6 @@
 --!nocheck
 -- THROW AN ANCHOR! • Kit — дістає завантажені 3D-моделі й будує з них острови.
--- Моделі лежать у ReplicatedStorage > IslandModels (kit1..kit5, land1..land4)
+-- Моделі лежать у ReplicatedStorage > IslandModels (kit1..kit7, land1..land4)
 local RS = game:GetService("ReplicatedStorage")
 local Islands = require(script.Parent:WaitForChild("Islands"))
 local Harbor = require(script.Parent:WaitForChild("Harbor"))
@@ -53,6 +53,8 @@ function Kit.set(p, cf, size)
 	p.CFrame = cf * L
 end
 Kit.parent = workspace
+function Kit.turn(p) return rots[p] end
+function Kit.has(name) if not index then load() end return index["K_" .. name] ~= nil end
 function Kit.native(name) return native[name] end
 function Kit.mesh(name, color, neon)
 	local isfx = name:sub(1, 2) == "fx"

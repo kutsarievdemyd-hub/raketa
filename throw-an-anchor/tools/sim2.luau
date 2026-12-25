@@ -29,13 +29,16 @@ local function harbor(count) for _,q in H.Parts do local p=mk(q.kit) p.cf=q.cf p
 local function camT(e,l) return CFW.lookAt(e,l) end
 local LF local out={frames={}}
 local LOFF=V3(0,0,0) local function lamps(l) local r={} for i=1,math.min(6,l and #l or 0) do local q=l[i] local p=q[1]+LOFF table.insert(r,{f3(p.X),f3(p.Y),f3(p.Z),q[2]:ToHex(),q[3],f3(q[4])}) end return r end
-local add add=function(cam,fov,x) local c={cam:GetComponents()} for i,v in c do c[i]=f3(v) end local f={p=ser(parts),cam=c,fov=f3(fov),sky=1,flash=f3(x.flash or 0),inv=f3(x.invert or 0),bloom=f3(x.bloom or .55),dark=f3(x.dark or 0),title=0,mult=0,bars=f3(x.bars or 0),tint=(x.tint or rb.Color3.new(1,1,1)):ToHex(),sk={},hud=x.hud,night=x.night,mg=x.manga and x.manga>.02 and f3(x.manga) or nil,L=lamps(x.lights),ec=x.ec} for i=1,3 do f.sk[i]="#"..x.sky[i]:ToHex() end table.insert(out.frames,f) end
+local MOV,MT={},0 local add add=function(cam,fov,x) MT+=1/fps local c={cam:GetComponents()} for i,v in c do c[i]=f3(v) end local f={p=ser(parts),mv=0,cam=c,fov=f3(fov),sky=1,flash=f3(x.flash or 0),inv=f3(x.invert or 0),bloom=f3(x.bloom or .55),dark=f3(x.dark or 0),title=0,mult=0,bars=f3(x.bars or 0),tint=(x.tint or rb.Color3.new(1,1,1)):ToHex(),sk={},hud=x.hud,night=x.night,mg=x.manga and x.manga>.02 and f3(x.manga) or nil,L=lamps(x.lights),ec=x.ec} for i=1,3 do f.sk[i]="#"..x.sky[i]:ToHex() end if #MOV>0 then local l={} for _,m in MOV do local dz=cam.Position.Z-m.q.cf.Position.Z if dz>-60 and dz<900 then m.part.cf=load("Map").pose(m.q,MT) table.insert(l,m.part) end end for _,e in ser(l) do table.insert(f.p,e) end end f.mv=nil table.insert(out.frames,f) end
 local hex=rb.Color3.fromHex
 local DAY={hex"1f7fe8",hex"6cc4ff",hex"d8f2ff"}
-local LOW={} local function mapStatic(a,b,keep) local M=load("Map") for i=a,b do for _,q in M.zone(i) do local p if q.floor then p=mk("BOX",q.color,q.neon) elseif q.shape then p=mk("S_"..q.shape.."_"..q.layer,q.color) else p=mk(q.kit,q.color,q.neon) end p.cf=q.cf p.size=q.size if q.low and keep then parts[#parts]=nil table.insert(LOW,{part=p,cf=q.cf,size=q.size,alive=q.alive}) end end end return M end
+local LOW={} local function mapStatic(a,b,keep) local M=load("Map") for i=a,b do for _,q in M.zone(i) do local p if q.floor then p=mk("BOX",q.color,q.neon) elseif q.shape then p=mk("S_"..q.shape.."_"..q.layer,q.color) else p=mk(q.kit,q.color,q.neon) end p.cf=q.cf p.size=q.size if q.move then parts[#parts]=nil table.insert(MOV,{part=p,q=q}) end if q.low and keep then parts[#parts]=nil table.insert(LOW,{part=p,cf=q.cf,size=q.size,alive=q.alive}) end end end return M end
 if mode=="map" then
  local list=string.split(process.args[3],",") local M=mapStatic(1,18) out.static=ser(parts) parts={}
  for _,z in list do z=tonumber(z) local W=I.Worlds[z] local z0=M.START-(z-1)*400-40 local c=camT(V3(6,17,z0),V3(-2,14,z0-60)) add(c,72,{sky={hex(W.sky[1]),hex(W.sky[2]),hex(W.sky[3])},night=W.night}) out.frames[#out.frames].fog={250,2300} out.frames[#out.frames].map=1 end
+elseif mode=="tour" then
+ local M=mapStatic(1,18) out.static=ser(parts) parts={}
+ for z=1,18 do local W=I.Worlds[z] local z0=M.START-(z-1)*400-3 for k=0,31 do local u=k/31 local e=V3(-14+u*22,30+u*4,z0+128-u*150-(u>.62 and (u-.62)*90 or 0)) add(camT(e,V3(2-u*4,46-u*2,e.Z-70)),74,{sky={hex(W.sky[1]),hex(W.sky[2]),hex(W.sky[3])},night=W.night}) end end
 elseif mode=="base" then
 
  harbor(16) out.static=ser(parts) parts={}

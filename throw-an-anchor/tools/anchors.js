@@ -1,15 +1,15 @@
 // якорі 16..100 (файл kit6): корпус × роги × вістря × верхівка, усе різне за формою
 import * as T from 'three';import {kitMaker} from './props.js';
 const {sin,cos,PI,max,min,abs}=Math;const W='#ffffff',K='#1c1a26';
-const cone=(k,c,x,y,z,r,h,n=6,rt=[0,0,0],s=[1,1,1])=>k.add(new T.ConeGeometry(r,h,n),c,[x,y,z],rt,s);
-const oct=(k,c,x,y,z,r,s=[1,1,1],rt=[0,0,0])=>k.add(new T.OctahedronGeometry(r),c,[x,y,z],rt,s);
-const ext=(k,c,pts,x,y,z,s,d=.5,rz=0)=>{const h=new T.Shape();pts.forEach((p,i)=>h[i?'lineTo':'moveTo'](p[0]*s,p[1]*s));const g=new T.ExtrudeGeometry(h,{depth:d*s,bevelEnabled:true,bevelSize:.07*s,bevelThickness:.07*s,bevelSegments:1});g.translate(0,0,-d*s/2);k.add(g,c,[x,y,z],[0,0,rz])};
-const poly=(n,f)=>Array.from({length:n},(_,i)=>{const a=PI/2+i/n*2*PI,r=f(i,a);return[cos(a)*r,sin(a)*r]});
+export const cone=(k,c,x,y,z,r,h,n=6,rt=[0,0,0],s=[1,1,1])=>k.add(new T.ConeGeometry(r,h,n),c,[x,y,z],rt,s);
+export const oct=(k,c,x,y,z,r,s=[1,1,1],rt=[0,0,0])=>k.add(new T.OctahedronGeometry(r),c,[x,y,z],rt,s);
+export const ext=(k,c,pts,x,y,z,s,d=.5,rz=0)=>{const h=new T.Shape();pts.forEach((p,i)=>h[i?'lineTo':'moveTo'](p[0]*s,p[1]*s));const g=new T.ExtrudeGeometry(h,{depth:d*s,bevelEnabled:true,bevelSize:.07*s,bevelThickness:.07*s,bevelSegments:1});g.translate(0,0,-d*s/2);k.add(g,c,[x,y,z],[0,0,rz])};
+export const poly=(n,f)=>Array.from({length:n},(_,i)=>{const a=PI/2+i/n*2*PI,r=f(i,a);return[cos(a)*r,sin(a)*r]});
 const heartP=Array.from({length:24},(_,i)=>{const t=i/24*2*PI;return[16*sin(t)**3/15,(13*cos(t)-5*cos(2*t)-2*cos(3*t)-cos(4*t))/15]});
 const moonP=(()=>{const a=[];for(let i=0;i<=14;i++){const q=-2.2+i/14*4.4+PI;a.push([cos(q)*1.1,sin(q)*1.1])}for(let i=14;i>=0;i--){const q=-1.75+i/14*3.5+PI;a.push([cos(q)*.85+.42,sin(q)*.85])}return a})();
 const boltP=[[.2,1.3],[-.75,-.1],[-.1,-.1],[-.35,-1.3],[.8,.3],[.12,.3],[.65,1.3]],flameP=[[0,1.6],[-.35,.8],[-.8,1.1],[-1,-.1],[-.6,-.9],[0,-1.1],[.6,-.9],[1,0],[.75,.9],[.4,.6]],dropP=[[0,1.4],[-.75,.1],[-.75,-.55],[-.35,-1],[.35,-1],[.75,-.55],[.75,.1]],shieldP=[[-1,.9],[0,1.15],[1,.9],[.95,-.2],[0,-1.3],[-.95,-.2]],spadeP=[[0,1.3],[-1,.05],[-.9,-.55],[-.25,-.5],[-.5,-1.1],[.5,-1.1],[.25,-.5],[.9,-.55],[1,.05]],crossP=[[-.35,1.1],[.35,1.1],[.35,.35],[1.1,.35],[1.1,-.35],[.35,-.35],[.35,-1.1],[-.35,-1.1],[-.35,-.35],[-1.1,-.35],[-1.1,.35],[-.35,.35]];
 // ---- дрібні форми: f(k,x,y,z,s,a,b,c,side)
-const S={
+export const S={
 blade:(k,x,y,z,s,a,b)=>{cone(k,a,x,y+.4*s,z,1.1*s,2.9*s,4,[0,0,0],[1,1,.4]);cone(k,b,x,y+.3*s,z,.5*s,2.6*s,4,[0,0,0],[1,1,1.1])},
 arrow:(k,x,y,z,s,a,b)=>{ext(k,a,[[0,1.7],[-1.3,-.4],[-.5,-.2],[-.5,-1],[.5,-1],[.5,-.2],[1.3,-.4]],x,y,z,s,.6);oct(k,b,x,y+.3*s,z+.4*s,.4*s)},
 heart:(k,x,y,z,s,a,b)=>{ext(k,a,heartP,x,y+.2*s,z,s*1.1,.6);k.sph(b,x-.5*s,y+.7*s,z+.4*s,.24*s,[1,1,.5],7)},

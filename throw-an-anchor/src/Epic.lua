@@ -211,10 +211,10 @@ function Epic.gate(T, z, c, zn) -- the glass wall between two zones breaks
 		local d = V3(x - X.X, y - X.Y, 0)
 		local v = d.Unit * (900 / (d.Magnitude + 14))
 		local r, s = V3(fx:rnd(-9, 9), fx:rnd(-9, 9), fx:rnd(-9, 9)), fx:rnd(0.5, 1)
-		fx:burst("b_cube", i % 4 == 0 and WHITE or c, 0.85, function(q) return CF(at + V3(x, y, 0) + v * q + V3(0, -26 * q * q, -120 * outQuart(q))) * ang(r.X * q, r.Y * q, r.Z * q), V3(11 * s, 7.6 * s, 0.5) * (1 - q * 0.75), 0.25 + q * 0.6 end)
+		fx:burst("b_cube", i % 4 == 0 and WHITE or c, 0.85, function(q) return CF(at + V3(x, y, 0) + v * q + V3(0, -26 * q * q, -120 * outQuart(q))) * ang(r.X * q, r.Y * q, r.Z * q), V3(8.5 * s, 6 * s, 0.5) * (1 - q * 0.8), 0.5 + q * 0.45 end)
 	end
 	fx:snd("glass", 0.9, 1) fx.stop = max(fx.stop, 0.045)
-	fx:light(V3(X.X, X.Y, z), c, 60, 6, 0.4)
+	fx:light(V3(X.X, X.Y, z), c, 50, 2.5, 0.35)
 end
 local GIANT = {
 	meadow = { "k_building_castle_blue", "rise" }, desert = { "p_anubis", "rise" }, jungle = { "n_trex", "leap" }, pirate = { "p_ship", "leap" }, frost = { "n_yeti", "stomp" }, sakura = { "p_torii", "stomp" },

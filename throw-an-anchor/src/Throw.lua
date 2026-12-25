@@ -257,9 +257,9 @@ function Throw:step(rdt)
 			if zn > 1 then
 				local _, _, c3 = zonePal(zn)
 				local gate = V3(0, 14, Map.START - (zn - 1) * Map.LEN)
-				fx:snd("gate", 0.9, 0.9 + zn * 0.03) fx:kick(1.1) fx.flash = max(fx.flash, 0.22)
+				fx:snd("gate", 0.9, 0.9 + zn * 0.03) fx:kick(1.1) fx.flash = max(fx.flash, 0.08)
 				Epic.gate(self, gate.Z, c3, zn)
-				for i = 1, 3 do fx:ring(gate + V3(0, 0, -i * 16), i == 2 and WHITE or c3, 30 + i * 7, 0.55, ang(pi / 2, 0, 0)) end
+				for i = 1, 2 do fx:ring(gate + V3(0, 0, -i * 20), i == 2 and WHITE or c3, 22 + i * 7, 0.55, ang(pi / 2, 0, 0)) end
 				fx:spray(gate, 14, 40, 26, c3, 0.9, 0.8, 20, "fxshard")
 			end
 		end
@@ -269,7 +269,7 @@ function Throw:step(rdt)
 		local gz = Map.START - zn * Map.LEN
 		self.glass = self.glass or fx:mesh("b_cube", WHITE, true, 1)
 		if gz > self.endZ and self.pos.Z - gz < 330 then
-			self.glass.Color, self.glass.Transparency = select(3, zonePal(min(zn + 1, #Islands.Worlds))), 0.84
+			self.glass.Color, self.glass.Transparency = select(3, zonePal(min(zn + 1, #Islands.Worlds))), 0.9
 			fx:set(self.glass, CF(0, 21.5, gz), V3(74, 43, 0.6))
 		else self:_hide(self.glass) end
 		for _, b in ipairs(self.orbs) do
@@ -451,7 +451,7 @@ function Throw:step(rdt)
 	self:_stepDebris(dt)
 	fx:update(dt)
 	o.state, o.luck, o.flash, o.invert = self.st, self.luck, fx.flash, fx.invert
-	o.bloom += fx.flash * 0.5
+	o.bloom += fx.flash * 0.35
 	if self.lastT and self.real - self.lastT < 1.1 then o.word = { r = self.lastR, n = self.lastHit, age = self.real - self.lastT } else o.word = nil end
 	o.fov = fov
 	o.cam = fx:shaken(CFrame.lookAt(eye, look) * ang(0, 0, roll), self.real)

@@ -1,0 +1,1 @@
+const fs=require('fs');require('./lib')(100,100,async p=>{await p.evaluate(()=>build());const B=Buffer.from(await p.evaluate(()=>glb('kit4')),'base64');fs.writeFileSync('/home/user/raketa/throw-an-anchor/models/kit4.glb',B);console.log('kit4',B.length/1e6)})

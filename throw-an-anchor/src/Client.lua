@@ -909,11 +909,12 @@ local function buildZone(i)
 	for n, q in ipairs(Map.zone(i)) do
 		if q.floor then
 			new("Part", { Name = "Floor", Anchored = true, CFrame = at * q.cf, Size = q.size, Color = q.color, CanCollide = not q.thin, CastShadow = false, Material = q.neon and Enum.Material.Neon or Enum.Material.SmoothPlastic, TopSurface = Enum.SurfaceType.Smooth }, f)
-		elseif not (weak and q.far) then
+		elseif not (weak and q.far) and (not q.own or Kit.has(q.kit)) then
 			Kit.parent = f
 			local p = q.shape and Kit.shape(q.shape, q.layer, q.color) or Kit.mesh(q.kit, q.color, q.neon)
 			p.CastShadow = q.size.Y > 8 and not q.neon
 			Kit.set(p, at * q.cf, q.size)
+			if q.move then p.CanCollide = false p.CastShadow = false z.moving = z.moving or {} table.insert(z.moving, { part = p, q = q, off = Kit.turn(p) }) end
 			if q.low then ground[i] = ground[i] or {} p.CanCollide = false table.insert(ground[i], { part = p, cf = q.cf, size = q.size, alive = q.alive }) end
 		end
 		if n % 40 == 0 then task.wait() end
@@ -942,6 +943,21 @@ task.spawn(function() -- показуємо лише зони, які зараз
 		end
 		task.wait(0.15)
 	end
+end)
+
+task.spawn(function() -- потяги, дракони, колеса: рухомі частини карти
+	repeat task.wait(0.5) until core
+	local at, n = CFrame.new(Config.PlotOrigin(core.plot)), 0
+	Run.RenderStepped:Connect(function()
+		n += 1
+		if weak and n % 2 == 0 then return end
+		local t = os.clock()
+		local z0 = math.floor((Map.START - origin:PointToObjectSpace(workspace.CurrentCamera.CFrame.Position).Z) / Map.LEN) + 1
+		for i = z0 - 1, z0 + 2 do
+			local z = zones[i]
+			if z and z.on and z.moving then for _, m in ipairs(z.moving) do m.part.CFrame = at * Map.pose(m.q, t) * m.off end end
+		end
+	end)
 end)
 
 ---------------------------------------------------------------- ЖИТТЯ В ПОВІТРІ: сніг, пелюстки, іскри, птахи, хмари
