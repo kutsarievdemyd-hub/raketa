@@ -782,6 +782,11 @@ func _chase_camera(v, delta: float, jitter: Vector3) -> void:
 	camera.fov = lerpf(camera.fov, 72.0 + clampf(absf(v.speed) - 10.0, 0.0, 20.0) * 0.5, minf(1.0, delta * 4.0))
 
 
+## (the engine's slerp complains about two directions that are as good as the same)
+static func _nearer(a: Vector3, b: Vector3, k: float) -> Vector3:
+	return (a.lerp(b, k) if a.dot(b) > 0.995 else a.slerp(b, k)).normalized()
+
+
 ## Behind a plane: the view looks along the way it flies, up and down as well, and goes over the top with it.
 func _chase_plane(v, delta: float, jitter: Vector3) -> void:
 	var vx: Transform3D = Art.shown(v)
@@ -810,10 +815,10 @@ func _chase_plane(v, delta: float, jitter: Vector3) -> void:
 	else:
 		_fly_over -= delta * 0.35
 	if _fly_dir.dot(to) > -0.98:
-		_fly_dir = _fly_dir.slerp(to, 1.0 - exp(-delta * 4.5)).normalized()
+		_fly_dir = _nearer(_fly_dir, to, 1.0 - exp(-delta * 4.5))
 	var up_to := vb.y if _fly_over > 0.0 else Vector3.UP
 	if _fly_up.dot(up_to) > -0.98:
-		_fly_up = _fly_up.slerp(up_to, 1.0 - exp(-delta * 4.0)).normalized()
+		_fly_up = _nearer(_fly_up, up_to, 1.0 - exp(-delta * 4.0))
 	else:
 		_fly_up = (_fly_up + vb.x * 0.1).normalized()
 	var side := _fly_dir.cross(_fly_up)

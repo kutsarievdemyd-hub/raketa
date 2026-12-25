@@ -3,19 +3,24 @@
 ## about to come through the wall, it opens (shell.gd): the baked ground floor is taken out of
 ## the street and real walls, doors, windows and rooms stand there instead. When everybody has
 ## gone it shuts again, unless something has been broken: a hole in a wall stays.
+## The floors above that one open the same way, each by itself, when something's about to hit them
+## (storeys.gd): a building's number plus STOREY is its first floor up, and so on.
 extends Node3D
 
 const Art = preload("res://scripts/art.gd")
 const Slab = preload("res://scripts/slab.gd")
 const Shell = preload("res://scripts/shell.gd")
 const Fittings = preload("res://scripts/fittings.gd")
+const Storeys = preload("res://scripts/storeys.gd")
 const Burst = preload("res://scripts/burst.gd")
 const Solids = preload("res://scripts/solids.gd")
 const Crash = preload("res://scripts/crash.gd")
 const Fx = preload("res://scripts/fx.gd")
+const Smash = preload("res://scripts/smash.gd")
 
 const CELL := 8.0
 const RING := 3.4      # how high the walls that come apart go, unless a building says otherwise
+const STOREY := 4096   # (storeys.gd's)
 
 static var bs: Array = []          # the town's buildings (city.gd _register)
 static var _grid := {}             # squares of CELL metres -> the buildings that touch them
@@ -33,6 +38,7 @@ static func reset() -> void:
 	_grid.clear()
 	batches.clear()
 	Shell.batches = batches
+	Storeys.reset()
 	Fittings.reset()
 	Burst.reset()
 
@@ -56,20 +62,49 @@ static func sort_out(c: Dictionary) -> void:
 		if node is MeshInstance3D:
 			_take(node, (node as Node3D).transform)
 		elif node is Label3D:
-			_take_label(node, (node as Node3D).position)
+			_take_label(node, (node as Node3D).transform)
 		elif node.has_meta("house"):
 			for sub in node.get_children():
 				var xf: Transform3D = (node as Node3D).transform * (sub as Node3D).transform
 				if sub is MeshInstance3D:
 					_take(sub, xf)
 				elif sub is Label3D:
-					_take_label(sub, xf.origin)
+					_take_label(sub, xf)
 	# windows (their frames say where the openings are), then the panes and the sills to them
 	for keys in [WINDOWS, PANES, LEDGES]:
 		for key in keys:
 			var xs: Array = c[key]
 			for i in xs.size():
 				_take_window(xs, key, i)
+	Storeys.gather(c)
+
+
+## Building number `i`, or the floor of one ({} if there's no such thing).
+static func house(i: int) -> Dictionary:
+	var g := i & (STOREY - 1)
+	if i < 0 or g >= bs.size() or not bs[g].has("F"):
+		return {}
+	var s := i >> 12
+	if s == 0:
+		return bs[g]
+	var up: Array = Storeys.of(bs[g])
+	return up[s - 1] if s <= up.size() else {}
+
+
+## Every floor of every building within `reach` metres of (x, z) that's somewhere between the heights
+## `lo` and `hi`: [[its number, how far off], ...].
+static func floors(p: Vector2, reach: float, lo: float, hi: float) -> Array:
+	var out: Array = []
+	for e in near(p, reach):
+		var b: Dictionary = bs[e[0]]
+		if lo < float(b["ring"]) + (0.3 if b.get("top", false) else 0.0):
+			out.append(e)
+		var s := 1
+		for sp: Array in b.get("spans", []):
+			if lo < float(sp[1]) + (0.65 if sp[3] else 0.0) and hi > sp[0]:
+				out.append([e[0] + s * STOREY, e[1]])
+			s += 1
+	return out
 
 
 ## What there is to know about a building before it's opened.
@@ -89,6 +124,15 @@ static func _know(b: Dictionary, i: int) -> void:
 	b["free"] = _free.bind(i)
 	b["cuts"] = {}
 	b["lost"] = {}
+	b["levels"] = Storeys.levels(b)
+	b["top"] = (b["levels"] as Array).is_empty() and b["kind"] != "house" and b.get("layout", "") != "walkup" and b.get("interior", "") != "parking"
+	b["open"] = {}         # its floors above this one that are
+	b["high"] = []         # what there is above this one,
+	b["steps"] = []
+	b["on_roof"] = []      # on its roofs, all in all (Storeys._things sorts it into "over", a list for each roof)
+	b["high_labels"] = []
+	b["rows"] = {}         # and what of the windows, sills, balconies: floor -> batch -> numbers
+	b["row_bits"] = {}
 	for key in ["bits", "mm", "walls", "labels"]:
 		b[key] = []
 	b["gaps"] = (b.get("own_gaps", []) as Array).duplicate(true)
@@ -163,26 +207,37 @@ static func _box_of(mesh: Mesh) -> AABB:
 	return _boxes[id]
 
 
-## A mesh of the town: if it's part of some building's ground floor, that building remembers it.
+## A mesh of the town: if it's part of some building, that building remembers it.
 static func _take(mi: MeshInstance3D, xf: Transform3D) -> void:
-	if mi.mesh == null or xf.origin.y > 14.0 or mi.has_meta("smash") or mi.has_meta("street") or not mi.visible:
+	if mi.mesh == null or mi.has_meta("smash") or mi.has_meta("street") or not mi.visible:
 		return
 	var ab: AABB = xf * mi.mesh.get_aabb()
-	if ab.position.y > 9.0 or (ab.size.y < 0.06 and ab.position.y < 0.12):
+	if ab.size.y < 0.06 and ab.position.y < 0.12:
 		return
 	var at := ab.get_center()
 	var best := -1
 	var how := 0.75
+	var over := -1             # whose upper floors or roof it's part of
+	var most := 0.0
 	var flat := Rect2(ab.position.x, ab.position.z, ab.size.x, ab.size.z)
 	for e in near(Vector2(at.x, at.z), 3.2):
 		var b: Dictionary = bs[e[0]]
-		if ab.position.y > float(b["ring"]) - 0.16 or at.y > float(b["ring"]) or not (b["rect"] as Rect2).grow(0.3).intersects(flat):
-			continue   # (it's a floor up, or it's the roof, whose eaves hang down a bit)
+		if not (b["rect"] as Rect2).grow(0.3).intersects(flat):
+			continue
+		if ab.position.y > float(b["ring"]) - 0.16 or at.y > float(b["ring"]):
+			# (it's a floor up, or it's the roof, whose eaves hang down a bit)
+			var on := (b["rect"] as Rect2).grow(0.3).intersection(flat).get_area()
+			if at.y < float(b["h"]) + 2.5 and on > most:
+				most = on
+				over = e[0]
+			continue
 		var d: float = dist(b["rect"], Vector2(at.x, at.z))
 		if best < 0 or d < how:
 			how = d
 			best = e[0]
 	if best < 0:
+		if over >= 0:
+			Storeys.take(bs[over], mi, xf, ab)
 		return
 	var b: Dictionary = bs[best]
 	var L: AABB = (b["F"] as Transform3D).affine_inverse() * ab
@@ -211,13 +266,17 @@ static func _take(mi: MeshInstance3D, xf: Transform3D) -> void:
 	b["bits"].append(bit)
 
 
-static func _take_label(l: Label3D, at: Vector3) -> void:
-	if at.y > 9.0:
-		return
+static func _take_label(l: Label3D, xf: Transform3D) -> void:
+	var at := xf.origin
+	var up := -1
 	for e in near(Vector2(at.x, at.z), 0.7):
 		if at.y < bs[e[0]]["ring"]:
 			bs[e[0]]["labels"].append(l)
 			return
+		if up < 0 and at.y < float(bs[e[0]]["h"]) + 8.0 and not (bs[e[0]]["levels"] as Array).is_empty():
+			up = e[0]
+	if up >= 0:
+		Storeys.take_label(bs[up], l, at, xf)
 
 
 ## An opening: where box `L` (in the building's frame) lies on its wall.
@@ -289,8 +348,13 @@ const GONE := Transform3D(Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO
 ## Takes building `b`'s ground floor out of the baked street, or puts it back.
 static func lift_out(b: Dictionary, out: bool) -> void:
 	for bit in b["bits"]:
-		if bit.has("lost"):
+		var it: Dictionary = bit.get("of", bit)
+		if it.has("lost"):
 			continue       # (a post of its porch that somebody drove into: solids.gd)
+		Solids.show_bit(it, not out)
+	for bit in b.get("row_bits", []) if b.has("storey") else []:
+		Solids.show_bit(bit, not out)
+	for bit in b["high"] if b["top"] and b.has("high") else []:
 		Solids.show_bit(bit, not out)
 	for e in b["mm"]:
 		if (e[4] as Dictionary).has("rid"):
@@ -305,7 +369,9 @@ static func lift_out(b: Dictionary, out: bool) -> void:
 func open(i: int) -> Shell:
 	if opened.has(i):
 		return opened[i]
-	var b: Dictionary = bs[i]
+	var b := house(i)
+	if b.is_empty():
+		return null
 	var t0 := Time.get_ticks_usec()
 	var sh := Shell.new()
 	sh.setup(b)
@@ -313,11 +379,20 @@ func open(i: int) -> Shell:
 	add_child(sh)
 	sh.raise()
 	lift_out(b, true)
-	_body(b, true)
-	if b.has("occ") and is_instance_valid(b["occ"]):
-		_occluder(b, true)
-	Net.slow(t0, "opening building %d" % i, 3.0)
+	_refit(i, true)
+	Net.slow(t0, "opening building %d" % i if i < STOREY else "opening floor %d of building %d" % [i >> 12, i & (STOREY - 1)], 3.0)
 	return sh
+
+
+## Building (or floor) `i` has opened, or shut: the rest of it closes round that.
+func _refit(i: int, is_open: bool) -> void:
+	var g := i & (STOREY - 1)
+	if i != g:
+		if is_open:
+			bs[g]["open"][i >> 12] = true
+		else:
+			(bs[g]["open"] as Dictionary).erase(i >> 12)
+	Storeys.refit(bs[g], opened.has(g), self)
 
 
 ## A building that was put up open and stays that way (walkup.gd).
@@ -331,65 +406,11 @@ func shut(i: int) -> void:
 	var sh = opened.get(i)
 	if sh == null:
 		return
-	var b: Dictionary = bs[i]
 	opened.erase(i)
 	_queue.erase(sh)
 	sh.queue_free()
-	lift_out(b, false)
-	_body(b, false)
-	if b.has("occ") and is_instance_valid(b["occ"]):
-		_occluder(b, false)
-
-
-## The building's own collider: all of it when it's shut, only what's above the ground floor
-## when it's open.
-static func _body(b: Dictionary, is_open: bool) -> void:
-	var body: Node = b["body"]
-	if not is_instance_valid(body):
-		return
-	var cs: CollisionShape3D = null
-	for ch in body.get_children():
-		if ch is CollisionShape3D and ch.shape is BoxShape3D:
-			cs = ch
-			break
-	if cs == null:
-		return
-	if not b.has("full"):
-		b["full"] = [(cs.shape as BoxShape3D).size, cs.position]
-	var size: Vector3 = b["full"][0]
-	var at: Vector3 = b["full"][1]
-	if is_open:
-		var foot: float = (body as Node3D).global_position.y + at.y - size.y * 0.5
-		# (a truck is higher than a room in somebody's house: it goes in all the same)
-		var cut := maxf(float(b["ring"]), 3.45) - foot
-		if cut >= size.y - 0.05:
-			cs.disabled = true
-			return
-		at.y += cut * 0.5
-		size.y -= cut
-	cs.disabled = false
-	(cs.shape as BoxShape3D).size = size
-	cs.position = at
-
-
-static func _occluder(b: Dictionary, is_open: bool) -> void:
-	var occ: OccluderInstance3D = b["occ"]
-	var box := occ.occluder as BoxOccluder3D
-	if not b.has("occ_full"):
-		b["occ_full"] = [box.size, occ.position]
-	var size: Vector3 = b["occ_full"][0]
-	var at: Vector3 = b["occ_full"][1]
-	if is_open:
-		var top := at.y + size.y * 0.5
-		var foot := float(b["ring"]) + 0.3
-		if top - foot < 0.6:
-			occ.visible = false
-			return
-		size.y = top - foot
-		at.y = (top + foot) * 0.5
-	occ.visible = true
-	box.size = size
-	occ.position = at
+	lift_out(house(i), false)
+	_refit(i, false)
 
 
 # ------------------------------------------------------------------ who needs what open
@@ -398,6 +419,7 @@ const SEE := 21.0       # a shop with a window this near is open
 const SEE_LESS := 12.0  # and anything else this near
 const HOLD := 7.0       # it shuts when everybody's this much further off
 const AHEAD := 1.25     # seconds: what a fast car is about to reach is open before it gets there
+const ABOVE := 9.0      # nobody this much higher than a shop needs it open
 
 func _physics_process(delta: float) -> void:
 	_clock -= delta
@@ -418,9 +440,7 @@ func _brush() -> void:
 		if vel.length_squared() < 1.0:
 			continue
 		var c: Vector3 = v.global_transform * v.hull_c
-		if c.y > 9.0:
-			continue
-		for e in near(Vector2(c.x, c.z), 0.5):
+		for e in floors(Vector2(c.x, c.z), 0.5, c.y - 0.8, c.y + 0.8):
 			var sh = opened.get(e[0])
 			if sh != null and not sh.roots.is_empty():
 				sh.brush(v.global_transform, v.hull_c - v.hull_e, v.hull_c + v.hull_e, vel)
@@ -453,8 +473,11 @@ func _look_round() -> void:
 		var v := Vector2(w[1].x, w[1].z)
 		var speed := v.length()
 		var slow := speed < 6.0
+		var y: float = w[0].y
 		for e in near(p, SEE if slow else 5.0):
 			var b: Dictionary = bs[e[0]]
+			if y > float(b["ring"]) + ABOVE:
+				continue
 			var reach := (SEE if b.get("shop", false) or b.has("layout") else SEE_LESS) if slow else 4.0
 			if e[1] < reach:
 				want[e[0]] = minf(want.get(e[0], 99.0), e[1])
@@ -462,8 +485,14 @@ func _look_round() -> void:
 			# what's in its way
 			var steps := int(ceil(speed * AHEAD / 4.0))
 			for k in range(1, steps + 1):
-				for e in near(p + v * (AHEAD * k / steps), 2.4):
-					want[e[0]] = minf(want.get(e[0], 99.0), e[1] + 0.2 * k)
+				var q := p + v * (AHEAD * k / steps)
+				var up: float = y + w[1].y * (AHEAD * k / steps)
+				if up < 3.0:
+					for e in near(q, 2.4):
+						want[e[0]] = minf(want.get(e[0], 99.0), e[1] + 0.2 * k)
+				else:
+					for e in floors(q, 2.8, up - 1.2, up + 1.6):
+						want[e[0]] = minf(want.get(e[0], 99.0), e[1] + 0.2 * k)
 	# the nearest one first, one at a time: nobody should notice
 	var pick := -1
 	for i in want:
@@ -481,17 +510,21 @@ func _look_round() -> void:
 	for i in opened.keys():
 		if want.has(i) or i == pick or keep.has(i):
 			continue
+		var b := house(i)
 		var far := INF
 		for w in _who():
-			far = minf(far, dist(bs[i]["rect"], Vector2(w[0].x, w[0].z)))
-		if far < SEE + HOLD:
+			var off := dist(b["rect"], Vector2(w[0].x, w[0].z))
+			if i >= STOREY:
+				off = maxf(off, absf(w[0].y - (b["F"] as Transform3D).origin.y - 1.5) - 3.0)
+			far = minf(far, off)
+		if far < (SEE + HOLD if i < STOREY else SEE_LESS):
 			continue
-		var broken: bool = not bs[i]["cuts"].is_empty() or not bs[i]["lost"].is_empty()
+		var broken: bool = not b["cuts"].is_empty() or not b["lost"].is_empty()
 		if broken:
 			if far > 55.0 and opened[i].furnished:
 				_queue.erase(opened[i])
 				opened[i].unfurnish()
-		elif not world.anything_in(bs[i]["rect"]):
+		elif not world.anything_in(b["rect"], (b["F"] as Transform3D).origin.y - 1.0, (b["F"] as Transform3D).origin.y + float(b["ring"])):
 			shut(i)
 		return
 
@@ -510,7 +543,8 @@ func _doors(delta: float) -> void:
 	for i in opened:
 		var sh: Shell = opened[i]
 		var rect: Rect2 = (sh.b["rect"] as Rect2).grow(3.0)
-		var here: Array = who.filter(func(p: Vector3) -> bool: return rect.has_point(Vector2(p.x, p.z)))
+		var foot := sh.F.origin.y
+		var here: Array = who.filter(func(p: Vector3) -> bool: return rect.has_point(Vector2(p.x, p.z)) and (i < STOREY or absf(p.y - foot) < 3.0))
 		var wide_rect := rect.grow(6.0)
 		var by_car: Array = cars.filter(func(p: Vector3) -> bool: return wide_rect.has_point(Vector2(p.x, p.z)))
 		if sh.crowd != null:
@@ -575,20 +609,24 @@ func plough(v: RigidBody3D, lo: Vector3, hi: Vector3, delta: float) -> Vector3:
 	var move := vel * (delta + 0.004)
 	var c: Vector3 = xf * ((lo + hi) * 0.5)
 	var reach := (hi - lo).length() * 0.5 + move.length()
-	if c.y - reach > 12.0:
-		return Vector3.ZERO
+	# (only what flies gets at the floors and the roofs; and a lorry's roof isn't on the first floor yet)
+	var flies: bool = v.kind == "plane"
+	var fills: AABB = xf * AABB(lo, hi - lo)
+	var from_y := minf(fills.position.y, fills.position.y + move.y)
+	var to_y := maxf(fills.end.y, fills.end.y + move.y) - (0.0 if flies else 0.45)
 	var tick := Engine.get_physics_frames()
-	for e in near(Vector2(c.x, c.z), reach):
-		var b: Dictionary = bs[e[0]]
+	for e in floors(Vector2(c.x, c.z), reach, from_y, to_y):
 		var sh = opened.get(e[0])
 		if sh == null:
-			if speed < 3.0:
+			if speed < 3.0 or not _reaches(e[0], xf, lo, hi, move):
 				continue
 			sh = open(e[0])
 		for k in sh.slabs.size():
 			var s = sh.slabs[k]
+			if s.flat and not flies:
+				continue
 			# (a wall that runs the way it's going: that's hit on its end)
-			var along := absf(vel.dot(s.t))
+			var along: float = absf(vel.dot(s.t)) if not s.flat else (vel - s.n * vel.dot(s.n)).length()
 			var into := absf(vel.dot(s.n))
 			var end_on := into < maxf(LEAST, along * 0.2)
 			if end_on:
@@ -605,6 +643,8 @@ func plough(v: RigidBody3D, lo: Vector3, hi: Vector3, delta: float) -> Vector3:
 				# (what only grazes its side isn't in its way; and only its foremost half metre finds anything new)
 				var lv := (xf.basis.inverse() * vel).normalized()
 				slim = Vector3(1.0 - absf(lv.x), 0.0, 1.0 - absf(lv.z)) * 0.05
+				if s.flat:
+					slim.y = minf(0.22, (hi.y - lo.y) * 0.2)
 				if absf(lv.z) > absf(lv.x):
 					if lv.z < 0.0:
 						hi2.z = minf(hi.z, lo.z + 0.5)
@@ -621,7 +661,12 @@ func plough(v: RigidBody3D, lo: Vector3, hi: Vector3, delta: float) -> Vector3:
 				continue
 			# (all of it that's going to be in the way: a corner of it may well come first; and a wall
 			# that's hit on its end splits a good way ahead)
-			p = s.crossing(xf, lo + slim, hi - slim, vel * (0.16 if end_on else 0.1))
+			p = s.crossing(xf, lo + slim, hi - slim, vel * (0.1 if not end_on else 0.16 if not s.flat else 0.08))
+			var body: float = INF
+			if flies and not end_on and speed > 9.0 and into > speed * (0.4 if not s.flat else 0.55):
+				body = Slab.area_of(p)
+				p = _outline(v, s, xf, vel, p)
+				body = body / maxf(Slab.area_of(p), 0.01)
 			var seed := randi()
 			var rng := RandomNumberGenerator.new()
 			rng.seed = seed
@@ -629,9 +674,13 @@ func plough(v: RigidBody3D, lo: Vector3, hi: Vector3, delta: float) -> Vector3:
 			var torn: PackedVector2Array = s.ragged(p, grow if s.hard > 0.5 else grow * 0.6, rng)
 			var area: float = s.solid_area(torn)
 			var heft: Vector2 = s.heft()
-			# (a door or a window's hardly there)
-			var mass := maxf(area * heft.x, 40.0)
-			var tear := maxf(area * heft.y, 700.0)
+			if area < 0.004 and not _something_in(sh, k, torn):
+				continue
+			# (a door or a window's hardly there; and wings aren't much of a ram: most of what they go through, the body
+			# has loosened already)
+			var share := 1.0 if body == INF else lerpf(0.3, 1.0, clampf(body, 0.0, 1.0))
+			var mass := maxf(area * heft.x * share, 40.0)
+			var tear := maxf(area * heft.y * share, 700.0)
 			var on := into * heavy / (heavy + mass * 0.5)
 			var left := 0.5 * heavy * on * on - tear
 			_last_cut[[e[0], k]] = tick
@@ -650,9 +699,55 @@ func plough(v: RigidBody3D, lo: Vector3, hi: Vector3, delta: float) -> Vector3:
 				continue
 			world.wall_cut(e[0], k, torn, vel, seed, v, area)
 			var after := sqrt(2.0 * left / heavy)
-			var way: Vector3 = s.t if end_on else s.n
+			var way: Vector3 = s.n if not end_on else s.t if not s.flat else (vel - s.n * vel.dot(s.n)).normalized()
 			vel -= way * signf(vel.dot(way)) * (into - after) + (vel - way * vel.dot(way)) * 0.3 * (1.0 - after / into)
+		for j in sh.over.size():
+			if sh.b["lost"].has("o%d" % j) or speed < 2.5:
+				continue
+			var q: Transform3D = sh.F.affine_inverse() * xf
+			var half := (hi - lo) * 0.45
+			var size := Vector3.ZERO
+			for a in 3:
+				size += (q.basis[a] as Vector3).abs() * half[a]
+			var at := q * ((lo + hi) * 0.5)
+			var mine: AABB = sh.b["over"][j]["L"]
+			if mine.intersects(AABB(at - size, size * 2.0).merge(AABB(at + sh.F.basis.inverse() * move - size, size * 2.0))):
+				world.wall_cut(e[0], OVER + j, PackedVector2Array(), vel, randi(), v, 1.0)
+				vel *= heavy / (heavy + clampf(mine.get_volume() * 90.0, 10.0, 1500.0))
 	return v.linear_velocity - vel
+
+
+## What an aircraft that flies into wall (or roof) `s` leaves in it: its outline, wings and all. `p`: its body's.
+static func _outline(v: RigidBody3D, s, xf: Transform3D, vel: Vector3, p: PackedVector2Array) -> PackedVector2Array:
+	var far := vel * maxf(0.1, 14.0 / vel.length())      # (till its tail is through)
+	for box: AABB in v.hulls:
+		# (a hand higher than a wing is thick, or there'd be nothing to see)
+		var fat := box.grow(0.05)
+		var q: PackedVector2Array = s.crossing(xf, fat.position, fat.end, far)
+		if q.size() < 3:
+			continue
+		var best := PackedVector2Array()
+		for r in Geometry2D.merge_polygons(p, q):
+			if not Geometry2D.is_polygon_clockwise(r) and (best.is_empty() or Slab.area_of(r) > Slab.area_of(best)):
+				best = r
+		if best.size() >= 3 and Slab.area_of(best) >= Slab.area_of(p) - 0.01:
+			p = best
+	return p
+
+
+## Does that box (local `lo`..`hi` of `xf`), going along `move`, touch what's shut of building (or floor) `i`?
+static func _reaches(i: int, xf: Transform3D, lo: Vector3, hi: Vector3, move: Vector3) -> bool:
+	var b := house(i)
+	var inv := (b["F"] as Transform3D).affine_inverse()
+	var mine := AABB(Vector3(float(b["w"]) * -0.5 - 0.3, -0.3, -0.3), Vector3(float(b["w"]) + 0.6, float(b["ring"]) + 0.6, float(b["d"]) + 0.6))
+	var q := inv * xf
+	var m := inv.basis * move
+	var at := q * ((lo + hi) * 0.5)
+	var half := (hi - lo) * 0.5
+	var size := Vector3.ZERO
+	for a in 3:
+		size += (q.basis[a] as Vector3).abs() * half[a]
+	return mine.intersects(AABB(at - size, size * 2.0).merge(AABB(at + m - size, size * 2.0)))
 
 
 ## Is there a door or a window in wall `k` where polygon `p` is? (A gate that's up isn't in the way.)
@@ -672,11 +767,14 @@ func _something_in(sh: Shell, k: int, p: PackedVector2Array) -> bool:
 var last := {}            # the last piece of wall to go: {"b" building, "k" wall, "at" where, "n" which way it faced}
 
 ## Every player: a piece of wall `k` of building `i` is gone. `late`: it happened before we came.
-func cut(i: int, k: int, poly: PackedVector2Array, vel: Vector3, seed: int, late := false) -> void:
-	if i < 0 or i >= bs.size() or not bs[i].has("F"):
+func cut(i: int, k: int, poly: PackedVector2Array, vel: Vector3, seed: int, late := false, both := true) -> void:
+	var b := house(i)
+	if b.is_empty():
 		return
-	var b: Dictionary = bs[i]
 	var sh: Shell = open(i)
+	if k >= OVER:
+		_topple(sh, k - OVER, vel, not late)
+		return
 	if k < 0 or k >= sh.slabs.size():
 		return
 	if not b["cuts"].has(k):
@@ -684,6 +782,23 @@ func cut(i: int, k: int, poly: PackedVector2Array, vel: Vector3, seed: int, late
 	b["cuts"][k].append(poly)
 	var s = sh.slabs[k]
 	last = {"b": i, "k": k, "at": s.at(Slab.box_of(poly).get_center(), -s.thick * 0.5), "n": s.n}
+	if s.flat and both:
+		# one floor's ceiling is the next one's floor
+		var other := i + STOREY if k == sh.ceil_k else i - STOREY
+		if not house(other).is_empty():
+			var next: Shell = open(other)
+			var k2 := next.floor_k if k == sh.ceil_k else next.ceil_k
+			var same := PackedVector2Array()
+			for q in poly:
+				var l: Vector3 = next.slabs[k2].local(s.at(q, 0.0))
+				same.append(Vector2(l.x, l.y))
+			cut(other, k2, same, vel, seed + 1, late, false)
+		if not late and world.anchors.get("people") != null:
+			# (whoever stood on it comes down with it)
+			var a: Vector3 = s.at(Slab.box_of(poly).position, 0.0)
+			var under := house(i if k == sh.ceil_k else other)
+			world.anchors["people"].floor_gone(AABB(a, Vector3.ZERO).expand(s.at(Slab.box_of(poly).end, 0.0)).grow(0.1), Vector3(vel.x, 0, vel.z) * 0.15,
+				(under["F"] as Transform3D).origin.y + float(under["floor"]) if not under.is_empty() else 0.0)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
 	var area: float = sh.slabs[k].solid_area(poly)
@@ -691,9 +806,72 @@ func cut(i: int, k: int, poly: PackedVector2Array, vel: Vector3, seed: int, late
 	sh.cut(k, poly, vel, rng, not late)
 	Net.slow(t0, "cutting wall %d of %d" % [k, i], 3.0)
 	t0 = Time.get_ticks_usec()
-	if not late:
+	if not late and (both or not s.flat):
 		_rubble(sh, k, poly, vel, rng, area)
+	if k == sh.ceil_k and b["top"]:
+		_no_roof(sh, s, poly, vel, not late)
 	Net.slow(t0, "the rubble", 3.0)
+
+
+const OVER := 1000        # wall numbers from here on: what stands on the roof (Shell.over)
+
+## The roof's gone from under something: it comes down through the hole.
+func _no_roof(sh: Shell, s, poly: PackedVector2Array, vel: Vector3, show: bool) -> void:
+	var down := Vector3(vel.x * 0.15, minf(vel.y * 0.3, -0.5), vel.z * 0.15)
+	for j in sh.over.size():
+		if sh.b["lost"].has("o%d" % j):
+			continue
+		var L: AABB = sh.b["over"][j]["L"]
+		var r: Rect2 = sh._on_deck(Rect2(L.position.x, L.position.z, L.size.x, L.size.z), sh.ROOF_EDGE)
+		if s.solid_area(PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)])) < r.get_area() * 0.6:
+			_topple(sh, j, down, show)
+	var bx: Rect2 = Slab.box_of(poly)
+	var at: Vector3 = s.at(bx.get_center(), 0.0)
+	for idx in Smash.within(at, bx.size.length() * 0.5 + 0.5):
+		var e: Dictionary = Smash.items[idx]
+		var p: Vector3 = s.local(e["pos"])
+		if absf(float(e["y0"]) - at.y) < 0.6 and not s.solid(Vector2(p.x, p.y)):
+			Smash.smash(world, idx, down)
+
+
+## Every player: number `j` of what stands on a roof goes: down through the hole, or off with whatever hit it.
+func _topple(sh: Shell, j: int, vel: Vector3, show: bool) -> void:
+	var things: Array = sh.b.get("over", [])
+	if j < 0 or j >= things.size() or sh.b["lost"].has("o%d" % j):
+		return
+	sh.b["lost"]["o%d" % j] = true
+	if j < sh.over.size() and is_instance_valid(sh.over[j]):
+		(sh.over[j] as StaticBody3D).collision_layer = 0
+		(sh.over[j] as Node).queue_free()
+	var th: Dictionary = things[j]
+	var L: AABB = th["L"]
+	var e := {"xf": sh.F * Transform3D(Basis(), L.get_center()), "bits": th["bits"], "box": AABB(L.size * -0.5, L.size), "wb": sh.F * L}
+	var model := Solids.copy(e) if show else null
+	for bit in th["bits"]:
+		bit["lost"] = true
+		if bit.has("label"):
+			if is_instance_valid(bit["node"]):
+				(bit["node"] as Node3D).visible = false
+		else:
+			Solids.show_bit(bit, false)
+	if not show:
+		return
+	# (it's hollow, whatever it is)
+	var s := L.size
+	var mass := clampf((s.x * s.y + s.y * s.z + s.x * s.z) * 55.0, 6.0, 1600.0)
+	e["spec"] = ["fall", 1.0, mass, Vector3i(maxi(1, roundi(s.x / 2.8)), maxi(1, roundi(s.y / 2.8)), maxi(1, roundi(s.z / 2.8)))]
+	world.sfx.play_at("clang" if s.length() < 2.5 else "crunch", e["xf"].origin, clampf(-8.0 + s.length() * 2.0, -8.0, 4.0), randf_range(0.6, 0.9))
+	if s[s.max_axis_index()] > 4.2:
+		Solids.tower(world, get_parent(), e, model, e["xf"], vel)
+		return
+	var body := Solids.fall(get_parent(), e, model, e["xf"], vel)
+	if vel.y < 0.0:
+		body.linear_velocity = vel
+	if mass > 300.0:
+		body.contact_monitor = true
+		body.max_contacts_reported = 2
+		body.body_entered.connect(Solids._landed.bind(body, world))
+	Fx._track(body, 30.0, mass > 60.0)
 
 
 ## What flies when a piece of wall goes: dust, bricks (or board), and a few lumps you can kick.
@@ -704,13 +882,19 @@ func _rubble(sh: Shell, k: int, poly: PackedVector2Array, vel: Vector3, rng: Ran
 	var skin: Material = Slab._mat_at(s.front, bx.get_center().x)
 	var inner: Material = Slab._mat_at(s.back, bx.get_center().x) if not s.back.is_empty() else null
 	var tone := Art.tone(skin)
-	var core := Art.tone(s.core)
+	var core := Art.tone(s.core) if not s.glassy else tone
 	var paper := Art.tone(inner) if inner != null else core
+	# (where it ends up: on this floor, on the one below, or down in the street)
 	var floor_y: float = sh.F.origin.y + float(sh.b["floor"])
+	if s.flat and k == sh.floor_k:
+		var under := house(sh.idx - STOREY)
+		floor_y = (under["F"] as Transform3D).origin.y + float(under["floor"]) if not under.is_empty() else 0.03
+	var high: bool = sh.idx >= STOREY and k < sh.outside and not s.flat
+	var out: Array = []
 	var brick: bool = s.bricks or s.hard < 0.5
-	var n := int(clampf(area * (15.0 if s.hard > 0.5 else 9.0), 8.0, 95.0))
+	var n := int(clampf(area * (15.0 if s.hard > 0.5 and not s.glassy else 9.0), 8.0, 95.0))
 	var ps: Array = []
-	var flat := Vector3(vel.x, 0.0, vel.z)
+	var flat := Vector3(vel.x, 0.0, vel.z) * (0.45 if s.flat else 1.0)
 	var tries := 0
 	while ps.size() < n and tries < n * 4:
 		tries += 1
@@ -722,24 +906,30 @@ func _rubble(sh: Shell, k: int, poly: PackedVector2Array, vel: Vector3, rng: Ran
 		var size := Vector3(big * 1.7, big * 0.75, big) if s.bricks else Vector3(big, big * rng.randf_range(0.3, 0.9), big * rng.randf_range(0.6, 1.3))
 		if s.hard < 0.5:
 			size = Vector3(big * 2.0, 0.02, big * 1.4)
+		elif s.glassy:
+			size = Vector3(big * 2.2, 0.01, big * 1.6)
 		var back := rng.randf() < 0.2
 		var v := flat * (rng.randf_range(0.2, 0.85) if not back else -rng.randf_range(0.05, 0.3)) \
 			+ Vector3(rng.randf_range(-1.8, 1.8), rng.randf_range(-0.5, 3.4), rng.randf_range(-1.8, 1.8))
+		if s.flat:
+			v.y = rng.randf_range(-3.0, 1.0) + clampf(vel.y * 0.4, -8.0, 4.0)
 		var c := [core, core, tone, paper][rng.randi() % 4] as Color
 		c = c.lightened(rng.randf_range(0.0, 0.12)) if rng.randf() < 0.5 else c.darkened(rng.randf_range(0.0, 0.2))
 		var turn := Basis.from_euler(Vector3(rng.randf(), rng.randf(), rng.randf()) * (0.5 if brick else TAU))
-		ps.append([p, turn.scaled_local(size), v, rng.randf_range(-10.0, 10.0), c, size.y])
-	Burst.throw(parent, "brick" if s.bricks else "wood" if s.hard < 0.5 else "chunk", ps, floor_y, null, 40.0)
+		(out if high and v.dot(s.n) > 0.0 else ps).append([p, turn.scaled_local(size), v, rng.randf_range(-10.0, 10.0), c, size.y])
+	var kind := "brick" if s.bricks else "wood" if s.hard < 0.5 else "glass" if s.glassy else "chunk"
+	Burst.throw(parent, kind, ps, floor_y, null, 40.0)
+	Burst.throw(parent, kind, out, 0.03, null, 40.0)
 	var dust := tone.lerp(Color(0.86, 0.8, 0.72), 0.6)
 	var mid: Vector3 = s.at(bx.get_center(), -s.thick * 0.5)
 	var strong := clampf(area * 0.45, 0.6, 3.0)
 	Fx.dust(parent, mid + flat.normalized() * 0.8, strong, dust)
 	Fx.dust(parent, mid - flat.normalized() * 0.7 - Vector3(0, 0.5, 0), strong * 0.8, dust)
 	# lumps with a bit of wall still on them
-	var lumps := int(clampf(area * 0.9, 0.0, 5.0)) if s.hard > 0.5 else 0
+	var lumps := int(clampf(area * 0.9, 0.0, 5.0)) if s.hard > 0.5 and not s.glassy else 0
 	for j in lumps:
 		var q := Vector2(rng.randf_range(bx.position.x, bx.end.x), rng.randf_range(maxf(bx.position.y, 0.3), bx.end.y))
-		var size := Vector3(rng.randf_range(0.3, 0.62), rng.randf_range(0.22, 0.46), s.thick * 0.9)
+		var size := Vector3(rng.randf_range(0.3, 0.62), rng.randf_range(0.22, 0.46), minf(s.thick, 0.24) * 0.9)
 		_lump(s, s.at(q, -s.thick * 0.5), size, skin, s.core, flat * rng.randf_range(0.3, 0.75) + Vector3(rng.randf_range(-1, 1), rng.randf_range(0.6, 2.6), rng.randf_range(-1, 1)), rng)
 
 
@@ -761,7 +951,7 @@ func _lump(s, p: Vector3, size: Vector3, skin: Material, core: Material, v: Vect
 		var face := Art.mesh_box(body, Vector3(0, 0, size.z * 0.45), Vector3(size.x * 0.94, size.y * 0.92, size.z * 0.1), skin, Basis(), 0.0)
 		face.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	get_parent().add_child(body)
-	body.global_transform = Transform3D(Basis(s.t if s.t.cross(Vector3.UP).dot(s.n) > 0.0 else -s.t, Vector3.UP, s.n), p)
+	body.global_transform = Transform3D(Basis(s.t if s.t.cross(s.up).dot(s.n) > 0.0 else -s.t, s.up, s.n), p)
 	body.linear_velocity = v
 	body.angular_velocity = Vector3(rng.randf_range(-7, 7), rng.randf_range(-7, 7), rng.randf_range(-7, 7))
 	Art.smooth(body)
@@ -772,7 +962,7 @@ func _lump(s, p: Vector3, size: Vector3, skin: Material, core: Material, v: Vect
 			old.queue_free()
 
 
-## Host: a bang at `at` blows the panes out of building `i` up to `reach` metres away.
+## Host: a bang at `at` blows the panes out of building (or floor) `i` up to `reach` metres away.
 func shatter(i: int, at: Vector3, reach: float) -> void:
 	var sh: Shell = open(i)
 	if sh == null:
@@ -790,18 +980,18 @@ func shatter(i: int, at: Vector3, reach: float) -> void:
 			world.break_glass(i, k, (c - at).normalized() * lerpf(9.0, 3.0, c.distance_to(at) / reach))
 
 
-## Host: a bang at `at` takes a round bite of `radius` metres out of every wall near it (or only of
-## building `only`).
-func blast(at: Vector3, radius: float, vel_of: float = 9.0, only := -1) -> void:
-	for e in near(Vector2(at.x, at.z), radius):
-		if only >= 0 and e[0] != only:
+## Host: a bang at `at` takes a round bite of `radius` metres out of every wall, floor and ceiling near it
+## (or only of building `only`; `just`: only of that floor of it).
+func blast(at: Vector3, radius: float, vel_of: float = 9.0, only := -1, just := false) -> void:
+	for e in floors(Vector2(at.x, at.z), radius, at.y - radius, at.y + radius):
+		if only >= 0 and (e[0] != only if just else e[0] & (STOREY - 1) != only & (STOREY - 1)):
 			continue
 		var sh: Shell = open(e[0])
 		for k in sh.slabs.size():
 			var s = sh.slabs[k]
 			var p: Vector3 = s.local(at)
 			var away := absf(p.z + s.thick * 0.5)
-			if away > radius * (1.0 if s.hard > 0.5 else 1.3) or p.x < -radius or p.x > s.length + radius:
+			if away > radius * (1.0 if s.hard > 0.5 else 1.3) or p.x < -radius or p.x > s.length + radius or p.y < s.y0 - radius or p.y > s.y1 + radius:
 				continue
 			var r := sqrt(maxf(radius * radius - away * away, 0.0)) * (0.8 if s.hard > 0.5 else 1.0)
 			if r < 0.4:
@@ -816,13 +1006,20 @@ func blast(at: Vector3, radius: float, vel_of: float = 9.0, only := -1) -> void:
 				continue
 			var out: Vector3 = -s.n * vel_of if p.z > -s.thick * 0.5 else s.n * vel_of
 			world.wall_cut(e[0], k, s.ragged(ring, 0.05, rng), out, seed, null, 0.0)
+		for j in sh.over.size():
+			if not sh.b["lost"].has("o%d" % j):
+				var mine: AABB = sh.b["over"][j]["L"]
+				var q: Vector3 = sh.F.affine_inverse() * at
+				if q.distance_to(q.clamp(mine.position, mine.end)) < radius * 1.2:
+					world.wall_cut(e[0], OVER + j, PackedVector2Array(), (sh.F * mine.get_center() - at).normalized() * vel_of * 0.7 + Vector3(0, vel_of * 0.3, 0), randi(), null, 0.0)
 
 
 ## Every player: pane `i` of building `b` breaks.
 func smash_glass(b: int, i: int, vel: Vector3, late := false) -> void:
-	if b < 0 or b >= bs.size() or not bs[b].has("F"):
+	var e := house(b)
+	if e.is_empty():
 		return
 	if late and not opened.has(b):
-		bs[b]["lost"]["g%d" % i] = true
+		e["lost"]["g%d" % i] = true
 		return
 	open(b).smash_glass(i, vel, not late)

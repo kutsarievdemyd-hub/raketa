@@ -2,6 +2,7 @@
 ## in them, laid out by plan.gd and furnished by interiors.gd. Whatever comes through a wall
 ## leaves its own hole in it, in any wall, as often as it likes. What's been broken is kept with
 ## the building (e["cuts"], e["lost"]), not in here: this node goes when nobody's near.
+## A floor further up is a shell of its own (storeys.gd). What's overhead and underfoot are slabs too.
 extends Node3D
 
 const Art = preload("res://scripts/art.gd")
@@ -22,8 +23,11 @@ static var batches := {}       # (shells.gd's)
 var b: Dictionary
 var idx := 0
 var F := Transform3D()         # the building's frame: x along its front, z into it
-var slabs: Array = []          # its walls: the front, the back, the left, the right, then the ones inside
+var slabs: Array = []          # its walls: the front, the back, the left, the right, then the ones inside, the floor, the ceiling
 var outside := 4               # how many of them are the ones round it
+var floor_k := -1              # which of them is what you stand on (the ground isn't),
+var ceil_k := -1               # and which is what's overhead: the next floor's floor, or the roof
+var over: Array = []           # what stands on that: a body each (b["over"] says what they are)
 var parts: Array = []          # what each of them is made of (Slab.build), and the floors last
 var skins: Array = [null, null] # the two meshes all that's drawn as: the walls outside, the rest
 var bodies: Array = []         # the collider of each
@@ -65,6 +69,7 @@ func raise() -> void:
 	_draw(1)
 	_fit_out()
 	_trim()
+	_stand()
 	_see_through()
 	dress()
 
@@ -102,6 +107,9 @@ func _walls() -> void:
 		s.core = _core(ms[0][1])
 		s.bricks = _is_brick(ms[0][1])
 		s.boards = _is_of(ms[0][1], ["siding", "wood", "planks", "shingles"])
+		s.glassy = b.has("storey") and _is_of(ms[0][1], ["glass"])
+		if s.glassy:
+			s.thick = 0.12
 		for g in b["gaps"]:
 			if g["side"] == side:
 				s.gaps.append(_rect_of(g))
@@ -120,16 +128,82 @@ func _walls() -> void:
 		for g in e["gaps"]:
 			s.gaps.append(Rect2(g["a"] - from, -0.1, g["b"] - g["a"], float(b["floor"]) + g["y1"] + 0.1))
 		slabs.append(s)
+	_decks()
 	for k in slabs.size():
 		var s = slabs[k]
 		s.id = k
-		if k >= 4:
-			s.front = _papers(s, false)
-		if not s.gaps.is_empty() and (s.gaps[0] as Rect2).position.x < -0.5:
-			continue
-		s.back = _papers(s, true)
+		if not s.flat:
+			if k >= 4:
+				s.front = _papers(s, false)
+			if not s.gaps.is_empty() and (s.gaps[0] as Rect2).position.x < -0.5:
+				continue
+			s.back = _papers(s, true) if not s.glassy else s.front
 		for c in b["cuts"].get(k, []):
 			s.cut(c)
+
+
+const LEDGE := 0.13     # (a floor ends inside the walls)
+const ROOF_EDGE := 0.02
+
+## What's underfoot (upstairs) and what's overhead. The ceiling of one floor and the floor of the next lie
+## on top of each other, measured the same way: a hole in one is a hole in the other (shells.gd cut).
+func _decks() -> void:
+	if not b.has("top"):
+		return
+	var w: float = b["w"]
+	var d: float = b["d"]
+	var ring: float = b["ring"]
+	var rooms: Array = b["plan"]["rooms"]
+	var core := Art.surface("concrete", 1.0, Color(0.74, 0.7, 0.66))
+	var bare := Art.surface("concrete", 2.0, Color(0.72, 0.71, 0.69))
+	if b.has("storey"):
+		var s := _lying(float(b["floor"]), float(b["floor"]), LEDGE)
+		s.core = core
+		s.front = [[s.length, bare]]
+		for k in rooms.size():
+			s.tops.append([_on_deck(rooms[k]["r"], LEDGE), looks[k]["floor"]])
+		floor_k = slabs.size()
+		slabs.append(s)
+	var up := ring
+	var top: Array = []       # what's on the roof: [Rect2 in (x, z), material]
+	var under: Material = null
+	if b["top"]:
+		var high: Array = b["bits"] if b.has("storey") else b["high"]
+		for bit in high:
+			if bit["role"] != "roof":
+				continue
+			var L: AABB = bit["L"]
+			up = maxf(up, L.end.y)
+			if L.size.y < 0.05:
+				top.append([Rect2(L.position.x, L.position.z, L.size.x, L.size.z), bit["m"]])
+			else:
+				under = bit["m"]
+	var edge := LEDGE if not b["top"] else ROOF_EDGE
+	var c := _lying(up, up - ring + 0.2, edge)
+	c.core = core
+	c.back = [[c.length, bare]]
+	for k in rooms.size():
+		c.unders.append([_on_deck(rooms[k]["r"], edge), looks[k]["ceil"]])
+	if b["top"]:
+		c.front = [[c.length, under if under != null else b["wall"] if b.get("step", false) else bare]]
+		for e in top:
+			c.tops.append([_on_deck(e[0], edge).intersection(Rect2(0, 0, c.length, c.y1)), e[1]])
+	ceil_k = slabs.size()
+	slabs.append(c)
+
+
+## A slab lying down, its top `y` above the floor's frame.
+func _lying(y: float, thick: float, edge: float) -> Slab:
+	var s := Slab.new()
+	s.flat = true
+	s.setup(F * Vector3(float(b["w"]) * -0.5 + edge, y, edge), F.basis.x, Vector3.UP, float(b["w"]) - edge * 2.0, 0.0, float(b["d"]) - edge * 2.0, thick)
+	s.up = F.basis.z
+	return s
+
+
+## A room (in the building's x, z) as a rectangle on a floor.
+func _on_deck(r: Rect2, edge: float) -> Rect2:
+	return Rect2(r.position + Vector2(float(b["w"]) * 0.5 - edge, -edge), r.size)
 
 
 ## An opening as a rectangle on its wall (u from the wall's left end, y up).
@@ -200,10 +274,19 @@ func _make(k: int) -> void:
 		# (whatever goes through it does that in this step)
 		(bodies[k] as CollisionObject3D).collision_layer = 0
 		(bodies[k] as Node).queue_free()
+		bodies[k] = null
 	var out := {}
 	s.build(out)
 	parts[k] = out
+	if k == ceil_k and not b["top"]:
+		return           # (one stands on the next one's floor)
 	var body := StaticBody3D.new()
+	if k == floor_k:
+		# (what drives about downstairs doesn't bump its roof on it; and it's thick enough to land on)
+		var low := F.origin.y < 3.35
+		if low:
+			body.collision_layer = 16
+		s.sole = 0.12 if int(b["storey"]) > 1 or low else 0.0
 	body.name = "Wall_%d" % k
 	body.set_meta("building", idx)
 	body.set_meta("wall", k)
@@ -220,7 +303,30 @@ func _draw(which: int) -> void:
 		mi.layers |= Art.INDOORS
 		add_child(mi)
 		skins[which] = mi
-	(skins[which] as MeshInstance3D).mesh = Slab.mesh_of(Slab.weld(parts.slice(0, outside) if which == 0 else parts.slice(outside)), position)
+	var some: Array = []
+	for k in parts.size():
+		if _group(k) == which:
+			some.append(parts[k])
+	(skins[which] as MeshInstance3D).mesh = Slab.mesh_of(Slab.weld(some), position)
+
+
+var _due: Array = []           # which of its meshes a hole's been made in since they were drawn
+
+func _draw_again() -> void:
+	var t0 := Time.get_ticks_usec()
+	var list := _due
+	_due = []
+	for which in list:
+		_draw(which)
+	Net.slow(t0, "  drawing the walls", 1.5)
+	t0 = Time.get_ticks_usec()
+	_see_through()
+	Net.slow(t0, "  what you see through", 1.5)
+
+
+## Which of the two meshes slab `k` is in: the walls outside, the floors and the ceilings keep the sun out.
+func _group(k: int) -> int:
+	return 0 if k < outside or k < slabs.size() and slabs[k].flat else 1
 
 
 ## Floors and ceilings, room by room, and the slab between this floor and the next.
@@ -235,8 +341,10 @@ func _floors() -> Dictionary:
 	var d: float = b["d"]
 	var under := Art.surface("concrete", 2.0, Color(0.72, 0.71, 0.69))
 	var ctr := Vector3(0, 0, d * 0.5)
-	Slab.add_box(out, under, F * (ctr + Vector3(0, (fl - 0.006) * 0.5, 0)), Vector3(w - 0.3, fl - 0.006, d - 0.3), x, z)
-	Slab.add_box(out, under, F * (ctr + Vector3(0, (hc + 0.004 + ring) * 0.5, 0)), Vector3(w - 0.3, ring - hc - 0.004, d - 0.3), x, z)
+	if floor_k < 0:
+		Slab.add_box(out, under, F * (ctr + Vector3(0, (fl - 0.006) * 0.5, 0)), Vector3(w - 0.3, fl - 0.006, d - 0.3), x, z)
+	if ceil_k < 0:
+		Slab.add_box(out, under, F * (ctr + Vector3(0, (hc + 0.004 + ring) * 0.5, 0)), Vector3(w - 0.3, ring - hc - 0.004, d - 0.3), x, z)
 	for k in looks.size():
 		var r: Rect2 = b["plan"]["rooms"][k]["r"]
 		var c := r.get_center()
@@ -245,9 +353,11 @@ func _floors() -> Dictionary:
 		var g := F * Vector3(r.end.x, 0, r.end.y)
 		var h := F * Vector3(r.position.x, 0, r.end.y)
 		var up := Vector3(0, fl, 0)
-		Slab._quad(out, looks[k]["floor"], a + up, e + up, g + up, h + up, Vector3.UP)
+		if floor_k < 0:
+			Slab._quad(out, looks[k]["floor"], a + up, e + up, g + up, h + up, Vector3.UP)
 		up = Vector3(0, hc, 0)
-		Slab._quad(out, looks[k]["ceil"], a + up, e + up, g + up, h + up, Vector3.DOWN)
+		if ceil_k < 0:
+			Slab._quad(out, looks[k]["ceil"], a + up, e + up, g + up, h + up, Vector3.DOWN)
 	if fl > 0.06:
 		_raise_floor(fl)
 	return out
@@ -332,10 +442,10 @@ func _trim() -> void:
 		i += 1
 		if bit["role"] == "closed":
 			continue
-		if bit["role"] == "band":
+		if bit["role"] in ["band", "roof"]:
 			_band(bit, i)
 			continue
-		if b["lost"].has("t%d" % i) or bit.has("lost"):
+		if b["lost"].has("t%d" % i) or (bit.get("of", bit) as Dictionary).has("lost"):
 			continue
 		var mi := MeshInstance3D.new()
 		mi.mesh = bit["mesh"]
@@ -358,6 +468,12 @@ func _trim() -> void:
 		mi.transform = e[2]
 		mi.position -= position
 		add_child(mi)
+		var bars: Array = batches.get(String(e[0]) + "_bars", [])
+		if not bars.is_empty():
+			var more := MeshInstance3D.new()
+			more.mesh = bars[0].mesh
+			more.material_override = bars[1]
+			mi.add_child(more)
 		var L: AABB = F.affine_inverse() * ((e[2] as Transform3D) * src[0].mesh.get_aabb())
 		trims.append({"i": "m%s%d" % [e[0], e[1]], "side": e[3], "r": _on_side(e[3], L), "node": mi})
 
@@ -369,29 +485,55 @@ func _on_side(side: int, L: AABB) -> Rect2:
 	return Rect2(L.position.z, L.position.y, L.size.z, L.size.y)
 
 
+## What stands on the roof is part of the street till it's hit (shells.gd _topple): this is just what of it you
+## run into.
+func _stand() -> void:
+	for th: Dictionary in b.get("over", []):
+		var j := over.size()
+		over.append(null)
+		if b["lost"].has("o%d" % j):
+			continue
+		var body := StaticBody3D.new()
+		body.name = "Over_%d" % j
+		var at: Vector3 = (th["L"] as AABB).get_center()
+		var inv := Transform3D(F.basis, F * at).affine_inverse()
+		for bit: Dictionary in th["bits"]:
+			if bit.has("label") or bit["mesh"] == null:
+				continue
+			var ab: AABB = inv * ((bit["xf"] as Transform3D) * (bit["mesh"] as Mesh).get_aabb())
+			Art.shape_box(body, ab.get_center(), ab.size.max(Vector3.ONE * 0.06))
+		add_child(body)
+		body.transform = Transform3D(F.basis, F * at - position)
+		over[j] = body
+
+
 ## Something that goes all the way round the building: a strip of it on every wall, with gaps
 ## where the doors are and where the wall's gone.
 func _band(bit: Dictionary, i: int) -> void:
 	var L: AABB = bit["L"]
 	var y0 := maxf(L.position.y, 0.0)
 	var y1 := L.end.y
+	if y1 - y0 < 0.05:
+		return              # (a flat roof: _decks)
 	for side in 4:
 		var s = slabs[side]
 		var out: float = [-L.position.z, L.end.z - b["d"], -b["w"] * 0.5 - L.position.x, L.end.x - b["w"] * 0.5][side]
+		if b.has("storey"):
+			out = maxf(out, 0.015)
 		var spans: Array = [Vector2(-out if side < 2 else 0.0, s.length + (out if side < 2 else 0.0))]
 		for g in s.gaps:
 			if g.position.y < y1 - 0.02 and g.end.y > y0 + 0.02:
 				spans = Slab._less(spans, g.position.x - 0.02, g.end.x + 0.02)
 		for c in s.cuts:
 			var bx: Rect2 = Slab.box_of(c)
-			if bx.position.y < y1 and bx.end.y > y0:
+			if bx.position.y < y1 and bx.end.y > minf(y0, float(b["ring"]) - 0.02):
 				spans = Slab._less(spans, bx.position.x, bx.end.x)
 		for sp in spans:
 			if sp.y - sp.x < 0.05:
 				continue
 			var mi := Art.mesh_box(self, s.at(Vector2((sp.x + sp.y) * 0.5, (y0 + y1) * 0.5), out * 0.5) - position, Vector3(sp.y - sp.x, y1 - y0, out),
 				bit["m"], Basis(s.t, Vector3.UP, s.t.cross(Vector3.UP)), 0.0)
-			trims.append({"i": "b%d_%d_%d" % [i, side, int(sp.x * 10.0)], "side": side, "r": Rect2(sp.x, y0, sp.y - sp.x, y1 - y0), "node": mi, "band": bit})
+			trims.append({"i": "b%d_%d_%d" % [i, side, int(sp.x * 10.0)], "side": side, "r": Rect2(sp.x, minf(y0, float(b["ring"]) - 0.1), sp.y - sp.x, y1 - y0), "node": mi, "band": bit})
 
 
 # ------------------------------------------------------------------ drawn as one
@@ -415,7 +557,11 @@ func dress() -> void:
 	var list: Array = []     # [mesh instance, where it is in here]
 	for e in trims:
 		if is_instance_valid(e["node"]):
-			list.append([e["node"], (e["node"] as Node3D).transform])
+			var xf: Transform3D = (e["node"] as Node3D).transform
+			list.append([e["node"], xf])
+			for ch in (e["node"] as Node).get_children():      # (the bars of a railing)
+				if ch is MeshInstance3D:
+					list.append([ch, xf * (ch as Node3D).transform])
 	for fit in fits:
 		var node = fit.get("node")
 		if not is_instance_valid(node) or (node as Node).is_queued_for_deletion():
@@ -706,7 +852,7 @@ func _keep_clear(root: Node3D, w: float, d: float, H: float) -> void:
 		var lo := Vector2(minf(a.x, e.x), minf(a.z, e.z))
 		var hi := Vector2(maxf(a.x, e.x), maxf(a.z, e.z))
 		var room := Rect2(-w * 0.5, -d, w, d)
-		var foot: float = r.position.y - (root.position.y + position.y)
+		var foot: float = r.position.y - (root.position.y + position.y - F.origin.y)
 		if not room.grow(0.3).intersects(Rect2(lo, hi - lo).grow(0.05)) or foot > H or foot + r.size.y < 0.2:
 			continue
 		var along_x := hi.x - lo.x > hi.y - lo.y
@@ -750,12 +896,11 @@ func cut(k: int, poly: PackedVector2Array, vel: Vector3, rng: RandomNumberGenera
 	t0 = Time.get_ticks_usec()
 	_make(k)
 	Net.slow(t0, "  the wall again", 1.5)
-	t0 = Time.get_ticks_usec()
-	_draw(0 if k < outside else 1)
-	Net.slow(t0, "  drawing the walls", 1.5)
-	t0 = Time.get_ticks_usec()
-	_see_through()
-	Net.slow(t0, "  what you see through", 1.5)
+	# (several holes in one go get drawn once)
+	if not _due.has(_group(k)):
+		_due.append(_group(k))
+		if _due.size() == 1:
+			_draw_again.call_deferred()
 	for fit in fits:
 		if fit["slab"] == k and not fit.has("lost") and _share(fit["r"], poly) > 0.22:
 			lose(fit, vel, rng, show)
@@ -795,7 +940,7 @@ func cut(k: int, poly: PackedVector2Array, vel: Vector3, rng: RandomNumberGenera
 func _shock(root: Node3D, k: int, poly: PackedVector2Array, vel: Vector3, rng: RandomNumberGenerator, show: bool) -> void:
 	var s = slabs[k]
 	var bx: Rect2 = Slab.box_of(poly)
-	var inv := Transform3D(Basis(s.t, Vector3.UP, s.n), s.org).affine_inverse()
+	var inv := Transform3D(Basis(s.t, s.up, s.n), s.org).affine_inverse()
 	var gone := _gone(root)
 	for n in root.get_children():
 		if not n is Node3D or n is Light3D or n is Marker3D or n.has_meta("smashed"):
@@ -818,9 +963,16 @@ func _shock(root: Node3D, k: int, poly: PackedVector2Array, vel: Vector3, rng: R
 		var r := Rect2(a.position.x, a.position.y, a.size.x, a.size.y)
 		if off > (0.18 if body == null else 0.75) or not r.intersects(bx):
 			continue
-		if body == null and (a.size.y < 0.05 and a.position.y < 0.3 or _share(r, poly) < 0.12 and s.solid(r.get_center())):
+		if s.flat:
+			# (over the hole, or half over it: then it'll tip in by itself)
+			var over := _share(r, poly)
+			if body != null and over > 0.0:
+				body.sleeping = false
+			if over < (0.45 if off > -0.5 or body == null else 0.2):
+				continue
+		elif body == null and (a.size.y < 0.05 and a.position.y < 0.3 or _share(r, poly) < 0.12 and s.solid(r.get_center())):
 			continue      # (a rug; or it still hangs)
-		if body != null and _share(r.grow(0.1), poly) < 0.2:
+		if body != null and not s.flat and _share(r.grow(0.1), poly) < 0.2:
 			continue
 		if not show or vel == Vector3.ZERO:
 			gone[no] = true
@@ -922,6 +1074,12 @@ func _fling(node: Node3D, size: Vector2, vel: Vector3, rng: RandomNumberGenerato
 	mi.mesh = src.mesh
 	mi.material_override = src.material_override
 	mi.scale = sc
+	for ch in src.get_children():
+		if ch is MeshInstance3D:
+			var more := MeshInstance3D.new()
+			more.mesh = ch.mesh
+			more.material_override = ch.material_override
+			mi.add_child(more)
 	body.add_child(mi)
 	get_parent().add_child(body)
 	body.global_transform = Transform3D(src.global_transform.basis.orthonormalized(), src.global_position)

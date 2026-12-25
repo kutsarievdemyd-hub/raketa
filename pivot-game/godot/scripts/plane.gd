@@ -23,6 +23,8 @@ var floats := false         # it swims
 var tough := 1.0
 var legs: Array = []        # [where the wheel is, its radius, does it steer, spring, damping]
 var hulls: Array = []       # its boxes (AABB): where on it a knock can land
+var _whole_hulls: Array = []    # the same while it was in one piece,
+var _boxes: Array = []          # and its shapes in the physics to them, its own and its proxy's
 var power := 0.0            # the throttle the engines are actually at (0..1)
 var air_k := 0.0            # 0 on the wheels, 1 flying
 var altitude := 0.0         # above the ground (or the sea)
@@ -132,7 +134,9 @@ func _build() -> void:
 	sweep_lo = Vector3(-w * 0.5, 0.2, body.position.z)
 	sweep_hi = Vector3(w * 0.5, float(n["roof"]), body.end.z)
 	for b in [self, _proxy]:
+		var had: int = (b as Node).get_child_count()
 		Planes.shapes(b, plane_kind)
+		_boxes.append((b as Node).get_children().slice(had, had + hulls.size()))
 	if way == "balloon":
 		# (the cloth bumps into things as well, softly)
 		var ball := CollisionShape3D.new()
@@ -881,17 +885,44 @@ func _smash_sweep() -> void:
 	if world == null or not is_host:
 		return
 	var v := linear_velocity
+	_bashed = maxf(0.0, _bashed - get_physics_process_delta_time() * 8.0)
 	if v.length() < 1.5:
 		return
 	if altitude < 14.0 or global_position.y < 14.0:
 		super()
 		return
+	# (what stands on the roofs)
+	var lost := Smash.sweep(world, global_transform, sweep_lo, sweep_hi, v, mass)
+	if lost > 0.0:
+		linear_velocity -= v.normalized() * lost
+		_prev_vel = linear_velocity
 	if world.shells != null:
+		v = linear_velocity
 		var slow: Vector3 = world.shells.plough(self, hull_c - hull_e, hull_c + hull_e, get_physics_process_delta_time())
 		if slow != Vector3.ZERO:
 			linear_velocity -= slow
 			_prev_vel = linear_velocity
 			_through(v, slow.length())
+
+
+var _bashed := 0.0        # what the walls it's just gone through have cost it (m/s)
+var _doomed := false      # it's gone into a house, and it'll go up any moment
+
+## Host: it's gone through a wall or a roof, which cost it `slow` m/s. The body may well fit through the hole; the wings
+## don't. That's a crash, whatever's left of the speed: it goes up inside.
+func _through(v: Vector3, slow: float) -> void:
+	_bashed += slow
+	var f := v.normalized()
+	if not burnt and not _doomed and way != "balloon" and _bashed + v.length() * 0.35 > 8.0 + 5.0 * tough:
+		var at := global_transform * hull_point(global_basis.inverse() * f)
+		if smash_up(_bashed + v.length() * 0.35, -f * (_bashed + 1.0), at, true):
+			_doomed = true
+			linear_velocity *= 0.72
+			_prev_vel = linear_velocity
+			_bashed = 0.0
+			_ploughed = 0.0
+			return
+	super(v, slow)
 
 
 # ---------------------------------------------------------------- crashing
@@ -911,8 +942,9 @@ func _touched(v: float) -> void:
 
 
 ## Host: it hit something hard, which changed its speed by `dv` at once. A bump is a dent; much more than that and
-## the wings come off and it burns; more still and there it goes. (False: just a dent, like anybody's.)
-func smash_up(dv: float, dvec: Vector3, at: Vector3) -> bool:
+## the wings come off and it burns; more still and there it goes (`inside` of what it flew into: a moment later).
+## (False: just a dent, like anybody's.)
+func smash_up(dv: float, dvec: Vector3, at: Vector3, inside := false) -> bool:
 	if burnt or way == "balloon":
 		return false
 	var limit := 8.0 + 5.0 * tough
@@ -931,7 +963,7 @@ func smash_up(dv: float, dvec: Vector3, at: Vector3) -> bool:
 	world._event_all("sfx", ["crash", global_position, 9.0, 0.55, 1.0])
 	world._truck_dent(dv, dvec, at, self, 0.0, 0.62)
 	var key := "v%d" % world.vehicles.find(self)
-	if dv > limit * 1.4:
+	if dv > limit * 1.4 and not inside:
 		world.boom.set_off(key, global_transform * hull_c, world.boom.size_of(self))
 	else:
 		# whatever sticks out goes with the jolt
@@ -939,7 +971,7 @@ func smash_up(dv: float, dvec: Vector3, at: Vector3) -> bool:
 		for s: float in [side, -side]:
 			if way != "heli" and (s == side or dv > limit * 1.15):
 				world._truck_dent(dv + limit * 0.6, dvec, global_transform * Vector3(s * (hull_e.x + 2.2), hull_c.y, center_of_mass.z), self, 0.0, 0.2)
-		world.boom.light(key, 3, randf_range(1.5, 4.0))
+		world.boom.light(key, 3, randf_range(1.5, 4.0) if not inside or dv < limit * 1.4 else randf_range(0.25, 0.5))
 	world.dispatch("plane_down", 6.0, true)
 	return true
 
@@ -1014,8 +1046,45 @@ func dent(p: Vector3, push: Vector3, radius: float, dv: float, seed: int, _wide 
 	_knock_out(model.panes, seed)
 
 
+## What's come off isn't in the way any more.
+func _slim() -> void:
+	if _whole_hulls.is_empty():
+		_whole_hulls = hulls.duplicate()
+	var most := hull_e.x + 0.15
+	var back := hull_c.z + hull_e.z * 0.55
+	var off := {}
+	for sd: String in ["L", "R"]:
+		off["wing" + sd] = way != "heli" and model.book.index.has("Wing" + sd) and not rig.has("Wing" + sd)
+		off["tail" + sd] = model.book.index.has("Tail" + sd) and not rig.has("Tail" + sd)
+	for i in _whole_hulls.size():
+		var box: AABB = _whole_hulls[i]
+		var x0 := box.position.x
+		var x1 := box.end.x
+		var what := "wing" if box.get_center().z < back else "tail"
+		if x0 < -most and off[what + "L"]:
+			x0 = minf(-most, x1)
+		if x1 > most and off[what + "R"]:
+			x1 = maxf(most, x0)
+		if box.size.x < 0.4 and absf(box.get_center().x) < 0.3 and what == "tail" and model.book.index.has("Fin") and not rig.has("Fin"):
+			x1 = x0
+		hulls[i] = AABB(Vector3(x0, box.position.y, box.position.z), Vector3(maxf(x1 - x0, 0.0), box.size.y, box.size.z))
+		for list: Array in _boxes:
+			var cs := list[i] as CollisionShape3D
+			if cs == null:
+				continue
+			var gone := x1 - x0 < 0.05
+			if cs.disabled != gone:
+				cs.set_deferred("disabled", gone)
+			if not gone and absf((cs.shape as BoxShape3D).size.x - (x1 - x0)) > 0.01:
+				var sh := BoxShape3D.new()
+				sh.size = (hulls[i] as AABB).size
+				cs.shape = sh
+				cs.position = (hulls[i] as AABB).get_center()
+
+
 ## What it still has to fly with.
 func _count() -> void:
+	_slim()
 	if not model.pieces:
 		return
 	var feet: Array = rig.notes.get("wheels", [])
@@ -1075,6 +1144,8 @@ func mend() -> void:
 		if String(ch.name).begins_with("Blur") or String(ch.name).begins_with("Flame"):
 			ch.queue_free()
 	burnt = false
+	_doomed = false
+	_bashed = 0.0
 	dents = 0.0
 	hurt = 0.0
 	limp = 0.0
@@ -1098,6 +1169,7 @@ func mend() -> void:
 	model.set_range(4000.0)
 	rig = Rig.new(model)
 	_bind()
+	_slim()
 	_apply_lights()
 
 

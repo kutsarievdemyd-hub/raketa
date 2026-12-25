@@ -377,7 +377,7 @@ static func _hull(parent: Node, foot: Vector3, size: Vector3, m: Material, ring:
 	var low := minf(ring, size.y)
 	Art.mesh_box(parent, foot + Vector3(0, low * 0.5, 0), Vector3(size.x, low, size.z), m, b, 0.0).set_meta("wall", true)
 	if size.y > low + 0.02:
-		Art.mesh_box(parent, foot + Vector3(0, (low + size.y) * 0.5, 0), Vector3(size.x, size.y - low, size.z), m, b, 0.0)
+		Art.mesh_box(parent, foot + Vector3(0, (low + size.y) * 0.5, 0), Vector3(size.x, size.y - low, size.z), m, b, 0.0).set_meta("upper", true)
 
 
 ## Marks a door, a window or a gate stuck on a wall: there's a real opening there once the
@@ -1489,6 +1489,16 @@ static func _mm(c: Dictionary, key: String, mesh: Mesh, m: Variant, shadows: boo
 	mmi.material_override = m
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	c["root"].add_child(mmi)
+	var taken: Dictionary = c.get("taken", {}).get(key, {})
+	for i in taken:
+		var bit: Dictionary = taken[i]
+		var one := {"mm": mm, "i": i, "x": xs[i]}
+		if bit.is_empty():
+			bit.merge(one)
+		else:
+			if not bit.has("more"):
+				bit["more"] = []
+			(bit["more"] as Array).append(one)
 
 
 ## Boxes welded into one mesh: [[centre, size, basis (optional)], ...].
@@ -1529,9 +1539,12 @@ static func _quad(size: Vector2) -> QuadMesh:
 
 
 static func _flush(c: Dictionary) -> void:
-	# what's on a building's ground floor has to come out of the tiles when that opens (shells.gd)
+	# what's on a building's ground floor has to come out of the tiles when that opens (shells.gd), and
+	# what's on every floor above it (storeys.gd)
 	c["taken"] = {}
 	for b: Dictionary in c["buildings"]:
+		if b.has("rows"):
+			Shells.Storeys.mark(b, c["taken"])
 		for e: Array in b.get("mm", []):
 			if not c["taken"].has(e[0]):
 				c["taken"][e[0]] = {}
@@ -2097,7 +2110,7 @@ static func _style_spec(sr: RandomNumberGenerator, style: String, h: float, wall
 			var ti := sr.randi() % MODERN_TINTS.size()
 			return {"h": h, "wall": Art.surface("stucco", 2.0, MODERN_TINTS[ti]), "dark": ti == 2,
 				"win": {"scale": Vector2(1.5, 1.0), "prefix": "m", "no_sill": true, "plain": true}, "win_h": 0.0,
-				"billboard": false, "tank": false, "ac": true}
+				"billboard": false, "tank": false, "ac": true, "deck": 0.14}
 		"row":
 			return {"h": h, "wall": wall, "win": {"no_bal": true, "no_fe": true}, "win_h": 0.0, "billboard": false, "tank": false, "ac": true}
 	return {"h": h, "wall": wall, "win": {}, "win_h": 0.0, "billboard": true, "tank": true, "ac": true}
@@ -2120,7 +2133,7 @@ static func _styled(c: Dictionary, sr: RandomNumberGenerator, style: String, rec
 	elif gh > 0.0:
 		body = Art.solid(root, _v(ctr, hv * 0.5), Vector3(rect.size.x, hv, rect.size.y), null, Basis(), false)
 		_hull(root, _v(ctr), Vector3(rect.size.x, gh, rect.size.y), ground_m)
-		Art.mesh_box(root, _v(ctr, gh + (hv - gh) * 0.5), Vector3(rect.size.x, hv - gh, rect.size.y), top_m)
+		Art.mesh_box(root, _v(ctr, gh + (hv - gh) * 0.5), Vector3(rect.size.x, hv - gh, rect.size.y), top_m, Basis(), 0.0).set_meta("upper", true)
 	else:
 		body = Art.solid(root, _v(ctr, hv * 0.5), Vector3(rect.size.x, hv, rect.size.y), null, Basis(), false)
 		_hull(root, _v(ctr), Vector3(rect.size.x, hv, rect.size.y), top_m)
@@ -2168,15 +2181,15 @@ static func _styled(c: Dictionary, sr: RandomNumberGenerator, style: String, rec
 		else:
 			rng.randi()
 	elif rng.randf() < 0.35:
-		var tp := _v(ctr + Vector2(rng.randf_range(-2, 2), rng.randf_range(-2, 2)), hv + 0.3)
+		var tp := _v(ctr + Vector2(rng.randf_range(-2, 2), rng.randf_range(-2, 2)), hv + sp.get("deck", 0.03))
 		var ty := rng.randf() * TAU
 		if sp["tank"]:
-			_prop(c, "water_tank", tp, ty, Vector3.ZERO, 160.0)
+			_prop(c, "water_tank", tp, ty, Vector3(2.2, 4.2, 2.2), 160.0)
 	for k in rng.randi_range(0, 3):
-		var ap := _v(ctr + Vector2(rng.randf_range(-3, 3), rng.randf_range(-3, 3)), hv + 0.3)
+		var ap := _v(ctr + Vector2(rng.randf_range(-3, 3), rng.randf_range(-3, 3)), hv + sp.get("deck", 0.03))
 		var ay := rng.randi_range(0, 3) * PI / 2
 		if sp["ac"]:
-			_prop(c, "ac_unit", ap, ay, Vector3.ZERO, 90.0)
+			_prop(c, "ac_unit", ap, ay, Vector3(1.15, 0.88, 0.95), 90.0)
 	match style:
 		"glass":
 			_glass_extras(c, sr, rect, n, hv, width, shop, top_m)
@@ -2274,7 +2287,7 @@ static func _glass_extras(c: Dictionary, sr: RandomNumberGenerator, rect: Rect2,
 	if sr.randf() < 0.6 and sx > 9.0 and sz > 9.0:
 		var cr := rect.grow(-sr.randf_range(1.5, 2.4))
 		var ch := 3.0 * sr.randi_range(1, 2)
-		Art.mesh_box(root, _v(ctr, top + ch * 0.5), Vector3(cr.size.x, ch, cr.size.y), glass)
+		Art.mesh_box(root, _v(ctr, top + ch * 0.5), Vector3(cr.size.x, ch, cr.size.y), glass, Basis(), 0.0).set_meta("upper", true)
 		Art.mesh_box(root, _v(ctr, top + ch + 0.25), Vector3(cr.size.x + 0.2, 0.5, cr.size.y + 0.2), steel)
 		top += ch + 0.5
 	else:
@@ -2316,7 +2329,7 @@ static func _deco_extras(c: Dictionary, sr: RandomNumberGenerator, rect: Rect2, 
 		if r.size.x < 3.0 or r.size.y < 3.0:
 			break
 		var th := 2.6 - 0.4 * k
-		Art.mesh_box(root, _v(ctr, top + th * 0.5), Vector3(r.size.x, th, r.size.y), wall)
+		Art.mesh_box(root, _v(ctr, top + th * 0.5), Vector3(r.size.x, th, r.size.y), wall, Basis(), 0.0).set_meta("upper", true)
 		Art.mesh_box(root, _v(ctr, top + th - 0.1), Vector3(r.size.x + 0.16, 0.18, r.size.y + 0.16), gold)
 		top += th
 	if sr.randf() < 0.55:
@@ -2343,7 +2356,7 @@ static func _loft_extras(c: Dictionary, sr: RandomNumberGenerator, rect: Rect2, 
 	l.outline_size = 0
 	_fade(l, 150.0)
 	if sr.randf() < 0.45:
-		_sprop(c, sr, "water_tank", _v(ctr + Vector2(sr.randf_range(-1.5, 1.5), sr.randf_range(-1.5, 1.5)), hv + 0.05), sr.randf() * TAU, Vector3.ZERO, 160.0)
+		_sprop(c, sr, "water_tank", _v(ctr + Vector2(sr.randf_range(-1.5, 1.5), sr.randf_range(-1.5, 1.5)), hv + 0.05), sr.randf() * TAU, Vector3(2.2, 4.2, 2.2), 160.0)
 	_roof_bits(c, rect, hv)
 
 
@@ -2411,8 +2424,14 @@ static func _row_units(c: Dictionary, sr: RandomNumberGenerator, rect: Rect2, n:
 		var x0 := -width * 0.5 + u * uw
 		var uh: float = hv + [0.0, 0.0, 0.6, 1.2][sr.randi() % 4]
 		var uc := f + t * (x0 + uw * 0.5) - n * depth * 0.5
-		_hull(root, uc, Vector3(uw, uh, depth), m, Shells.RING, b)
-		_flat(c, _rect_of(f + t * (x0 + 0.15), f + t * (x0 + uw - 0.15) - n * (depth - 0.15)), uh + 0.02, c["roof"])
+		_hull(root, uc, Vector3(uw, hv, depth), m, Shells.RING, b)
+		_flat(c, _rect_of(f + t * (x0 + 0.15), f + t * (x0 + uw - 0.15) - n * (depth - 0.15)), hv + 0.02, c["roof"])
+		if uh > hv + 0.1:
+			# (some hide their roof behind a higher wall than others)
+			var up := uh - hv
+			for k in [-1.0, 1.0]:
+				Art.mesh_box(root, uc + n * k * (depth * 0.5 - 0.11) + Vector3(0, hv + up * 0.5, 0), Vector3(uw, up, 0.22), m, b, 0.0)
+				Art.mesh_box(root, uc + t * k * (uw * 0.5 - 0.11) + Vector3(0, hv + up * 0.5, 0), Vector3(0.22, up, depth - 0.44), m, b, 0.0)
 		Art.mesh_box(root, f + t * (x0 + uw * 0.5) + Vector3(0, uh - 0.22, 0) + n * 0.2, Vector3(uw - 0.08, 0.3, 0.42), c["trim"], b)
 		var nb := int(uw / 0.8)
 		for k in nb:

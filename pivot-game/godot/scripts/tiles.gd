@@ -801,8 +801,14 @@ static func _mesh(w: Array, name: String, look: Material, coded: bool, rooms := 
 	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, w[0], [], {}, Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT if coded \
 		else Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT if rooms else 0)
 	var wide := (w[0][Mesh.ARRAY_VERTEX] as PackedVector3Array).size() > 65536
+	var was := {}            # (a whole row of windows is one bit: what lies side by side goes in one piece)
+	var last := {}
 	for e in w[2]:
 		var bit: Dictionary = e[0]
+		if is_same(bit, was) and int(last["from"]) + int(last["n"]) == int(e[1]):
+			last["n"] = int(last["n"]) + int(e[2])
+			continue
+		was = bit
 		if bit.has("rid"):
 			# (a piece of several surfaces, or its shadow: they go and come with the first)
 			var twin := {}
@@ -816,6 +822,7 @@ static func _mesh(w: Array, name: String, look: Material, coded: bool, rooms := 
 		bit["from"] = e[1]
 		bit["n"] = e[2]
 		bit["wide"] = wide
+		last = bit
 	var mi := MeshInstance3D.new()
 	mi.name = name
 	mi.mesh = am

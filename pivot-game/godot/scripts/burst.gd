@@ -44,9 +44,11 @@ static func throw(parent: Node, kind: String, pieces: Array, floor_y: float, ski
 		mm.set_instance_color(i, Color(c.r, c.g, c.b, clampf(float(e[5]) * 2.0, 0.0, 1.0)))
 	b.multimesh = mm
 	b.material_override = _mat(kind, floor_y, skin)
-	b.custom_aabb = AABB(Vector3(-14, -8, -14), Vector3(28, 18, 28))
+	# (out of an upper floor they've a long way down)
+	var fall := maxf(mid.y - floor_y, 7.0) + 1.0
+	b.custom_aabb = AABB(Vector3(-14, -fall, -14), Vector3(28, fall + 10.0, 28))
 	b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	b.visibility_range_end = 90.0
+	b.visibility_range_end = maxf(90.0, fall * 4.0)
 	b.life = secs
 	parent.add_child(b)
 	b.global_position = mid

@@ -229,14 +229,14 @@ func set_off(key: String, at: Vector3, size: float) -> void:
 		d.y = 0.0
 		Smash.smash(world, idx, d.normalized() * lerpf(6.0, 15.0, 1.0 - d.length() / r))
 	if world.shells != null:
-		# (one house at a time: opening one takes a moment)
-		var walls: Array = world.shells.near(Vector2(at.x, at.z), r * 1.25)
+		# (one floor of a house at a time: opening one takes a moment)
+		var walls: Array = world.shells.floors(Vector2(at.x, at.z), r * 1.25, at.y - r, at.y + r)
 		walls.sort_custom(func(a, b): return a[1] < b[1])
 		for e in walls:
 			# (much the same hole from right against the wall as from the kerb; none from across the road)
 			var hole := minf(float(e[1]) * 0.75 + 1.7, 6.2) * size
 			if float(e[1]) < hole:
-				_later.append(func() -> void: world.shells.blast(at, hole, 9.0, e[0]))
+				_later.append(func() -> void: world.shells.blast(at, hole, 9.0, e[0], true))
 			_later.append(func() -> void: world.shells.shatter(e[0], at, r * 1.25))
 
 

@@ -213,7 +213,7 @@ static func _tidy() -> void:
 ## What somebody driving weighs in a crash (the truck, with all that's in it, more than it says on the plate).
 static func weight(b) -> float:
 	if b.get("hull_e") != null:
-		return b.mass * float({"truck": 2.2, "bike": 1.0, "car": 1.0}.get(b.kind, 12.0))
+		return b.mass * float({"truck": 2.2, "bike": 1.0, "car": 1.0, "plane": 2.0}.get(b.kind, 12.0))
 	return b.mass
 
 

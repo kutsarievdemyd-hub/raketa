@@ -2,6 +2,7 @@
 ## whatever has been broken out of it since, exactly where it was hit and as often as it was hit.
 ## It's real geometry: you see through the hole, and its collider has the same hole.
 ## Everything on the wall is measured in (u, y): u metres along it from its left end, y up.
+## Floors, ceilings and roofs are the same thing lying down (`flat`): there y runs into the building.
 extends RefCounted
 
 const Art = preload("res://scripts/art.gd")
@@ -10,7 +11,14 @@ const EPS := 0.004
 
 var org := Vector3.ZERO     # the foot of its outer face, where u = 0
 var t := Vector3.RIGHT      # along it
+var up := Vector3.UP        # up it (a floor: into the building)
 var n := Vector3.BACK       # out of it
+var flat := false           # it's lying down
+var light := false          # (lying down) it's boards, or a skin of glass: nothing that stops anybody
+var glassy := false         # it's a pane from end to end: it comes down in shards
+var sole := 0.0             # how much thicker than it looks it is to stand on
+var tops: Array = []        # what's laid on its outside, room by room: [Rect2 in (u, y), material]
+var unders: Array = []      # and on its inside
 var length := 1.0
 var y0 := 0.0
 var y1 := 3.2
@@ -43,11 +51,15 @@ func setup(a: Vector3, along: Vector3, out: Vector3, l: float, bottom: float, to
 
 ## Where a point of the wall is: `d` metres out of its face (inside the wall it's negative).
 func at(p: Vector2, d: float = 0.0) -> Vector3:
-	return org + t * p.x + Vector3(0, p.y, 0) + n * d
+	return org + t * p.x + up * p.y + n * d
 
 
 ## What a square metre of it weighs (kg), and what it takes to tear that out (J).
 func heft() -> Vector2:
+	if flat:
+		return Vector2(90.0, 3400.0) if light else Vector2(thick * 1500.0, thick * 45000.0)
+	if glassy:
+		return Vector2(70.0, 3000.0)
 	if hard < 0.9:
 		return Vector2(lerpf(28.0, 270.0, hard), lerpf(1300.0, 11000.0, hard))    # (the ones inside)
 	if boards:
@@ -58,7 +70,7 @@ func heft() -> Vector2:
 ## The other way round: (u, y, metres in front of its face).
 func local(w: Vector3) -> Vector3:
 	var r := w - org
-	return Vector3(r.dot(t), r.y, r.dot(n))
+	return Vector3(r.dot(t), r.dot(up), r.dot(n))
 
 
 # ------------------------------------------------------------------ what's left of it
@@ -273,7 +285,7 @@ func crossing(xf: Transform3D, lo: Vector3, hi: Vector3, move: Vector3) -> Packe
 	var dmax := -INF
 	for i in 8:
 		var p := local(xf * Vector3(hi.x if i & 1 else lo.x, hi.y if i & 2 else lo.y, hi.z if i & 4 else lo.z))
-		var q := p + Vector3(move.dot(t), move.y, move.dot(n))
+		var q := p + Vector3(move.dot(t), move.dot(up), move.dot(n))
 		c[i] = p
 		c[i + 8] = q
 		dmin = minf(dmin, minf(p.z, q.z))
@@ -340,6 +352,8 @@ func ragged(poly: PackedVector2Array, grow: float, rng: RandomNumberGenerator) -
 						out.append(Vector2(q.x, last.y) if rng.randf() < 0.5 else Vector2(last.x, q.y))
 				v = q
 			out.append(v)
+	if flat:
+		return _tidy(out)
 	var low := box_of(out).position.y
 	if low < y0 + 0.5:
 		for i in out.size():
@@ -423,10 +437,10 @@ func build(out: Dictionary) -> void:
 		var fm := _mat_at(front, mu)
 		var count := p.size()
 		if fm != null:
-			_face(out, fm, p, tri, 0.0, n)
+			_face(out, fm, p, tri, 0.0 if tops.is_empty() else -0.006, n)
 		var bm := _mat_at(back, mu)
 		if bm != null:
-			_face(out, bm, p, tri, -thick, -n)
+			_face(out, bm, p, tri, -thick if unders.is_empty() else 0.006 - thick, -n)
 		var side: Material = reveal if reveal != null else fm
 		for i in count:
 			var a := p[i]
@@ -437,19 +451,41 @@ func build(out: Dictionary) -> void:
 			var d := b - a
 			var o := Vector2(d.y, -d.x).normalized()
 			if kind == 1:
-				_quad(out, side, at(a), at(b), at(b, -thick), at(a, -thick), t * o.x + Vector3(0, o.y, 0))
+				_quad(out, side, at(a), at(b), at(b, -thick), at(a, -thick), t * o.x + up * o.y)
 			else:
 				# broken through: rough inside, and never the same twice
 				var ma := _middle(a)
 				var mb := _middle(b)
-				_quad(out, core, at(a), at(b), mb, ma, Vector3.ZERO, t * o.x + Vector3(0, o.y, 0))
-				_quad(out, core, ma, mb, at(b, -thick), at(a, -thick), Vector3.ZERO, t * o.x + Vector3(0, o.y, 0))
+				_quad(out, core, at(a), at(b), mb, ma, Vector3.ZERO, t * o.x + up * o.y)
+				_quad(out, core, ma, mb, at(b, -thick), at(a, -thick), Vector3.ZERO, t * o.x + up * o.y)
+	_laid(out, tops, 0.0, n)
+	_laid(out, unders, -thick, -n)
 	for s in skirts:
 		var foot: float = s[4] if s.size() > 4 else y0
 		for e in _along(s[0], s[1], foot + 0.05):
 			var mid: float = (e.x + e.y) * 0.5
 			var side := -n if s[2] else n
 			add_box(out, s[3], at(Vector2(mid, foot + 0.05), -thick if s[2] else 0.0) + side * 0.007, Vector3(e.y - e.x, 0.1, 0.014), t, n)
+
+
+## Each room's boards, carpet or ceiling, as far as there's something left for it to lie on.
+func _laid(out: Dictionary, zones: Array, d: float, nrm: Vector3) -> void:
+	for z in zones:
+		var r: Rect2 = z[0]
+		var ps: Array = [_corners(r)]
+		for c in cuts:
+			if not box_of(c).intersects(r):
+				continue
+			var next: Array = []
+			for p in ps:
+				next.append_array(_minus(p, c))
+			ps = next
+		for p in ps:
+			if (p as PackedVector2Array).size() < 3 or absf(area_of(p)) < 0.012:
+				continue
+			var tri := Geometry2D.triangulate_polygon(p)
+			if not tri.is_empty():
+				_face(out, z[1], p, tri, d, nrm)
 
 
 ## The stretches of `a`..`b` where there's still wall at height `y`.
@@ -527,7 +563,7 @@ static func _bucket(out: Dictionary, m: Material) -> Array:
 
 
 func _face(out: Dictionary, m: Material, p: PackedVector2Array, tri: PackedInt32Array, d: float, nrm: Vector3) -> void:
-	var flip := t.cross(Vector3.UP).dot(nrm) > 0.0
+	var flip := t.cross(up).dot(nrm) > 0.0
 	var s := _bucket(out, m)
 	var vs: PackedVector3Array = s[0]
 	var ns: PackedVector3Array = s[1]
@@ -725,13 +761,13 @@ static func _spans(c: PackedVector2Array, u: float) -> Array:
 
 ## Its colliders, added to `body` (which is, or will be, at `o`).
 func collide_at(body: CollisionObject3D, o: Vector3) -> void:
-	var b := Basis(t, Vector3.UP, t.cross(Vector3.UP))
+	var b := Basis(t, up, t.cross(up))
 	for r in boxes():
 		var rect: Rect2 = r
 		if rect.size.x < 0.03 or rect.size.y < 0.03:
 			continue
 		var sh := BoxShape3D.new()
-		sh.size = Vector3(rect.size.x, rect.size.y, thick)
+		sh.size = Vector3(rect.size.x, rect.size.y, thick + sole)
 		var k := body.create_shape_owner(body)
-		body.shape_owner_set_transform(k, Transform3D(b, at(rect.get_center(), -thick * 0.5) - o))
+		body.shape_owner_set_transform(k, Transform3D(b, at(rect.get_center(), -(thick + sole) * 0.5) - o))
 		body.shape_owner_add_shape(k, sh)

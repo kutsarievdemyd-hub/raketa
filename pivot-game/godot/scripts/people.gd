@@ -1046,18 +1046,18 @@ func blast(at: Vector3, r: float, seed: int) -> void:
 			_say(p, "ped_boom")
 
 
-## The floor's gone from under whoever stood or sat in `where`: down they come, and wherever that is
-## they stay from now on.
-func floor_gone(where: AABB, vel: Vector3) -> void:
+## The floor's gone from under whoever stood or sat in `where`: down they come (to height `down`), and
+## wherever that is they stay from now on.
+func floor_gone(where: AABB, vel: Vector3, down := 0.0) -> void:
 	var said := false
 	for c: Crowd in crowds:
 		if c.people.is_empty() or Vector2(where.get_center().x - c.center.x, where.get_center().z - c.center.z).length() > c.reach + where.size.length() * 0.5 + 6.0:
 			continue
 		for p: Person in c.people:
-			if p.path or p.spot.y < 1.2 or not where.grow(0.35).has_point(p.spot + Vector3(0, 0.15, 0)):
+			if p.path or p.spot.y < down + 1.2 or not where.grow(0.35).has_point(p.spot + Vector3(0, 0.15, 0)):
 				continue
 			var at := p.spot
-			p.spot.y = 0.0
+			p.spot.y = down
 			p.lift = 0.0
 			p.pose = "cower"
 			p.chair = null

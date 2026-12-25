@@ -3489,7 +3489,7 @@ func _look_plough() -> void:
 			if _cuts() > cuts:
 				cuts = _cuts()
 				var last: Dictionary = world.shells.last
-				line += "\n   %5.1f m  #%d wall %d %s: %.1f -> %.1f m/s" % [went, last["b"], last["k"], bs[last["b"]].get("kind", ""), was, now]
+				line += "\n   %5.1f m  #%d wall %d %s: %.1f -> %.1f m/s" % [went, last["b"], last["k"], bs[last["b"] & 4095].get("kind", ""), was, now]
 			if shots and i % 9 == 0 and i < 160:
 				var mid: Vector3 = v.global_transform * v.hull_c
 				_shoot_cam(mid + d.cross(Vector3.UP) * 13.0 - d * 3.0 + Vector3(0, 6.0, 0), mid + d * 2.0, 60.0)
@@ -6139,6 +6139,273 @@ func _look_land() -> void:
 		print("LAND %d at %s speed %.1f vy %.1f alt %.1f spot %s" % [i, v.global_position.round(), v.speed, v.linear_velocity.y, v.altitude, str(v.landing_spot())])
 		await _snap("land_%02d.png" % i)
 	_hands_off(p)
+
+
+## PIVOT_LOOK=storeys: the floors above the ground floor. Headless: every storey of some buildings of every
+## style is opened, furnished and shut, with what that takes and what's odd about it; then a wall, a floor and
+## a roof are cut. On a screen: pictures of PIVOT_STYLES=glass,classic,... shut, open, with a hole in a wall
+## and with one in the roof.
+func _look_storeys() -> void:
+	const Storeys := preload("res://scripts/storeys.gd")
+	world.hud.visible = false
+	world.local_player().visible = false
+	var sh = world.shells
+	sh.set_process(false)
+	sh.set_physics_process(false)
+	await _frames(3)
+	var by := {}
+	for i in Shells.bs.size():
+		var b: Dictionary = Shells.bs[i]
+		if not b.has("F") or (b["levels"] as Array).is_empty():
+			continue
+		var key: String = b.get("landmark", b.get("interior", b.get("style", "") if b.get("style", "") != "" else "classic"))
+		if not by.has(key):
+			by[key] = []
+		by[key].append(i)
+	var only := OS.get_environment("PIVOT_STYLES").split(",", false)
+	var each := int(OS.get_environment("PIVOT_N")) if OS.has_environment("PIVOT_N") else 2
+	if DisplayServer.get_name() != "headless":
+		await _storey_pictures(by, only, each)
+		return
+	var bad := 0
+	for key: String in by:
+		if not only.is_empty() and not key in only:
+			continue
+		for i: int in (by[key] as Array).slice(0, each):
+			var b: Dictionary = Shells.bs[i]
+			print("STOREYS %s #%d  %.1f x %.1f, h %.1f, ring %.1f, levels %s, %d pieces, %s" % [key, i, b["w"], b["d"], b["h"], b["ring"], str(b["levels"]), b["high"].size(),
+				" ".join((b["high"] as Array).reduce(func(d: Dictionary, e: Dictionary) -> Dictionary:
+					d[e["role"]] = d.get(e["role"], 0) + 1
+					return d, {}).keys())])
+			for s in range(1, (b["levels"] as Array).size()):
+				var n := i + s * Shells.STOREY
+				var t0 := Time.get_ticks_usec()
+				var up = sh.open(n)
+				var t1 := Time.get_ticks_usec()
+				if up == null:
+					print("  %d: didn't open" % s)
+					bad += 1
+					continue
+				up.furnish()
+				var worst := 0.0
+				var t2 := Time.get_ticks_usec()
+				while not up.todo.is_empty():
+					var a := Time.get_ticks_usec()
+					up.furnish_some()
+					worst = maxf(worst, (Time.get_ticks_usec() - a) / 1000.0)
+				var e: Dictionary = up.b
+				var odd := ""
+				for g in e["gaps"]:
+					if g["y1"] - g["y0"] < 0.7:
+						odd += " window %.2f..%.2f" % [g["y0"], g["y1"]]
+				if e["walls"].is_empty():
+					odd += " no walls"
+				if up.floor_k < 0 or up.ceil_k < 0:
+					odd += " no decks"
+				if odd != "":
+					bad += 1
+				print("  %d: %.1f ms, rooms %s %.1f ms (worst %.1f), %d windows, %d trims, %d bits, %d walls %s%s" % [s, (t1 - t0) / 1000.0,
+					",".join((e["plan"]["rooms"] as Array).map(func(r: Dictionary) -> String: return r["theme"])), (Time.get_ticks_usec() - t2) / 1000.0, worst,
+					up.fits.size(), up.trims.size(), e["bits"].size(), up.slabs.size(), "top" if e["top"] else "", " ODD:" + odd if odd != "" else ""])
+				await _frames(1)
+			# holes: in its front on the first floor up, in the floor of the one above, in the roof
+			var top: int = (b["levels"] as Array).size() - 1
+			var one = sh.opened[i + Shells.STOREY]
+			var F: Transform3D = b["F"]
+			world.shells.blast(F * Vector3(0.6, float(b["levels"][0]) + 1.4, 0.0), 1.6, 6.0, i + Shells.STOREY, true)
+			await _frames(2)
+			world.shells.blast(F * Vector3(0.4, float(b["h"]) + 0.2, float(b["d"]) * 0.5), 1.7, 6.0, i)
+			await _frames(2)
+			var cuts: Array = []
+			for s in range(0, top + 1):
+				var e := Shells.house(i + s * Shells.STOREY)
+				cuts.append("%d: %s" % [s, str(e["cuts"].keys())])
+			print("  cuts: ", ", ".join(cuts), "   open ", sh.opened.size())
+			# a hole in one floor's ceiling has to be one in the next one's floor
+			for s in range(1, top):
+				var lower = sh.opened[i + s * Shells.STOREY]
+				var upper = sh.opened[i + (s + 1) * Shells.STOREY]
+				var a: Array = lower.b["cuts"].get(lower.ceil_k, [])
+				var c: Array = upper.b["cuts"].get(upper.floor_k, [])
+				if a.size() != c.size():
+					print("  FAIL: %d holes in the ceiling of %d, %d in the floor above" % [a.size(), s, c.size()])
+					bad += 1
+			var rect: Rect2 = b["rect"]
+			print("  colliders of the shut part: ", str((b["body"] as Node).get_children().filter(func(o: Node) -> bool: return o is CollisionShape3D and not o.disabled).map(func(o: CollisionShape3D) -> String:
+				return "%.2f..%.2f" % [o.global_position.y - (o.shape as BoxShape3D).size.y * 0.5, o.global_position.y + (o.shape as BoxShape3D).size.y * 0.5])), "  one's front ", one.slabs[0].gaps.size(), " gaps, ", rect.size)
+			for n in sh.opened.keys():
+				sh.shut(n)
+			await _frames(1)
+			print("  shut again: ", str((b["body"] as Node).get_children().filter(func(o: Node) -> bool: return o is CollisionShape3D and not o.disabled).map(func(o: CollisionShape3D) -> String:
+				return "%.2f..%.2f" % [o.global_position.y - (o.shape as BoxShape3D).size.y * 0.5, o.global_position.y + (o.shape as BoxShape3D).size.y * 0.5])), " rest ", b.has("rest"))
+	print("STOREYS done, %d bad" % bad)
+
+
+func _storey_pictures(by: Dictionary, only: PackedStringArray, each: int) -> void:
+	var sh = world.shells
+	var what := OS.get_environment("PIVOT_WHAT").split(",", false)
+	if what.is_empty():
+		what = PackedStringArray(["shut", "open", "hole", "roof"])
+	for key: String in by:
+		if not only.is_empty() and not key in only:
+			continue
+		for i: int in (by[key] as Array).slice(0, each):
+			var b: Dictionary = Shells.bs[i]
+			var F: Transform3D = b["F"]
+			var lv: Array = b["levels"]
+			var s := clampi(int(OS.get_environment("PIVOT_STOREY")) if OS.has_environment("PIVOT_STOREY") else 2, 1, lv.size() - 1)
+			var y: float = lv[s - 1] + 1.5
+			var from := F * Vector3(4.5, y + 1.6, -11.0)
+			var to := F * Vector3(0.5, y + 0.2, 0.0)
+			var over := F * Vector3(float(b["w"]) * 0.5 + 5.0, float(b["h"]) + 9.0, -6.0)
+			var mid := F * Vector3(0.0, float(b["h"]), float(b["d"]) * 0.45)
+			_put(world.local_player(), F * Vector3(0, 0.2, -14.0), null)
+			var no := 0
+			for w in what:
+				match w:
+					"shut":
+						pass
+					"open", "openroof":
+						var up = sh.open(i + (s if w == "open" else lv.size() - 1) * Shells.STOREY)
+						up.furnish()
+						while not up.furnish_some():
+							pass
+					"hole":
+						for r in 2:
+							sh.set_process(true)
+							world.shells.blast(F * Vector3(0.6, y, -0.2), 2.3, 7.0, i, r == 1)
+							break
+					"roof":
+						world.shells.blast(F * Vector3(0.4, float(b["h"]) + 0.3, float(b["d"]) * 0.5), 2.4, 7.0, i)
+				sh.set_process(true)
+				await _frames(4 if w in ["shut", "open", "openroof"] else 75)
+				for n in sh.opened:
+					sh.opened[n].wear()
+				await _frames(3)
+				_shoot_cam(over if w in ["roof", "openroof"] else from, mid if w in ["roof", "openroof"] else to, 62.0)
+				await _snap("st_%s_%d_%d_%s.png" % [key, i, no, w])
+				print("PICTURE st_%s_%d_%d_%s storey %d of %s" % [key, i, no, w, s, str(lv)])
+				no += 1
+			for n in sh.opened.keys():
+				if n & 4095 == i:
+					sh.shut(n)
+			await _frames(1)
+
+## PIVOT_LOOK=into: an aircraft flown into the upper floors of a building. PIVOT_STYLES=glass,classic,roof:deco,...
+## (roof: comes down onto the roof), PIVOT_AIR=air_light,air_liner,..., PIVOT_H=how high up (0..1).
+func _look_into() -> void:
+	world.hud.visible = false
+	var p = world.local_player()
+	var sh = world.shells
+	var drawn := DisplayServer.get_name() != "headless"
+	var airs := OS.get_environment("PIVOT_AIR").split(",", false)
+	if airs.is_empty():
+		airs = PackedStringArray(["air_light"])
+	var up := float(OS.get_environment("PIVOT_H")) if OS.has_environment("PIVOT_H") else 0.6
+	var times := OS.get_environment("PIVOT_TIMES").split_floats(",", false) if OS.has_environment("PIVOT_TIMES") else PackedFloat64Array([-0.05, 0.12, 0.35, 0.9, 2.2, 6.0])
+	await _frames(3)
+	var space := (world as Node3D).get_world_3d().direct_space_state
+	var used := {}
+	for spec in OS.get_environment("PIVOT_STYLES").split(",", false):
+		for air in airs:
+			var dive := spec.begins_with("roof:")
+			var want := spec.trim_prefix("roof:")
+			var v = world.PlaneScript.new()
+			v.configure(air)
+			v.setup(world, true)
+			world.level_root.add_child(v)
+			world.vehicles.append(v)
+			var vi: int = world.vehicles.size() - 1
+			var speed: float = (v.v_fly * 1.35 if v.way in ["wing", "sea"] else 14.0) * (float(OS.get_environment("PIVOT_SPEED")) if OS.has_environment("PIVOT_SPEED") else 1.0)
+			# a building of that style with nothing in front of it, up there
+			var pick := -1
+			var y := 0.0
+			for i in Shells.bs.size():
+				var b: Dictionary = Shells.bs[i]
+				if used.has(i) or not b.has("F") or (b["levels"] as Array).size() < 3:
+					continue
+				var key: String = b.get("landmark", b.get("interior", b.get("style", "") if b.get("style", "") != "" else "classic"))
+				if key != want:
+					continue
+				y = lerpf(b["ring"], b["h"], up)
+				var F: Transform3D = b["F"]
+				var free := true
+				for x in [-6.0, 0.0, 6.0]:
+					var q := PhysicsRayQueryParameters3D.create(F * Vector3(x, y, -1.5), F * Vector3(x, y + (0.0 if not dive else 0.0), -75.0), 1)
+					free = free and space.intersect_ray(q).is_empty()
+				if free or dive:
+					pick = i
+					break
+			if pick < 0:
+				print("INTO %s: there's none that's free in front" % want)
+				continue
+			used[pick] = true
+			var b: Dictionary = Shells.bs[pick]
+			var F: Transform3D = b["F"]
+			world._event_all("seat", [p.peer_id, 0, vi])
+			v.seats[0] = p.peer_id
+			var at := F * Vector3(0.7, y - v.hull_c.y, -speed * 1.6)
+			var face := _yaw_to(at, F * Vector3(0.7, y, 0))
+			if dive:
+				at = F * Vector3(0.5, float(b["h"]) + speed * 1.15, float(b["d"]) * 0.5 - speed * 1.15)
+			v.place(at, face)
+			if dive:
+				v.global_basis = v.global_basis * Basis(Vector3.RIGHT, -PI * 0.25)
+				v.reset_physics_interpolation()
+			v.launch(-v.global_basis.z * speed)
+			print("INTO %s #%d with %s (%.0f kg, tough %.1f) at %.1f of %.1f m, %.1f m/s" % [want, pick, air, v.mass, v.tough, y, b["h"], speed])
+			var t0 := -1.0
+			var t := 0.0
+			var next := 0
+			var told := {}
+			var was := -1
+			if drawn:
+				_blind(true)
+			while t < 12.0 and next < times.size():
+				if t0 < 0.0:
+					p.test_drive = Vector3(0.0, 0.0, 0.0)
+					p.test_lift = -0.8 if dive else 0.0
+				await get_tree().physics_frame
+				t += 1.0 / 60.0
+				var where: Vector3 = F.affine_inverse() * (v.global_transform * v.hull_c)
+				var nose: float = where.z + v.hull_e.z if not dive else where.y - v.hull_e.z * 0.7
+				if t0 < 0.0 and (nose > times[0] * -speed * -1.0 if not dive else nose < float(b["h"]) - times[0] * speed * 0.7):
+					t0 = t + (times[0] * -1.0)
+				if t0 < 0.0:
+					continue
+				var holes := 0
+				for n in sh.opened:
+					if n & 4095 == pick:
+						for k in sh.opened[n].b["cuts"]:
+							holes += (sh.opened[n].b["cuts"][k] as Array).size()
+				if int((t - t0) * 10.0) != was and t - t0 < 1.6:
+					was = int((t - t0) * 10.0)
+					print("  %+5.2f s  %5.1f m/s  %5.1f m in, y %5.1f   %d holes, %d floors open%s%s" % [t - t0, v.linear_velocity.length(), where.z + v.hull_e.z, v.global_position.y, holes, sh.opened.size(), "  BURNT" if v.burnt else "", "  thrown out" if v.seats[0] == 0 or v.seats[0] == null else ""])
+				if t - t0 >= times[next]:
+					if drawn:
+						var side := 1.0
+						var from := F * Vector3(15.0 * side, y + 5.0, -19.0)
+						if dive:
+							from = F * Vector3(float(b["w"]) * 0.5 + 9.0, float(b["h"]) + 11.0, -12.0)
+						_shoot_cam(from, F * Vector3(0.0, y if not dive else float(b["h"]), 1.0 if not dive else float(b["d"]) * 0.4), 60.0)
+						p.visible = false
+						await _snap("into_%s_%s_%d.png" % [want, air, next])
+						_blind(true)
+					next += 1
+			var list: Array = []
+			for n in sh.opened:
+				if n & 4095 == pick:
+					var cuts: Dictionary = sh.opened[n].b["cuts"]
+					list.append("%d: %s" % [n >> 12, ", ".join(cuts.keys().map(func(k: int) -> String:
+						var a := 0.0
+						for poly in cuts[k]:
+							a += absf(Shells.Slab.area_of(poly))
+						return "%d (%.1f m2)" % [k, a]))])
+			print("  after %.1f s: at %s, %.1f m/s, burnt %s, out of its seat %s; floor by floor: %s; lost %s" % [t - t0, v.global_position.round(), v.linear_velocity.length(), v.burnt, v.seats[0] != p.peer_id, "; ".join(list),
+				str(sh.opened[pick + ((b["spans"] as Array).size()) * Shells.STOREY].b["lost"].keys().filter(func(k) -> bool: return str(k).begins_with("o"))) if sh.opened.has(pick + ((b["spans"] as Array).size()) * Shells.STOREY) else "-"])
+			_hands_off(p)
+			await _frames(30)
+
 
 
 ## PIVOT_LOOK=who: who's within 20 m of PIVOT_AT="x,y,z;..." and what they're doing, twice.

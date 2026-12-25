@@ -1488,11 +1488,12 @@ func whereabouts() -> Array:
 	return out
 
 
-## Is there anybody, a vehicle or something to deliver in `r`? (Then that building stays open.)
-func anything_in(r: Rect2) -> bool:
+## Is there anybody, a vehicle or something to deliver in `r`, between those heights? (Then that building stays open.)
+func anything_in(r: Rect2, lo := -INF, hi := INF) -> bool:
 	for list in [players.values(), vehicles, items]:
 		for n in list:
-			if n != null and is_instance_valid(n) and r.has_point(Vector2(n.global_position.x, n.global_position.z)):
+			if n != null and is_instance_valid(n) and r.has_point(Vector2(n.global_position.x, n.global_position.z)) \
+					and n.global_position.y > lo and n.global_position.y < hi:
 				return true
 	return false
 
@@ -1550,6 +1551,8 @@ func _wall_noise(i: int, k: int, poly: PackedVector2Array, vel: Vector3, seed: i
 	if anchors.get("people") != null and big > 0.2:
 		anchors["people"].bricks(c, vel, bx.size.x * 0.5 + 0.4)
 		anchors["people"].scare(c, 13.0, 5.0)
+		if c.y > 6.0:
+			anchors["people"].scare(Vector3(c.x, 0.0, c.z), 18.0, 6.0)     # (they've all seen it from down there)
 	if k >= sh.outside or big < 0.35 or time - _voice_t < 5.0:
 		return
 	_voice_t = time

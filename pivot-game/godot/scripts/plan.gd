@@ -1,4 +1,4 @@
-## How the ground floor of a building is laid out: its rooms, the walls between them and the
+## How a floor of a building is laid out: its rooms, the walls between them and the
 ## doors in those. All of it comes from the building's own seed, so every player finds the same
 ## rooms behind the same doors.
 ## Measured in the building's own frame: x along its front (0 in the middle of it), z into the
@@ -33,7 +33,10 @@ static func of(e: Dictionary) -> Dictionary:
 	p.d = e["d"]
 	var c: Vector2 = (e["rect"] as Rect2).get_center()
 	p.rng.seed = hash("rooms|%.1f|%.1f" % [c.x, c.y])
-	p._lay()
+	if e.has("storey"):
+		p._upstairs(c)
+	else:
+		p._lay()
 	return {"rooms": p.rooms, "walls": p.walls}
 
 
@@ -54,6 +57,111 @@ func _lay() -> void:
 	else:
 		_flats()
 	_ways_in()
+
+
+# ------------------------------------------------------------------ further up
+
+## A floor above the ground floor: the same sort of place all the way up, each floor laid out its own way.
+func _upstairs(c: Vector2) -> void:
+	var sort := _up_there()
+	rng.seed = hash("floor|%.1f|%.1f|%d" % [c.x, c.y, int(b["storey"])])
+	if float(b["ring"]) < 2.2:
+		return                    # (right under the roof: nobody could stand up in there)
+	if w < 6.4 or d < 6.4:
+		_room(_all(), {"flats": "den", "row": "bedroom", "office": "office", "crew": "crew", "stock": "stock"}.get(sort, "clockroom"))
+		return
+	match sort:
+		"office":
+			_offices()
+		"works":
+			_works()
+		"row":
+			_row_homes()
+		"school":
+			_school()
+		"hotel":
+			_guests()
+		"tower":
+			_room(_all(), "clockroom")
+		"stock", "crew":
+			_behind_the_scenes(sort)
+		_:
+			_flats()
+
+
+func _up_there() -> String:
+	match String(b.get("interior", "")):
+		"school", "hotel":
+			return b["interior"]
+		"clockroom", "porch", "church":
+			return "tower"
+		"cinema", "supermarket", "convenience", "diner", "storage":
+			return "stock"
+		"firebay":
+			return "crew"
+		"terminal", "office":
+			return "office"
+	if b["walls"].size() > 1:
+		return "row"
+	var roll := rng.randf()
+	match b.get("style", ""):
+		"glass":
+			return "office"
+		"deco":
+			return "office" if roll < 0.5 else "flats"
+		"modern":
+			return "office" if roll < 0.3 else "flats"
+		"loft":
+			return "works" if roll < 0.4 else "flats"
+	return "office" if roll < 0.12 else "flats"
+
+
+## A hotel's upper floors: a corridor down the middle, a room behind every door.
+func _guests() -> void:
+	var z := _clear([LEFT, RIGHT], d * 0.5 - 0.8, 4.0, d - 5.4)
+	var cut := _split_z(_all(), z)
+	var kf := walls.size() - 1
+	var rest := _split_z(cut[1], z + 1.75)
+	var kb := walls.size() - 1
+	_room(rest[0], "hall")
+	for s in 2:
+		var row: Rect2 = cut[0] if s == 0 else rest[1]
+		var n := maxi(2, roundi(w / 4.4))
+		for k in n:
+			var r := row
+			if k < n - 1:
+				var at := -w * 0.5 + w * (k + 1) / n
+				var part := _split_x(row, _clear([FRONT if s == 0 else BACK], at, at - 1.2, at + 1.2))
+				r = part[0]
+				row = part[1]
+			_room(r, "bath" if s == 1 and k == n - 1 else "bedroom", BACK if s == 0 else FRONT)
+			_door(r.get_center().x + rng.randf_range(-0.6, 0.6), 0.9, "flat", kf if s == 0 else kb)
+
+
+## What the customers never see: offices along the front, everything else behind them.
+func _behind_the_scenes(sort: String) -> void:
+	var cut := _split_z(_all(), _clear([LEFT, RIGHT], clampf(d * 0.4, 3.2, 5.0), 3.0, d - 3.2))
+	var k := walls.size() - 1
+	_room(cut[1], "warehouse" if sort == "stock" and w * d > 150.0 else sort)
+	_door(cut[1].get_center().x, 1.4, "inner", k)
+	var xs := _cut_front(cut[0], maxi(1, roundi(w / 5.0)))
+	var some := ["office", "staff", "wc", "office"] if sort == "stock" else ["bedroom", "bath", "bedroom", "staff"]
+	for i in xs.size():
+		_room(xs[i], some[i % some.size()], BACK)
+		if xs.size() > 1:
+			_door(_mid_door(xs[i], cut[1]), 0.9, "inner", k)
+
+
+## `r` cut into `n` rooms side by side.
+func _cut_front(r: Rect2, n: int) -> Array:
+	var out: Array = []
+	for k in n - 1:
+		var at := r.position.x + r.size.x / (n - k)
+		var part := _split_x(r, _clear([FRONT], at, at - 0.9, at + 0.9))
+		out.append(part[0])
+		r = part[1]
+	out.append(r)
+	return out
 
 
 # ------------------------------------------------------------------ cutting it up
@@ -264,6 +372,7 @@ func _row_homes() -> void:
 			cuts.append(e["b"])
 	cuts.sort()
 	var ds := _front_doors()
+	var up := b.has("storey")      # (upstairs is where they sleep)
 	var rest := _all()
 	for k in cuts.size() + 1:
 		var r := rest
@@ -275,22 +384,22 @@ func _row_homes() -> void:
 		var z := _clear([LEFT, RIGHT], d * rng.randf_range(0.44, 0.54), 4.2, d - 3.4)
 		var two := _split_z(r, z)
 		var kz := walls.size() - 1
-		_room(two[0], ["living", "den", "music", "living"][rng.randi() % 4])
+		_room(two[0], (["bedroom", "den", "bedroom", "music"] if up else ["living", "den", "music", "living"])[rng.randi() % 4])
 		var x2 := _clear([BACK], r.end.x - 1.95 if rng.randf() < 0.5 else r.position.x + 1.95, r.position.x + 1.7, r.end.x - 1.7)
 		if r.size.x > 4.2:
 			var bk := _split_x(two[1], x2)
 			var small: Rect2 = bk[0] if bk[0].size.x < bk[1].size.x else bk[1]
 			var big: Rect2 = bk[1] if bk[0].size.x < bk[1].size.x else bk[0]
-			_room(big, "kitchen" if rng.randf() < 0.6 else "bedroom")
+			_room(big, "kitchen" if rng.randf() < (0.1 if up else 0.6) else "bedroom")
 			_door(big.get_center().x, 0.9, "inner", kz)
 			_room(small, "bath")
 			_door(small.get_center().x, 0.8, "inner", kz)
 			_way_out(BACK, big.get_center().x)
 		else:
-			_room(two[1], "kitchen")
+			_room(two[1], "bath" if up else "kitchen")
 			_door(two[1].get_center().x, 0.9, "inner", kz)
 			_way_out(BACK, two[1].get_center().x)
-		if not ds.any(func(x: float) -> bool: return x > r.position.x and x < r.end.x):
+		if not up and not ds.any(func(x: float) -> bool: return x > r.position.x and x < r.end.x):
 			# no front door of its own: through next door's living room, then
 			for e in walls:
 				if absf(e["a"].x - e["b"].x) < 0.01 and absf(e["a"].x - r.position.x) < 0.2 and e["gaps"].is_empty() and e["a"].y < 1.0:
@@ -312,7 +421,7 @@ func _offices() -> void:
 		_door(z - 1.0, 0.95, "glass")
 		front = part[1] if side < 0.0 else part[0]
 		_room(part[0] if side < 0.0 else part[1], "meeting", RIGHT if side < 0.0 else LEFT)
-	_room(front, "reception")
+	_room(front, "reception" if not b.has("storey") else ["office", "meeting", "staff", "reception"][rng.randi() % 4])
 	var xs := _cut_back(cut[1], [1.9, 3.0] if w > 10.5 else [1.9])
 	var themes := ["office", "wc", "staff"]
 	for k in xs.size():
