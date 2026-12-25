@@ -4249,6 +4249,13 @@ static func _flock(c: Dictionary, p: Vector3) -> void:
 	_fade(f, 45.0)
 
 
+## Now and then: the pigeons near `eye` start pecking again.
+static func wake_flocks(tree: SceneTree, eye: Vector3) -> void:
+	for f in tree.get_nodes_in_group("flocks"):
+		if not f.is_processing() and (f as Node3D).global_position.distance_squared_to(eye) < 3000.0:
+			f.set_process(true)
+
+
 ## A few pigeons that peck around and burst into the air when someone walks up.
 class Flock extends Node3D:
 	var birds: Array = []
@@ -4266,13 +4273,15 @@ class Flock extends Node3D:
 	func scare_from(pos: Vector3) -> void:
 		if fly < 0.0 and global_position.distance_to(pos) < 22.0:
 			_scared = true
+			set_process(true)
 
 	func _process(delta: float) -> void:
 		var cam := get_viewport().get_camera_3d()
 		if cam == null:
 			return
 		var dist := cam.global_position.distance_to(global_position)
-		if dist > 45.0 and fly < 0.0 and not _scared:
+		if dist > 60.0 and fly < 0.0 and not _scared:
+			set_process(false)       # (till somebody comes by: wake)
 			return
 		_t += delta
 		if fly < 0.0:

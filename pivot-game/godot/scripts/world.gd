@@ -2479,7 +2479,9 @@ func _do_process(delta: float) -> void:
 	Heaven.drift(Net.now())
 	var eye := get_viewport().get_camera_3d()
 	if eye != null:
-		Folk.tick(delta, eye.global_position, Engine.get_process_frames(), -eye.global_basis.z.normalized())
+		Folk.tick(delta, eye.global_position, -eye.global_basis.z.normalized())
+		if Engine.get_process_frames() % 24 == 0:
+			City.wake_flocks(get_tree(), eye.global_position)
 	var me = local_player()
 	if me != null:
 		var lp: Vector3 = me.global_position

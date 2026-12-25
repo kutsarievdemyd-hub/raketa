@@ -41,6 +41,7 @@ var todo: Array = []           # rooms still to furnish
 var occ: OccluderInstance3D
 var furnished := false
 var crowd = null               # who's in (people.gd's)
+var ajar := true               # some door of it isn't quite shut (or nobody's looked yet)
 var _last_vel := Vector3.ZERO  # what came through a wall last, and when
 var _last_cut_at := -99999
 

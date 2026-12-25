@@ -564,8 +564,11 @@ func _physics_process(delta: float) -> void:
 	var cam := get_viewport().get_camera_3d()
 	var eye := cam.global_position if cam != null else HUB
 	var me = world.local_player()
-	var far: bool = eye.distance_to(HUB) > 1300.0 and (me == null or me.global_position.distance_to(HUB) > 600.0)
-	if far and world.riding.is_empty() and _ticks % 15 != 0:
+	var d := eye.distance_to(HUB)
+	if me != null:
+		d = minf(d, me.global_position.distance_to(HUB) * 1.6)
+	var every := 1 if d < 450.0 else 3 if d < 1000.0 else 15
+	if world.riding.is_empty() and _ticks % every != 0:
 		return
 	_all(world.time, false)
 	for s in seats:

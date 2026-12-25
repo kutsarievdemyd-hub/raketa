@@ -114,6 +114,7 @@ class Person:
 	var gone := 0.0              # metres walked in all (the feet go by it)
 	var yaw := 0.0
 	var fresh := true            # hasn't been put anywhere yet
+	var every := 1               # moved every so many frames
 	var errand := ""             # (extras: what they're up to)
 	var clock := 0.0
 	# indoors
@@ -643,6 +644,8 @@ func _do_process(delta: float) -> void:
 	_frame += 1
 	var far: float = 95.0 * [1.0, 1.4, 1.9, 2.5][Net.gfx]
 	var me: Node3D = world.local_player()
+	var ahead := -cam.global_basis.z
+	var fast := clampi(roundi(Engine.get_frames_per_second() / 60.0), 1, 4)     # (twice the frames: every other one will do)
 	for c: Crowd in crowds:
 		var d := Vector2(eye.x - c.center.x, eye.z - c.center.z).length()
 		if d > far + c.reach:
@@ -655,8 +658,12 @@ func _do_process(delta: float) -> void:
 				_feel(c)
 		for i in range(c.people.size() - 1, -1, -1):
 			var p: Person = c.people[i]
-			p.clock += delta
+			# those further off, and whoever's behind the camera, only take their turn now and then
+			if p.every > 1 and (_frame + i) % p.every != 0 and p.state != DOWN and not p.fresh:
+				continue
+			p.clock += delta * p.every
 			if p.state == DOWN:
+				p.every = 1
 				p.lag += p.speed * delta
 				p.at = p.node.global_position
 				for t0 in [1.6, 5.0]:
@@ -669,10 +676,10 @@ func _do_process(delta: float) -> void:
 				_fly_off(p, delta)
 				continue
 			var dist := eye.distance_to(p.at) if not p.fresh else 0.0
-			var every := 1 if dist < 45.0 else (3 if dist < 90.0 else 6)
-			if every > 1 and (_frame + i) % every != 0 and not p.fresh:
-				continue
-			_move(p, delta * every, dist, far, me, cam)
+			_move(p, delta * p.every, dist, far, me, cam)
+			p.every = 1 if dist < 45.0 else 3 * fast if dist < 90.0 else 6 * fast
+			if p.every == 1 and dist > 14.0 and (p.at - eye).dot(ahead) < dist * 0.3:
+				p.every = 3 * fast
 
 
 func _hide(c: Crowd) -> void:
@@ -1239,14 +1246,20 @@ func _do_physics_process(delta: float) -> void:
 		if w is RigidBody3D and not w.sleeping and w.linear_velocity.length() > 2.5 and w.global_position.distance_squared_to(eye) < 6400.0:
 			danger.append([w.global_transform, Vector3(0, 0.7, 0), Vector3(0.95, 0.75, 2.0), w.linear_velocity, w.linear_velocity.length(), w])
 	var me: Node3D = world.local_player()
+	# (nothing on its way anywhere: a third of them a step is enough)
+	var calm := flying.is_empty() and danger.all(func(dg: Array) -> bool: return dg[4] < 1.0)
 	for c: Crowd in crowds:
 		if not c.shown or Vector2(eye.x - c.center.x, eye.z - c.center.z).length() > c.reach + 60.0:
 			continue
 		for i in c.people.size():
+			var turn := (_tick + i) % 3 == 0
+			if calm and not turn:
+				continue
 			var p: Person = c.people[i]
 			if p.state == DOWN or p.fresh or not p.node.visible:
 				continue
-			p.say_cd -= delta
+			if turn:
+				p.say_cd -= delta * 3.0
 			var hit := false
 			for f in flying:
 				var d: Vector3 = f[0] - p.at
@@ -1261,7 +1274,7 @@ func _do_physics_process(delta: float) -> void:
 				if _run_over(p, dg):
 					hit = true
 					break
-			if hit or (_tick + i) % 3 != 0:
+			if hit or not turn:
 				continue
 			_look_where(p, me)
 	_keep_off(me)

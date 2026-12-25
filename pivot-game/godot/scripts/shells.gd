@@ -575,15 +575,22 @@ func _doors(delta: float) -> void:
 			cars.append(w[0])
 	for i in opened:
 		var sh: Shell = opened[i]
-		var rect: Rect2 = (sh.b["rect"] as Rect2).grow(3.0)
-		var foot := sh.F.origin.y
-		var here: Array = who.filter(func(p: Vector3) -> bool: return rect.has_point(Vector2(p.x, p.z)) and (i < STOREY or absf(p.y - foot) < 3.0))
-		var wide_rect := rect.grow(6.0)
-		var by_car: Array = cars.filter(func(p: Vector3) -> bool: return wide_rect.has_point(Vector2(p.x, p.z)))
+		var rect: Rect2 = sh.b["rect"]
+		var here: Array = []
+		var by_car: Array = []
+		for p: Vector3 in who:
+			if dist(rect, Vector2(p.x, p.z)) < 3.5 and (i < STOREY or absf(p.y - sh.F.origin.y) < 3.0):
+				here.append(p)
+		for p: Vector3 in cars:
+			if dist(rect, Vector2(p.x, p.z)) < 10.0:
+				by_car.append(p)
 		if sh.crowd != null:
 			for p in sh.crowd.people:
 				if p.panic > 0.0:
 					here.append(p.at)
+		if here.is_empty() and by_car.is_empty() and not sh.ajar:
+			continue
+		sh.ajar = false
 		for fit in sh.fits:
 			if not fit.has("leaves") or fit.has("lost"):
 				continue
@@ -609,6 +616,7 @@ func _doors(delta: float) -> void:
 							break
 			if want == 0.0 and k == 0.0:
 				continue
+			sh.ajar = true
 			var was := k
 			k = move_toward(k, want, delta * (3.4 if want != 0.0 else 2.2))
 			if was == 0.0 and world.sfx != null:

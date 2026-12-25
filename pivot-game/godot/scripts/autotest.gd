@@ -2906,6 +2906,38 @@ func _look_cpu() -> void:
 	print("CPU without scripts %.2f ms: %.2f a tick, physics %.2f, %.2f a frame" % [base[3], base[0], base[2], base[1]])
 
 
+## PIVOT_LOOK=prof (headless, with the engine's own -d --ignore-error-breaks): what every single function costs, by the
+## engine's profiler, while standing about (PIVOT_AT) or, with PIVOT_DRIVE=1, driving down a street. PIVOT_N: ticks.
+func _look_prof() -> void:
+	var p = world.local_player()
+	if OS.get_environment("PIVOT_AT") != "":
+		var a := OS.get_environment("PIVOT_AT").split_floats(",")
+		_put(p, Vector3(a[0], a[1], a[2]), null)
+	var drives := OS.get_environment("PIVOT_DRIVE") != ""
+	if drives:
+		var v = world.truck
+		v.place(Vector3(City.ROAD_X[1] + 3.0, 0.1, City.ROAD_Z[6] - 40.0), 0.0)
+		world._event_all("seat", [p.peer_id, 0, 0])
+		v.seats[0] = p.peer_id
+		p.test_drive = Vector3(0.75, 0, 0)
+	await _frames(int(OS.get_environment("PIVOT_WAIT")) if OS.has_environment("PIVOT_WAIT") else 150)
+	var n := maxi(int(OS.get_environment("PIVOT_N")), 60)
+	var ticks := Engine.get_physics_frames()
+	var frames := Engine.get_process_frames()
+	print("PROF begins")
+	EngineDebugger.profiler_enable("scripts", true)
+	for k in n:
+		await get_tree().process_frame
+	EngineDebugger.profiler_enable("scripts", false)
+	var Fk = load("res://scripts/folk.gd")
+	var kinds := {}
+	for f in Fk._close:
+		var k := "%s%s%s" % ["seen " if f.is_visible_in_tree() else "hidden ", "still " if f.still else "", str(f.get_parent().name).rstrip("0123456789@")]
+		kinds[k] = kinds.get(k, 0) + 1
+	print("PROF people: %d, near %d: %s" % [Fk.all.size(), Fk._close.size(), kinds])
+	print("PROF ends: %d ticks, %d frames" % [Engine.get_physics_frames() - ticks, Engine.get_process_frames() - frames])
+
+
 ## PIVOT_LOOK=smooth (headless, with --max-fps 144): does what's drawn glide? Speeds from one
 ## picture to the next, of the car on its own and as the camera sees it, against the physics' steps.
 func _look_smooth() -> void:
@@ -7095,9 +7127,14 @@ func _look_boom() -> void:
 	var cuts0 := _cuts()
 	var burnt0: int = world.boom._on.size()
 	var ppl = world.anchors["people"]
+	if OS.has_environment("PIVOT_PROF"):
+		EngineDebugger.profiler_enable("scripts", true)      # (with prof.sh: what all of it takes)
 	var t0 := Time.get_ticks_usec()
 	world.boom.set_off(key, car.global_transform * Vector3(0, 0.6, 0), 1.0)
 	print("BOOM set off in %.1f ms" % ((Time.get_ticks_usec() - t0) / 1000.0))
+	if OS.has_environment("PIVOT_PROF"):
+		await get_tree().process_frame
+		EngineDebugger.profiler_enable("scripts", false)
 	var t := 0.0
 	for e in [0.04, 0.13, 0.3, 0.65, 1.2, 2.4]:
 		await _secs(e - t)

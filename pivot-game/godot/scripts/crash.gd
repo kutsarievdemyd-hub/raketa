@@ -14,6 +14,8 @@ const AHEAD := 0.14          # s: so long before they touch they stop being soli
 
 static var _armed := {}      # [id, id] -> [weakref, weakref]: pairs that aren't solid to each other just now
 static var _swept := {}      # who -> [when, the parked cars and wrecks near it]
+static var _about := {}      # who -> [when, how many cars there were in the traffic, the numbers of those near it]
+static var _Cars = null      # (cars.gd: loaded when it is first needed, it needs this one itself)
 
 
 ## How deep two of them go into each other (both dents together, m) when they meet at `vn` m/s.
@@ -227,10 +229,12 @@ static func sweep(world, me: RigidBody3D, dt: float, told := false) -> void:
 	var xf := me.global_transform
 	var vel: Vector3 = me.linear_velocity if not told else me.seen_velocity
 	var car: bool = me.get("hull_e") == null
+	if _Cars == null:
+		_Cars = load("res://scripts/cars.gd")
 	var hc := Vector3.ZERO
 	var he := Vector3.ZERO
 	if car:
-		var s: Dictionary = load("res://scripts/cars.gd").spec(me.kind)
+		var s: Dictionary = _Cars.spec(me.kind)
 		var tall: float = (s["cab"] as Vector4).y
 		hc.y = tall * 0.5
 		he = Vector3(float(s["w"]) * 0.5, tall * 0.5, float(s["l"]) * 0.5)
@@ -243,10 +247,23 @@ static func sweep(world, me: RigidBody3D, dt: float, told := false) -> void:
 	var mine := PackedVector2Array()
 	# the cars on their rounds
 	if tr != null and not told:
-		var spots: PackedVector3Array = tr._car_pos
-		for i in range(mini(tr.cars.size(), spots.size()) - 1, -1, -1):
-			var far := spots[i] - mid
-			if far.x * far.x + far.z * far.z > 900.0:
+		var count: int = tr.cars.size()
+		var about: Array = _about.get(me.get_instance_id(), [-99, 0, []])
+		if frame - int(about[0]) >= 8 or about[1] != count:
+			# (whoever could be here within the next few steps)
+			var list: Array = []
+			var spots: PackedVector3Array = tr._car_pos
+			var r := 34.0 + vel.length() * 0.2
+			for i in range(mini(count, spots.size()) - 1, -1, -1):
+				var far := spots[i] - mid
+				if far.x * far.x + far.z * far.z < r * r:
+					list.append(i)
+			about = [frame, count, list]
+			if _about.size() > 60:
+				_about.clear()
+			_about[me.get_instance_id()] = about
+		for i: int in about[2]:
+			if i >= tr.cars.size():
 				continue
 			var c: Dictionary = tr.cars[i]
 			var body: AnimatableBody3D = c["body"]
@@ -276,9 +293,8 @@ static func sweep(world, me: RigidBody3D, dt: float, told := false) -> void:
 	if frame - int(near[0]) >= 10:
 		near = [frame, []]
 		var r := reach + 6.0 + vel.length() * 0.35
-		for no in world.street._bodies:
-			var b = world.street._bodies[no]
-			if is_instance_valid(b) and b != me and load("res://scripts/cars.gd").KINDS.has(b.kind) and (b as Node3D).global_position.distance_squared_to(mid) < r * r:
+		for b in world.street._bodies.values():
+			if is_instance_valid(b) and (b as Node3D).global_position.distance_squared_to(mid) < r * r and b != me and _Cars.KINDS.has(b.kind):
 				near[1].append(b)
 		if _swept.size() > 60:
 			_swept.clear()
@@ -303,7 +319,7 @@ static func _rigid(world, me: RigidBody3D, mid: Vector3, he: Vector3, vel: Vecto
 		half = Vector2(b.hull_e.x, absf(b.hull_c.z) + b.hull_e.z).length()
 		tall = b.hull_c.y + b.hull_e.y
 	else:
-		var s: Dictionary = load("res://scripts/cars.gd").spec(b.kind)
+		var s: Dictionary = _Cars.spec(b.kind)
 		half = Vector2(float(s["w"]), float(s["l"])).length() * 0.5
 		tall = (s["cab"] as Vector4).y
 	var bv: Vector3 = b.linear_velocity if not (told and driven) else b.seen_velocity

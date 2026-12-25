@@ -94,6 +94,10 @@ static var _poses := {}      # name -> [quaternions, how far the hips are moved,
 static var _gaits := {}      # name -> [[quaternions, hips], ... FRAMES of them, metres a cycle]
 static var _mat: ShaderMaterial
 static var all: Array = []   # everybody there is
+const NEAR := 230.0          # m: further off than that nobody's drawn (with something to spare)
+static var _close: Array = []        # who's nearer than that
+static var _asked := 0               # whom of all it was that was asked last
+static var _eye := Vector3.INF
 
 var kind := ""
 var sk: Skeleton3D
@@ -128,7 +132,8 @@ var _eyes := Vector2.ZERO
 var _turn := Vector2.ZERO
 var _glance := Vector2.ZERO
 var _next := 0.0
-var _due := 0.0
+var _due := randf() * 0.1
+var _near := false
 var _seed := 0.0
 var _far := false
 var _rk := PackedFloat32Array([0.0, 0.0])      # how much the arms follow `reach`
@@ -249,10 +254,24 @@ func no_shadow() -> void:
 
 func _enter_tree() -> void:
 	all.append(self)
+	_come_near()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_VISIBILITY_CHANGED and is_visible_in_tree():
+		_come_near()
+
+
+func _come_near() -> void:
+	if not _near:
+		_near = true
+		_close.append(self)
 
 
 func _exit_tree() -> void:
 	all.erase(self)
+	_close.erase(self)
+	_near = false
 
 
 const SKINS := ["#F6D3BC", "#EFC0A0", "#E3AC85", "#CF9A6E", "#B57F55", "#8A5A3B", "#5E3C29"]
@@ -544,18 +563,36 @@ static func eyes_in(n: String) -> Vector3:
 
 ## Moves everybody. `eye`: where the camera is, `look`: which way it looks. (Whoever's behind it, and not so
 ## near that their shadow falls into the picture, only moves now and then.)
-static func tick(delta: float, eye: Vector3, frame: int, look := Vector3.ZERO) -> void:
-	for i in all.size():
-		var f: Node3D = all[i]
-		if f.mine or not f.is_visible_in_tree():
+static func tick(delta: float, eye: Vector3, look := Vector3.ZERO) -> void:
+	# (who's near is asked a few at a time, unless one's suddenly somewhere else)
+	var n := all.size()
+	var some := n if eye.distance_squared_to(_eye) > 225.0 else mini(n / 45 + 2, n)
+	_eye = eye
+	for k in some:
+		_asked = _asked + 1 if _asked + 1 < n else 0
+		var f: Node3D = all[_asked]
+		if f.mine or not f.is_visible_in_tree() or f.global_position.distance_squared_to(eye) > NEAR * NEAR:
+			f._near = false
+		else:
+			f._come_near()
+	var i := 0
+	while i < _close.size():
+		var f: Node3D = _close[i]
+		if not f._near or f.mine or not f.is_visible_in_tree():
+			# (hidden: it says so itself when it's seen again)
+			_close[i] = _close[-1]
+			_close.pop_back()
+			f._near = false
 			continue
+		i += 1
+		f._due += delta
 		var off: Vector3 = f.global_position - eye
 		var d2 := off.length_squared()
-		var every := 1 if d2 < 400.0 else (2 if d2 < 1600.0 else (4 if d2 < 4900.0 else 8))
-		if d2 > 80.0 and off.dot(look) < 0.42 * sqrt(d2) and look != Vector3.ZERO:
-			every = 12
-		f._due += delta
-		if (frame + i) % every != 0:
+		# seconds from one step to the next
+		var need := 0.0 if d2 < 200.0 else 0.0125 if d2 < 400.0 else 0.03 if d2 < 1600.0 else 0.062 if d2 < 4900.0 else 0.125
+		if f._due < need:
+			continue
+		if d2 > 80.0 and f._due < 0.19 and off.dot(look) < 0.42 * sqrt(d2) and look != Vector3.ZERO:
 			continue
 		f._step(f._due, d2)
 		f._due = 0.0

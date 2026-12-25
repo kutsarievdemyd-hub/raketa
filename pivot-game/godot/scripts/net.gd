@@ -699,9 +699,10 @@ func _load_settings() -> void:
 		music_volume = c.get_value("audio", "music", music_volume)
 		subtitles = c.get_value("audio", "subtitles", subtitles)
 		tutorial = c.get_value("player", "tutorial", tutorial)
-		var was := gfx
 		gfx = clampi(int(c.get_value("video", "quality", gfx)), 0, GFX_NAMES.size() - 1)
-		gfx_auto = bool(c.get_value("video", "quality_auto", gfx == was))      # (somebody's own choice stays theirs)
+		# (a file from before there was "Auto": the levels cost something else now, so it's measured once;
+		# whoever picks one from then on keeps it)
+		gfx_auto = bool(c.get_value("video", "quality_auto", true))
 		gfx_for = String(c.get_value("video", "quality_for", ""))
 		render_scale = clampf(float(c.get_value("video", "render_scale", render_scale)), 0.5, 1.0)
 		auto_res = bool(c.get_value("video", "auto_res", auto_res))

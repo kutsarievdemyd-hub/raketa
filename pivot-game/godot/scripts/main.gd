@@ -216,7 +216,7 @@ func hop() -> void:
 
 func _process(delta: float) -> void:
 	if is_instance_valid(_menu_scene) and is_instance_valid(_menu_cam) and _menu_cam.current:
-		Folk.tick(delta, _menu_cam.global_position, Engine.get_process_frames())
+		Folk.tick(delta, _menu_cam.global_position)
 		_menu_cat.step(delta)
 	if Net.has_arg("--menushot") and _ui != null:
 		if _shot_t == 0.0:

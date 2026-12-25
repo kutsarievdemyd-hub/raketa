@@ -8,6 +8,8 @@ const STRETCH := 26.0
 
 var pages: Array = []  # {node, start, s, speed, phase, spin}
 var _t := 0.0
+var _near: Array = []  # those of them near the camera
+var _ask := 0.0
 
 
 func setup(spots: Array, rng: RandomNumberGenerator) -> void:
@@ -49,13 +51,18 @@ func _process(delta: float) -> void:
 	_t += delta
 	var cam := get_viewport().get_camera_3d()
 	var dir := WIND.normalized()
-	for pg in pages:
+	_ask -= delta
+	if _ask <= 0.0:
+		_ask = 0.5
+		_near.clear()
+		for pg in pages:
+			var on: bool = cam == null or cam.global_position.distance_squared_to(pg["start"]) < 4900.0
+			(pg["node"] as Node3D).visible = on
+			if on:
+				_near.append(pg)
+	for pg in _near:
 		var node: Node3D = pg["node"]
 		var start: Vector3 = pg["start"]
-		if cam != null and cam.global_position.distance_to(start) > 70.0:
-			node.visible = false
-			continue
-		node.visible = true
 		var ph: float = pg["phase"]
 		# gusts: mostly lazy, sometimes a rush
 		var gust := 0.3 + maxf(0.0, sin(_t * 0.7 + ph)) * 1.6 + maxf(0.0, sin(_t * 2.3 + ph * 3.0)) * 0.4
