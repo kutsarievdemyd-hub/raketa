@@ -288,11 +288,12 @@ static func _lamps(c: Dictionary) -> void:
 			for k in 2:
 				all.append([Vector3(-314.0 + k * 6.0, 0.35, float(e[0]) + s * (float(e[1]) + 0.8)), Color("#3060FF"), 0, 0.0, 0.0])
 			all.append([Vector3(-311.6, 0.7, float(e[0]) + s * (float(e[1]) + 1.6)), Color("#FFC020"), 3, 0.25 + 0.25 * s, 0.5])
+	var lit: Array = []      # [what they're on, from which lamp, to which]: they go out with it
 	# how steep am I coming in? four lamps on the runway's left, at either end
 	for e in [[-62.0, 1.0], [272.0, -1.0]]:
 		for k in 4:
 			var p := Vector3(RX - RW - 5.0 - k * 2.2, 0.55, e[0])
-			City._is(Art.solid(c["root"], p + Vector3(0, -0.18, 0), Vector3(0.9, 0.62, 0.7), Art.flat(Color("#E9573F"), 0.5)), "metal", ["shove", 3.0, 45.0])
+			lit.append([City._is(Art.solid(c["root"], p + Vector3(0, -0.18, 0), Vector3(0.9, 0.62, 0.7), Art.flat(Color("#E9573F"), 0.5)), "metal", ["shove", 3.0, 45.0]), all.size(), all.size() + 1])
 			all.append([p + Vector3(0, 0.05, -0.4 * float(e[1])), Color.WHITE, 2, sin(deg_to_rad([3.5, 3.17, 2.83, 2.5][k])), 0.8])
 	# the way in, on piles in the sea: a row that runs, a bar across
 	var pile := Art.flat(Color("#E9573F"), 0.6)
@@ -307,10 +308,12 @@ static func _lamps(c: Dictionary) -> void:
 			bar.set_meta("whole", true)
 			for sx in ([-1.0, 1.0] if k != 4 else [-1.0, -0.35, 0.35, 1.0]):
 				City._is(Art.solid(c["root"], Vector3(RX + sx * (half - 0.4), (y - 5.0) * 0.5 - 0.2, zz), Vector3(0.22, y + 5.0, 0.22), wood), "metal", ["fall", 4.0, 120.0])
+			var first := all.size()
 			for q in int(half / 1.1) * 2 + 1:
 				var off := (q - int(half / 1.1)) * 1.1
 				all.append([Vector3(RX + off, y + 0.05, zz), Color("#FFF0D0"), 0, 0.0, 0.45])
 			all.append([Vector3(RX, y + 0.4, zz), Color("#FFFFFF"), 1, (7 - k) * 0.055 + (0.0 if float(e[1]) < 0.0 else 0.5), 1.0])
+			lit.append([bar, first, all.size()])
 	if _dots == null:
 		_dots = ShaderMaterial.new()
 		_dots.shader = load("res://shaders/fieldlight.gdshader")
@@ -332,7 +335,7 @@ static func _lamps(c: Dictionary) -> void:
 		mm.set_instance_color(i, e[1])
 		mm.set_instance_custom_data(i, Color(float(e[2]), e[3], e[4], 0.0))
 		if (e[0] as Vector3).y > 0.25 and (e[0] as Vector3).y < 0.5:
-			stubs.append(e[0])
+			stubs.append(i)
 	var mi := MultiMeshInstance3D.new()
 	mi.name = "FieldLights"
 	mi.multimesh = mm
@@ -341,9 +344,15 @@ static func _lamps(c: Dictionary) -> void:
 	mi.custom_aabb = AABB(Vector3(-60, -5, -420), Vector3(120, 20, 840))
 	c["root"].add_child(mi)
 	var stub := Art.flat(Color("#E9B020"), 0.5)
-	for p: Vector3 in stubs:
+	for i: int in stubs:
+		var p: Vector3 = all[i][0]
 		City._cyl(c["root"], Vector3(p.x, p.y * 0.5, p.z), 0.09, 0.13, p.y, stub, Basis(), 8)
-		City._is(Art.solid(c["root"], Vector3(p.x, p.y * 0.5, p.z), Vector3(0.22, p.y, 0.22), null, Basis(), false), "metal", ["shove", 1.6, 2.5])
+		lit.append([City._is(Art.solid(c["root"], Vector3(p.x, p.y * 0.5, p.z), Vector3(0.22, p.y, 0.22), null, Basis(), false), "metal", ["shove", 1.6, 2.5]), i, i + 1])
+	for e in lit:
+		var its: Array = []
+		for i in range(e[1], e[2]):
+			its.append([mm, i, Transform3D(Basis(), (all[i][0] as Vector3) - mid)])
+		(e[0] as Node).set_meta("lamps", its)
 
 
 # ------------------------------------------------------------------ people and things in their places
@@ -368,7 +377,7 @@ const THINGS := {"plant": ["plant", Vector3(0.5, 1.1, 0.5), 90.0, 0.0], "bin": [
 	"cart": ["luggage_cart", Vector3(0.7, 1.0, 1.1), 110.0, 0.0], "bench": ["bench", Vector3(1.7, 0.48, 0.55), 90.0, 0.0], "drum": ["oil_drum", Vector3(0.6, 0.9, 0.6), 130.0, 0.0],
 	"tyres": ["tyre_stack", Vector3(0.7, 0.8, 0.7), 130.0, 0.0], "chest": ["tool_chest", Vector3(0.75, 1.1, 0.5), 110.0, 0.0], "ladder": ["step_ladder", Vector3(0.6, 1.5, 0.9), 110.0, 0.0],
 	"lockers": ["lockers", Vector3(1.2, 1.9, 0.5), 110.0, 0.0], "rope": ["rope_post", Vector3(0.3, 1.0, 0.3), 80.0, 0.0], "rack": ["pallet_rack", Vector3(2.7, 3.0, 1.0), 200.0, 0.0],
-	"forklift": ["forklift", Vector3(1.2, 2.1, 2.6), 200.0, 0.0], "pallet": ["pallet_boxes", Vector3(1.2, 1.1, 1.2), 160.0, 0.0], "chair": ["cafe_chair", Vector3(0.45, 0.9, 0.45), 80.0, 0.0],
+	"pallet": ["pallet_boxes", Vector3(1.2, 1.1, 1.2), 160.0, 0.0], "chair": ["cafe_chair", Vector3(0.45, 0.9, 0.45), 80.0, 0.0],
 	"table": ["cafe_table", Vector3(0.8, 0.76, 0.8), 90.0, 0.0], "desk": ["school_desk", Vector3(0.7, 0.8, 0.6), 100.0, PI]}
 
 
@@ -404,6 +413,8 @@ static func _furnish(c: Dictionary, spots: Dictionary, crowd: Dictionary, rng: R
 				City._prop(c, w[0], p, yaw + float(w[3]) + (rng.randf_range(-0.12, 0.12) if n in ["chair", "cart", "pallet", "drum", "chest"] else 0.0), w[1], w[2])
 			elif n == "truck":
 				Cars.parked(c["root"], "truck_fire" if i != 1 else "car_pickup", Color("#C8322E"), Vector3(p.x, 0, p.z), yaw)
+			elif n == "forklift":
+				Cars.parked(c["root"], "forklift", City.LIFTS[1], p, yaw)
 			elif n == "dog":
 				_who(c, crowd, "ped_dog", p, yaw, "leash", rng)
 

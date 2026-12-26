@@ -83,6 +83,7 @@ var _skid_next := 0
 var _skid_last: Array = [Vector3.INF, Vector3.INF]
 var _skid_prev_pos := Vector3.ZERO
 var _skid_prev_speed := 0.0
+var _squeal := 0.0
 var _skid_prev_v := Vector3.ZERO
 var _skid_lat_acc := 0.0
 var _grounded := 0
@@ -929,6 +930,10 @@ func _skids(delta: float) -> void:
 	var on_ground := _grounded >= 2 if is_host else global_basis.y.y > 0.8
 	var skidding := global_basis.y.y > 0.6 and on_ground and v.length() > 3.0 and v.length() < 30.0 \
 			and (lat > 1.8 or decel > 6.0 or _skid_lat_acc > 5.0)
+	_squeal -= delta
+	if skidding and _squeal <= 0.0 and (lat > 2.6 or decel > 6.5 and decel < 25.0 or _skid_lat_acc > 6.5) and is_instance_valid(world) and world.get("sfx") != null:
+		_squeal = 0.95
+		world.sfx.play_at("screech", global_position, clampf(-15.0 + v.length() * 0.55, -13.0, -4.0), randf_range(0.93, 1.07) * (0.84 if kind == "truck" else 1.0))
 	if not skidding:
 		_skid_last = [Vector3.INF, Vector3.INF]
 		return

@@ -1,8 +1,7 @@
 ## Online: keeps a guest's street the same as the host's.
-## Where a car of the traffic is comes from the shared clock, except for what it has lost braking
-## for people, and only the host keeps count of that. Shoved and wrecked cars end up where the
-## host's did. What gets knocked down, the host says. And somebody who joins late finds the town
-## the way the others have left it.
+## Where the cars of the traffic are, the host says (traffic.gd's news). Shoved and wrecked cars end up
+## where the host's did. What gets knocked down, the host says. And somebody who joins late finds the
+## town the way the others have left it.
 extends Node
 
 const Smash = preload("res://scripts/smash.gd")
@@ -38,6 +37,17 @@ func town_built() -> void:
 func add_wreck(id: int, body: RigidBody3D) -> void:
 	_bodies[WRECK + id] = body
 	body.no = WRECK + id
+
+
+## Every peer: that wreck has been towed away.
+func tow(no: int) -> void:
+	var b = body_no(no)
+	_bodies.erase(no)
+	_want.erase(no)
+	if b != null:
+		b.queue_free()
+	if world.boom != null:
+		world.boom.forget("s%d" % no)
 
 
 func body_no(no: int) -> RigidBody3D:
@@ -103,7 +113,7 @@ func _do_physics_process(_delta: float) -> void:
 		return
 	_turn += 1
 	var tr = world.anchors.get("traffic")
-	var lags: PackedFloat32Array = tr.lags(_turn) if tr != null else PackedFloat32Array()
+	var news: PackedByteArray = tr.news(_turn) if tr != null else PackedByteArray()
 	var moved := PackedFloat32Array()
 	for no in _bodies.keys():
 		var b = _bodies[no]
@@ -119,10 +129,10 @@ func _do_physics_process(_delta: float) -> void:
 		moved.append_array([float(no), p.x, p.y, p.z, q.x, q.y, q.z, q.w])
 		if moved.size() >= 8 * 20:
 			break
-	if lags.is_empty() and moved.is_empty():
+	if news.is_empty() and moved.is_empty():
 		return
 	for peer in world._ready_peers:
-		_s_street.rpc_id(peer, lags, moved)
+		_s_street.rpc_id(peer, news, moved)
 
 
 ## Host: everything that happened before mover `id` came.
@@ -155,6 +165,8 @@ func catch_up(id: int) -> void:
 	var tr = world.anchors.get("traffic")
 	if tr != null:
 		tr.tell_all()
+		for e in tr.changed():
+			world._s_event.rpc_id(id, e[0], e[1])
 
 
 @rpc("authority", "reliable")
@@ -172,10 +184,10 @@ func _s_gone(a: PackedInt32Array) -> void:
 
 
 @rpc("authority", "unreliable_ordered", "call_remote", 1)
-func _s_street(lags: PackedFloat32Array, moved: PackedFloat32Array) -> void:
+func _s_street(news: PackedByteArray, moved: PackedFloat32Array) -> void:
 	var tr = world.anchors.get("traffic") if world != null else null
 	if tr != null:
-		tr.take_lags(lags)
+		tr.take_news(news)
 	for k in range(0, moved.size() - 7, 8):
 		_want[int(moved[k])] = Transform3D(Basis(Quaternion(moved[k + 4], moved[k + 5], moved[k + 6], moved[k + 7]).normalized()),
 			Vector3(moved[k + 1], moved[k + 2], moved[k + 3]))

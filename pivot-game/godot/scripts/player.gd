@@ -6,6 +6,7 @@ extends CharacterBody3D
 const Art = preload("res://scripts/art.gd")
 const Folk = preload("res://scripts/folk.gd")
 const Ragdoll = preload("res://scripts/ragdoll.gd")
+const Woods = preload("res://scripts/woods.gd")
 const CREW := ["mover", "mover2", "mover3", "mover4"]
 
 const WALK := 4.3
@@ -223,15 +224,66 @@ func _changed_seats() -> void:
 		yaw = wrapf(yaw - _yaw_of(vehicle.global_basis), -PI, PI)
 	elif vehicle != null and (vehicle.chase_cam or chasing()):
 		# into a car off the street: start looking the way it points
-		yaw = _yaw_of(vehicle.global_basis)
-		pitch = -0.08
+		yaw = _yaw_of(vehicle.global_basis) if vehicle.get("aims") != true else vehicle.facing()
+		pitch = -0.08 if vehicle.get("aims") != true else -0.5
 		_chase_pos = Vector3.INF
 	_settle = 0.5 if vehicle != null and not chasing() else 0.0
 
 
-## Which way it points, for looking about in it.
+## Which way it points, for looking about in it. (On a ride, and at the levers of something that reaches
+## for what you look at, your eyes go their own way.)
 static func _heading(v) -> float:
-	return 0.0 if v.kind == "ride" else _yaw_of(v.global_basis)
+	return 0.0 if v.kind == "ride" or v.get("aims") == true else _yaw_of(v.global_basis)
+
+
+## Which way whoever sits in it faces.
+static func _facing(v) -> float:
+	return v.facing() if v.get("aims") == true else _heading(v)
+
+
+var tool_at := Vector3.INF     # what you look at from the levers of a digger, and which way that faces
+var tool_up := Vector3.UP
+var test_dig := 0              # (tests: the buttons, see world.send_dig)
+var test_aim := Vector3.INF
+var test_up := Vector3.UP
+
+## At the levers: whatever's in the middle of the screen is what it reaches for.
+func _levers(can_act: bool) -> int:
+	if world.test_mode:
+		return test_dig
+	if not can_act:
+		return 0
+	return (1 if Input.is_action_pressed("grab") else 0) | (2 if Input.is_action_pressed("throw") else 0)
+
+
+func _aim_tool(v, can_act: bool) -> void:
+	var keys := _levers(can_act)
+	if world.test_mode and test_aim != Vector3.INF:
+		tool_at = test_aim
+		tool_up = test_up
+	else:
+		var cam := camera.global_transform
+		var dir := -cam.basis.z
+		# (what stands between you and the machine isn't what you mean)
+		var near := maxf(0.0, (v.global_position + Vector3(0, 1.5, 0) - cam.origin).dot(dir) - 0.5) if chasing() else 0.5
+		var q := PhysicsRayQueryParameters3D.create(cam.origin + dir * near, cam.origin + dir * (near + 60.0), 1 | 2 | 16)
+		var skip: Array[RID] = []
+		skip.append_array(v._ray_exclude)
+		skip.append(get_rid())
+		tool_at = q.to
+		tool_up = Vector3.ZERO
+		for k in 4:
+			q.exclude = skip
+			var hit := get_world_3d().direct_space_state.intersect_ray(q)
+			if hit.is_empty():
+				break
+			if v.has_hold and hit["collider"] is RigidBody3D and v.in_hand(hit["position"]):
+				skip.append(hit["rid"])
+				continue
+			tool_at = hit["position"]
+			tool_up = hit["normal"]
+			break
+	world.send_dig(tool_at, tool_up, keys)
 
 
 ## Watching the vehicle you're in from behind, rather than from the seat?
@@ -305,7 +357,7 @@ func _local_physics(delta: float) -> void:
 		yaw = _ref + off
 		if _settle > 0.0:
 			_settle -= delta
-			yaw = lerp_angle(yaw, _heading(truck), minf(1.0, delta * 9.0))
+			yaw = lerp_angle(yaw, _facing(truck), minf(1.0, delta * 9.0))
 			pitch = lerpf(pitch, -0.06, minf(1.0, delta * 9.0))
 		var st: Transform3D = truck.seat_transform(seat)
 		global_position = st.origin - Vector3(0, EYE, 0)
@@ -338,6 +390,10 @@ func _local_physics(delta: float) -> void:
 				sr = Input.get_action_strength("move_right") - Input.get_action_strength("move_left")
 				hb = Input.is_action_pressed("jump")
 			world.send_drive(th, sr, hb, up, rd)
+			if truck.get("aims") == true:
+				_aim_tool(truck, can_act)
+			elif truck.get("works") == true:
+				world.send_dig(Vector3.ZERO, Vector3.UP, _levers(can_act))
 		if can_act and Input.is_action_just_pressed("honk"):
 			world.request_honk()
 		if can_act and Input.is_action_just_pressed("seat"):
@@ -740,11 +796,16 @@ func _update_camera(delta: float) -> void:
 			_chase_plane(v, delta, jitter)
 		else:
 			_chase_camera(v, delta, jitter)
+		Woods.peek = Vector4(v.global_position.x, v.global_position.y + v.hull_c.y, v.global_position.z, 2.1)
 		return
+	Woods.peek = Vector4.ZERO
 	_chase_pos = Vector3.INF
 	if seat >= 0 and v != null:
 		# in the cab the view tilts with the truck (as it is on the screen; yaw is from the last step)
-		head.global_basis = (v.rider_frame() if v.kind == "ride" else Art.shown(v)).basis.orthonormalized() * Basis(Vector3.UP, yaw - _ref) * Basis(Vector3.RIGHT, pitch)
+		var on: Basis = (v.rider_frame() if v.kind == "ride" else Art.shown(v)).basis.orthonormalized()
+		if v.get("aims") == true:
+			on *= Basis(Vector3.UP, -_yaw_of(on))      # (how it leans, but not which way it points)
+		head.global_basis = on * Basis(Vector3.UP, yaw - _ref) * Basis(Vector3.RIGHT, pitch)
 		want_fov = 78.0 + clampf(absf(v.speed) - 8.0, 0.0, 12.0) * 0.8
 		jitter += _wobbly(_shake_t * 11.0) * clampf(absf(v.speed) / 18.0, 0.0, 1.0) * 0.003
 	camera.transform = Transform3D(Basis(), jitter)
@@ -768,14 +829,17 @@ func _chase_camera(v, delta: float, jitter: Vector3) -> void:
 	# the mouse turns the view around the car (yaw is kept relative to it, as in the cab);
 	# left alone while it's going somewhere, the view drifts back behind it
 	var look := wrapf(yaw - _ref, -PI, PI)
+	if v.get("aims") == true:
+		_chase_levers(v, vx, delta, jitter)
+		return
 	if absf(v.speed) > 3.0 and Time.get_ticks_msec() * 0.001 - _look_t > 1.2:
 		var k := minf(1.0, delta * 1.6)
 		look = lerpf(look, 0.0, k)
 		pitch = lerpf(pitch, -0.08, k)
 		yaw = _ref + look
 	var heading := vyaw
-	if v.speed < -1.5:
-		heading += PI  # reversing: look the way it's going
+	if v.speed < -1.5 and v.get("works") != true:
+		heading += PI  # reversing: look the way it's going (with a load on the forks one looks at the load)
 	_chase_yaw = lerp_angle(_chase_yaw, heading, minf(1.0, delta * 3.5)) if _chase_pos != Vector3.INF else heading
 	var big: float = maxf(v.hull_e.z, 1.0)
 	var dist: float = (v.chase_back if v.chase_back > 0.0 else 2.6 + big * 1.15) + clampf(absf(v.speed) / 30.0, 0.0, 1.0) * 1.2
@@ -797,6 +861,26 @@ func _chase_camera(v, delta: float, jitter: Vector3) -> void:
 	var cx := Transform3D(Basis.looking_at(fwd.normalized(), up), _chase_pos) * Transform3D(Basis(), jitter)
 	camera.transform = (Art.shown(self) * head.transform).affine_inverse() * cx
 	camera.fov = lerpf(camera.fov, 72.0 + clampf(absf(v.speed) - 10.0, 0.0, 20.0) * 0.5, minf(1.0, delta * 4.0))
+
+
+## Over the shoulder of something with an arm: where the mouse points is where the arm goes, so this one
+## doesn't swing round by itself.
+func _chase_levers(v, vx: Transform3D, delta: float, jitter: Vector3) -> void:
+	var b := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, clampf(pitch, -1.15, 0.45))
+	var target: Vector3 = vx.origin + Vector3(0, v.chase_high, 0) - b.x * float(v.chase_side)
+	var want: Vector3 = target + b.z * float(v.chase_back)
+	var q := PhysicsRayQueryParameters3D.create(target, want, 1)
+	q.exclude = v._ray_exclude + [v._proxy.get_rid(), get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if not hit.is_empty():
+		want = target + (hit["position"] - target) * 0.92
+	# (it goes where the machine goes at once, and only the turning and the pulling in are eased)
+	var off := want - target
+	_chase_at = off if _chase_pos == Vector3.INF else _chase_at.lerp(off, minf(1.0, delta * 14.0))
+	_chase_pos = target + _chase_at
+	var cx := Transform3D(b, _chase_pos) * Transform3D(Basis(), jitter)
+	camera.transform = (Art.shown(self) * head.transform).affine_inverse() * cx
+	camera.fov = lerpf(camera.fov, 63.0, minf(1.0, delta * 4.0))
 
 
 ## (the engine's slerp complains about two directions that are as good as the same)

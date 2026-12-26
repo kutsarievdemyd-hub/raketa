@@ -107,7 +107,7 @@ func _build_car() -> void:
 	gear_top = [top_speed * 0.22, top_speed * 0.4, top_speed * 0.58, top_speed * 0.78, 99.0]
 	# bodywork, a bit off the ground (the wheels hold it up, not the box)
 	for body in [self, _proxy]:
-		Cars.shapes(body, car_kind, 0.3)
+		_shapes_on(body)
 	# the driver behind the windscreen, on the left like the truck's; whoever else, by their own door
 	seat_spots = []
 	door_spots = []
@@ -142,6 +142,10 @@ func _build_car() -> void:
 		_add_headlight(Vector3(sx * (w * 0.5 - 0.3), 0.92 if big else 0.66, -l * 0.5 - 0.03), false, 26.0, false)
 	var pipe: Array = model.book.notes["pipes"][0] if big and not (model.book.notes["pipes"] as Array).is_empty() else [-w * 0.5 + 0.35, 0.26, l * 0.5 + 0.08]
 	_add_exhaust(Vector3(pipe[0], pipe[1], pipe[2]), Vector3(0, 1, 0.1) if float(pipe[1]) > 1.5 else Vector3(0, 0.2, 1), 1.0 if big else 0.6)
+
+
+func _shapes_on(body: Node) -> void:
+	Cars.shapes(body, car_kind, 0.3)
 
 
 ## A bicycle: four narrow raycast wheels hold it up (nobody wants to balance in a game);

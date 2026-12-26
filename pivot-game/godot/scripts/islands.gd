@@ -504,6 +504,13 @@ static func _port(c: Dictionary) -> void:
 	Art.mesh_box(root, bay + Vector3(0, 0.016, 0), Vector3(13.4, 0.01, 8.4), Art.surface("concrete", 5.0, Color(0.82, 0.8, 0.76), {"slabs": true}))
 	c["transport"]["port"] = {"pos": Vector3(BERTH_X, SEA_Y, zq + BERTH_OFF), "yaw": PI / 2, "cargo": bay, "away": Vector3(0, 0, -1),
 		"name": "Pier 9, Pivot Port", "spawn": bay + Vector3(0, 0, -7.0), "face": Vector3(0, 0, 1), "lay": [-6.5, 6.5, -4.0, 4.0]}
+	# somebody's going to load all that, one of these days
+	for e in [[BERTH_X + 25.0, zq - 13.0, 0.25, 2], [BERTH_X - 46.0, zq - 12.0, -1.9, 0]]:
+		Cars.parked(root, "forklift", City.LIFTS[e[3]], Vector3(e[0], 0, e[1]), e[2])
+		var ahead := Basis(Vector3.UP, e[2])
+		for k in 5:
+			var p: Vector3 = Vector3(e[0], 0, e[1]) + ahead * Vector3(-2.2 + (k % 3) * 2.1, 0, -5.0 - (k / 3) * 2.0)
+			City._prop(c, "pallet_boxes", p, float(e[2]) + [0.05, -0.08, 0.02, 0.1, -0.03][k], Vector3(1.2, 1.0, 1.0), 130.0)
 	# lamp posts along the quay
 	var lx := x0 + 20.0
 	while lx < x1 - 10.0:
@@ -855,11 +862,14 @@ static func _runway(c: Dictionary, x: float, za: float, zb: float) -> void:
 		spots.append(Vector3(x + 16.0, 0.15, z))
 		z += 30.0
 	mm.instance_count = spots.size()
+	var glow := Art.glow(Color("#FFF2C2"), 2.0)
 	for i in spots.size():
-		mm.set_instance_transform(i, Transform3D(Basis(), (spots[i] as Vector3) - mid))
+		var xf := Transform3D(Basis(), (spots[i] as Vector3) - mid)
+		mm.set_instance_transform(i, xf)
+		City._is(Art.solid(root, spots[i], bm.size, null, Basis(), false), "metal", ["shove", 1.6, 2.5]).set_meta("lamps", [[mm, i, xf, glow]])
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
-	mmi.material_override = Art.glow(Color("#FFF2C2"), 2.0)
+	mmi.material_override = glow
 	mmi.position = mid
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(mmi)
@@ -991,6 +1001,12 @@ static func _crate_island(c: Dictionary) -> void:
 		for s in rng.randi_range(1, 3):
 			_container(c, Vector3(x, 1.3 + s * 2.62, z), CONTAINER_COLS[rng.randi() % CONTAINER_COLS.size()], false, rng)
 	_gantry(c, Vector3(r.end.x - 6.0, 0, r.position.y + 150.0), Vector3(1, 0, 0))
+	# (there's a street called after them)
+	for e in [[r.end.x - 14.0, r.position.y + 58.0, 0.5, 3], [r.end.x - 9.0, r.position.y + 128.0, -0.2, 1], [xa + 44.0, RAIL_Z + 19.0, 1.7, 0]]:
+		Cars.parked(root, "forklift", City.LIFTS[e[3]], Vector3(e[0], 0, e[1]), e[2])
+		var ahead := Basis(Vector3.UP, e[2])
+		for k in 3:
+			City._prop(c, "pallet_boxes", Vector3(e[0], 0, e[1]) + ahead * Vector3(-1.6 + k * 1.7, 0, -4.2), float(e[2]) + [0.05, -0.08, 0.02][k], Vector3(1.2, 1.0, 1.0), 130.0)
 	_sign(c, Vector3(xa + 14.0, 0, RAIL_Z - 8.0), Vector3(-1, 0, 0), "CRATE ISLAND", "pop. 412 · crates: uncounted", Color("#3E7D5A"), 8.0)
 
 

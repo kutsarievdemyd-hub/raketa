@@ -209,7 +209,7 @@ static func _bend(had: Array, xf: Transform3D, p: Vector3, push: Vector3, radius
 		if paint and col.is_empty():
 			col.resize(verts.size())
 			col.fill(Color.WHITE)
-		var car: bool = s[1] is ShaderMaterial and not town     # (shaders/car.gdshader: how worn it is is in its UV2)
+		var car: bool = s[1] is ShaderMaterial and not town and arr[Mesh.ARRAY_TEX_UV2] != null     # (shaders/car.gdshader: how worn it is is in its UV2)
 		var worn: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV2] if car else PackedVector2Array()
 		var moved := PackedByteArray()
 		moved.resize(verts.size())

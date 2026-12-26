@@ -700,6 +700,135 @@ const LINES := {
 		"Is that the company plane? Please land it somewhere I can see it.",
 		"The train runs on a timetable. You are not on the timetable."
 	],
+	"medic": [
+		"Where does it hurt? ...Everywhere? Good, that's normal.",
+		"Follow my finger. No, the OTHER finger.",
+		"Don't move. Unless you can. CAN you? Great!",
+		"I've seen worse. Today. Twice.",
+		"Is anybody here a doctor? Oh. Right. Me.",
+		"How many fingers? ...I'm asking because I lost count."
+	],
+	"medic_done": [
+		"All done! That'll be four thousand dollars.",
+		"They'll live. Statistically.",
+		"Two aspirins and a new pair of trousers.",
+		"I put a plaster on it. On what? On everything.",
+		"Next! ...There's no next? What a lovely day."
+	],
+	"patched": [
+		"I can feel my legs! All three!",
+		"Good as new! ...Newish.",
+		"Thank you, doctor! It IS doctor, right?",
+		"Can I keep the lollipop?",
+		"I'm going to sue EVERYBODY! Bye!"
+	],
+	"fire_come": [
+		"Stand back! Further! Not THAT far!",
+		"Who ordered the well-done?",
+		"Finally! It's been cats in trees all week!",
+		"Water ON! ...Other way round, Dave!",
+		"Nobody panic! That's OUR job!"
+	],
+	"fire_done": [
+		"It's out. Nobody tell it any jokes.",
+		"And THAT'S how you wash a car.",
+		"Smells like barbecue. I hate that I'm hungry.",
+		"One engine, medium rare."
+	],
+	"report_see": [
+		"Well, well, well. Who parked THIS?",
+		"Nobody touch anything! ...You touched it, didn't you.",
+		"What do we have here? Don't tell me. I'm enjoying it.",
+		"That's not how they look in the brochure."
+	],
+	"report_ask": [
+		"Right. How do you spell 'concave'?",
+		"So the lamp post came out of NOWHERE. Uh-huh.",
+		"Height? Weight? ...Of the CAR.",
+		"Cause of accident: movers. It's always movers.",
+		"I've run out of boxes to tick. Draw me a sad face."
+	],
+	"argue_see": [
+		"Oh no. Oh no no no.",
+		"What was THAT?!",
+		"My bumper! My beautiful bumper!",
+		"I felt that in my TEETH!",
+		"There were two coffees in there. WERE."
+	],
+	"argue_hit": [
+		"Do you SEE this? That's a dent! Those cost extra!",
+		"Red means STOP! It's been red since 1920!",
+		"I hope it was a very important text!",
+		"That's my MOTHER'S car!",
+		"You had the whole road! You chose ME!",
+		"What do you drive with, your ELBOWS?",
+		"I just waxed it! You can still SMELL the wax!",
+		"Look at it! LOOK AT IT! It's concave now!"
+	],
+	"argue_did": [
+		"I was answering my wife!",
+		"You braked! Who BRAKES?",
+		"It buffs right out! ...Probably.",
+		"There was a very interesting pigeon.",
+		"Can we agree it was the sun?",
+		"I've got insurance! I think. Somewhere.",
+		"In my defence, I wasn't looking.",
+		"Honestly? It suits it."
+	],
+	"boil": [
+		"It's not supposed to do that. Is it?",
+		"I JUST put water in it! In March!",
+		"Come on. Come ON. Not here.",
+		"Smells like soup. Why does it smell like soup?",
+		"The little red light was on. I thought it was decorative."
+	],
+	"boil_phone": [
+		"Yes, hello. It's steaming. No, not me. The CAR.",
+		"Where am I? Next to a tree. ...The green one.",
+		"What do you mean, 'press three for smoke'?",
+		"Forty minutes? I'll be an old person in forty minutes!"
+	],
+	"boil_done": [
+		"I hit it with a shoe. It's fixed.",
+		"There. Tape. Is there anything it can't do?",
+		"I took a part out. It runs better without it.",
+		"Good as... well. Good."
+	],
+	"yell": [
+		"Hey! There's somebody IN this one!",
+		"Is that how you park? BY EAR?",
+		"I saw that! My whole CAR saw that!",
+		"That's coming out of your deposit!",
+		"You movers! You're all the SAME!",
+		"Did you even PASS a test?"
+	],
+	"taxi_out": [
+		"Keep the change! It's a button.",
+		"Best ride of my life. I had my eyes shut.",
+		"He took the scenic route. Twice.",
+		"Thank you! Never again!",
+		"I feel sick. Five stars."
+	],
+	"bins": [
+		"You would not BELIEVE what people throw away.",
+		"Ooh. That lamp's still good.",
+		"Mondays. Every day is Mondays.",
+		"This one's moving. I'm not looking."
+	],
+	"cones": [
+		"One of everything!",
+		"Ice cream! ICE CREAM!",
+		"Me first! I'm TINY!",
+		"Is 'breakfast' a flavour?",
+		"Three scoops. No. Four. No. ALL.",
+		"It's never too cold for this!"
+	],
+	"bus_wait": [
+		"Not mine. It's never mine.",
+		"Forty minutes, and it's the wrong number.",
+		"I live here now.",
+		"The sign says 'soon'. It's said 'soon' since May."
+	],
 	"driver_crash": [
 		"MY CAR!!",
 		"I JUST GOT IT DETAILED!",

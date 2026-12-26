@@ -19,14 +19,15 @@ const Smash = preload("res://scripts/smash.gd")
 const Crumple = preload("res://scripts/crumple.gd")
 const Boom = preload("res://scripts/boom.gd")
 const Engine_ = preload("res://scripts/engine_sound.gd")
+const Digger = preload("res://scripts/digger.gd")
 
 ## What the streets and the walk-up are made of: wanted straight away, for the town behind the menu.
 const RAIL := ["rail_engine", "rail_boxcar", "rail_caboose", "rail_railcar", "rail_tank", "rail_hopper", "rail_flat", "rail_steam", "truck_movers"]
 const TOWN := ["traffic_light", "pigeon", "tree", "bench", "trash_can", "street_lamp", "hydrant", "bicycle", "mailbox_blue", "trash_bags",
 	"shop_awning", "water_tank", "ac_unit", "news_box", "dumpster", "bus_stop", "picket_fence", "fountain", "sign_park", "crane",
-	"excavator", "porta_potty", "container_blue", "cement_mixer", "pallet_boxes", "cone", "barrier", "shopping_cart", "wall_clock",
+	"porta_potty", "container_blue", "cement_mixer", "pallet_boxes", "cone", "barrier", "shopping_cart", "wall_clock",
 	"soccer_goal", "drum", "gas_pump", "gnome", "piano", "box", "couch", "lamp", "container_red", "container_orange", "container_green",
-	"forklift", "sign_skate", "sign_wheel", "sign_lake", "sign_works", "sign_yard", "mailboxes", "sign_ooo", "plant", "radiator",
+	"sign_skate", "sign_wheel", "sign_lake", "sign_works", "sign_yard", "mailboxes", "sign_ooo", "plant", "radiator",
 	"painting", "ceiling_lamp", "tv_stand", "ceiling_fan", "doormat_lobby", "notice_board", "shoes", "photo_frames", "light_switch",
 	"doormat_karen", "doormat_higgins", "extinguisher", "armchair", "bookshelf", "grandfather_clock", "coffee_table", "coat_rack",
 	"cat_tree", "curtains", "concierge_desk", "stroller", "exit_sign", "intercom", "wall_sconce", "fuse_box", "door_leaf",
@@ -75,6 +76,8 @@ func gather() -> void:
 		_todo.append(_metal.bind(n))
 	for k in ["glass", "brick", "wood", "chunk"]:
 		_todo.append(Burst._mesh.bind(k))
+	for k in [-3, -2, -1, 0, 1, 2, 3]:
+		_todo.append(Digger.mound.bind(k))
 	_ask("res://assets/textures/scorch.png")
 	_todo.append(Boom.scorch)
 	for k: String in Engine_.LOOPS:
@@ -188,6 +191,7 @@ func look_round(world: Node3D, most: float) -> void:
 func _parade(root: Node3D, at: Vector3) -> void:
 	Fx.dust(root, at)
 	Fx.shards(root, at, [Color.WHITE, Color.RED], 4, 0.1)
+	Fx.sparks(root, at, Vector3.UP, 4)
 	Fx.fluff(root, at, 4)
 	Fx.leaves(root, at, 6, Color("#5DAA4A"))
 	Fx.splash(root, at)
@@ -201,6 +205,11 @@ func _parade(root: Node3D, at: Vector3) -> void:
 	burnt.size = Vector3(0.2, 0.5, 0.2)
 	root.add_child(burnt)
 	burnt.global_position = at + Vector3(0, -1.5, 0)
+	var heap := MeshInstance3D.new()
+	heap.mesh = Digger.mound(0)
+	heap.material_override = Digger.dirt()
+	root.add_child(heap)
+	heap.global_position = at + Vector3(-2.0, -1.4, 0)
 	var car: Node3D = Cars.model("car", Color.WHITE)
 	root.add_child(car)
 	car.global_position = at + Vector3(2.5, -1.4, -2.0)

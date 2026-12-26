@@ -359,15 +359,31 @@ const INDOORS := 1 << 2
 
 ## What stands in a room, though, is no business of the sun's: the house itself casts that shadow, and a
 ## street has hundreds of chairs behind its windows. (world.gd: the sun only looks at them on Ultra.)
+## (And there only at what stands about near by: nobody has ever seen the shadow of a light switch.)
+const SUN_INDOORS := 24.0
 static func inside_only(root: Node) -> void:
+	var up := Transform3D.IDENTITY
+	if root is Node3D and root.is_inside_tree():
+		up = (root as Node3D).global_transform.affine_inverse()
 	for g in root.find_children("*", "GeometryInstance3D", true, false):
 		g.layers = INDOORS
+		if g.name == "Shadow" and g is MeshInstance3D and g.mesh != null and g.is_inside_tree():
+			var box: AABB = up * g.global_transform * g.mesh.get_aabb()
+			if box.get_longest_axis_size() < 0.6 or box.position.y > 1.0:
+				g.visible = false
+			else:
+				g.visibility_range_end = SUN_INDOORS
+				g.visibility_range_end_margin = 3.0
 
 
 ## Until it's knocked out into the street.
 static func outside(root: Node) -> void:
 	for g in root.find_children("*", "GeometryInstance3D", true, false):
 		g.layers = INDOORS | 1
+		if g.name == "Shadow":
+			g.visible = true
+			if g.visibility_range_end == SUN_INDOORS:
+				g.visibility_range_end = 0.0
 	if root is GeometryInstance3D:
 		root.layers = INDOORS | 1
 

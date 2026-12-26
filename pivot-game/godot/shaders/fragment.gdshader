@@ -31,10 +31,16 @@ void fragment() {
 	if (any(lessThan(q, cut_lo)) || any(greaterThan(q, cut_hi))) discard;
 	vec4 c = albedo;
 	if (use_tex) c *= texture(albedo_tex, UV);
-	if (in_verts) c.rgb *= mix(pow((COLOR.rgb + vec3(0.055)) / 1.055, vec3(2.4)), COLOR.rgb / 12.92, lessThan(COLOR.rgb, vec3(0.04045)));
+	float rough = roughness;
+	if (in_verts) {
+		c.rgb *= mix(pow((COLOR.rgb + vec3(0.055)) / 1.055, vec3(2.4)), COLOR.rgb / 12.92, lessThan(COLOR.rgb, vec3(0.04045)));
+		// (how rough it is, too, and nothing of that sort shines much)
+		rough = clamp(COLOR.a, 0.25, 1.0);
+		SPECULAR = 0.25;
+	}
 	if (FRONT_FACING) {
 		ALBEDO = c.rgb;
-		ROUGHNESS = roughness;
+		ROUGHNESS = rough;
 	} else {
 		ALBEDO = in_verts ? mix(c.rgb, vec3(0.8), 0.45) : mix(inner, c.rgb, 0.25);
 		ROUGHNESS = 0.95;

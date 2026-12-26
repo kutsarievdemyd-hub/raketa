@@ -593,7 +593,85 @@ def chimes(r):
     return finish(x, -13.0, 1.6)
 
 
+def hydraulic(r):
+    """Oil being pushed through hoses: a pump's whine with a hiss over it, going round and round."""
+    sec = 2.0
+    t = times(sec)
+    x = np.zeros(len(t))
+    for f, g in ((186.0, 0.8), (372.0, 1.0), (558.0, 0.55), (744.0, 0.6), (1116.0, 0.32), (1488.0, 0.2), (2232.0, 0.1)):
+        x += g * np.sin(2 * np.pi * f * t + r.uniform(0, 6.28) + 0.5 * np.sin(2 * np.pi * 3.0 * t))
+    x *= 1.0 + 0.16 * np.sin(2 * np.pi * 9.0 * t) + 0.08 * np.sin(2 * np.pi * 23.0 * t)
+    h = noise(r, sec, 900.0, 5200.0, -4.0)[:len(t)]
+    h = h / np.sqrt(np.mean(h ** 2))
+    k = int(0.15 * SR)                              # (the hiss runs into its own beginning)
+    w = np.linspace(0.0, 1.0, k)
+    h[:k] = h[:k] * np.sqrt(w) + np.roll(h, k)[:k] * np.sqrt(1.0 - w)
+    x = x / np.sqrt(np.mean(x ** 2)) + h * 0.5
+    x = np.tanh(x * 0.7)
+    return x / np.sqrt(np.mean(x ** 2)) * 10.0 ** (-17.0 / 20.0)
+
+
+def spray(r):
+    """A fire hose: a jet under pressure, and what it hits."""
+    sec = 2.4
+    t = times(sec)
+    out = np.zeros(len(t))
+    for lo, hi, tilt, g in ((1800.0, 11000.0, -2.0, 1.0), (250.0, 1500.0, -4.0, 0.7), (60.0, 240.0, -3.0, 0.35)):
+        h = noise(r, sec, lo, hi, tilt)[:len(t)]
+        h = h / np.sqrt(np.mean(h ** 2))
+        k = int(0.2 * SR)                           # (it runs into its own beginning)
+        w = np.linspace(0.0, 1.0, k)
+        h[:k] = h[:k] * np.sqrt(w) + np.roll(h, k)[:k] * np.sqrt(1.0 - w)
+        out += h * g
+    f = 1.0 + 0.13 * np.sin(2 * np.pi * 5.0 * t) + 0.09 * np.sin(2 * np.pi * 12.5 * t + 1.0) + 0.06 * np.sin(2 * np.pi * 31.25 * t)
+    out *= f
+    return out / np.sqrt(np.mean(out ** 2)) * 10.0 ** (-17.0 / 20.0)
+
+
+def beeper(r):
+    """What a machine says when it goes backwards."""
+    t = times(0.42)
+    x = np.zeros(len(t))
+    for k, g in ((1, 1.0), (2, 0.12), (3, 0.42), (5, 0.16), (7, 0.05)):
+        x += g * np.sin(2 * np.pi * 1180.0 * k * t)
+    on = np.clip(t / 0.006, 0.0, 1.0) * np.clip((0.34 - t) / 0.02, 0.0, 1.0)
+    x = np.tanh(x * 0.9) * on
+    # (a tin box under the tail, and the wall it comes back from)
+    y = x.copy()
+    for d, g in ((0.011, 0.22), (0.027, 0.13), (0.061, 0.07)):
+        k = int(d * SR)
+        y[k:] += x[:-k] * g
+    return finish(y, -15.0, 1.4)
+
+
+def screech(r):
+    """Tyres that have been asked to stop at once: a chord of rubber, out of tune with itself, sinking as it slows."""
+    sec = r.uniform(0.95, 1.25)
+    t = times(sec)
+    n = len(t)
+    base = r.uniform(760.0, 900.0)
+    # (it doesn't hold a note: it slips and grabs)
+    wob = np.interp(t, np.linspace(0, sec, 26), 1.0 + r.normal(0.0, 0.016, 26))
+    fall = 1.0 - 0.13 * (t / sec) ** 2
+    x = np.zeros(n)
+    for k, g in ((1.0, 1.0), (1.27, 0.75), (2.02, 0.6), (2.6, 0.4), (3.07, 0.32), (4.1, 0.16)):
+        jit = np.interp(t, np.linspace(0, sec, 90), r.normal(0.0, 0.012, 90))
+        ph = np.cumsum(2 * np.pi * base * k * wob * fall * (1.0 + jit) / SR)
+        x += g * np.sin(ph + r.uniform(0, 6.28))
+    # rubber's rough: the tone comes in little tears
+    tear = np.abs(noise(r, sec, 60.0, 320.0)[:n])
+    x *= 0.45 + 0.55 * np.clip(tear, 0.0, 1.6)
+    h = noise(r, sec, 700.0, 4200.0, -3.0)[:n]
+    x = x / np.sqrt(np.mean(x ** 2)) + h * 0.55
+    env = np.clip(t / 0.05, 0.0, 1.0) ** 0.6 * np.clip((sec - t) / 0.32, 0.0, 1.0) ** 1.3
+    return finish(np.tanh(x * 0.8) * env, -13.0, 1.2)
+
+
 SOUNDS = {   # name -> [maker, how many takes]
+    "screech": [screech, 3],
+    "beeper": [beeper, 1],
+    "hydraulic": [hydraulic, 1],
+    "spray": [spray, 1],
     "siren": [siren, 1], "chimes": [chimes, 1], "burner": [burner, 1],
     "boom": [boom, 3], "fire": [fire, 1], "punch": [punch, 3], "woof": [woof, 3],
     "crash": [crash, 3], "crunch": [crunch, 4], "shatter": [shatter, 3], "clang": [clang, 3], "clink": [clink, 3],

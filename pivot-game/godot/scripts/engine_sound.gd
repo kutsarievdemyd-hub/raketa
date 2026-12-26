@@ -56,6 +56,11 @@ static func _stream(kind: String, r: int) -> AudioStream:
 	return _streams[key]
 
 
+## Nothing to be heard of it any more?
+func quiet() -> bool:
+	return _fade <= 0.0
+
+
 func _process(delta: float) -> void:
 	_fade = move_toward(_fade, 1.0 if running else 0.0, delta * (2.5 if running else 1.6))
 	if _fade <= 0.0:

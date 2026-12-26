@@ -206,17 +206,17 @@ func set_off(key: String, at: Vector3, size: float) -> void:
 	var tr = world.anchors.get("traffic")
 	if tr != null:
 		for car in tr.cars.duplicate():
-			var body: Node3D = car["body"]
+			var body: Node3D = car.body
 			var d: Vector3 = body.global_position - at
 			var k := 1.0 - (d.length() - 1.6) / r
 			if k <= 0.12 or absf(d.y) > 4.0:
 				continue
 			d.y = 0.0
 			var dir := d.normalized()
-			var spec: Dictionary = Cars.KINDS[car["kind"]]
+			var spec: Dictionary = Cars.KINDS[car.kind]
 			var hit: Vector3 = body.global_position - dir * minf(float(spec["w"]) * 0.5, d.length()) + Vector3(0, 0.6, 0)
 			var dv := lerpf(2.0, 11.0, clampf(k, 0.0, 1.0))
-			world.wreck_traffic(int(car["id"]), body.global_transform, dir * dv * 0.8 + Vector3(0, dv * 0.4, 0), dir.cross(Vector3.UP) * -dv * randf_range(0.1, 0.3) + Vector3(0, randf_range(-1, 1), 0),
+			world.wreck_traffic(car.id, body.global_transform, dir * dv * 0.8 + Vector3(0, dv * 0.4, 0), dir.cross(Vector3.UP) * -dv * randf_range(0.1, 0.3) + Vector3(0, randf_range(-1, 1), 0),
 				hit, dir, dv + 2.0, randi())
 	for e in _in_ball(at, r):
 		# (the street's cars: everybody's own are pushed by go(); how much they've had is ours to know)
@@ -273,11 +273,20 @@ func burn(key: String, stage: int) -> void:
 	e["stage"] = stage
 	e["fx"] = _smoulder(n, stage)
 	_on[key] = e
+	if stage >= 2 and multiplayer.is_server():
+		_call_for_help(key, n.global_position)
 	if stage >= 3 and n is CarBody:
 		n.alarm = 0.0
 		var ppl = world.anchors.get("people")
 		if ppl != null:
 			ppl.scare(n.global_position, 16.0, 9.0)
+
+
+## Host: "Fire!"
+func _call_for_help(key: String, at: Vector3) -> void:
+	var tr = world.anchors.get("traffic")
+	if tr != null:
+		tr.rescue.wanted("truck_fire", at, "hose", key, 3.0)
 
 
 ## Where under the skin it burns: [where, how much room there is].
@@ -321,6 +330,8 @@ func _smoulder(n: Node3D, stage: int) -> Node3D:
 
 ## It stops, but what's in the air stays there till it's gone.
 func _let_go(root: Node3D) -> void:
+	if root.has_meta("tween"):
+		(root.get_meta("tween") as Tween).kill()
 	for p in root.get_children():
 		if p is GPUParticles3D:
 			p.emitting = false
@@ -487,7 +498,8 @@ func _afterburn(n: Node3D, size: float) -> void:
 	_crackle(root)
 	var w: WeakRef = weakref(root)
 	var tw := root.create_tween()
-	tw.tween_interval(9.0)
+	root.set_meta("tween", tw)
+	tw.tween_interval(34.0)          # (unless the fire brigade gets there first: rescue.gd)
 	tw.tween_property(fl, "amount_ratio", 0.15, 13.0)
 	tw.parallel().tween_property(sm, "amount_ratio", 0.45, 13.0)
 	tw.tween_callback(func() -> void:
@@ -771,6 +783,39 @@ func warm() -> void:
 	s.material_override = m
 	root.add_child(s)
 	get_tree().create_timer(1.0).timeout.connect(root.queue_free)
+
+
+## That one's gone for good (street.gd's tow()).
+## The fire brigade's been: it's out.
+func douse(key: String) -> void:
+	var n = thing(key)
+	if _on.has(key):
+		if _on[key].has("fx") and is_instance_valid(_on[key]["fx"]):
+			_let_go(_on[key]["fx"])
+		_on.erase(key)
+	if n == null:
+		return
+	for ch in n.get_children():
+		if String(ch.name).begins_with("Afterburn"):
+			_let_go(ch)
+	if not multiplayer.is_server() or n.burnt:
+		return
+	# (and what it's been through is forgotten)
+	var lim: Array = LIMITS.get("street" if key.begins_with("s") else n.kind, [])
+	if lim.is_empty():
+		return
+	if key.begins_with("s"):
+		n.damage = minf(n.damage, float(lim[0]) * 0.6)
+	else:
+		n.hurt = minf(n.hurt, float(lim[0]) * 0.6)
+
+
+func forget(key: String) -> void:
+	if _on.has(key):
+		if _on[key].has("fx") and is_instance_valid(_on[key]["fx"]):
+			_on[key]["fx"].queue_free()
+		_on.erase(key)
+	_roofs.erase(key)
 
 
 # ---------------------------------------------------------------- good as new

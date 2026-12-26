@@ -22,7 +22,6 @@ RED = mat("Red", "#D62828", 0.45)
 YELLOW = mat("Yellow", "#FFD23F", 0.5)
 GREEN = mat("GreenLight", "#2DD36F", 0.3, emit="#2DD36F")
 RED_L = mat("RedLight", "#FF3B3B", 0.3, emit="#FF3B3B")
-AMBER = mat("AmberOff", "#5A4A1A", 0.4)
 GLASS = mat("ShelterGlass", "#BFE3F5", 0.05, 0.2)
 GLASS.blend_method = "BLEND"
 GLASS.node_tree.nodes["Principled BSDF"].inputs["Alpha"].default_value = 0.3
@@ -81,31 +80,54 @@ def street_lamp():
     export("street_lamp.glb")
 
 
+RED_OFF = mat("RedOff", "#5A1714", 0.25)
+AMBER_OFF = mat("AmberOff", "#5A4114", 0.25)
+GREEN_OFF = mat("GreenOff", "#134A2C", 0.25)
+
+
 def traffic_light():
+    """It stands at the far right corner of a crossing: the arm (+Y) reaches out over the lane, and all its lamps
+    look at whoever comes along it (-X). They're dark: what burns is up to the game (scripts/lights.gd, which knows
+    where the lenses are: HEADS)."""
     reset()
     # plinth, a fat yellow base and the pole, with collars and a cap
-    cyl(0.2, 0.14, (0, 0, 0.07), DARK, verts=8, bevel=0.02)
-    cyl(0.125, 0.5, (0, 0, 0.39), YELLOW, r2=0.092, verts=24)
-    cyl(0.085, 3.8, (0, 0, 2.5), YELLOW, r2=0.07)
-    torus(0.088, 0.018, (0, 0, 0.66), YELLOW)
-    torus(0.074, 0.016, (0, 0, 4.0), YELLOW)
-    sphere(0.08, (0, 0, 4.41), YELLOW, segs=20, rings=10)
-    # the push-to-cross button, at hand height on the sidewalk side
-    box((0.11, 0.08, 0.17), (0, -0.115, 1.12), YELLOW, bevel=0.02)
-    cyl(0.03, 0.02, (0, -0.16, 1.1), DARK, rot=(R90, 0, 0), verts=16)
-    # the mast arm out over the road, held up by a tie rod from the top of the pole
-    cyl(0.056, 2.62, (0, 1.31, 4.1), YELLOW, rot=(-R90, 0, 0), r2=0.04)
-    cyl(0.014, 1.53, (0, 0.76, 4.265), DARK, rot=(math.radians(-100.2), 0, 0), verts=10)
-    cyl(0.045, 0.06, (0, 2.62, 4.1), YELLOW, rot=(R90, 0, 0), verts=16)
-    for y in (1.6, 2.4):
-        box((0.1, 0.12, 0.1), (0, y, 4.08), DARK, bevel=0.015)                      # bracket
-        box((0.36, 0.3, 1.0), (0, y, 3.6), YELLOW, bevel=0.06)                       # head
-        box((0.62, 0.025, 1.2), (0, y + 0.16, 3.6), DARK, bevel=0.012)              # backboard
-        for k, m in enumerate([RED_L, AMBER, GREEN]):
-            z = 3.92 - k * 0.32
-            cyl(0.115, 0.02, (0, y - 0.152, z), DARK, rot=(R90, 0, 0), verts=24)    # lens rim
-            sphere(0.1, (0, y - 0.16, z), m, scale=(1, 0.32, 1), segs=20, rings=10)  # domed lens
-            _half_tube(0.125, 0.2, (0, y - 0.25, z), DARK)                           # visor
+    cyl(0.23, 0.14, (0, 0, 0.07), DARK, verts=8, bevel=0.02)
+    cyl(0.145, 0.62, (0, 0, 0.45), YELLOW, r2=0.108, verts=24)
+    cyl(0.1, 4.7, (0, 0, 3.05), YELLOW, r2=0.078)
+    torus(0.104, 0.02, (0, 0, 0.78), YELLOW)
+    torus(0.082, 0.018, (0, 0, 5.05), YELLOW)
+    sphere(0.09, (0, 0, 5.42), YELLOW, segs=20, rings=10)
+    box((0.03, 0.12, 0.24), (0.128, 0, 0.44), DARK, bevel=0.01)
+    # the push-to-cross button, at hand height on the sidewalk side, and its little sign
+    box((0.11, 0.08, 0.17), (0, -0.125, 1.12), YELLOW, bevel=0.02)
+    cyl(0.03, 0.02, (0, -0.17, 1.1), DARK, rot=(R90, 0, 0), verts=16)
+    box((0.16, 0.012, 0.2), (0, -0.115, 1.42), WHITE, bevel=0.004)
+    # the mast arm, rising a little, held up by a tie rod from the top of the pole
+    long, z0, z1 = 4.45, 4.72, 5.02
+    tilt = math.atan2(z1 - z0, long)
+    cyl(0.07, math.hypot(long, z1 - z0), (0, long / 2, (z0 + z1) / 2), YELLOW, rot=(-R90 + tilt, 0, 0), r2=0.045)
+    a, c = (0.02, 5.36), (2.35, z0 + (z1 - z0) * 2.35 / long)
+    cyl(0.014, math.hypot(c[0] - a[0], c[1] - a[1]), (0, (a[0] + c[0]) / 2, (a[1] + c[1]) / 2), DARK,
+        rot=(-R90 - math.atan2(a[1] - c[1], c[0] - a[0]), 0, 0), verts=10)
+    cyl(0.055, 0.07, (0, long, z1), YELLOW, rot=(R90, 0, 0), verts=16)
+    # its two heads: one over the lane, one at the pole for whoever stands right under the other
+    for x, y, z, r in ((-0.2, 3.9, 4.86, 0.125), (-0.27, 0.0, 3.05, 0.105)):
+        k = r / 0.125
+        if y > 0:
+            box((0.09, 0.12, 0.5), (-0.06, y, z), DARK, bevel=0.015)
+        else:
+            for dz in (-0.32, 0.32):
+                box((0.24, 0.07, 0.05), (-0.14, y, z + dz * k), DARK, bevel=0.01)
+        box((0.28 * k, 0.38 * k, 1.12 * k), (x, y, z), YELLOW, bevel=0.05)
+        box((0.022, 0.62 * k, 1.36 * k), (x + 0.06, y, z), DARK, bevel=0.01)
+        front = x - 0.14 * k
+        for n, m in enumerate([RED_OFF, AMBER_OFF, GREEN_OFF]):
+            q = z + (0.345 - n * 0.345) * k
+            cyl(r + 0.018, 0.02, (front - 0.004, y, q), DARK, rot=(0, R90, 0), verts=24)
+            sphere(r, (front - 0.01, y, q), m, scale=(0.3, 1, 1), segs=20, rings=10)
+            v = _half_tube(r + 0.022, 0.2 * k, (0, 0, 0), DARK)
+            v.rotation_euler = (0, 0, -R90)
+            v.location = (front - 0.1 * k, y, q)
     _join_all("TrafficLight")
     export("traffic_light.glb")
 
@@ -341,7 +363,9 @@ def shop_awning():
 
 
 if __name__ == "__main__":
+    only = [n for n in os.environ.get("ONLY", "").split(",") if n]
     for f in [street_lamp, traffic_light, bus_stop, mailbox_blue, picket_fence, fountain, water_tank, ac_unit,
               barrier, signs, dumpster, pigeon, shop_awning]:
-        f()
+        if not only or f.__name__ in only:
+            f()
     print("ALL CITY PROPS DONE")

@@ -360,6 +360,7 @@ func _process(delta: float) -> void:
 				RenderingServer.multimesh_set_buffer(t.live[i][2], part)
 			t.dirty.clear()
 	_meadow.follow(eye, _k)
+	_let_see()
 	Net.slow(t0, "woods frame", 6.0)
 
 
@@ -383,6 +384,20 @@ func _look_round(eye: Vector3) -> void:
 					_queue.append(t)
 	_queue.sort_custom(func(a: Tile, b: Tile) -> bool:
 		return Vector2(a.at.x + 32.0 - eye.x, a.at.y + 32.0 - eye.z).length_squared() < Vector2(b.at.x + 32.0 - eye.x, b.at.y + 32.0 - eye.z).length_squared())
+
+
+## What the camera follows from outside (a car, from behind): the leaves in between let it through. w: how
+## wide a hole; 0: nobody's watching from outside.
+static var peek := Vector4.ZERO
+var _peeked := Vector4.ZERO
+
+
+func _let_see() -> void:
+	if peek.is_equal_approx(_peeked):
+		return
+	_peeked = peek
+	for m: ShaderMaterial in _near_mats.values():
+		m.set_shader_parameter("peek", peek)
 
 
 ## The grass and the crops lean away from people and cars.

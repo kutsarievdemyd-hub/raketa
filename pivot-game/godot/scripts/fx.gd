@@ -449,6 +449,47 @@ static func geyser(parent: Node, pos: Vector3, seconds: float = 30.0) -> void:
 
 
 ## A gentle ever-running water jet (park fountains), arcing in direction `dir`.
+static var _spark: StandardMaterial3D
+
+## Steel on something harder: a fan of sparks away from it.
+static func sparks(parent: Node, pos: Vector3, dir: Vector3, count := 22) -> void:
+	if parent == null or not parent.is_inside_tree():
+		return
+	if _spark == null:
+		_spark = StandardMaterial3D.new()
+		_spark.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_spark.albedo_color = Color(1.0, 0.66, 0.24)
+		_spark.emission_enabled = true
+		_spark.emission = Color(1.0, 0.52, 0.14)
+		_spark.emission_energy_multiplier = 5.0
+	var p := CPUParticles3D.new()
+	p.one_shot = true
+	p.explosiveness = 1.0
+	p.amount = count
+	p.lifetime = 0.55
+	p.lifetime_randomness = 0.5
+	p.particle_flag_align_y = true
+	p.direction = dir.normalized() + Vector3(0, 0.25, 0)
+	p.spread = 62.0
+	p.initial_velocity_min = 2.5
+	p.initial_velocity_max = 9.0
+	p.gravity = Vector3(0, -9.8, 0)
+	var m := BoxMesh.new()
+	m.size = Vector3(0.012, 0.16, 0.012)
+	p.mesh = m
+	var c := Curve.new()
+	c.add_point(Vector2(0, 1))
+	c.add_point(Vector2(1, 0))
+	p.scale_amount_curve = c
+	p.material_override = _spark
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	p.visibility_range_end = 90.0
+	parent.add_child(p)
+	p.global_position = pos
+	p.emitting = true
+	p.finished.connect(p.queue_free)
+
+
 static func jet(parent: Node, pos: Vector3, dir: Vector3, speed: float = 3.0, amount: int = 40) -> CPUParticles3D:
 	if _water_mat == null:
 		_water_mat = StandardMaterial3D.new()

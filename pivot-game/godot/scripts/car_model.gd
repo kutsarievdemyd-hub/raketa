@@ -50,6 +50,7 @@ var wheels: Array = []           # [node, how it sits, a front one?, which one, 
 var wheel_names: Array = WHEELS
 var loose: Dictionary = LOOSE
 var machine := false             # not a car: a plane, a helicopter, a railway engine
+var jointed := false             # a car with an arm (an excavator, a forklift)
 var movers := {}                 # what turns (or folds) on it: name -> [node, how it sits]
 var huge := 1.0                  # how much bigger than a car
 var steering: Node3D
@@ -106,8 +107,9 @@ static func book_of(k: String) -> Resource:
 	var b: Resource = load("res://assets/cars/%s.res" % k)
 	for m: ArrayMesh in [b.body, b.stand, b.far]:
 		m.surface_set_material(0, solid())
-	if b.body.get_surface_count() > 1:
-		b.body.surface_set_material(1, glass())
+	for m: ArrayMesh in [b.body, b.stand]:
+		if m.get_surface_count() > 1:
+			m.surface_set_material(1, glass())
 	for i in b.parts.size():
 		var e: Array = b.parts[i]
 		b.index[e[0]] = i
@@ -145,6 +147,7 @@ func _setup(k: String, col: Variant, rolling: bool) -> void:
 	rolls = rolling
 	book = book_of(k)
 	machine = k.begins_with("air_") or k.begins_with("rail_")
+	jointed = book.notes.has("movers")
 	if machine:
 		wheel_names = (book.notes.get("wheels", []) as Array).filter(func(e): return String(e[0]) != "").map(func(e): return String(e[0]))
 		loose = book.notes.get("loose", {})
@@ -175,7 +178,7 @@ func _setup(k: String, col: Variant, rolling: bool) -> void:
 		var made := {}
 		for n: String in book.notes.get("moving", WHEELS + ["SteeringWheel"]):
 			_whole_part(n, made)
-		if machine:
+		if machine or jointed:
 			# (what turns on it throws its own shadow: a rotor's isn't four blades on the ground)
 			sh.mesh = book.body
 			sh.material_override = _both_sides()
@@ -214,7 +217,7 @@ func _whole_part(n: String, made: Dictionary) -> Node3D:
 		xf = (e[2] as Transform3D) * xf
 		up = int(e[1])
 	var mi := _part(n, on, xf)
-	if (machine or n == "Ramp") and mi != null:
+	if (machine or jointed or n == "Ramp") and mi != null and not n.begins_with("Pane"):
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	made[n] = mi
 	return mi
@@ -239,13 +242,13 @@ func _part(n: String, on: Node3D, under := Transform3D.IDENTITY) -> MeshInstance
 	elif n == "SteeringWheel":
 		steering = mi
 		steering_at = mi.transform
-	if machine or n == "Ramp":
+	if machine or jointed or n == "Ramp":
 		movers[n] = [mi, mi.transform]
 	return mi
 
 
 func _casts(n: String) -> bool:
-	return n in CASTS or (machine and not n.begins_with("Pane") and n != "SteeringWheel")
+	return n in CASTS or ((machine or jointed) and not n.begins_with("Pane") and n != "SteeringWheel")
 
 
 ## Turns something that moves on it (an aileron, a propeller, a leg that folds) by `b`, from how it sits.
@@ -290,6 +293,19 @@ func lights(brake: bool, back := false, blink := 0, siren := false) -> void:
 		look("lamps", v)
 
 
+## The body leans on its springs, its wheels don't (radians: nose up, and over to the left).
+func lean(x: float, z: float) -> void:
+	if pieces or jointed or machine or _leant == Vector2(x, z):
+		return
+	_leant = Vector2(x, z)
+	var m := get_node_or_null("Merged") as Node3D
+	if m != null:
+		var b := Basis.from_euler(Vector3(x, 0.0, z))
+		m.transform = Transform3D(b, Vector3(0, 0.35, 0) - b * Vector3(0, 0.35, 0))
+
+var _leant := Vector2.ZERO
+
+
 ## How dark its windows are (0..1).
 func tint(dark: float) -> void:
 	_tint = dark
@@ -310,7 +326,7 @@ static func near_range() -> float:
 ## still its own a good bit further out).
 func set_range(dist: float, margin := 6.0) -> void:
 	_reach = Vector2(dist, margin)
-	var near := minf(near_range() * (huge if machine else 1.6 if float(book.notes["l"]) > 5.7 else 1.0), dist)     # (a bus is a lot of glass)
+	var near := minf(near_range() * (huge if machine else 1.6 if float(book.notes["l"]) > 5.7 or jointed else 1.0), dist)     # (a bus is a lot of glass)
 	var swap := minf(near * 2.2, dist) if pieces else near
 	for g in find_children("*", "GeometryInstance3D", true, false):
 		var gi := g as GeometryInstance3D
@@ -577,7 +593,7 @@ func knock(on: Node3D, p: Vector3, push: Vector3, dv: float, seed: int, vel: Vec
 			# knocked out of true
 			b.set_meta("bent_by", Basis(Vector3.BACK, signf(c.x) * lerpf(0.1, 0.34, turn)) * Basis(Vector3.UP, lerpf(-0.2, 0.2, luck)))
 			b.basis = (b.get_meta("bent_by") as Basis) * b.basis
-	if not (out["wheels"] as Array).is_empty() and not rolls and not machine:
+	if not (out["wheels"] as Array).is_empty() and not rolls and not machine and not jointed:
 		sag()
 	return out
 
@@ -622,7 +638,7 @@ func burn_out(on: Node3D, late := false, seed := 0) -> void:
 		var c := _middle(b, on)
 		var out := Vector3(signf(c.x) * (1.0 if absf(c.x) > 0.4 else 0.2) + luck - 0.5, 1.0 + up * 1.5, signf(c.z) * (1.0 if absf(c.z) > 1.0 else 0.3))
 		shed(n, on, on.global_basis * out.normalized() * lerpf(6.0, 13.0, up), 60.0)
-	if not rolls and not machine:
+	if not rolls and not machine and not jointed:
 		sag()
 	if not late:
 		# it glows for a while yet

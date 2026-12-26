@@ -52,8 +52,6 @@ const KINDS := {
 	"dumpster": ["shove", 3.5, 320.0],
 	"ac_unit": ["shove", 2.0, 60.0],
 	"cement_mixer": ["shove", 5.0, 900.0],
-	"forklift": ["shove", 5.0, 3500.0],
-	"excavator": ["shove", 9.0, 20000.0],
 	"soccer_goal": ["topple", 2.5, 70.0],
 }
 
@@ -677,11 +675,13 @@ static func _sfx(world: Node, snd: String, at: Vector3, db: float, pitch: float)
 ## and traffic lights are torn off their bases and come down, sparks flying.
 static func _topple(world: Node, parent: Node, e: Dictionary, copy: Node3D, xf: Transform3D, vel: Vector3) -> void:
 	var kind: String = e["kind"]
-	var spec: Array = KINDS[kind]
+	var spec := spec_of(e)
 	var sc: Vector3 = e["sc"]
 	var box: AABB = e["box"]
 	var h := box.end.y * sc.y
 	var tree := kind == "tree" or kind == "palm"
+	# (what knows its way of falling by itself needn't stand in the middle of its own model)
+	var foot := Vector3(box.get_center().x, 0, box.get_center().z) * sc if kind == "solid" else Vector3.ZERO
 	var b := RigidBody3D.new()
 	b.name = "Fallen_" + kind
 	b.collision_layer = 16
@@ -694,7 +694,7 @@ static func _topple(world: Node, parent: Node, e: Dictionary, copy: Node3D, xf: 
 	pm.bounce = 0.05
 	b.physics_material_override = pm
 	var trunk_w := (0.3 if tree else 0.2) * sc.x
-	Art.shape_box(b, Vector3(0, h * 0.5, 0), Vector3(trunk_w, h, trunk_w))
+	Art.shape_box(b, foot + Vector3(0, h * 0.5, 0), Vector3(trunk_w, h, trunk_w))
 	if tree:
 		var cw := maxf(box.size.x, box.size.z) * sc.x * 0.55
 		Art.shape_box(b, Vector3(0, h * 0.68, 0), Vector3(cw, h * 0.42, cw))
@@ -703,7 +703,7 @@ static func _topple(world: Node, parent: Node, e: Dictionary, copy: Node3D, xf: 
 		var ac := box.get_center() * sc
 		Art.shape_box(b, Vector3(ac.x, h * 0.93, ac.z), Vector3(maxf(box.size.x * sc.x, 0.3), h * 0.12, maxf(box.size.z * sc.z, 0.3)))
 	b.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
-	b.center_of_mass = Vector3(0, h * (0.58 if tree else 0.42), 0)
+	b.center_of_mass = foot + Vector3(0, h * (0.58 if tree else 0.42), 0)
 	copy.scale = sc
 	b.add_child(copy)
 	parent.add_child(b)
@@ -719,7 +719,7 @@ static func _topple(world: Node, parent: Node, e: Dictionary, copy: Node3D, xf: 
 	b.linear_velocity = push * (w * h * 0.35 + speed * 0.25) + Vector3.UP * 0.8
 	Art.smooth(b)
 	_keep(b)
-	var base := xf.origin
+	var base := xf * foot
 	if tree:
 		# the stump, splinters and a shower of leaves
 		if _cyl == null:

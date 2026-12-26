@@ -109,6 +109,7 @@ class Person:
 	var held := ""               # what they had in their hands before that
 	var cares: Person = null     # whom they've gone to help
 	var phone: Node3D = null
+	var waits := 0.0             # the ambulance is on its way: they stay where they are (that long, if it doesn't come)
 	var say_cd := 0.0
 	var at := Vector3.ZERO
 	var gone := 0.0              # metres walked in all (the feet go by it)
@@ -116,6 +117,11 @@ class Person:
 	var fresh := true            # hasn't been put anywhere yet
 	var every := 1               # moved every so many frames
 	var errand := ""             # (extras: what they're up to)
+	var acts: Array = []         # what they have to do, one thing after another: see step_out()
+	var begun := false
+	var then := ""               # ...and after that
+	var other: Node3D = null     # whom they have it out with
+	var guest := false           # only joined the others round the block: gone when nobody looks
 	var clock := 0.0
 	# indoors
 	var gone_for_good := false
@@ -151,6 +157,7 @@ var walkers: Array = []          # everybody (also those who only sit about), in
 var others: Dictionary = {}      # those who come and go (indoors, thrown out of cars): number -> Person
 var crowds: Array = []
 var extras: Crowd = null         # who turns up in the course of things (drivers, thrown out)
+var _done: Array = []            # crowds that go when the last of them has left
 var _clock := -1.0
 var _frame := 0
 var _item_prev: Dictionary = {}
@@ -646,6 +653,10 @@ func _do_process(delta: float) -> void:
 	var me: Node3D = world.local_player()
 	var ahead := -cam.global_basis.z
 	var fast := clampi(roundi(Engine.get_frames_per_second() / 60.0), 1, 4)     # (twice the frames: every other one will do)
+	for i in range(_done.size() - 1, -1, -1):
+		if (_done[i] as Crowd).people.is_empty():
+			crowds.erase(_done[i])
+			_done.remove_at(i)
 	for c: Crowd in crowds:
 		var d := Vector2(eye.x - c.center.x, eye.z - c.center.z).length()
 		if d > far + c.reach:
@@ -678,15 +689,22 @@ func _do_process(delta: float) -> void:
 			var dist := eye.distance_to(p.at) if not p.fresh else 0.0
 			_move(p, delta * p.every, dist, far, me, cam)
 			p.every = 1 if dist < 45.0 else 3 * fast if dist < 90.0 else 6 * fast
+			if p.guest and p.clock > 25.0 and p.state != DOWN and (dist > 70.0 or dist > 30.0 and (p.at - eye).dot(ahead) < 0.0):
+				_leave(p)
+				continue
 			if p.every == 1 and dist > 14.0 and (p.at - eye).dot(ahead) < dist * 0.3:
 				p.every = 3 * fast
 
 
 func _hide(c: Crowd) -> void:
 	c.shown = false
-	for p: Person in c.people:
+	for i in range(c.people.size() - 1, -1, -1):
+		var p: Person = c.people[i]
 		if p.state == DOWN:
 			c.shown = true
+			continue
+		if p.guest or p.errand == "stroll":
+			_leave(p)
 			continue
 		p.node.visible = false
 		p.fresh = true
@@ -708,7 +726,7 @@ func _hide(c: Crowd) -> void:
 func _move(p: Person, delta: float, dist: float, far: float, me: Node3D, cam: Camera3D) -> void:
 	var f := p.node
 	# standing for a moment, running for their life, or just walking
-	var busy := p.mood_t > 0.0 or p.leap_t > 0.0 or p.errand == "help"
+	var busy := p.mood_t > 0.0 or p.leap_t > 0.0 or p.errand == "help" or p.errand == "acts"
 	if p.limp_t > 0.0:
 		p.limp_t -= delta
 		p.lag += p.speed * delta * p.go * 0.5
@@ -1207,6 +1225,9 @@ func _up_again(at: Vector3, yaw: float, p: Person) -> void:
 		p.errand = "angry"
 		p.clock = 0.0
 		p.mood_t = 0.8
+	if p.waits > 0.0:
+		p.mood = "dazed"
+		p.mood_t = p.waits
 
 
 # ------------------------------------------------------------------ the physics of it
@@ -1462,6 +1483,41 @@ func _show_it(p: Person, pose: String) -> String:
 	return pose + "1" if p.kind in ONE_HAND and pose in ["shock", "film"] else pose
 
 
+## Somebody's sent for an ambulance: whoever's been hit near there had better not move.
+func wait_for_help(at: Vector3, secs: float) -> void:
+	for p: Person in _near(at, 8.0):
+		if p.state == DOWN or p.mood_t > 0.0 and p.mood == "dazed":
+			p.waits = secs
+			if p.state != DOWN:
+				p.mood_t = maxf(p.mood_t, secs)
+
+
+## Whoever's worst off near there (null: nobody).
+func patient(at: Vector3, reach: float) -> Person:
+	var best: Person = null
+	var d := reach
+	for p: Person in _near(at, reach):
+		if p.waits > 0.0 or p.state == DOWN or p.mood_t > 0.0 and p.mood == "dazed":
+			var l := p.at.distance_to(at) - (3.0 if p.waits > 0.0 else 0.0)
+			if l < d:
+				d = l
+				best = p
+	return best
+
+
+## The doctor's done: up they get, right as rain.
+func treated(p: Person) -> void:
+	if p.gone_for_good or p.state != ON or p.waits <= 0.0 and p.mood != "dazed":
+		return
+	p.waits = 0.0
+	p.mood = "kneel"
+	p.mood_t = 0.5
+	p.next = [["stand", 0.5, ""], [_show_it(p, "cheer") if not p.kind in CANES else "fist", 1.8, "patched"], ["wave", 1.4, ""]]
+	p.limp_t = minf(p.limp_t, 3.0)
+	if p.errand == "angry":
+		p.clock = 9.0
+
+
 func _give_phone(p: Person) -> void:
 	if p.phone != null and is_instance_valid(p.phone):
 		return
@@ -1484,6 +1540,9 @@ func in_the_road() -> PackedVector3Array:
 			out.append(p.at)
 		else:
 			_floored.remove_at(i)
+	for p: Person in others.values():
+		if p.errand == "acts" and not p.fresh:
+			out.append(p.at)
 	return out
 
 
@@ -1727,8 +1786,111 @@ func _leave(p: Person) -> void:
 			n.queue_free()
 
 
+## Somebody who gets out of a car, say, and has something to do: `acts` = [[where (INF: right there), how fast, what
+## they do there (a pose), for how long, what they say (a group of lines), whom they look at (null: whomever they
+## have it out with)], ...]. `then`: "in" (gone at the end), "off" (they go their way) or "back" (to what they did).
+func step_out(c: Crowd, id: int, kind: String, looks: int, at: Vector3, yaw: float, acts: Array, then: String) -> Person:
+	if others.has(id):
+		_leave(others[id])
+	var p := add_at(c, kind, looks, at, yaw, "stand", 0.0, "", id)
+	p.fresh = false
+	p.at = at
+	p.node.visible = true
+	p.node.transform = Transform3D(Basis(Vector3.UP, yaw), at)
+	c.shown = true
+	do_acts(p, acts, then)
+	return p
+
+
+func do_acts(p: Person, acts: Array, then: String) -> void:
+	p.errand = "acts"
+	p.acts = acts
+	p.then = then
+	p.begun = false
+	p.clock = 0.0
+
+
+## This crowd isn't needed any more: it goes with the last of them.
+func let_go(c: Crowd) -> void:
+	if not _done.has(c):
+		_done.append(c)
+
+
+func _act(p: Person, delta: float) -> void:
+	if p.mood_t > 0.0:
+		return
+	if p.begun:
+		p.begun = false
+		p.acts.pop_front()
+	if p.acts.is_empty():
+		match p.then:
+			"in":
+				_leave(p)
+			"back":
+				p.errand = ""
+			_:
+				_join(p)
+		return
+	var e: Array = p.acts[0]
+	if e[0] != Vector3.INF:
+		var go: Vector3 = e[0] - p.at
+		var l := go.length()
+		if l > 0.12:
+			p.away += go / l * minf(float(e[1]) * delta * (0.6 if p.limp_t > 0.0 else 1.0), l)
+			return
+	p.begun = true
+	p.foe = e[5] if is_instance_valid(e[5]) else p.other if is_instance_valid(p.other) else null
+	if e[3] > 0.0:
+		p.mood = e[2]
+		p.mood_t = e[3]
+	if e[4] != "":
+		_say(p, e[4])
+
+
+## They mix with those who walk round the block, and one day they're gone.
+func _join(p: Person) -> void:
+	p.errand = "stroll"
+	p.clock = 0.0
+	if p.leap.length_squared() < 0.1:
+		p.leap = -p.node.global_basis.z
+	var best: Crowd = null
+	var best_d := 5.0
+	var best_s := 0.0
+	for c: Crowd in crowds:
+		if c.length <= 0.0 or Vector2(p.at.x - c.center.x, p.at.z - c.center.z).length() > c.reach + 5.0:
+			continue
+		for i in c.pts.size() - 1:
+			var q := Geometry3D.get_closest_point_to_segment(p.at, c.pts[i], c.pts[i + 1])
+			var d := q.distance_to(p.at)
+			if d < best_d:
+				best_d = d
+				best = c
+				best_s = c.cum[i] + c.pts[i].distance_to(q)
+	if best == null:
+		return
+	p.crowd.people.erase(p)
+	p.crowd = best
+	best.people.append(p)
+	p.guest = true
+	p.path = true
+	p.errand = ""
+	var pace: Array = PACE.get(p.kind, [1.15, 1.55, "walk"])
+	p.speed = (float(pace[0]) + float(pace[1])) * 0.5
+	p.gait = pace[2]
+	p.dir = 1.0 if _sample(best, best_s + 1.0, 0.0).distance_squared_to(p.at + p.leap) < _sample(best, best_s - 1.0, 0.0).distance_squared_to(p.at + p.leap) else -1.0
+	p.lag = 0.0
+	p.s0 = best_s - _clock * p.speed * p.dir
+	p.away = p.at - _sample(best, best_s, p.side * p.dir)
+
+
 func _errand(p: Person, delta: float, dist: float, cam: Camera3D) -> void:
 	match p.errand:
+		"acts":
+			_act(p, delta)
+		"stroll":
+			p.away += p.leap * 1.35 * delta
+			if p.clock > 60.0 or p.clock > 4.0 and (dist > 45.0 or dist > 14.0 and cam.is_position_behind(p.at + Vector3(0, 1, 0))):
+				_leave(p)
 		"help":
 			var v := p.cares
 			var lying := v != null and not v.gone_for_good and not v.fresh and (v.state == DOWN or (v.mood_t > 0.0 and v.mood in ["dazed", "kneel"]))

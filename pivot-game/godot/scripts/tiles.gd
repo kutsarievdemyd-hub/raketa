@@ -37,6 +37,8 @@ const FAR_LEAST := 0.7        # what's smaller than this isn't in the far tiles
 
 const SHADE := [128.0, 64.0, 32.0, 40.0]     # big shadows' tiles; small ones', and how far those are drawn
 const SHADE_BIG := 0.5        # (a big one is at least so wide)
+const SHADE_WIDE := 2.2       # what's narrower than this (a lamp post, a length of fence) goes into tiles as small as the
+const SHADE_MID := [40.0, 45.0]     # small ones', drawn up to here: a hair's breadth of shadow isn't seen any further off
 
 
 ## Lays everything under `root` that won't move by itself into tiles. `batches`: what the houses have
@@ -135,6 +137,8 @@ static func lay(root: Node3D, k: float, batches: Dictionary) -> void:
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 				if q.x == 1:      # (small ones)
 					reach(mi, 0.0, 0.0, SHADE[2], SHADE[3], k)
+				elif q.x == 3:
+					reach(mi, 0.0, 0.0, SHADE_MID[0], SHADE_MID[1], k)
 			4:
 				mi = _mesh(w, "Things", Skins.town(true), true)
 				reach(mi, MID[1], MID[2], 0.0, 0.0, k)
@@ -297,8 +301,9 @@ static func _shade(ab: AABB, shape: Array, xf: Transform3D, bit, shade: Dictiona
 		return
 	var s := ab.size
 	var long := maxf(s.x, maxf(s.y, s.z))
-	var sort := 2 if long > WIDE else 1 if s.x + s.y + s.z - long - minf(s.x, minf(s.y, s.z)) < SHADE_BIG else 0
-	var t := _tile(ab.get_center(), WIDE_TILE if sort == 2 else SHADE[sort])
+	var wide := s.x + s.y + s.z - long - minf(s.x, minf(s.y, s.z))
+	var sort := 2 if long > WIDE else 1 if wide < SHADE_BIG else 3 if wide < SHADE_WIDE else 0
+	var t := _tile(ab.get_center(), WIDE_TILE if sort == 2 else SHADE[0] if sort == 0 else SHADE[1])
 	_put(shade, Vector4i(sort, 0, t.x, t.y), [shape, xf, bit, ab])
 
 

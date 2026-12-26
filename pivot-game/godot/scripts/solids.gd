@@ -172,12 +172,16 @@ static func _one(root: Node3D, e: Array, cells: Dictionary, out: Array) -> void:
 	var room := box.grow(0.3)
 	room.size.y += 0.7
 	var more: Array = []
+	var said: Array = []
 	for cx in range(floori((wb.position.x - 0.5) / CELL), floori((wb.end.x + 0.5) / CELL) + 1):
 		for cz in range(floori((wb.position.z - 0.5) / CELL), floori((wb.end.z + 0.5) / CELL) + 1):
 			for t in cells.get(Vector2i(cx, cz), []):
 				if is_instance_valid(t[0]) and wb.grow(1.0).encloses(t[2]) and room.encloses(inv * (t[2] as AABB)):
-					more.append([t[0], t[1]])
-	if own.is_empty() and more.is_empty() and not body.has_meta("plants"):
+					# (lettering goes with whatever it's nearest to: _held knows, once everything's found)
+					(said if t[0] is Label3D else more).append([t[0], t[1]])
+	if own.is_empty() and more.is_empty():
+		more = said
+	if own.is_empty() and more.is_empty() and not body.has_meta("plants") and not body.has_meta("lamps"):
 		return       # (nothing to see there: it's the edge of the map)
 	var s := box.size
 	var across := maxf(s.x, s.z)
@@ -232,6 +236,12 @@ static func _note(body: StaticBody3D, xf: Transform3D, box: AABB, drawn: Array, 
 		else:
 			bit = {"xf": t[1], "node": n, "shade": true}     # (lettering: it goes, nothing's left of it)
 		bits.append(bit)
+	# (what glows on it goes out: [its MultiMesh, which one, where]; with a material that's all there is of it)
+	for t in body.get_meta("lamps") if body != null and body.has_meta("lamps") else []:
+		if t.size() > 3:
+			bits.append({"mm": t[0], "i": t[1], "x": t[2], "xf": xf, "m": t[3]})
+		else:
+			bits.append({"mm": t[0], "i": t[1], "x": t[2], "xf": xf, "shade": true})
 	# (whoever put it there may know better what it's made of, how it goes, and what grows on it)
 	var made: String = body.get_meta("made") if body != null and body.has_meta("made") else _made_of(bits)
 	var e := {"node": body, "xf": xf, "box": box, "bits": bits, "made": made, "spec": body.get_meta("spec") if body != null and body.has_meta("spec") else _how(box.size, made)}
@@ -313,11 +323,19 @@ static func _held(cells: Dictionary, out: Array, indoors: Callable, decks: Dicti
 				out[j]["holds"] = []
 			out[j]["holds"].append(i)
 	for t in signs:
-		for j in _touching(at, out, (t[2] as AABB).grow(0.12)):
+		var p: Vector3 = (t[2] as AABB).position
+		var best := -1
+		var near := INF
+		for j in _touching(at, out, AABB(p - Vector3(0.3, 0.8, 0.3), Vector3(0.6, 1.1, 0.6))):
+			var w: AABB = out[j]["wb"]
+			var d := p.distance_to(p.clamp(w.position, w.end)) + w.size.length() * 0.0005     # (two just as near: the smaller one)
+			if d < near:
+				near = d
+				best = j
+		if best >= 0:
 			var bit := {"xf": t[1], "node": t[0], "shade": true}
 			(t[0] as Node).set_meta("bit", bit)
-			out[j]["bits"].append(bit)
-			break
+			out[best]["bits"].append(bit)
 
 
 static func _file(at: Dictionary, i: int, e: Dictionary) -> void:

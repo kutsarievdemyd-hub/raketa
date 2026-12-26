@@ -8,6 +8,7 @@ const Airport = preload("res://scripts/airport.gd")
 const Art = preload("res://scripts/art.gd")
 const Folk = preload("res://scripts/folk.gd")
 const Traffic = preload("res://scripts/traffic.gd")
+const Roads = preload("res://scripts/roads.gd")
 const AirTraffic = preload("res://scripts/air_traffic.gd")
 const Woods = preload("res://scripts/woods.gd")
 const Lift = preload("res://scripts/lift.gd")
@@ -134,7 +135,7 @@ static func build(root: Node3D) -> Dictionary:
 		"lintel": [], "spandrel": [], "bracket": [], "bulb": [], "solar": [], "gbal_slab": [], "gbal_glass": [],
 		"town": "old", "landmarks_used": {}, "landmark_spots": [], "planted": [],
 		"blocks": {}, "seats": [],
-		"streets": [], "corners": [], "road_words": [], "potholes": [], "tuft": [], "lawns": [], "no_grass": [], "no_grass_round": [],
+		"streets": [], "corners": [], "lamps": [], "quiet": [TRUCK_POS, Vector3(-6.0, 0.0, 9.3)], "closed": [Vector3(-26.0, 0.0, 6.7)], "road_words": [], "potholes": [], "tuft": [], "lawns": [], "no_grass": [], "no_grass_round": [],
 		"sill": [], "ac": [], "flower": [], "bal_slab": [], "bal_rail": [], "bal_side": [],
 		"fe_plat": [], "fe_rail": [], "fe_stair": [], "fe_ladder": [], "line": [],
 		"no_props": [
@@ -209,35 +210,17 @@ static func build(root: Node3D) -> Dictionary:
 	Letters.gather(root, draw_k())
 	Net.step(0.8, "letters")
 	_occluders(c)
-	# traffic around most blocks (not the pickup's or the Higgins block: the truck parks there)
+	# everybody else on the road
+	Roads.lay(c)
 	var tr := Traffic.new()
 	tr.name = "Traffic"
 	tr.bumps = BUMPS
 	root.add_child(tr)
-	for i in 4:
-		for j in 4:
-			if (i == 0 and j == 3) or (i == 2 and j == 1) or (i == 2 and j == 2):
-				continue
-			tr.add_loop(_block_rect(i, j), 1 + (rng.randi() % 2), rng)
-	var nrng := RandomNumberGenerator.new()
-	nrng.seed = 5151
-	for e in NEW_BLOCKS:
-		tr.add_loop(_block_rect(e[0], e[1]), 1 + (nrng.randi() % 2), nrng)
-	var orng2 := RandomNumberGenerator.new()
-	orng2.seed = 7272
-	for e in OUTER_BLOCKS:
-		tr.add_loop(_block_rect(e[0], e[1]), 1 + (orng2.randi() % 2), orng2)
-	var arng := RandomNumberGenerator.new()
-	arng.seed = 7473
-	tr.add_loop(Airport.LOOP, 3, arng)
-	# and out in the country: round the village's blocks, and all the way round the ring road
-	arng.seed = 7575
-	for r in c["isle_traffic"]:
-		tr.add_loop(r, 1, arng)
-	var ring := Islands.Isle.way("country", "Route 66 and a half")
-	if ring.size() > 2:
-		tr.add_way(ring, 2.1, [Vector3(-163.4, 0, 331.4), Vector3(-163.4, 0, 267.9), Vector3(-104.6, 0, 267.9), Vector3(-104.6, 0, 326.7), Vector3(-166.0, 0, 327.0)],
-			[Vector3(-104.6, 0, -116.3), Vector3(-104.6, 0, -57.3), Vector3(-163.4, 0, -57.3), Vector3(-163.4, 0, -120.8)], 2.2, 18, arng)
+	var halts: Array = []
+	for e in c["seats"]:
+		if e[0] == "bus_stop":
+			halts.append(e[1])
+	tr.build(Airport.LOOP, c["lamps"], halts)
 	Net.step(0.83, "traffic")
 	var air := AirTraffic.new()
 	root.add_child(air)
@@ -951,6 +934,8 @@ const KNOCKABLE := {
 	"slalom_red": 2.0, "slalom_blue": 2.0, "sledge": 7.0, "fire_bowl": 24.0, "rope_post": 9.0,
 	"sign_works": 16.0, "sign_yard": 3.0, "sign_park": 48.0, "sign_lake": 48.0, "sign_wheel": 48.0, "sign_skate": 48.0,
 }
+## What forklifts come in.
+const LIFTS := [Color("#D8452F"), Color("#F2B21C"), Color("#2F7FB8"), Color("#3C9A5B")]
 const CLANGY := ["mailbox_blue", "news_box", "barrier", "trash_can", "bicycle", "coat_rack", "shopping_cart", "gas_pump", "stroller"]
 
 
@@ -1713,19 +1698,31 @@ static func _ground(c: Dictionary) -> void:
 
 static func _roads(c: Dictionary) -> void:
 	_streets(c, ROAD_X, ROAD_Z, 0.0, 0.0)
-	# traffic lights and street-name signs at the intersections
+	# traffic lights, one for each way there is to come from (beyond the crossing, on the right, its arm over the
+	# lane), and street-name signs
 	var na := ROAD_X.size()
 	var nb := ROAD_Z.size()
+	var q := HW + 0.7
 	for a in na:
 		for b in nb:
 			var p := Vector3(ROAD_X[a], 0, ROAD_Z[b])
-			var q := HW + 0.7
-			if a < na - 1 and b > 0:
-				_prop(c, "traffic_light", p + Vector3(q, 0, -q), _yaw_model(Vector3(0, 0, 1)), Vector3(0.25, 4.2, 0.25))
-			if a > 0 and b < nb - 1:
-				_prop(c, "traffic_light", p + Vector3(-q, 0, q), _yaw_model(Vector3(0, 0, -1)), Vector3(0.25, 4.2, 0.25))
+			if int(a > 0) + int(a < na - 1) + int(b > 0) + int(b < nb - 1) > 2:
+				if b < nb - 1:
+					_traffic_light(c, p, Vector3(q, 0, -q), PI * 0.5, false)
+				if b > 0:
+					_traffic_light(c, p, Vector3(-q, 0, q), -PI * 0.5, false)
+				if a > 0:
+					_traffic_light(c, p, Vector3(q, 0, q), 0.0, true)
+				if a < na - 1:
+					_traffic_light(c, p, Vector3(-q, 0, -q), PI, true)
 			if a < na - 1 and b < nb - 1:
-				_street_sign(c, p + Vector3(q, 0, q), NAMES_X[b], NAMES_Z[a])
+				_street_sign(c, p + Vector3(q + 0.9, 0, q + 0.9), NAMES_X[b], NAMES_Z[a])
+
+
+## `at`: which corner of the crossing in `p`; `ew`: it's for those who come along x.
+static func _traffic_light(c: Dictionary, p: Vector3, at: Vector3, yaw: float, ew: bool) -> void:
+	_prop(c, "traffic_light", p + at, yaw, Vector3(0.25, 5.2, 0.25), 160.0)
+	c["lamps"].append([p + at, yaw, Vector2(p.x, p.z).round(), ew, Smash.items.size() - 1])     # (what burns in it: lights.gd)
 
 
 ## Tells the road painters (tarmac.gd) about the streets on the centre lines `xs` and `zs`. `yx`, `yz`:
@@ -4610,8 +4607,8 @@ static func _works(c: Dictionary, r: Rect2) -> void:
 	ms.shape = sm.create_convex_shape()
 	mb.add_child(ms)
 	root.add_child(mb)
-	var digger := _lprop(c, f, "excavator", 18.5, 10.0, Vector3(-1, 0, 0.2))
-	Smash.add_collider(digger, _lbox(c, f, Vector3(18.5, 1.5, 10.5), Vector3(3.0, 3.0, 4.4), null))
+	# (the key's in it)
+	Cars.parked(root, "excavator", Color("#F2B21C"), _lp(f, 18.5, 10.5), _yaw_model(f.basis * Vector3(-1, 0, 0.12)))
 	# porta-potties in a row (someone is always in one)
 	for pk in 3:
 		_lprop(c, f, "porta_potty", -20.5, 10.0 + pk * 1.35, Vector3(1, 0, 0), Vector3(1.1, 2.3, 1.1), 90.0)
@@ -4913,8 +4910,7 @@ static func _storage(c: Dictionary, r: Rect2) -> void:
 				var cont := _lprop(c, f, colors[rng.randi() % colors.size()], px, pz, Vector3(0, 0, 1 if rng.randf() < 0.5 else -1), Vector3.ZERO, 220.0)
 				cont.position.y = lv * 2.6
 			_lbox(c, f, Vector3(px, stack * 1.3, pz), Vector3(2.45, stack * 2.6, 6.1), null)
-	var lift := _lprop(c, f, "forklift", -9.0, 25.0, Vector3(-1, 0, 0.3), Vector3.ZERO, 120.0)
-	Smash.add_collider(lift, _lbox(c, f, Vector3(-9.0, 1.1, 25.0), Vector3(2.0, 2.2, 2.6), null))
+	Cars.parked(c["root"], "forklift", LIFTS[posmod(int(r.position.x + r.position.y), LIFTS.size())], _lp(f, -8.6, 24.6), _yaw_model(f.basis * Vector3(0.12, 0, 1)))
 	for pk in 3:
 		_lprop(c, f, "pallet_boxes", -9.5 + pk * 1.4, 29.0, Vector3(0, 0, -1), Vector3(1.2, 1.0, 1.0), 70.0)
 	_llabel(c, f, Vector3(10.0, 3.9, 15.9), "MOVING? WE SELL BOXES. AND TAPE. AND HOPE.", 48, Color("#1B1F3B"), Vector3(0, 0, -1), 0.006, 90.0)

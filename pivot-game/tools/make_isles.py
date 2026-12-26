@@ -349,7 +349,9 @@ def volcano():
     a.road(park_plan.RING, "Hot Foot Rd", 3.8, 0.085, closed=True, ends=(0.02, 0.02))
     # LAVALAND: nothing grows on its paths, under its rides or its roller coaster's legs
     trod = smooth(1.3, -0.4, park_plan.off(X, Z, True))
-    a.yards = {"gravel": trod}
+    # (and no grass comes up through a floor)
+    under = [np.maximum(np.maximum(r[0] - X, X - r[2]), np.maximum(r[1] - Z, Z - r[3])) for r in ((718.6, 764.4, 739.4, 780.4), (685.6, 657.6, 694.4, 663.4))]
+    a.yards = {"gravel": trod, "dirt": smooth(1.6, 0.4, np.minimum(*under))}
     a.keep = np.maximum(a.keep, smooth(2.6, 0.9, np.minimum(park_plan.off(X, Z, True), park_plan.taken(X, Z))))
     way = coaster.way()["p"]
     dd, ss, _ = a.near(way[:, [0, 2]], 12)

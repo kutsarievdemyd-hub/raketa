@@ -490,7 +490,7 @@ func _solo() -> void:
 	# a car the truck slams into becomes a tumbling wreck
 	var trf = world.anchors["traffic"]
 	var n_cars: int = trf.cars.size()
-	var victim: Dictionary = trf.cars[0]
+	var victim = trf.cars[0]
 	var vpos: Vector3 = victim["body"].global_position
 	_ram(victim, Vector3(9.0, 0, 0))
 	await _secs(1.2)
@@ -1081,7 +1081,7 @@ func _town_report(at: Vector3) -> Dictionary:
 		var p: Vector3 = (c["body"] as Node3D).global_position
 		if p.distance_to(at) < 110.0:
 			cars[int(c["id"])] = p
-			notes[int(c["id"])] = "%s lag %.2f to %.2f%s" % [c["kind"], c["lag"], float(c.get("lag_to", -1.0)), " held" if c.get("held", false) else ""]
+			notes[int(c["id"])] = "%s %.1f m/s%s, %.2f m to catch up" % [c.kind, c.v, " held" if c.held else "", c.ds]
 	var bodies := {}
 	for no in world.street._bodies:
 		var b = world.street._bodies[no]
@@ -1397,7 +1397,7 @@ func _no_bike_near(at: Vector3) -> bool:
 func _town_steal() -> void:
 	var p = world.local_player()
 	var tr = world.anchors["traffic"]
-	var car: Dictionary = {}
+	var car = null
 	var bd := INF
 	for c in tr.cars:
 		var d: float = (c["body"] as Node3D).global_position.distance_to(p.global_position)
@@ -1413,7 +1413,7 @@ func _town_steal() -> void:
 	var body: Node3D = car["body"]
 	_put(p, body.global_position - body.global_basis.z * 9.0 + Vector3(0, 0.1, 0), null)
 	await _rsecs(3.0)
-	print("  car stops %.1f m away, held %s" % [body.global_position.distance_to(p.global_position), str(car.get("held"))])
+	print("  car stops %.1f m away, held %s" % [body.global_position.distance_to(p.global_position), str(car.held)])
 	for k in 120:
 		if world.vehicle_of(p.peer_id) != null or not is_instance_valid(body):
 			break
@@ -1426,7 +1426,7 @@ func _town_steal() -> void:
 				var sc: KinematicCollision3D = p.get_slide_collision(h)
 				if absf(sc.get_normal().y) < 0.7:
 					hits.append("%s %s" % [(sc.get_collider() as Node).get_path() if sc.get_collider() is Node else "?", str(sc.get_position())])
-			print("  step %d: %.1f m ahead, %.1f aside, held %s %s" % [k, -l.z, l.x, str(car.get("held")), str(hits)])
+			print("  step %d: %.1f m ahead, %.1f aside, held %s %s" % [k, -l.z, l.x, str(car.held), str(hits)])
 		if p.test_move == Vector2.ZERO:
 			await _rsecs(0.3)
 			p.test_interact = true
@@ -1496,7 +1496,7 @@ var _scam: Camera3D
 
 
 ## Something ran into a car of the traffic: it's knocked away with `push` (m/s).
-func _ram(car: Dictionary, push: Vector3) -> void:
+func _ram(car, push: Vector3) -> void:
 	var body: Node3D = car["body"]
 	var dir := Vector3(push.x, 0, push.z).normalized()
 	var side := absf(dir.dot(body.global_basis.x))
@@ -1510,9 +1510,10 @@ func _ram(car: Dictionary, push: Vector3) -> void:
 func _cuts() -> int:
 	var n := 0
 	for b in Shells.bs:
-		var cuts: Dictionary = b.get("cuts", {})
-		for k in cuts:
-			n += (cuts[k] as Array).size()
+		for f in [b] + b.get("storeys", []):
+			var cuts: Dictionary = f.get("cuts", {})
+			for k in cuts:
+				n += (cuts[k] as Array).size()
 	return n
 
 
@@ -1700,7 +1701,7 @@ func _steam_shots() -> void:
 	# S06: a car learns about trucks
 	_clear_holds()
 	var trf = world.anchors["traffic"]
-	var victim: Dictionary = trf.cars[2]
+	var victim = trf.cars[2]
 	var vb: Node3D = victim["body"]
 	var vpos: Vector3 = vb.global_position
 	var vf: Vector3 = -vb.global_basis.z
@@ -2027,7 +2028,7 @@ func _shots() -> void:
 
 	# 6e: the truck clipped a parked... well, a driving car
 	var trf = world.anchors["traffic"]
-	var victim: Dictionary = trf.cars[2]
+	var victim = trf.cars[2]
 	var vb: Node3D = victim["body"]
 	var vf: Vector3 = -vb.global_basis.z
 	var vside := vf.cross(Vector3.UP).normalized()
@@ -3476,15 +3477,14 @@ func _look_touch() -> void:
 			world.level_root.add_child(v)
 			world.vehicles.append(v)
 		var b: Node3D = null
-		var car: Dictionary = {}
+		var car = null
 		var spot := Vector3(100, 0.05, 73.3)
 		var dir := Vector3(-1, 0, 0)
 		if w == "traffic":
 			for c in tr.cars:
-				var s: float = tr._s(c, world.time)
-				var a: Vector3 = tr._sample(c, s)
-				var f: Vector3 = tr._sample(c, s + 26.0)
-				if c["kind"] == "car_sedan" and a.distance_to(f) > 25.8 and a.length() < 260.0:
+				var a: Vector3 = tr._along(c, 0.0, 0.0)
+				var f: Vector3 = tr._along(c, 26.0, 0.0)
+				if c.kind == "car_sedan" and a.distance_to(f) > 25.8 and a.length() < 260.0:
 					car = c
 					break
 			b = car["body"]
@@ -3496,9 +3496,7 @@ func _look_touch() -> void:
 					b = q
 					break
 			b.set_meta("used", true)
-			for c in tr.cars:
-				if (c["body"] as Node3D).global_position.distance_to(spot) < 40.0:
-					c["lag"] += 60.0
+			tr.clear(spot, 40.0)
 			var yaw: float = {"head": -PI / 2, "rear": PI / 2, "side": 0.0, "corner": -PI / 2 + 0.5}.get(w, 0.0)
 			b.global_transform = Transform3D(Basis(Vector3.UP, yaw), spot + (Vector3(0, 0, 0.9) if w == "corner" else Vector3.ZERO))
 			b.reset_physics_interpolation()
@@ -3521,7 +3519,7 @@ func _look_touch() -> void:
 		var line := ""
 		for i in 160:
 			await get_tree().physics_frame
-			if car.is_empty() == false and not is_instance_valid(b):
+			if car != null and not is_instance_valid(b):
 				b = tr.wrecks[tr.wrecks.size() - 1] if tr.wrecks.size() > 0 else null
 			var gap := INF
 			if b != null and is_instance_valid(b):
@@ -3640,6 +3638,569 @@ func _look_plough() -> void:
 		await _secs(0.5)
 	_blind(false)
 	print("PLOUGH DONE")
+
+
+## DOUG at work. PIVOT_DIG=drive,arm,ground,wall,hold,swat (all of them if there's nothing), PIVOT_EYES=1: pictures through
+## the driver's eyes rather than from behind.
+func _look_dig() -> void:
+	var p = world.local_player()
+	var env := OS.get_environment("PIVOT_DIG")
+	var only: PackedStringArray = env.split(",") if env != "" else PackedStringArray(["drive", "arm", "ground", "wall", "hold", "swat"])
+	var shots := DisplayServer.get_name() != "headless"
+	var v = load("res://scripts/digger.gd").new()
+	v.configure("excavator", Color("#F2B21C"))
+	v.setup(world, true)
+	world.level_root.add_child(v)
+	world.vehicles.append(v)
+	var yard := Vector3(-202, 0.1, 200)
+	v.place(yard, 0.0)
+	await _frames(10)
+	world._event_all("seat", [p.peer_id, 0, world.vehicles.size() - 1])
+	v.seats[0] = p.peer_id
+	if shots:
+		_fp(true)
+		world.hud.visible = true
+		if OS.get_environment("PIVOT_EYES") != "":
+			p.flip_view()
+	_blind(true)
+	p.test_aim = yard + Vector3(0, 0.1, -5.5)
+	await _ticks(60)
+	print("DIG stands at %s, leans %.3f, springs %s, heavy %.0f, swing %.2f pin %s tip %.0f" % [v.global_position, v.global_basis.y.y, v._comp, v.mass, v.swing, v.pin, rad_to_deg(v.tip)])
+	_check("stands on its tracks", v.global_basis.y.y > 0.995 and absf(v.global_position.y) < 0.12 and v.linear_velocity.length() < 0.05, str(v.linear_velocity.length()))
+	if "drive" in only:
+		var from: Vector3 = v.global_position
+		p.test_drive = Vector3(1, 0, 0)
+		await _ticks(150)
+		var went: Vector3 = v.global_position - from
+		_check("goes forwards", v.speed > 4.4 and v.speed < 5.8 and went.z < -8.0 and absf(went.x) < 0.6, "%.1f m/s, %s" % [v.speed, went])
+		p.test_drive = Vector3(0, 0, 0)
+		await _ticks(80)
+		from = v.global_position
+		var yaw0: float = v.rotation.y
+		p.test_drive = Vector3(0, 1, 0)
+		await _ticks(120)
+		var turned := wrapf(v.rotation.y - yaw0, -PI, PI)
+		_check("turns on the spot", turned < -1.2 and turned > -2.2 and v.global_position.distance_to(from) < 0.5, "%.2f rad, %.2f m off" % [turned, v.global_position.distance_to(from)])
+		p.test_drive = Vector3.ZERO
+		await _ticks(40)
+		from = v.global_position
+		await _ticks(60)
+		_check("stands still", v.global_position.distance_to(from) < 0.02, "%.3f" % v.global_position.distance_to(from))
+		p.test_drive = Vector3(-1, 0, 0)
+		await _ticks(90)
+		_check("backs up", v.speed < -2.8, "%.1f m/s" % v.speed)
+		p.test_drive = Vector3.ZERO
+		await _ticks(50)
+	if "arm" in only:
+		v.place(yard, 0.4)
+		await _ticks(30)
+		for q in [Vector3(0, 0, -5.5), Vector3(-5.0, 0, 0), Vector3(3.2, 0, 3.4), Vector3(0.5, 0, -3.2), Vector3(0, 0, -12)]:
+			p.test_aim = yard + (q as Vector3)
+			await _ticks(200)
+			var at: Vector3 = v._mid_of(v.bucket()).origin
+			var a: float = Vector2(at.x - v.global_position.x, at.z - v.global_position.z).angle_to(Vector2(p.test_aim.x - v.global_position.x, p.test_aim.z - v.global_position.z))
+			_check("the bucket's where one looks", absf(a) < 0.06 and at.y > 0.5, "%s: %.1f degrees off, %.1f m out, %.1f up" % [q, rad_to_deg(a), Vector2(at.x - v.global_position.x, at.z - v.global_position.z).length(), at.y])
+	if "ground" in only:
+		v.place(yard, 0.0)
+		p.test_aim = yard + Vector3(1.0, -0.1, -5.6)
+		await _ticks(150)
+		var low := INF
+		var out: Array = []
+		p.test_dig = 1
+		for i in 130:
+			await get_tree().physics_frame
+			if i == 6:
+				p.test_dig = 0
+			var tooth: Vector3 = v.bucket() * Vector3(0, -0.08, -1.18)
+			low = minf(low, tooth.y)
+			if i % 10 == 0:
+				out.append("%.1f/%.1f/%.0f" % [v.pin.x, v.pin.y, rad_to_deg(v.tip)])
+			if shots and i in [4, 18, 40, 70, 100]:
+				await _snap("ground_%03d.png" % i)
+		print("DIG ground: teeth down to %.2f, %s" % [low, ", ".join(out)])
+		_check("it takes a bite out of the ground", v.heap == 1.0 and v._pits.size() > 0 and low < -0.05 and low > -0.6, "%.2f deep" % low)
+		p.test_aim = yard + Vector3(-5.2, -0.1, -1.0)
+		await _ticks(130)
+		p.test_dig = 2
+		await _ticks(4)
+		p.test_dig = 0
+		await _ticks(12)
+		if shots:
+			await _snap("tipped.png")
+		_check("and tips it out", v.heap == 0.0)
+	if "wall" in only:
+		await _dig_walls(v, p, shots)
+	if "hold" in only:
+		v.place(yard, 0.0)
+		var car = _dig_car(yard + Vector3(0.4, 0.1, -5.4), 0.3)
+		await _ticks(30)
+		p.test_aim = car.global_position + Vector3(0, 1.4, 0)
+		await _ticks(140)
+		# (down on it, till it touches, and take hold)
+		p.test_aim = car.global_position + Vector3(0, 0.2, 0)
+		await _ticks(60)
+		p.test_dig = 2
+		await _ticks(6)
+		p.test_dig = 0
+		_check("takes hold of a car", v.held == car, "%s; the bucket's %.1f m from it" % [v.held, v._mid_of(v.bucket()).origin.distance_to(car.global_position)])
+		p.test_aim = yard + Vector3(0, 2.5, -5.4)
+		await _ticks(130)
+		if shots:
+			await _snap("hold_0.png")
+		_check("and up it goes", car.global_position.y > 1.0, "%.2f m up, leans %.2f" % [car.global_position.y, v.global_basis.y.y])
+		p.test_aim = yard + Vector3(-5.0, 2.0, 1.0)
+		await _ticks(200)
+		if shots:
+			await _snap("hold_1.png")
+		_check("and round it goes", car.global_position.x < yard.x - 3.0, str(car.global_position - yard))
+		_check("without falling over", v.global_basis.y.y > 0.97, "%.3f" % v.global_basis.y.y)
+		p.test_dig = 2
+		await _ticks(4)
+		p.test_dig = 0
+		await _ticks(100)
+		if shots:
+			await _snap("hold_2.png")
+		_check("and down again", v.held == null and car.global_position.y < 0.6, "%.2f m up" % car.global_position.y)
+		Art.put_down(car, Transform3D(Basis(), yard + Vector3(20, 0.2, 0)))
+	if "swat" in only:
+		v.place(yard, 0.0)
+		var car = _dig_car(yard + Vector3(-0.4, 0.1, -5.6), 1.2)
+		await _ticks(30)
+		p.test_aim = car.global_position + Vector3(0, 1.4, 0)
+		await _ticks(150)
+		p.test_dig = 1
+		for i in 160:
+			await get_tree().physics_frame
+			if i % 4 == 0 and OS.get_environment("PIVOT_TELL") != "":
+				print("   %3d bucket %.2f up, pin %s, going %.1f m/s, blow %s, teeth %.2f, touches %s" % [i, v._mid_of(v.bucket()).origin.y, v.pin, v.tool_vel.length(), v._blow, (v.bucket() * Vector3(0, -0.08, -1.18)).y,
+					world.get_world_3d().direct_space_state.intersect_shape(v._feels, 8).map(func(h): return h["collider"].name)])
+			if shots and i in [10, 20, 26, 60, 150]:
+				await _snap("swat_%03d.png" % i)
+		p.test_dig = 0
+		_check("swats a car flat", car.damage > 2.0, "damage %.2f, %d hits, %.2f m up" % [car.damage, car.hits, car.global_position.y])
+	_blind(false)
+	print("DIG DONE")
+
+
+## CHUCK at work. PIVOT_FORK=drive,crate,high,car,wall (all of them if there's nothing).
+func _look_fork() -> void:
+	var p = world.local_player()
+	var env := OS.get_environment("PIVOT_FORK")
+	var only: PackedStringArray = env.split(",") if env != "" else PackedStringArray(["drive", "crate", "high", "car", "wall"])
+	var shots := DisplayServer.get_name() != "headless"
+	var v = load("res://scripts/lifter.gd").new()
+	v.configure("forklift", Color("#D8452F"))
+	v.setup(world, true)
+	world.level_root.add_child(v)
+	world.vehicles.append(v)
+	var yard := Vector3(-202, 0.1, 200)
+	v.place(yard, 0.0)
+	await _frames(10)
+	world._event_all("seat", [p.peer_id, 0, world.vehicles.size() - 1])
+	v.seats[0] = p.peer_id
+	if shots:
+		_fp(true)
+		world.hud.visible = true
+		if OS.get_environment("PIVOT_EYES") != "":
+			p.flip_view()
+	_blind(true)
+	await _ticks(60)
+	print("FORK stands at %s, leans %.3f, springs %s, wheels %s" % [v.global_position, v.global_basis.y.y, v._comp, v.c_wheels])
+	_check("stands on its wheels", v.global_basis.y.y > 0.995 and absf(v.global_position.y) < 0.12 and v.linear_velocity.length() < 0.05, "%.3f m/s" % v.linear_velocity.length())
+	if "drive" in only:
+		var from: Vector3 = v.global_position
+		p.test_drive = Vector3(1, 0, 0)
+		await _ticks(150)
+		var went: Vector3 = v.global_position - from
+		_check("goes forwards", v.speed > 5.4 and v.speed < 7.0 and went.z < -8.0 and absf(went.x) < 0.6, "%.1f m/s, %s" % [v.speed, went])
+		p.test_drive = Vector3(1, 1, 0)
+		var least := 1.0
+		for i in 120:
+			await get_tree().physics_frame
+			least = minf(least, v.global_basis.y.y)
+		_check("turns right without falling over", v.rotation.y < -0.8 and least > 0.93, "%.2f rad, leans %.3f, %.1f m/s" % [v.rotation.y, least, v.speed])
+		p.test_drive = Vector3(0, 0, 0)
+		await _ticks(80)
+		from = v.global_position
+		await _ticks(60)
+		_check("stands still", v.global_position.distance_to(from) < 0.02, "%.3f" % v.global_position.distance_to(from))
+		p.test_drive = Vector3(-1, 0, 0)
+		await _ticks(90)
+		_check("backs up", v.speed < -4.0, "%.1f m/s" % v.speed)
+		p.test_drive = Vector3.ZERO
+		await _ticks(60)
+	var Inn = load("res://scripts/interiors.gd")
+	for e in [["crate", "washing_machine", 60.0], ["high", "fridge", 90.0], ["car", "", 0.0]]:
+		if not e[0] in only:
+			continue
+		v.place(yard, 0.0)
+		var b: RigidBody3D
+		var at := yard + Vector3(0.05, 0.02, -4.6)
+		if e[1] == "":
+			b = _dig_car(at + Vector3(0, 0, -0.6), PI * 0.5)
+		else:
+			b = Inn.furniture(world.level_root, e[1], at, 0.0, e[2])
+		await _ticks(40)
+		var rests := b.global_position.y
+		# up to it, slowly, till it's against what's behind the forks
+		p.test_drive = Vector3(0.35, 0, 0)
+		var pushed := 0.0
+		for i in 160:
+			await get_tree().physics_frame
+			pushed = b.global_position.z - at.z
+			if v.global_position.z - 1.13 < b.global_position.z + (0.9 if e[1] == "" else 0.36):
+				break
+		p.test_drive = Vector3.ZERO
+		await _ticks(30)
+		if shots:
+			await _snap("%s_0.png" % e[0])
+		_check("the forks slide in under it", absf(pushed) < 1.1 and v._under.has(b.get_instance_id()), "%s pushed %.2f m, under %d things, %.2f m ahead" % [e[0], pushed, v._under.size(), v.global_position.z - b.global_position.z])
+		p.test_dig = 1
+		await _ticks(200 if e[0] == "high" else 60)
+		p.test_dig = 0
+		await _ticks(20)
+		if shots:
+			await _snap("%s_1.png" % e[0])
+		_check("and up it goes", v._holds(b) and absf(b.global_position.y - rests - v.lift - 0.055) < 0.12, "%s: %.2f m up, the forks %.2f, leans %.3f" % [e[0], b.global_position.y - rests, v.lift, v.global_basis.y.y])
+		# somewhere else with it
+		p.test_drive = Vector3(-1, 0.6, 0)
+		await _ticks(100)
+		if shots:
+			await _snap("%s_2.png" % e[0])
+		p.test_drive = Vector3(1, -0.6, 0)
+		await _ticks(60)
+		p.test_drive = Vector3.ZERO
+		await _ticks(50)
+		var l: Vector3 = v.forks().affine_inverse() * b.global_position
+		_check("it rides along", v._holds(b) and absf(l.x) < 0.5 and l.z < -1.1 and l.z > -2.6 and b.global_basis.y.y > 0.95, "%s: at %s on them, leans %.3f, the machine %.3f" % [e[0], l, b.global_basis.y.y, v.global_basis.y.y])
+		p.test_dig = 2
+		for i in (200 if e[0] == "high" else 90):
+			await get_tree().physics_frame
+			if i % 5 == 0 and OS.get_environment("PIVOT_TELL") != "":
+				print("   %3d lift %.3f lean %.3f, it's at %s, leans %.3f, held %s, turning %s" % [i, v.lift, v.lean, v.forks().affine_inverse() * b.global_position, b.global_basis.y.y, v._holds(b), b.angular_velocity])
+		p.test_dig = 0
+		await _ticks(30)
+		_check("and it's put down", not v._holds(b) and absf(b.global_position.y - rests) < 0.08 and b.global_basis.y.y > 0.98, "%s: %.2f m up, leans %.3f, lift %.2f" % [e[0], b.global_position.y - rests, b.global_basis.y.y, v.lift])
+		var there := b.global_position
+		p.test_drive = Vector3(-1, 0, 0)
+		await _ticks(70)
+		p.test_drive = Vector3.ZERO
+		await _ticks(60)
+		if shots:
+			await _snap("%s_3.png" % e[0])
+		_check("and stays there", b.global_position.distance_to(there) < 0.25, "%s: %.2f m off, the machine %.1f m away" % [e[0], b.global_position.distance_to(there), v.global_position.distance_to(b.global_position)])
+		if e[1] == "":
+			Art.put_down(b, Transform3D(Basis(), yard + Vector3(20, 0.2, 0)))
+		else:
+			b.queue_free()
+	if "truck" in only:
+		# into the back of the truck with it, up the ramp
+		var tk = world.truck
+		v.place(yard, 0.0)
+		tk.place(yard + Vector3(0, 0.05, -15.0), 0.0)
+		await _ticks(90)
+		var b: RigidBody3D = null
+		for it in world.items:
+			if is_instance_valid(it) and it.mass < 200.0 and it.half_extents.y < 0.9 and it.half_extents.x > 0.25:
+				b = it
+				break
+		if b == null:
+			b = Inn.furniture(world.level_root, "washing_machine", yard + Vector3(0.05, 0.02, -3.2), 0.0, 60.0)
+		else:
+			Art.put_down(b, Transform3D(Basis(), yard + Vector3(0.05, b.half_extents.y + 0.02, -3.2)))
+		await _ticks(40)
+		p.test_drive = Vector3(0.3, 0, 0)
+		for i in 200:
+			await get_tree().physics_frame
+			if v.global_position.z - 1.13 < b.global_position.z + 0.42:
+				break
+		p.test_drive = Vector3.ZERO
+		await _ticks(30)
+		p.test_dig = 1
+		await _ticks(50)
+		p.test_dig = 0
+		await _ticks(10)
+		print("FORK truck: %s (%s) on the forks %s, %.2f m up, ramp %.2f open, the truck at %s" % [b.name, b.get("kind"), v._holds(b), b.global_position.y - yard.y, tk.ramp_angle, tk.global_position])
+		if shots:
+			await _snap("truck_0.png")
+		p.test_drive = Vector3(0.6, 0, 0)
+		var steep := 1.0
+		for i in 420:
+			await get_tree().physics_frame
+			steep = minf(steep, v.global_basis.y.y)
+			if OS.get_environment("PIVOT_TELL") != "" and i % 20 == 0:
+				print("   %3d: %.2f m to go, %.2f m up, leans %.3f, %.1f m/s, the load %s leans %.3f, held %s" % [i, v.global_position.z - tk.global_position.z, v.global_position.y - yard.y, v.global_basis.y.y, v.speed,
+					tk.global_transform.affine_inverse() * b.global_position, b.global_basis.y.y, v._holds(b)])
+			if shots and i in [60, 100, 140]:
+				await _snap("truck_%03d.png" % i)
+			if (tk.global_transform.affine_inverse() * v.global_position).z < 1.6:
+				break
+		p.test_drive = Vector3.ZERO
+		await _ticks(40)
+		_check("up the ramp and in it goes", tk.in_cargo(tk.global_transform, b.global_position) and v._holds(b), "the load's at %s in the truck, the machine %.2f m up, leant %.3f at most" % [
+			tk.global_transform.affine_inverse() * b.global_position, v.global_position.y - yard.y, steep])
+		p.test_dig = 2
+		await _ticks(90)
+		p.test_dig = 0
+		if shots:
+			await _snap("truck_in.png")
+		p.test_drive = Vector3(-0.6, 0, 0)
+		await _ticks(200)
+		p.test_drive = Vector3.ZERO
+		await _ticks(40)
+		if shots:
+			await _snap("truck_out.png")
+		_check("and stays in there when the forks come out", tk.in_cargo(tk.global_transform, b.global_position) and not v._holds(b) and b.global_basis.y.y > 0.9, "at %s, leans %.3f, condition %s, the machine %.1f m away" % [
+			tk.global_transform.affine_inverse() * b.global_position, b.global_basis.y.y, b.get("condition"), v.global_position.distance_to(tk.global_position)])
+	if "wall" in only:
+		var bs: Array = world.shells.bs
+		for i in bs.size():
+			var b: Dictionary = bs[i]
+			if not b.has("F") or String(b.get("style", b["kind"])) not in ["classic", "row", "modern"]:
+				continue
+			var f: Transform3D = b["F"]
+			var into := f.basis.z.normalized()
+			var foot: Vector3 = f.origin - into * 9.0 + into.cross(Vector3.UP) * 1.2
+			if not _clear(foot + Vector3(0, 1.0, 0) - into * 2.0, into, 9.5, []):
+				continue
+			v.place(foot + Vector3(0, 0.3, 0), atan2(-into.x, -into.z))
+			p.test_dig = 1
+			await _ticks(50)
+			p.test_dig = 0
+			var cuts := _cuts()
+			p.test_drive = Vector3(1, 0, 0)
+			for k in 160:
+				await get_tree().physics_frame
+				if shots and k in [70, 80, 90, 120, 158]:
+					await _snap("wall_%03d.png" % k)
+			p.test_drive = Vector3.ZERO
+			await _ticks(40)
+			print("FORK wall: %s #%d, %d cuts, %.2f m past it, %.1f m/s, lift %.2f" % [b.get("style", b["kind"]), i, _cuts() - cuts, (v.global_position - f.origin).dot(into), v.speed, v.lift])
+			break
+	_blind(false)
+	print("FORK DONE")
+
+
+## One of every sort of fixed thing on the map gets hit, with pictures of it before, just then and after. PIVOT_KINDS=tree,solid:wood
+## (as the list of sorts names them, or the beginning of that), PIVOT_FROM=n, PIVOT_N=how many sorts, PIVOT_SPEED=m/s.
+func _look_break() -> void:
+	var p = world.local_player()
+	_put(p, Vector3(-202, 0.2, 200), null)
+	_blind(true)
+	var shots := DisplayServer.get_name() != "headless"
+	var sorts := {}
+	for i in Smash.items.size():
+		var e: Dictionary = Smash.items[i]
+		if e["broken"]:
+			continue
+		var n := String(e["kind"])
+		if n == "solid":
+			var s: Vector3 = (e["wb"] as AABB).size
+			var how: Array = Smash.spec_of(e)
+			var wide := maxf(s.x, s.z)
+			n = "solid:%s:%s:%s%s" % [e.get("made", "?"), how[0], "tiny" if maxf(wide, s.y) < 1.0 else ("small" if maxf(wide, s.y) < 2.6 else ("big" if maxf(wide, s.y) < 7.0 else "huge")),
+				"" if maxf(wide, s.y) < 1.0 else ("_tall" if s.y > wide * 1.6 else ("_flat" if s.y < wide * 0.35 else ""))]
+		if not sorts.has(n):
+			sorts[n] = []
+		sorts[n].append(i)
+	var names: Array = sorts.keys()
+	names.sort()
+	print("BREAK %d sorts among %d things" % [names.size(), Smash.items.size()])
+	var env := OS.get_environment("PIVOT_KINDS")
+	var only: PackedStringArray = env.split(",") if env != "" else PackedStringArray()
+	var from := int(OS.get_environment("PIVOT_FROM"))
+	var most := int(OS.get_environment("PIVOT_N")) if OS.get_environment("PIVOT_N") != "" else 1000
+	var fast := float(OS.get_environment("PIVOT_SPEED")) if OS.get_environment("PIVOT_SPEED") != "" else 9.0
+	var space := get_viewport().get_world_3d().direct_space_state
+	var sun: Vector3 = world._sun.global_basis.z if world.get("_sun") != null else Vector3(0.4, 0.8, 0.3)
+	var k := 0
+	for n: String in names:
+		if not only.is_empty() and not Array(only).any(func(o: String) -> bool: return n.begins_with(o)):
+			continue
+		k += 1
+		if k <= from or k > from + most:
+			continue
+		# the one that can be seen best: nothing between it and the camera, and the sun behind that
+		var best := -1
+		var cam := Vector3.ZERO
+		var good := -INF
+		var idx: Array = sorts[n]
+		for t in mini(idx.size(), 24):
+			var i: int = idx[(t * 37) % idx.size()]
+			var e: Dictionary = Smash.items[i]
+			var mid: Vector3 = Vector3(e["pos"].x, (float(e["y0"]) + float(e["y1"])) * 0.5, e["pos"].z)
+			var big: float = maxf(float(e["r"]) * 2.0, float(e["y1"]) - float(e["y0"]))
+			var mine: Array[RID] = []
+			for c in e["cols"]:
+				if is_instance_valid(c) and c is CollisionObject3D:
+					mine.append((c as CollisionObject3D).get_rid())
+			for a in 12:
+				var d := Vector3(cos(a * TAU / 12.0), 0.0, sin(a * TAU / 12.0))
+				var c := mid + d * (2.6 + big * 1.25) + Vector3(0, 0.8 + big * 0.25, 0)
+				var q := PhysicsRayQueryParameters3D.create(c, mid, 1 | 16)
+				q.exclude = mine
+				q.hit_from_inside = true
+				var hit := space.intersect_ray(q)
+				var s := d.dot(Vector3(sun.x, 0, sun.z).normalized()) - (0.0 if hit.is_empty() else 3.0 * (hit["position"] as Vector3).distance_to(mid))
+				var lit := PhysicsRayQueryParameters3D.create(mid + sun * 0.4, mid + sun * 40.0, 1)
+				lit.exclude = mine
+				if not space.intersect_ray(lit).is_empty():
+					s -= 0.8
+				if s > good:
+					good = s
+					best = i
+					cam = c
+		if best < 0:
+			continue
+		var e: Dictionary = Smash.items[best]
+		var how: Array = Smash.spec_of(e)
+		var mid: Vector3 = Vector3(e["pos"].x, (float(e["y0"]) + float(e["y1"])) * 0.5, e["pos"].z)
+		var tag := "%02d_%s" % [k, n.replace(":", "-")]
+		_put(p, Vector3(cam.x, maxf(0.2, cam.y), cam.z), mid)
+		if shots:
+			await _ticks(4)
+			_shoot_cam(cam, mid, 60.0)
+			await _snap(tag + "_0.png")
+		var side := (mid - cam).cross(Vector3.UP).normalized()
+		var vel: Vector3 = (side + (mid - cam).normalized() * 0.25).normalized() * maxf(fast, float(how[1]) * 1.3)
+		var had: int = world.level_root.get_child_count()
+		Smash.smash(world, best, vel)
+		await _ticks(9)
+		if shots:
+			_shoot_cam(cam, mid, 60.0)
+			await _snap(tag + "_1.png")
+		await _ticks(110)
+		if shots:
+			_shoot_cam(cam, mid, 60.0)
+			await _snap(tag + "_2.png")
+		print("BREAK %s (%d of them): %s, at %s, broken %s, %d new nodes" % [n, idx.size(), how, mid, e["broken"], world.level_root.get_child_count() - had])
+	_blind(false)
+	print("BREAK DONE")
+
+
+## Every machine that stands about on the map is walked up to, taken and driven. PIVOT_KINDS=excavator,forklift (or any car).
+func _look_take() -> void:
+	var p = world.local_player()
+	var env := OS.get_environment("PIVOT_KINDS")
+	var kinds: PackedStringArray = (env if env != "" else "excavator,forklift").split(",")
+	_blind(true)
+	var all: Array = []
+	for b in get_tree().get_nodes_in_group("parked_cars"):
+		if b.kind in kinds:
+			all.append([b, b.kind, b.global_transform, b.get_meta("base")])
+	print("TAKE %d of them" % all.size())
+	var good := 0
+	for e in all:
+		if not is_instance_valid(e[0]):
+			continue
+		var xf: Transform3D = (e[0] as Node3D).global_transform
+		var slid: float = xf.origin.distance_to(e[3])
+		var door: Vector3 = xf * (world.Cars.door(e[1]) + Vector3(0, 0.15, 0))
+		_put(p, door, null)
+		p.release(false)
+		await _ticks(20)
+		var pr: String = p.near_truck_prompt()
+		var from: Vector3 = p.global_position
+		p.test_interact = true
+		await _ticks(30)
+		var v = p.vehicle
+		if v == null or v.get("car_kind") != e[1] or v.get("works") != (true if world.MACHINES.has(e[1]) else null):
+			print("TAKE FAIL %s at %s: prompt '%s', in %s, stood at %s (wanted %s)" % [e[1], e[3], pr, v, from, door])
+			if v != null:
+				p.test_interact = true
+				await _ticks(30)
+			continue
+		await _ticks(40)
+		var stands: float = v.global_basis.y.y
+		var at0: Vector3 = v.global_position
+		p.test_drive = Vector3(-1, 0, 0)
+		await _ticks(70)
+		var back: float = v.global_position.distance_to(at0)
+		p.test_drive = Vector3(1, 0.3, 0)
+		await _ticks(110)
+		p.test_drive = Vector3.ZERO
+		await _ticks(30)
+		var on := maxf(back, v.global_position.distance_to(at0))
+		var ok: bool = on > 1.5 and v.global_basis.y.y > 0.8 and slid < 0.4
+		good += 1 if ok else 0
+		print("TAKE %s %s at %s: it had slid %.2f m, prompt '%s', leans %.3f then %.3f, went back %.1f m, %.1f m in all" % ["ok" if ok else "FAIL", e[1], e[3], slid, pr, stands, v.global_basis.y.y, back, on])
+		p.test_interact = true
+		await _ticks(40)
+		if p.vehicle != null:
+			print("TAKE FAIL %s: can't get out" % e[1])
+			p.test_interact = true
+			await _ticks(40)
+	_blind(false)
+	print("TAKE DONE %d of %d" % [good, all.size()])
+
+
+## Turns the driver's eyes to what the bucket's meant to go for.
+func _dig_look(v, p) -> void:
+	for k in 4:
+		var from: Vector3 = v.global_position + Vector3(0, v.chase_high, 0) - Basis(Vector3.UP, p.yaw).x * float(v.chase_side)
+		if not p.chasing():
+			from = v.seat_transform(0).origin
+		var d: Vector3 = (p.test_aim - from).normalized()
+		p.yaw = atan2(-d.x, -d.z)
+		p.pitch = asin(d.y)
+
+
+## One of the town's parked cars, brought over.
+func _dig_car(pos: Vector3, yaw: float) -> RigidBody3D:
+	for b in get_tree().get_nodes_in_group("parked_cars"):
+		if b.kind in ["car", "car_sedan", "car_wagon", "car_suv"] and b.damage == 0.0 and b.no >= 0 and not b.has_meta("dug"):
+			b.set_meta("dug", true)
+			Art.put_down(b, Transform3D(Basis(Vector3.UP, yaw), pos))
+			b.linear_velocity = Vector3.ZERO
+			b.sleeping = false
+			return b
+	return null
+
+
+func _ticks(n: int) -> void:
+	var p = world.local_player()
+	for i in n:
+		await get_tree().physics_frame
+		if p.test_aim != Vector3.INF and p.vehicle != null and p.vehicle.get("aims") == true:
+			_dig_look(p.vehicle, p)
+
+
+## A wall on the ground floor and one upstairs.
+func _dig_walls(v, p, shots: bool) -> void:
+	var bs: Array = world.shells.bs
+	var n := 0
+	for i in bs.size():
+		var b: Dictionary = bs[i]
+		if n >= (int(OS.get_environment("PIVOT_N")) if OS.get_environment("PIVOT_N") != "" else 1) or not b.has("F") or String(b.get("style", b["kind"])) not in ["classic", "row", "modern", "house"]:
+			continue
+		var f: Transform3D = b["F"]
+		var into := f.basis.z.normalized()
+		var foot: Vector3 = f.origin - into * 6.3
+		if not _clear(foot + Vector3(0, 1.4, 0) - into * 4.0, into, 9.5, []) or not _clear(foot + Vector3(0, 1.4, 0) - into.cross(Vector3.UP) * 3.5, into.cross(Vector3.UP), 7.0, []):
+			continue
+		n += 1
+		v.place(foot + Vector3(0, 0.3, 0), atan2(-into.x, -into.z))
+		var side := into.cross(Vector3.UP)
+		for e in [[1.7, "downstairs"], [5.0, "upstairs"]]:
+			p.test_aim = f.origin + Vector3(0, e[0], 0) + side * 1.2
+			p.test_up = -into
+			p.test_dig = 0
+			await _ticks(170)
+			var cuts := _cuts()
+			var before: Vector3 = v.global_position
+			p.test_dig = 1
+			var reach := 0.0
+			for k in 150:
+				await get_tree().physics_frame
+				reach = maxf(reach, (v._mid_of(v.bucket()).origin - f.origin).dot(into))
+				if k % 6 == 0 and OS.get_environment("PIVOT_TELL") != "":
+					print("   %3d %s bucket %.2f in, %.2f up, tip %.0f, going %.1f m/s, blow %s" % [k, e[1], (v._mid_of(v.bucket()).origin - f.origin).dot(into), v._mid_of(v.bucket()).origin.y - f.origin.y, rad_to_deg(v.tip), v.tool_vel.length(), v._blow])
+				if shots and k in [8, 20, 34, 60, 148]:
+					await _snap("wall%d_%s_%03d.png" % [n, e[1], k])
+			p.test_dig = 0
+			await _ticks(60)
+			p.test_up = Vector3.UP
+			_check("a hole %s" % e[1], _cuts() > cuts, "%s #%d: %d cuts, the bucket %.2f m past the wall, the machine moved %.2f m" % [b.get("style", b["kind"]), i, _cuts() - cuts, reach, v.global_position.distance_to(before)])
 
 
 ## The wall goes, and what hangs on it? A truck through the outer wall behind a PIVOT_WHAT (mirror_oval), seen from inside
@@ -3784,9 +4345,7 @@ func _look_runover() -> void:
 			var speed := float(sp)
 			var spot := Vector3(100.0, 0.03, 73.3)
 			var dir := Vector3(-1, 0, 0)
-			for c in world.anchors["traffic"].cars:
-				if (c["body"] as Node3D).global_position.distance_to(spot) < 70.0:
-					c["lag"] += 90.0
+			world.anchors["traffic"].clear(spot, 70.0)
 			var crowd = ppl.add_place(spot, 12.0)
 			var p = ppl.add_at(crowd, who, 3 + n, spot, 0.4, "phone2", 0.0, "", 60000 + n * 10)
 			var kinds := ["ped_doctor", "ped_lady", "ped_tourist", "ped_office", "ped_punk"]
@@ -5379,9 +5938,8 @@ func _look_smash() -> void:
 		await _look_smash_junk(home)
 		return
 	var k := 0
-	var far_ok := ["forklift", "excavator", "soccer_goal"]  # (only a few of these, anywhere on the map)
-	for kind in ["tree", "street_lamp", "bus_stop", "picket_fence", "traffic_light", "fountain", "dumpster", "soccer_goal",
-			"forklift", "excavator"]:
+	var far_ok := ["soccer_goal"]  # (only a few of these, anywhere on the map)
+	for kind in ["tree", "street_lamp", "bus_stop", "picket_fence", "traffic_light", "fountain", "dumpster", "soccer_goal"]:
 		var best := -1
 		var best_d := 1e9
 		var run := Vector3.ZERO
@@ -5942,6 +6500,10 @@ func _look_crash() -> void:
 		var c: Vector3 = run[0]
 		var n: Vector3 = run[1]
 		print("CRASH %s #%d face %s n %s" % [b["kind"], bi, str(c), str(n)])
+		if world.anchors.has("traffic"):
+			for car in world.anchors["traffic"].cars.duplicate():     # (nobody else in the way)
+				if car.body.position.distance_to(c) < 170.0:
+					world.anchors["traffic"].unsent(car.id)
 		await get_tree().physics_frame  # (moving a body right after a frame draw doesn't stick)
 		truck.place(c + n * 34.0 + Vector3(0, 0.3, 0), atan2(n.x, n.z))
 		print("CRASH placed at %s (now %s, frozen %s sleeping %s)" % [str(c + n * 24.0), str(truck.global_position), str(truck.freeze), str(truck.sleeping)])
@@ -7392,17 +7954,456 @@ func _look_rounds() -> void:
 			var by := ""
 			var best := INF
 			for car in tr.cars:
-				for p in car["path"]:
-					if (p as Vector3).distance_to(b.global_position) < best:
-						best = (p as Vector3).distance_to(b.global_position)
-						by = car["kind"]
+				if car.body.position.distance_to(b.global_position) < best:
+					best = car.body.position.distance_to(b.global_position)
+					by = car.kind
 			print("ROUNDS shoved: %s at %s by %.2f m (%s goes by here)" % [b.kind, str(from[b]), b.global_position.distance_to(from[b]), by])
 	var late := 0
 	for car in tr.cars:
-		if car["lag"] > 20.0:
+		if car.wait > 20.0:
 			late += 1
-			print("ROUNDS late: %s %d lag %.1f at %s" % [car["kind"], car["id"], car["lag"], str((car["body"] as Node3D).global_position)])
+			print("ROUNDS late: %s %d has waited %.1f s at %s" % [car.kind, car.id, car.wait, str(car.body.global_position)])
 	print("ROUNDS %d parked, %d shoved; %d cars, %d late" % [from.size(), moved, tr.cars.size(), late])
+
+
+## PIVOT_LOOK=flow (headless, --freeroam): PIVOT_N seconds of the whole traffic, all of it awake: does anybody drive
+## through anybody, or through a red light? Who stands about for ever? How fast are they? What happens?
+func _look_flow() -> void:
+	var tr = world.anchors["traffic"]
+	var Lights = load("res://scripts/lights.gd")
+	var Roads = load("res://scripts/roads.gd")
+	var secs := int(OS.get_environment("PIVOT_N")) if OS.get_environment("PIVOT_N") != "" else 120
+	var tell := OS.get_environment("PIVOT_TELL") != ""
+	tr.all_seen = true
+	if OS.get_environment("PIVOT_CALM") != "":
+		tr._scenes.set("_next", INF)       # (nothing out of the ordinary)
+	world.local_player().global_position = Vector3(58, 60, 105)
+	world.local_player().set_physics_process(false)
+	var parked := {}
+	for b in get_tree().get_nodes_in_group("parked_cars"):
+		parked[b] = b.global_position
+	var was := {}          # car -> [way it was on, how long it's been standing, metres it's done, longest stand, where]
+	for car in tr.cars:
+		was[car.id] = [car.way.no, 0.0, 0.0, 0.0, Vector3.ZERO, 0.0]
+	var touching := {}
+	var hits := 0
+	var reds := 0
+	var ticks := 0
+	var spent := 0
+	var seen := {}
+	print("FLOW %d cars, %d of them big, %d lights" % [tr.cars.size(), tr.cars.filter(func(c): return c.big).size(), tr.lights.list.size()])
+	for i in secs * 60:
+		await get_tree().physics_frame
+		ticks += 1
+		for k in tr._scenes._last:
+			var at: float = tr._scenes._last[k]
+			if seen.get(k, -1.0) != at:
+				seen[k] = at
+				print("FLOW %.0f s: %s" % [i / 60.0, k])
+		for car in tr.cars:
+			if not was.has(car.id):
+				was[car.id] = [car.way.no, 0.0, 0.0, 0.0, Vector3.ZERO, 0.0]
+			var w: Array = was[car.id]
+			w[2] += car.v / 60.0
+			if car.v < 0.3 and not car.stands:
+				w[1] += 1.0 / 60.0
+				if w[1] > w[3]:
+					w[3] = w[1]
+					w[4] = car.body.position
+					w[5] = i / 60.0
+			else:
+				w[1] = 0.0
+			if car.way.no != w[0]:
+				var l = car.way
+				if l.cross >= 0 and Roads.crosses[l.cross].lit >= 0.0 and l.from == w[0] and Lights.shows(Roads.crosses[l.cross].lit, Roads.ways[l.from].ew, world.time) == 0:
+					if not car.urgent and car.blind <= 0.0:
+						reds += 1
+						print("FLOW red light: %s %d at %s, %.1f m/s, amber was %.1f s ago" % [car.kind, car.id, str(car.body.position.round()), car.v,
+							fposmod(world.time + Roads.crosses[l.cross].lit + (13.0 if Roads.ways[l.from].ew else 0.0), 26.0) - 12.4])
+				w[0] = car.way.no
+		if i % 6 != 0:
+			continue
+		var now := {}
+		for a in tr.cars.size():
+			var x = tr.cars[a]
+			for b in a:
+				var y = tr.cars[b]
+				var d: Vector3 = x.body.position - y.body.position
+				if absf(d.x) > 13.0 or absf(d.z) > 13.0 or absf(d.y) > 3.0:
+					continue
+				if _boxes_meet(x.body.transform, x.wide - 0.08, x.reach - 0.08, y.body.transform, y.wide - 0.08, y.reach - 0.08):
+					var key := "%d-%d" % [x.id, y.id]
+					now[key] = true
+					if not touching.has(key):
+						hits += 1
+						print("FLOW %.1f s: %s %d and %s %d in one place at %s: ways %d (%s%.1f) and %d (%s%.1f), %.1f and %.1f m/s, off %.1f %.1f%s%s" % [i / 60.0, x.kind, x.id, y.kind, y.id, str(x.body.position.round()),
+							x.way.no, "x " if x.way.cross >= 0 else "", x.u, y.way.no, "x " if y.way.cross >= 0 else "", y.u, x.v, y.v, x.off, y.off, " (stands)" if x.stands or y.stands else "", " BLIND" if x.blind > 0.0 or y.blind > 0.0 else ""])
+		touching = now
+		if i % 900 == 0:
+			var moving := 0
+			var sum := 0.0
+			for car in tr.cars:
+				moving += 1 if car.v > 0.5 else 0
+				sum += car.v
+			print("FLOW %d s: %d of %d move, %.1f m/s on average, %d wrecks" % [i / 60, moving, tr.cars.size(), sum / tr.cars.size(), tr.wrecks.size()])
+	var list: Array = []
+	for car in tr.cars:
+		list.append([was[car.id][3], car])
+	list.sort_custom(func(a, b): return a[0] > b[0])
+	for e in list.slice(0, 12):
+		var car = e[1]
+		var w: Array = was[car.id]
+		print("FLOW stood %.0f s (till %.0f) at %s: %s %d, mood %.2f, now on %d (%s) u %.1f of %.1f, waits %.1f, cause %d, let %d" % [e[0], w[5], str((w[4] as Vector3).round()), car.kind, car.id, car.mood,
+			car.way.no, "x" if car.way.cross >= 0 else "lane", car.u, car.way.long, car.wait, car.cause, car.let_])
+	var by := {}
+	for car in tr.cars:
+		var m: float = was[car.id][2] / float(secs)
+		var kind: String = tr.crew_of(car.id, car.kind)[0][0]
+		if not by.has(kind):
+			by[kind] = []
+		by[kind].append(m)
+	if tell:
+		for k in by:
+			var sum := 0.0
+			for m in by[k]:
+				sum += m
+			print("FLOW %s: %d, %.1f m/s all in all" % [k, by[k].size(), sum / by[k].size()])
+	var pushed := 0
+	for b in parked:
+		if is_instance_valid(b) and b.global_position.distance_to(parked[b]) > 0.25:
+			pushed += 1
+			print("FLOW shoved: %s at %s" % [b.kind, str(parked[b])])
+	print("FLOW DONE %d s: %d times two in one place, %d red lights, %d parked cars shoved, %d wrecks" % [secs, hits, reds, pushed, tr.wrecks.size()])
+
+
+## PIVOT_LOOK=scenes (--freeroam): what happens in the streets, one thing after another (PIVOT_SCENE=argue,boil,red,
+## drop,bins,cones,bus,yell), seen from close by, with pictures if there's a screen.
+func _look_scenes() -> void:
+	var tr = world.anchors["traffic"]
+	var ppl = world.anchors["people"]
+	var sc = tr._scenes
+	var shots := DisplayServer.get_name() != "headless"
+	var which: String = OS.get_environment("PIVOT_SCENE") if OS.get_environment("PIVOT_SCENE") != "" else "argue,boil,red,drop,bins,cones,bus,yell"
+	var me = world.local_player()
+	me.set_physics_process(false)
+	world.hud.visible = false
+	tr.all_seen = true
+	sc.set("_next", INF)
+	_blind(true)
+	for kind in which.split(","):
+		me.global_position = Vector3(58, 60, 105)
+		_shoot_cam(Vector3(58, 60, 105), Vector3(58, 0, 100), 60.0)
+		sc.last = []
+		var t0: float = world.time
+		var car = null
+		var wrecks: int = tr.wrecks.size()
+		while world.time - t0 < 150.0:
+			await _ticks(12)
+			if kind == "bus":
+				if not sc.last.is_empty() and sc.last[0] == "bus":
+					car = tr.car_of(int(sc.last[1]))
+					break
+				for c in tr.cars:
+					if c.kind == "bus" and c.stands and c.stopped >= 0.0 and c.till - world.time > 7.0 and c.way.no < tr._on.size() and tr._stops.has(c.way.no):
+						car = c
+				if car != null:
+					break
+				continue
+			if kind == "yell":
+				car = tr.cars.filter(func(c): return not c.big and c.way.cross < 0 and c.way.half > 2.5 and c.v > 6.0 and c.body.position.length() < 320.0)[0]
+				me.global_position = car.body.global_transform * Vector3(-3.5, 0.1, 0.0)
+				tr.nudge(car, -car.body.basis.z * 1.5)
+				sc.complain(car, me.peer_id)
+				break
+			var near: Array = tr.cars.filter(func(c): return not c.stands and c.out.is_empty() and not c.urgent and c.way.cross < 0 and c.tap == null and c.blind <= 0.0 and c.way.half > 2.5 and c.body.position.length() < 420.0)
+			near.shuffle()
+			if sc.now_please(kind, near):
+				if kind == "argue":
+					car = near.filter(func(c): return c.tap != null)[0]
+				elif kind == "red":
+					car = near.filter(func(c): return c.blind > 0.0)[0]
+				else:
+					car = tr.car_of(int(sc.last[1]))
+				break
+		if car == null:
+			print("SCENE %s: never" % kind)
+			continue
+		var id: int = car.id
+		print("SCENE %s: %s %d at %s after %.0f s" % [kind, car.kind, id, str(car.body.position.round()), world.time - t0])
+		t0 = world.time
+		var said := {}
+		var shot := 0
+		var off_at := -1.0
+		var began := -1.0
+		var where: Vector3 = car.body.position
+		var tick := 0
+		var c0: float = car.gone
+		while world.time - t0 < 75.0:
+			await _ticks(3)
+			tick += 1
+			if is_instance_valid(car.body) and tr.car_of(id) != null:
+				where = car.body.position
+				var side: Vector3 = car.body.basis.x
+				var f: Vector3 = -car.body.basis.z
+				if kind != "yell":
+					me.global_position = where + side * 7.5 + f * 1.5
+				if tick % 4 == 1:
+					_shoot_cam(where + side * -5.4 + f * 3.4 + Vector3(0, 2.3, 0), where + f * 0.4 + side * -0.4 + Vector3(0, 0.8, 0), 62.0)
+			elif tick % 4 == 1:
+				_shoot_cam(where + Vector3(7, 4.5, 7), where + Vector3(0, 0.6, 0), 62.0)
+			var t: float = world.time - t0
+			if began < 0.0 and (not car.out.is_empty() or kind in ["drop", "bus", "cones"] or tr.wrecks.size() > wrecks):
+				began = t
+				print("  begins after %.1f s: %s" % [t, str(sc.last)])
+			for p in ppl.others.values():
+				if p.errand == "acts" and p.at.distance_to(where) < 30.0:
+					var key := "%d %d %s" % [p.id, p.acts.size(), p.mood if p.mood_t > 0.0 else "walks"]
+					if not said.has(key):
+						said[key] = true
+						if OS.get_environment("PIVOT_TELL") != "":
+							print("  %.1f s: %s %d: %s, %d to go, %.1f m from the car" % [t, p.kind, p.id, p.mood if p.mood_t > 0.0 else "walks", p.acts.size(), p.at.distance_to(where)])
+			if began >= 0.0 and shots and shot < 6 and t - began > [0.6, 3.5, 6.5, 10.0, 15.0, 22.0][shot]:
+				await _snap("sc_%s_%d.png" % [kind, shot])
+				shot += 1
+			if tr.car_of(id) == null:
+				if off_at < 0.0:
+					off_at = t
+					print("  %.1f s: it's a wreck, %d wrecks more" % [t, tr.wrecks.size() - wrecks])
+				if t - off_at > (24.0 if shots else 6.0):
+					break
+				continue
+			if began >= 0.0 and car.out.is_empty() and not car.stands and car.v > 2.0:
+				print("  %.1f s: off it goes, %d of its people still about" % [t, sc._on[id][0].people.size() if sc._on.has(id) else 0])
+				break
+		if world.time - t0 >= 75.0:
+			print("  FAIL never over: out %s, stands %s, till %.1f s, v %.1f, wait %.1f, on: %s" % [str(car.out.keys()), str(car.stands), car.till - world.time, car.v, car.wait, str(sc._on.has(id))])
+	_blind(false)
+	print("SCENES DONE, %d still on" % sc._on.size())
+
+
+## PIVOT_LOOK=rescue (--freeroam): somebody's run over, a car burns, two of them crash (PIVOT_RESCUE=medic,hose,report):
+## who comes, how long it takes them, and what they do there. With pictures if there's a screen.
+## Three calls at a time, all over the town: who comes, how far that is and how long it takes them. (PIVOT_N rounds)
+func _look_calls() -> void:
+	var tr = world.anchors["traffic"]
+	var rs = tr.rescue
+	var me = world.local_player()
+	me.set_physics_process(false)
+	tr._scenes.set("_next", INF)
+	tr.all_seen = true
+	seed(int(OS.get_environment("PIVOT_SEED")) if OS.get_environment("PIVOT_SEED") != "" else 5)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(OS.get_environment("PIVOT_SEED")) if OS.get_environment("PIVOT_SEED") != "" else 5
+	var times: Array = []
+	var never := 0
+	_blind(true)
+	await _ticks(200)
+	for round in maxi(1, int(OS.get_environment("PIVOT_N")) if OS.has_environment("PIVOT_N") else 2):
+		for i in 40:
+			if rs._under.values().all(func(e: Dictionary) -> bool: return e["done"]):
+				break
+			await _ticks(60)
+		rs._seen.clear()
+		var t0: float = world.time
+		var calls := {}
+		for kind: String in ["ambulance", "truck_fire", "car_police"]:
+			var w = tr.Roads.ways[rng.randi() % 270]
+			while w.closed or w.dirt or w.links.is_empty() or w.long < 30.0:
+				w = tr.Roads.ways[rng.randi() % 270]
+			var at: Vector3 = w.at(w.long * rng.randf_range(0.2, 0.9), 4.0)
+			calls[kind] = {"at": at, "id": -1, "came": -1.0, "slow": 0.0, "told": false}
+			if kind == "car_police":
+				me.global_position = at + Vector3(0, 0.1, 0)
+			rs.wanted(kind, at, "report", "", 0.5)
+		while world.time - t0 < 85.0:
+			await _ticks(6)
+			var t: float = world.time - t0
+			var left := 0
+			for kind: String in calls:
+				var c: Dictionary = calls[kind]
+				if c["came"] >= 0.0:
+					continue
+				left += 1
+				if c["id"] < 0:
+					for id in rs._under:
+						if rs._under[id]["kind"] == kind and not rs._under[id]["done"] and (rs._under[id]["at"] as Vector3).distance_to(c["at"]) < 1.0:
+							c["id"] = id
+							var car = tr.car_of(id)
+							c["far"] = rs._far(car.way, car.u, [tr.Roads.ways[car.goal], car.goal_u]) if car.way.cross < 0 else -1.0
+							print("CALL %s %d sent to %s after %.1f s, %.0f m by road%s" % [kind, id, str((c["at"] as Vector3).round()), t, c["far"], ", new" if rs._under[id]["new"] else ""])
+					continue
+				var car = tr.car_of(c["id"])
+				if car == null:
+					var wr = world.street.body_no(world.street.WRECK + int(c["id"]))
+					print("CALL %s %d is gone after %.1f s%s" % [kind, c["id"], t, ", a wreck at " + str(wr.global_position.round()) if wr != null else ""])
+					c["came"] = 999.0
+					never += 1
+				elif rs._under.has(c["id"]) and rs._under[c["id"]]["there"]:
+					c["came"] = t
+					times.append(t)
+					print("CALL %s %d there after %.1f s, %.1f m from it" % [kind, c["id"], t, car.body.position.distance_to(c["at"])])
+				else:
+					if OS.get_environment("PIVOT_TELL") == kind and int(t / 2.0) != int((t - 0.1) / 2.0):
+						print("CALL     %.0f s: %s, %.1f m/s, on %d (%s) u %.0f of %.0f, off %.1f to %.1f, goal %d u %.0f, cause %d, wait %.1f, let %d" % [t, str(car.body.position.round()), car.v, car.way.no,
+							"x" if car.way.cross >= 0 else "lane", car.u, car.way.long, car.off, car.off_to, car.goal, car.goal_u, car.cause, car.wait, car.let_])
+					c["slow"] = c["slow"] + 0.1 if car.v < 0.5 else 0.0
+					if c["slow"] > 4.0 and not c["told"]:
+						c["told"] = true
+						var who := ""
+						for o in tr.cars:
+							if o != car and o.body.position.distance_to(car.body.position) < 16.0:
+								who += " | %s %d off %.1f v %.1f on %d%s let %d%s" % [o.kind, o.id, o.off, o.v, o.way.no, "x" if o.way.cross >= 0 else "", o.let_, " stands" if o.stands else ""]
+						print("CALL   %s %d stands at %s, on %d (%s) u %.0f of %.0f, off %.1f, cause %d, wait %.1f, let %d%s" % [kind, c["id"], str(car.body.position.round()), car.way.no, "x" if car.way.cross >= 0 else "lane", car.u, car.way.long, car.off, car.cause, car.wait, car.let_, who.left(700)])
+					elif c["slow"] <= 0.0:
+						c["told"] = false
+			if left == 0:
+				break
+		for kind: String in calls:
+			if calls[kind]["came"] < 0.0:
+				never += 1
+				print("CALL %s %d never came" % [kind, calls[kind]["id"]])
+	times.sort()
+	print("CALLS DONE %d came, %d never, half of them within %.0f s, the last after %.0f s" % [times.size(), never, times[times.size() / 2] if not times.is_empty() else -1.0, times.back() if not times.is_empty() else -1.0])
+
+
+func _look_rescue() -> void:
+	var tr = world.anchors["traffic"]
+	var ppl = world.anchors["people"]
+	var rs = tr.rescue
+	var shots := DisplayServer.get_name() != "headless"
+	var which: String = OS.get_environment("PIVOT_RESCUE") if OS.get_environment("PIVOT_RESCUE") != "" else "medic,hose,report"
+	var me = world.local_player()
+	me.set_physics_process(false)
+	world.hud.visible = false
+	tr._scenes.set("_next", INF)
+	seed(int(OS.get_environment("PIVOT_SEED")) if OS.get_environment("PIVOT_SEED") != "" else 5)
+	_blind(true)
+	for what in which.split(","):
+		var at := Vector3.ZERO
+		var key := ""
+		var hurt = null
+		me.global_position = Vector3(58, 0.1, 82)
+		await _ticks(90)
+		if what == "medic":
+			for p in ppl._near(me.global_position, 60.0):
+				if p.path and p.state == 0 and not p.kind in ppl.QUICK and p.pet == null and not (tr.Roads.nearest(p.at, 12.0) as Array).is_empty():
+					hurt = p
+					break
+			at = hurt.at
+			hurt.hurt = 0.8
+			ppl.knock(hurt, Vector3(0, 2.6, 5.0), 4.0, "", 1.0)
+			await _ticks(60)
+			rs.wanted("ambulance", hurt.at, "medic", "", 1.0)
+		elif what == "hose":
+			var near = null
+			for b in get_tree().get_nodes_in_group("parked_cars"):
+				if near == null or b.global_position.distance_to(me.global_position) < near.global_position.distance_to(me.global_position):
+					near = b
+			key = "s%d" % near.no
+			at = near.global_position
+			world.boom.light(key, 3, 1.0)
+		else:
+			var c = null
+			for o in tr.cars:
+				if not o.big and o.way.cross < 0 and o.v > 5.0 and o.way.no < 300 and (c == null or o.body.position.distance_to(me.global_position) < c.body.position.distance_to(me.global_position)):
+					c = o
+			at = c.body.position
+			var xf: Transform3D = c.body.global_transform
+			for i in 6:
+				tr._scenes.set("_next", INF)
+				rs._calls.clear()
+				rs._seen.clear()
+				if i == 0:
+					world.wreck_traffic(c.id, xf, -xf.basis.z * 3.0, Vector3(0, 0.6, 0), xf * Vector3(0, 0.6, -2.0), xf.basis.z, 7.0, 77)
+			rs.wanted("car_police", at, "report", "", 1.0)
+		me.global_position = at + Vector3(9, 0.1, 9)
+		_shoot_cam(at + Vector3(9, 4.2, 9), at + Vector3(0, 0.7, 0), 62.0)
+		var t0: float = world.time
+		print("RESCUE %s at %s%s" % [what, str(at.round()), (": %s, hurt" % hurt.kind) if hurt != null else ""])
+		var car = null
+		var came := -1.0
+		var said := {}
+		var shot := 0
+		var gone_at := -1.0
+		var ok := {}
+		while world.time - t0 < 150.0:
+			await _ticks(3)
+			var t: float = world.time - t0
+			if car == null:
+				for id in rs._under:
+					var e: Dictionary = rs._under[id]
+					if e["what"] == what:
+						car = tr.car_of(id)
+						print("  %.1f s: %s %d comes, %s, %.0f m away" % [t, car.kind, id, "a new one" if e["new"] else "one of the traffic", car.body.position.distance_to(at)])
+				continue
+			if came < 0.0 and OS.get_environment("PIVOT_TELL") != "" and int(t / 2.0) != int((t - 0.05) / 2.0):
+				var left := 0.0
+				var k: int = car.leg
+				while tr.Roads.ways[car.tour[k]].no != car.goal and left < 2000.0 and car.goal >= 0:
+					left += tr.Roads.ways[car.tour[k]].long
+					k = (k + 1) % car.tour.size()
+				print("     %.0f s: %s, %.1f m/s, %.0f m to go, on %d (%s) u %.0f of %.0f, off %.1f, cause %d, waits %.1f, let %d" % [t, str(car.body.position.round()), car.v, left + car.goal_u - car.u, car.way.no, "x" if car.way.cross >= 0 else "lane", car.u, car.way.long, car.off, car.cause, car.wait, car.let_])
+			if came < 0.0 and rs._under.has(car.id) and rs._under[car.id]["there"]:
+				came = t
+				print("  %.1f s: there, %.1f m from it" % [t, car.body.position.distance_to(at)])
+				var c: Vector3 = car.body.position
+				var s: Vector3 = (at - c).cross(Vector3.UP).normalized()
+				var mid := c.lerp(at, 0.62)
+				_shoot_cam(mid + s * 8.5 + Vector3(0, 3.6, 0), mid + Vector3(0, 0.8, 0), 66.0)
+				me.global_position = mid + s * 9.0
+			if hurt != null and OS.get_environment("PIVOT_TELL") != "":
+				var k := "%s %d" % [hurt.mood if hurt.mood_t > 0.0 else "-", hurt.state]
+				if not said.has(k):
+					said[k] = true
+					print("  %.1f s: the one who's hurt: %s, state %d, waits %.0f" % [t, hurt.mood if hurt.mood_t > 0.0 else "-", hurt.state, hurt.waits])
+			for i in car.out:
+				var p = car.out[i]
+				var k := "%d %d %s" % [i, p.acts.size(), p.mood if p.mood_t > 0.0 else "walks"]
+				if not said.has(k):
+					said[k] = true
+					if OS.get_environment("PIVOT_TELL") != "":
+						print("  %.1f s: %s %d: %s, %d to go, %.1f m from it" % [t, p.kind, i, p.mood if p.mood_t > 0.0 else "walks", p.acts.size(), p.at.distance_to(hurt.at if hurt != null else at)])
+			if hurt != null and came >= 0.0 and hurt.waits <= 0.0 and hurt.state == 0 and not hurt.mood in ["dazed", "kneel"] and not ok.has("up"):
+				ok["up"] = t
+			if what == "hose":
+				if not rs._hoses.is_empty() and not (rs._hoses[0]["wet"] as Array).is_empty() and not ok.has("water"):
+					ok["water"] = t
+				var burns := 0
+				var n = world.boom.thing(key)
+				for ch in n.get_children():
+					if String(ch.name).begins_with("Afterburn"):
+						for q in ch.get_children():
+							if q is GPUParticles3D and q.emitting:
+								burns += 1
+				if burns > 0:
+					ok["burnt"] = t
+				elif ok.has("burnt") and not ok.has("out"):
+					ok["out"] = t
+			if shots and came >= 0.0 and shot < 7 and t - came > [0.3, 3.0, 5.0, 7.0, 10.0, 13.0, 17.0][shot]:
+				await _snap("re_%s_%d.png" % [what, shot])
+				shot += 1
+			if came >= 0.0 and car.out.is_empty() and not car.stands and gone_at < 0.0:
+				gone_at = t
+				print("  %.1f s: off it goes, called %s, hoses %d" % [t, str(car.called), rs._hoses.size()])
+			if gone_at >= 0.0 and (tr.car_of(car.id) == null or not car.sent) or t - came > 95.0 and came > 0.0:
+				print("  %.1f s: %s" % [t, "gone from the map" if tr.car_of(car.id) == null else "one of the traffic again" if not car.sent else "still about, %.0f m away" % car.body.position.distance_to(at)])
+				break
+		var good: bool = came >= 0.0 and gone_at >= 0.0 and (what != "medic" or ok.has("up")) and (what != "hose" or ok.has("water") and ok.has("out"))
+		print("RESCUE %s %s %s" % [what, "PASS" if good else "FAIL", str(ok)])
+	_blind(false)
+	print("RESCUE DONE")
+
+
+static func _boxes_meet(a: Transform3D, aw: float, al: float, b: Transform3D, bw: float, bl: float) -> bool:
+	var d := Vector2(b.origin.x - a.origin.x, b.origin.z - a.origin.z)
+	var ax := Vector2(a.basis.x.x, a.basis.x.z).normalized()
+	var az := Vector2(a.basis.z.x, a.basis.z.z).normalized()
+	var bx := Vector2(b.basis.x.x, b.basis.x.z).normalized()
+	var bz := Vector2(b.basis.z.x, b.basis.z.z).normalized()
+	for n: Vector2 in [ax, az, bx, bz]:
+		if absf(d.dot(n)) > absf(ax.dot(n)) * aw + absf(az.dot(n)) * al + absf(bx.dot(n)) * bw + absf(bz.dot(n)) * bl:
+			return false
+	return true
 
 
 ## PIVOT_LOOK=drivers (with --freeroam): who's at the wheel out there, dragging one of them out,
@@ -7417,7 +8418,7 @@ func _look_drivers() -> void:
 	if only == "" or "cars" in only:
 		_fp(false)
 		for n in 6:
-			var car: Dictionary = tr.cars[n * 5 % tr.cars.size()]
+			var car = tr.cars[n * 5 % tr.cars.size()]
 			var body: Node3D = car["body"]
 			p.global_position = body.global_position + Vector3(0, 40, 0)
 			p.set_physics_process(false)
@@ -7453,14 +8454,15 @@ func _look_drivers() -> void:
 				break
 		p.set_physics_process(true)
 	if only == "" or "jack" in only:
-		var best := {}
+		var best = null
 		for car in tr.cars:
 			if OS.get_environment("PIVOT_KIND") != "" and car["kind"] != OS.get_environment("PIVOT_KIND"):
 				continue
-			if best.is_empty() or (car["body"] as Node3D).global_position.length() < (best["body"] as Node3D).global_position.length():
+			if best == null or (car["body"] as Node3D).global_position.length() < (best["body"] as Node3D).global_position.length():
 				best = car
 		var body: Node3D = best["body"]
-		best["wait"] = 5.0
+		best.stands = true
+		best.till = world.time + 6.0
 		print("JACK car %d %s crew %s" % [best["id"], best["kind"], str(tr.crew_of(best["id"], best["kind"]))])
 		_put(p, body.global_transform * Vector3(-1.75, 0.2, 0.2), body.global_position + Vector3(0, 1, 0))
 		_fp(false)
@@ -7519,7 +8521,7 @@ func _look_drivers() -> void:
 			if k == 2:
 				_put(p, got.at + (p.global_position - got.at).normalized() * 1.2, got.at + Vector3(0, 1.2, 0))
 	if only == "" or "crash" in only:
-		var car: Dictionary = tr.cars[7]
+		var car = tr.cars[7]
 		var body: Node3D = car["body"]
 		var xf := body.global_transform
 		p.global_position = xf.origin + Vector3(0, 40, 0)
@@ -8239,7 +9241,7 @@ func _trailer_a() -> void:
 	_fp(false)
 	_clear_holds()
 	var trf = world.anchors["traffic"]
-	var victim: Dictionary = trf.cars[2]
+	var victim = trf.cars[2]
 	var vb: Node3D = victim["body"]
 	var vpos: Vector3 = vb.global_position
 	var vf: Vector3 = -vb.global_basis.z
@@ -9222,7 +10224,7 @@ func _t3_smash_cam(p: Vector3, run: Vector3, own: Array) -> Vector3:
 ## motion as it hits if `slow`.
 func _t3_smash_one(Smash, kind: String, home: Vector3, slow: bool) -> void:
 	var truck = world.truck
-	var far_ok := ["forklift", "excavator", "soccer_goal"]
+	var far_ok := ["soccer_goal"]
 	var best := -1
 	var best_d := 1e9
 	var run := Vector3.ZERO
@@ -9504,7 +10506,7 @@ func _free_roam_tests() -> void:
 
 	# a car from the traffic: walk up to it, E
 	var tr = world.anchors.get("traffic")
-	var car: Dictionary = {}
+	var car = null
 	var cd := INF
 	for c in tr.cars:
 		var d: float = (c["body"] as Node3D).global_position.distance_to(p.global_position)

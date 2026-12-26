@@ -13,6 +13,7 @@ const APART := ["WheelFL", "WheelFR", "WheelRL", "WheelRR", "SteeringWheel"]
 ## from further down it (thin.py; a pixel is 1.3 mm wide a metre away on a full HD screen).
 const OFF := [0.007, 0.018, 0.04]
 const OFF_BIG := [0.012, 0.035, 0.09, 0.22]      # (a plane shows its own self from a good deal further off)
+const OFF_JOINTED := [0.009, 0.024, 0.06, 0.15]  # (what digs and lifts: as big as a van, made of thin things)
 const HIDDEN := ["Engine"]
 const SHADES := ["CarPaint", "TaxiPaint", "PolicePaint", "SchoolPaint", "FirePaint", "TrashPaint", "AmbulancePaint", "IcePaint", "MoverBlue", "CarPaint2", "BigWhite", "Rubber",
 	"Waffle", "Strawberry", "Vanilla", "Chocolate", "BigRed"]
@@ -59,8 +60,11 @@ func _bake(raw: String, n: String) -> void:
 	var stand := [_none(), _none()]
 	var shade := _none()
 	var machine := n.begins_with("air_") or n.begins_with("rail_")
+	var jointed: bool = b.notes.has("movers")      # (an excavator: it has an arm, and that throws a shadow)
 	var own: Array = b.notes.get("moving", APART)
-	var off: Array = OFF_BIG if machine else OFF
+	var off: Array = OFF_BIG if machine else OFF_JOINTED if jointed else OFF
+	var hidden: Array = HIDDEN + b.notes.get("hides", [])
+	var inside: Array = b.notes.get("inside", [])
 	var at := {}
 	for node in src.find_children("*", "Node3D", true, false):
 		var mesh: Mesh = null
@@ -76,7 +80,7 @@ func _bake(raw: String, n: String) -> void:
 		for s in mesh.get_surface_count():
 			var m := mesh.surface_get_material(s) as BaseMaterial3D
 			_pour(glass if m.resource_name == "CarGlass" else solid, mesh.surface_get_arrays(s), m, String(node.name), place.origin.y, b)
-			if (m.resource_name in SHADES or (machine and not _lies_inside(m.resource_name))) and String(node.name) != "Ramp":     # (a ramp goes up and down: it casts its own)
+			if (m.resource_name in SHADES or ((machine or jointed) and not _lies_inside(m.resource_name) and not m.resource_name in inside)) and String(node.name) != "Ramp" and not String(node.name) in hidden:     # (a ramp goes up and down: it casts its own)
 				var bit := _none()
 				_pour(bit, mesh.surface_get_arrays(s), m, "", 0.0, b)
 				if String(node.name).begins_with("Door") or String(node.name) in ["Hood", "Trunk"]:
@@ -87,17 +91,17 @@ func _bake(raw: String, n: String) -> void:
 		b.parts.append([String(node.name), up, node.transform, _whole(solid), _whole(glass)])
 		if String(node.name) in own and b.parts[-1][3] != null:
 			b.parts[-1].append(_levels(b.parts[-1][3], off, 0.008))      # (it turns on every car that drives)
-		if String(node.name) in HIDDEN:
+		if String(node.name) in hidden:
 			continue
 		var into: Array = stand if String(node.name) in own else body
 		_carry(into[0], solid, place)
 		_carry(into[1], glass, place)
 	b.body = _mesh([_whole(body[0]), _whole(body[1])], off, 0.012)
-	b.stand = _mesh([_whole(stand[0])], off, 0.012)
+	b.stand = _mesh([_whole(stand[0]), _whole(stand[1]) if jointed else null], off, 0.012)
 	# its shadow: the skin (with holes where the windows are), the tyres and a plain floor
 	var floor_mesh := BoxMesh.new()
 	floor_mesh.size = Vector3(float(b.notes["w"]) - 0.12, 0.05, float(b.notes["l"]) - 0.3)
-	if not machine:
+	if not machine and not jointed:
 		var fl := _none()
 		_pour(fl, floor_mesh.get_mesh_arrays(), StandardMaterial3D.new(), "", 0.0, b)
 		_carry(shade, fl, Transform3D(Basis(), Vector3(0, float(b.notes.get("under", 0.3)), float(b.notes.get("mid", 0.0)))))

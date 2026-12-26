@@ -640,18 +640,20 @@ var tell := OS.has_environment("PIVOT_TELL")
 ## Host: vehicle `v` goes through something in this very step. The walls in its way come apart where it
 ## goes through them, and cost it what they weigh: all that has to be torn out and got moving. If it hasn't
 ## got that in it, it knocks as big a hole as it can, and there it sticks. Returns the speed it loses.
-func plough(v: RigidBody3D, lo: Vector3, hi: Vector3, delta: float) -> Vector3:
-	var vel := v.linear_velocity
+func plough(v: RigidBody3D, lo: Vector3, hi: Vector3, delta: float, tool := {}) -> Vector3:
+	# (`tool`: it isn't `v` itself but what it swings: {"xf", "vel", "heavy"})
+	var vel: Vector3 = tool.get("vel", v.linear_velocity)
+	var was := vel
 	var speed := vel.length()
 	if speed < LEAST:
 		return Vector3.ZERO
-	var heavy: float = Crash.weight(v)
-	var xf := v.global_transform
+	var heavy: float = tool["heavy"] if tool.has("heavy") else Crash.weight(v)
+	var xf: Transform3D = tool.get("xf", v.global_transform)
 	var move := vel * (delta + 0.004)
 	var c: Vector3 = xf * ((lo + hi) * 0.5)
 	var reach := (hi - lo).length() * 0.5 + move.length()
 	# (only what flies gets at the floors and the roofs; and a lorry's roof isn't on the first floor yet)
-	var flies: bool = v.kind == "plane"
+	var flies: bool = v.kind == "plane" or not tool.is_empty()
 	var fills: AABB = xf * AABB(lo, hi - lo)
 	var from_y := minf(fills.position.y, fills.position.y + move.y)
 	var to_y := maxf(fills.end.y, fills.end.y + move.y) - (0.0 if flies else 0.45)
@@ -705,7 +707,7 @@ func plough(v: RigidBody3D, lo: Vector3, hi: Vector3, delta: float) -> Vector3:
 			# that's hit on its end splits a good way ahead)
 			p = s.crossing(xf, lo + slim, hi - slim, vel * (0.1 if not end_on else 0.16 if not lies else 0.08))
 			var body: float = INF
-			if flies and not end_on and speed > 9.0 and into > speed * (0.4 if not s.flat else 0.55):
+			if flies and tool.is_empty() and not end_on and speed > 9.0 and into > speed * (0.4 if not s.flat else 0.55):
 				body = Slab.area_of(p)
 				p = _outline(v, s, xf, vel, p)
 				body = body / maxf(Slab.area_of(p), 0.01)
@@ -752,7 +754,7 @@ func plough(v: RigidBody3D, lo: Vector3, hi: Vector3, delta: float) -> Vector3:
 				# (a chimney's all brick)
 				var brick: bool = sh.b["kind"] == "house" and mine.size.x < 1.1
 				vel *= heavy / (heavy + clampf(mine.get_volume() * (520.0 if brick else 90.0), 10.0, 1500.0))
-	return v.linear_velocity - vel
+	return was - vel
 
 
 ## What an aircraft that flies into wall (or roof) `s` leaves in it: its outline, wings and all. `p`: its body's.

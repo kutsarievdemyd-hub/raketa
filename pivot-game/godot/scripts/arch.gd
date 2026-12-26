@@ -212,6 +212,9 @@ static func put(c: Dictionary, name: String, pos: Vector3, yaw: float = 0.0, how
 			solid = box
 		var wb: AABB = xf * solid
 		var spec: Array = _spec(p["spec"]) if p.has("spec") else Solids._how(solid.size, p["made"]) if not p.has("on") else Solids._how_held(box.size, p["made"])
+		if spec[0] == "shove" and _hollow(p["boxes"], solid.size):
+			# (walls with a room between them, a counter all round its stall: that comes apart, it doesn't slide off in one)
+			spec = ["burst", spec[1], spec[2], Vector3i(clampi(ceili(solid.size.x / 3.0), 1, 5), clampi(ceili(solid.size.y / 3.4), 1, 4), clampi(ceili(solid.size.z / 3.0), 1, 4))]
 		var item := {"kind": "solid", "node": town, "xf": xf, "box": box, "slim": solid, "wb": wb, "bits": [bit], "made": p["made"], "spec": spec, "base": base,
 			"cols": [body] if body != null else [], "sc": Vector3.ONE, "pos": Vector3(wb.get_center().x, wb.position.y, wb.get_center().z),
 			"r": 0.0, "pts": [], "y0": wb.position.y, "y1": wb.end.y, "mm": [], "broken": false}
@@ -245,6 +248,16 @@ static func put(c: Dictionary, name: String, pos: Vector3, yaw: float = 0.0, how
 			all.append([root.transform * Vector3(s[0], s[1], s[2]), wrapf(yaw + float(s[3]), -PI, PI)])
 		spots[n] = all
 	return {"root": root, "book": b, "stand": st, "spots": spots}
+
+
+## Is there room inside? (What's solid of it fills only little of the space it takes up.)
+static func _hollow(boxes: Array, size: Vector3) -> bool:
+	if boxes.size() < 2 or maxf(size.x, size.z) < 4.5:
+		return false
+	var sum := 0.0
+	for q in boxes:
+		sum += (q[1] as Vector3).x * (q[1] as Vector3).y * (q[1] as Vector3).z
+	return sum < size.x * size.y * size.z * 0.34
 
 
 ## (a baked list knows no whole numbers)

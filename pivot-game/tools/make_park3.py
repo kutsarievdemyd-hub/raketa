@@ -363,19 +363,25 @@ def vp_haunt():
     w_out = [("x", 6.92, 0.16, -10, 10, 0, H, OLDW, [(-6.8, -5.2, 0, D + 0.2), (5.2, 6.8, 0, D + 0.2)], (GLOOM, None)), ("x", -6.92, 0.16, -10, 10, 0, H, OLDW, [], (None, GLOOM)),
              ("y", -9.92, 0.16, -6.84, 6.84, 0, H, OLDW, [], (None, GLOOM)), ("y", 9.92, 0.16, -6.84, 6.84, 0, H, OLDW, [], (GLOOM, None))]
     w_in = [("x", 0.0, 0.14, -9.84, 9.84, 0, H, GLOOM2, [(-8.9, -7.5, 0, D), (7.4, 8.8, 0, D)], (GLOOM, GLOOM)), ("y", -2.0, 0.14, -6.84, -0.07, 0, H, GLOOM2, [(-5.6, -4.2, 0, D)], (GLOOM, GLOOM)), ("y", -2.0, 0.14, 0.07, 6.84, 0, H, GLOOM2, [], (GLOOM, GLOOM))]
-    for ax, at, th, u0, u1, z0, z1, m, holes, inner in w_out:
-        q, c = wall(ax, at, th, u0, u1, z0, z1, m, holes, inner=inner)
-        ob += q
-        cb += c
-    a.part("Walls", ob, col=cb, made="wood")
-    ob, cb = [], []
-    for ax, at, th, u0, u1, z0, z1, m, holes, inner in w_in:
-        q, c = wall(ax, at, th, u0, u1, z0, z1, m, holes, inner=inner)
-        ob += q
-        cb += c
-    a.part("Inside", ob, col=cb, made="wood")
+    # (in lengths, each on its own: what's hit goes, the others stand, and hold up what's left upstairs)
+    cuts = {("x", 6.92): [-10, -7.4, -4.6, -1.6, 1.6, 4.6, 7.4, 10], ("x", -6.92): [-10, -7.2, -4.3, -1.4, 1.4, 4.3, 7.2, 10], ("y", -9.92): [-6.84, -3.4, 0, 3.4, 6.84], ("y", 9.92): [-6.84, -3.4, 0, 3.4, 6.84],
+            ("x", 0.0): [-9.84, -7.1, -4.6, -2.0, 1.0, 4.0, 7.0, 9.84]}
+
+    def lengths(rows, name):
+        names = []
+        for ax, at, th, u0, u1, z0, z1, m, holes, inner in rows:
+            c = cuts.get((ax, at)) or ([u0, -3.8, u1] if u0 < -1 else [u0, 3.4, u1])
+            for p, r in zip(c, c[1:]):
+                q, cb = wall(ax, at, th, p, r, z0, z1, m, [h for h in holes if p <= h[0] and h[1] <= r], inner=inner)
+                names.append("%s%d" % (name, len(names)))
+                w, d = (r - p, th) if ax == "x" else (th, r - p)
+                a.part(names[-1], q, col=cb, made="wood", spec=["burst", 4.0, 320, [4 if w > d else 1, 3, 4 if d > w else 1]])
+        return names
+
+    walls = lengths(w_out, "Walls")
+    inside = lengths(w_in, "Inside")
     a.part("Floor", [bx(-9.84, 9.84, -6.84, 6.84, 0.0, 0.04, GLOOM2)], col=None, fixed=True)
-    a.part("Ceiling", [bx(-9.84, 9.84, -6.84, 6.84, H - 0.02, H + 0.12, F("#1E2226", 0.95))], col=[(0, 0, H + 0.05, 19.7, 13.7, 0.14)], made="wood", on="Walls")
+    a.part("Ceiling", [bx(-9.84, 9.84, -6.84, 6.84, H - 0.02, H + 0.12, F("#1E2226", 0.95))], col=[(0, 0, H + 0.05, 19.7, 13.7, 0.14)], made="wood", on=walls)
     # upstairs: crooked, and it isn't getting better
     o = []
     rows = [bx(-7.6, 7.0, -5.2, 5.6, H + 0.1, 7.0, OLDW)]
@@ -391,17 +397,17 @@ def vp_haunt():
     for x in (-7.5, 6.95):
         o.append(prism([(-5.2, 7.0), (5.6, 7.0), (4.8, 7.7), (2.8, 8.8), (0.2, 11.2), (-2.4, 8.8), (-4.4, 7.7)], "x", x - 0.08, x + 0.08, OLDW))
     lean(o, 0.055, H)
-    a.part("Upstairs", o, col=[(0, 0.2, 5.2, 14.6, 10.8, 3.7), (0, 0.2, 8.3, 15, 6.4, 2.4)], made="wood", on=["Walls"], spec=["burst", 5.0, 3000, [6, 4, 3]])
+    a.part("Upstairs", o, col=[(0, 0.2, 5.2, 14.6, 10.8, 3.7), (0, 0.2, 8.3, 15, 6.4, 2.4)], made="wood", on=walls, spec=["burst", 5.0, 3000, [6, 4, 3]])
     o = [cyl(1.9, 5.6, (7.6, 4.4, H + 2.7), OLDW, verts=8), lathe([(0.0, H + 9.6), (0.9, H + 7.4), (2.4, H + 5.4), (2.3, H + 5.3), (0.0, H + 5.3)], SOOTW, "Hat", (7.6, 4.4, 0), 8), cyl(1.98, 0.2, (7.6, 4.4, H + 0.15), DARKWOOD, verts=8), sphere(0.16, (7.6, 4.4, H + 9.62), GOLD, segs=8, rings=6)]
     for f in (45, 90, 135):
         q = [box((0.72, 0.1, 1.5), (0, 0, 0), DARKWOOD), box((0.54, 0.13, 1.3), (0, 0, 0), L("#9AF0A8", 1.4, "#2A3A38"))]
         o += place(q, Matrix.Translation((7.6 + math.cos(math.radians(f)) * 1.78, 4.4 + math.sin(math.radians(f)) * 1.78, H + 3.6)) @ Matrix.Rotation(math.radians(f - 90), 4, "Z"))
     lean(o, -0.07, H)
-    a.part("Tower", o, col=[(7.4, 4.4, H + 2.7, 3.2, 3.2, 5.4), (7.2, 4.4, H + 6.8, 2.2, 2.2, 3.0)], made="wood", on=["Walls"], spec=["burst", 5.0, 900, [2, 2, 4]])
+    a.part("Tower", o, col=[(7.4, 4.4, H + 2.7, 3.2, 3.2, 5.4), (7.2, 4.4, H + 6.8, 2.2, 2.2, 3.0)], made="wood", on=walls, spec=["burst", 5.0, 900, [2, 2, 4]])
     # the sign, hung in a hurry
     q = [box((10.4, 0.2, 1.5), (0, 0, 0), DARKWOOD, bevel=0.03), box((10.1, 0.22, 1.24), (0, 0, 0), F("#1E2A28", 0.8), bevel=0.02), letters("THE DEPOSIT", (0, 0.13, 0.10), 1.05, L("#8CF0A0", 2.2, "#BFE8C0"), extrude=0.03), words("YOU'LL NEVER SEE IT AGAIN", (0, 0.125, -0.46), 0.26, WHITE)]
     place(q, Matrix.Translation((-0.6, 7.35, 3.75)) @ Matrix.Rotation(0.045, 4, "Y"))
-    a.part("Sign", q, col=[(-0.6, 7.35, 3.75, 10.4, 0.24, 1.5)], made="wood", on="Walls")
+    a.part("Sign", q, col=[(-0.6, 7.35, 3.75, 10.4, 0.24, 1.5)], made="wood", on=walls[1:6])
     # doors that don't close any more, boards over nothing, a porch
     o = [bx(-10.2, 10.2, 7.0, 8.4, 0.0, 0.06, GLOOM2)]
     for x, t in ((-6, "IN"), (6, "OUT (PROBABLY)")):
@@ -409,7 +415,7 @@ def vp_haunt():
         o += place([box((0.78, 0.06, D), (0.39, 0, D / 2), GLOOM2), sphere(0.05, (0.68, 0.05, 1.05), GOLD, segs=8, rings=6)], Matrix.Translation((x - 0.8, 7.02, 0.05)) @ Matrix.Rotation(math.radians(108), 4, "Z"))
     for x in (-1.6, 1.6, -9.0):
         o += [box((1.5, 0.08, 1.7), (x, 7.02, 1.6), F("#15191A", 0.9))] + place([box((1.9, 0.05, 0.2), (0, 0, 0), PLANK)], Matrix.Translation((x, 7.09, 1.9)) @ Matrix.Rotation(0.3, 4, "Y")) + place([box((1.9, 0.05, 0.2), (0, 0, 0), PLANK)], Matrix.Translation((x, 7.10, 1.35)) @ Matrix.Rotation(-0.2, 4, "Y"))
-    a.part("Porch", o, col=None, on="Walls", ghost=True, made="wood")
+    a.part("Porch", o, col=None, on=walls[:7], ghost=True, made="wood")
     # what hangs inside: portraits, webs, a notice or two
     o = []
     rng = rnd_(3)
@@ -423,7 +429,7 @@ def vp_haunt():
     o += [box((2.2, 0.03, 0.44), (3.0, -6.80, 2.5), BLACK), words("PIVOT. FOREVER.", (3.0, -6.78, 2.5), 0.22, L("#8CF0A0", 1.6, "#BFE8C0"))]
     for x, y, fx, fy in ((-9.8, 6.8, 1, -1), (-2.1, 6.8, -1, -1), (-9.8, -6.8, 1, 1), (9.8, -6.8, -1, 1), (9.8, 6.8, -1, -1), (-1.9, -6.8, 1, 1)):
         o.append(web(x, y, H - 0.05, fx, fy))
-    a.part("Things", o, ghost=True, on="Inside", made="wood")
+    a.part("Things", o, ghost=True, on=inside, made="wood")
     for nm, x, y, fx, fy in (("bones_sit", -3.2, 3.6, -1, 0.3), ("clock", -9.4, 0.55, 1, 0.5), ("suitcase", -4.4, 5.6, 0, -1), ("lamp", -2.7, 0.7, 0, 1), ("rack", -9.3, 6.2, 1, -1),
                              ("boxes", -9.2, -1.2, 1, 0), ("boxes", -9.1, -5.9, 1, 0), ("boxes", -4.6, -6.1, 0, 1), ("sheet", -6.6, -5.6, 0, 1), ("sheet", -3.0, -1.2, -1, 0), ("ghost", -5.6, -1.4, 0.3, -1), ("mirror", -7.6, -6.6, 0, 1),
                              ("piano", 1.2, -3.6, 0, 1), ("bones_carry", 4.6, -4.2, 1, 0), ("bones_carry", 6.9, -4.2, -1, 0), ("ghost", 9.0, -5.8, -1, 0.6), ("boxes", -1.2, -1.0, 0, -1), ("boxes", 5.0, -0.8, 0, -1),

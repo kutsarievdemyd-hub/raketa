@@ -15,11 +15,13 @@ uniform vec3 stone_tint : source_color = vec3(1.0);
 uniform vec4 cap : source_color = vec4(0.42, 0.52, 0.24, 0.0);     // what lies on the stones (moss, snow), and how much of it
 uniform float wind = 1.0;
 uniform vec4 bent[8];                                              // who's pushing through it: where, how wide (0: nobody)
+uniform vec4 peek = vec4(0.0);                                     // what the camera follows from outside, and how wide a hole it needs to see it (0: none)
 instance uniform vec4 reach = vec4(-1.0, 40.0, 4.0, 0.0);          // seen from x to y metres away, softly over z; w: how it bends
 
 varying vec3 at;
 varying flat vec3 tone;
 varying flat float ghost;
+varying float thin;
 
 void vertex() {
 	vec3 foot = MODEL_MATRIX[3].xyz;
@@ -62,6 +64,13 @@ void vertex() {
 		at += off;
 		VERTEX = (inverse(MODEL_MATRIX) * vec4(at, 1.0)).xyz;
 	}
+	thin = 1.0;
+	if (peek.w > 0.0 && COLOR.a > 0.3 && distance(INV_VIEW_MATRIX[3].xyz, eye) < 0.1) {
+		// (only for the eye: it keeps its shadow)
+		vec3 d = peek.xyz - eye;
+		float t = clamp(dot(at - eye, d) / max(dot(d, d), 0.01), -0.1, 0.9);
+		thin = smoothstep(0.55, 1.0, distance(at, eye + d * t) / peek.w);
+	}
 	NORMAL = normalize((inverse(MODEL_MATRIX) * vec4(NORMAL, 0.0)).xyz);
 }
 
@@ -72,6 +81,9 @@ void fragment() {
 		if (ghost > 0.0 ? d < ghost : d >= 1.0 + ghost) {
 			discard;
 		}
+	}
+	if (thin < 0.999 && fract(52.9829189 * fract(dot(floor(FRAGCOORD.xy), vec2(0.06711056, 0.00583715)))) >= thin) {
+		discard;
 	}
 	vec3 n = NORMAL;
 	float open = COLOR.b;

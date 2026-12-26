@@ -101,6 +101,7 @@ func _init() -> void:
 			for l: PackedInt32Array in _answer(dir, n + "_shade", SHADE_OFF.size(), []):
 				if not l.is_empty() and (use.is_empty() or use.size() > SHADE_MOST * 3):
 					use = l
+			use = _flat(p[Mesh.ARRAY_VERTEX], use)
 			var sh := _only(p, [use])
 			shade = [sh[0], sh[4]]
 			far = _only(p, _answer(dir, n + "_far", FAR_OFF.size(), p))
@@ -121,6 +122,119 @@ func _init() -> void:
 	print("BAKED %d props, %s triangles (far %d and %d, shade %d), %.1f MB, err %d, %d ms" % [b.names.size(), " / ".join(tris.slice(0, 4)), tris[4], tris[5], tris[6],
 		FileAccess.get_file_as_bytes("res://assets/props.res").size() / 1048576.0, err, Time.get_ticks_msec() - t])
 	quit()
+
+
+## A slat, a rod or a pole casts the same shadow when it's only two crossed strips, and a thin board when it's one:
+## of each piece that hangs together and has more triangles than that, these are kept instead. (Shadows are drawn
+## from both sides.) Made of the corners that are there.
+func _flat(v: PackedVector3Array, ix: PackedInt32Array) -> PackedInt32Array:
+	var of := {}
+	var up := PackedInt32Array()         # each corner's place, welded -> the piece it belongs to
+	var at := PackedInt32Array()
+	at.resize(v.size())
+	for i in ix:
+		var q := Vector3i((v[i] * 2000.0).round())
+		if not of.has(q):
+			of[q] = up.size()
+			up.append(up.size())
+		at[i] = of[q]
+	for t in range(0, ix.size(), 3):
+		for e in [[0, 1], [1, 2]]:
+			var a := _top(up, at[ix[t + e[0]]])
+			var b := _top(up, at[ix[t + e[1]]])
+			up[a] = b
+	var pieces := {}
+	for t in range(0, ix.size(), 3):
+		var k := _top(up, at[ix[t]])
+		if not pieces.has(k):
+			pieces[k] = PackedInt32Array()
+		var list: PackedInt32Array = pieces[k]
+		list.append_array([ix[t], ix[t + 1], ix[t + 2]])
+		pieces[k] = list
+	var out := PackedInt32Array()
+	for k in pieces:
+		var list: PackedInt32Array = pieces[k]
+		out.append_array(_strips(v, list))
+	return out
+
+
+func _top(up: PackedInt32Array, i: int) -> int:
+	while up[i] != i:
+		i = up[i]
+	return i
+
+
+func _strips(v: PackedVector3Array, ix: PackedInt32Array) -> PackedInt32Array:
+	if ix.size() <= 12:
+		return ix
+	# which way does it lie? (its long way, then the next)
+	var mid := Vector3.ZERO
+	for i in ix:
+		mid += v[i]
+	mid /= ix.size()
+	var m := Basis(Vector3.ZERO, Vector3.ZERO, Vector3.ZERO)
+	for i in ix:
+		var d := v[i] - mid
+		m.x += d * d.x
+		m.y += d * d.y
+		m.z += d * d.z
+	var a := _long_way(m, Vector3(0.31, 0.89, 0.37))
+	var b := _long_way(Basis(m.x - a * (m * a).dot(Vector3.RIGHT), m.y - a * (m * a).dot(Vector3.UP), m.z - a * (m * a).dot(Vector3.BACK)), Vector3(0.83, -0.2, 0.51))
+	b = (b - a * a.dot(b)).normalized()
+	var c := a.cross(b)
+	var lo := Vector3.INF
+	var hi := -Vector3.INF
+	for i in ix:
+		var p := Vector3(v[i].dot(a), v[i].dot(b), v[i].dot(c))
+		lo = lo.min(p)
+		hi = hi.max(p)
+	var s := hi - lo
+	if s.y < 0.12 and s.x > s.y * 4.0 or s.y < 0.24 and s.x > s.y * 9.0:
+		# (a rod: two strips, crossed)
+		return _strip(v, ix, a, b) + _strip(v, ix, a, c)
+	if s.z < 0.05:
+		# (a board, if it has four corners)
+		var one := _strip(v, ix, a, b)
+		var area := 0.0
+		for t in range(0, one.size(), 3):
+			area += (v[one[t + 1]] - v[one[t]]).cross(v[one[t + 2]] - v[one[t]]).length() * 0.5
+		var full := 0.0
+		for t in range(0, ix.size(), 3):
+			full += absf((v[ix[t + 1]] - v[ix[t]]).cross(v[ix[t + 2]] - v[ix[t]]).dot(c)) * 0.25
+		if area > full * 0.9 and area < full * 1.1:
+			return one
+	return ix
+
+
+func _long_way(m: Basis, from: Vector3) -> Vector3:
+	var d := from.normalized()
+	for i in 40:
+		var n := m * d
+		if n.length() < 1e-9:
+			return d
+		d = n.normalized()
+	return d
+
+
+## The four corners furthest out in the plane of `a` and `b`, as two triangles.
+func _strip(v: PackedVector3Array, ix: PackedInt32Array, a: Vector3, b: Vector3) -> PackedInt32Array:
+	var best := [-INF, -INF, -INF, -INF]
+	var who := [0, 0, 0, 0]
+	var lo := Vector2.INF
+	var hi := -Vector2.INF
+	for i in ix:
+		var p := Vector2(v[i].dot(a), v[i].dot(b))
+		lo = lo.min(p)
+		hi = hi.max(p)
+	var s := (hi - lo).maxf(0.0001)
+	for i in ix:
+		var p := (Vector2(v[i].dot(a), v[i].dot(b)) - lo) / s * 2.0 - Vector2.ONE
+		for k in 4:
+			var w: float = p.dot([Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)][k])
+			if w > best[k]:
+				best[k] = w
+				who[k] = i
+	return PackedInt32Array([who[0], who[1], who[2], who[0], who[2], who[3]])
 
 
 ## Only the corners those triangles use: [corners, normals, colours, looks, each list of triangles...].

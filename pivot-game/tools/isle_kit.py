@@ -327,6 +327,11 @@ class Isle:
         if closed:
             p = np.vstack([p, p[:1]])
         s = lengths(p)
+        # (where it joins another road it's as high as that one)
+        ends = list(ends)
+        for k in (0, -1):
+            if ends[k] is None and not closed:
+                ends[k] = self.level(p[k, 0], p[k, 1])
         y = np.maximum(self.at(self.H, p[:, 0], p[:, 1]), 0.35)
         for k in (0, -1):
             if ends[k] is not None:
@@ -343,6 +348,23 @@ class Isle:
         self.lay(p, y, wide, bank, sink)
         self.roads.append({"name": name, "sort": sort, "wide": wide, "closed": closed, "line": np.column_stack([p[:, 0], y, p[:, 1]])})
         return np.column_stack([p[:, 0], y, p[:, 1]])
+
+    def level(self, x, z):
+        """How high the road is that leads past there (None: there isn't one)."""
+        best, high = None, None
+        for r in self.roads:
+            q = r["line"]
+            if r["sort"] == "piste":
+                continue
+            a, b = q[:-1], q[1:]
+            v = b - a
+            t = np.clip(((x - a[:, 0]) * v[:, 0] + (z - a[:, 2]) * v[:, 2]) / np.maximum(v[:, 0] ** 2 + v[:, 2] ** 2, 1e-9), 0, 1)
+            c = a + v * t[:, None]
+            d = np.hypot(c[:, 0] - x, c[:, 2] - z)
+            i = int(np.argmin(d))
+            if d[i] < r["wide"] + 3.0 and (best is None or d[i] < best):
+                best, high = d[i], float(c[i, 1])
+        return high
 
     def lay(self, p, y, wide, bank=9.0, sink=0.28, grow=2.5):
         """The ground follows the line's height, flat for `wide` metres each way, then eases back into the hill."""

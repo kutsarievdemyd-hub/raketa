@@ -51,6 +51,7 @@ static func build(c: Dictionary) -> void:
 	_woods(c, rng)
 	_lake(c, rng)
 	_scrap(c, rng)
+	_quarry(c, rng)
 
 
 ## A model on the ground, with somebody or something at each of its spots. `how` can say who that is
@@ -223,6 +224,23 @@ static func _road_side(c: Dictionary, rng: RandomNumberGenerator) -> void:
 			piece(c, "road_post", Transform3D(Basis(Vector3.UP, atan2(on.x, on.z)), Vector3(p.x, h, p.z)), Vector3(0.14, 1.0, 0.1), 110.0)
 
 
+## A hole with steps in it that somebody's still digging. Nobody remembers what for.
+static func _quarry(c: Dictionary, rng: RandomNumberGenerator) -> void:
+	_car(c, "excavator", "#F2B21C", -1330.0, 24.0, 1.2)
+	_car(c, "excavator", "#F2B21C", -1318.0, 50.0, 2.6)
+	_car(c, "truck_box", "#3E6B4E", -1313.0, 30.0, 0.4)
+	_car(c, "car_pickup", "#E9E4D8", -1302.0, 38.0, -0.5)
+	for e in [[-1334.5, 27.0], [-1335.5, 21.0], [-1322.0, 54.5], [-1316.5, 55.5], [-1325.0, 12.0], [-1308.0, 14.0]]:
+		City._prop(c, "cone", at(e[0], e[1]), rng.randf() * TAU, Vector3(0.36, 0.7, 0.36), 130.0)
+	for e in [[-1306.0, 46.0, 0.3], [-1304.5, 47.5, 0.1]]:
+		City._prop(c, "oil_drum", at(e[0], e[1]), e[2], Vector3(0.6, 0.9, 0.6), 130.0)
+	City._prop(c, "porta_potty", at(-1300.5, 44.0), 1.4, Vector3(1.1, 2.3, 1.1), 170.0)
+	var crew := Airport._crowd(c, at(-1318.0, 36.0), 34.0)
+	Airport._who(c, crew, "ped_worker", at(-1323.0, 28.5), 0.9, "point", rng)
+	Airport._who(c, crew, "ped_worker", at(-1321.6, 27.4), 2.5, "akimbo", rng)
+	Airport._who(c, crew, "ped_driver", at(-1304.0, 40.4), -0.6, "coffee", rng)
+
+
 # ------------------------------------------------------------------ up in the woods
 
 static func _woods(c: Dictionary, rng: RandomNumberGenerator) -> void:
@@ -231,7 +249,7 @@ static func _woods(c: Dictionary, rng: RandomNumberGenerator) -> void:
 		City._prop(c, "log_pile", at(e[0], e[1]), e[2], Vector3(3.6, 1.7, 4.4), 260.0)
 	for e in [[-1000.0, -160.0, 0.0], [-997.6, -160.2, 0.06], [-995.0, -159.6, -0.04], [-1003.0, -161.0, 1.6]]:
 		City._prop(c, "plank_pile", at(e[0], e[1]), e[2], Vector3(1.35, 1.15, 3.5), 220.0)
-	City._prop(c, "forklift", at(-1006.0, -156.0), 0.7, Vector3(1.2, 2.1, 2.6), 200.0)
+	_car(c, "forklift", "#3C9A5B", -1006.0, -156.0, 0.7)
 	_car(c, "truck_box", "#3E6B4E", -1026.0, -156.0, 1.45)
 	put(c, "cf_couch", at(-926.0, -245.0), NORTH, rng)
 	_car(c, "car_wagon", "#C98A4A", -911.0, -262.0, 2.4)
@@ -290,6 +308,7 @@ static func _scrap(c: Dictionary, rng: RandomNumberGenerator) -> void:
 	var kinds := ["car_sedan", "car_wagon", "car", "car_pickup", "car_muscle", "car_van", "car_suv"]
 	for i in 7:
 		_car(c, kinds[i], cols[i % 6], -496.0 + (i % 4) * 5.4, -136.0 + (i / 4) * 7.5, 0.1 + rng.randf_range(-0.3, 0.3))
+	_car(c, "excavator", "#F2B21C", -508.0, -121.0, -1.1)
 	for e in [[-520.0, -140.0], [-526.0, -141.0], [-513.0, -138.0], [-500.0, -104.0]]:
 		City._prop(c, "tyre_stack", at(e[0], e[1]), rng.randf() * TAU, Vector3(0.7, 0.8, 0.7), 130.0)
 	for i in 5:

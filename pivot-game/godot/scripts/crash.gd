@@ -40,10 +40,13 @@ static func plan(kind: String) -> PackedVector2Array:
 	var book: Resource = load("res://scripts/car_model.gd").book_of(kind)
 	var top: float = float(load("res://scripts/cars.gd").spec(kind)["body"])
 	var pts := PackedVector2Array()
+	var moves: Array = book.notes.get("movers", [])
 	for e in book.parts:
 		var n: String = e[0]
 		if e[3] == null or n.begins_with("Mirror") or n.begins_with("Wheel") or n.begins_with("Antenna") or n.begins_with("Pane"):
 			continue
+		if (n in moves or n in ["Link", "Engine"]) and not n.begins_with("Track") and not moves.is_empty():
+			continue      # (an arm swings about: that's not its outline)
 		var at: Transform3D = e[2]
 		var up := int(e[1])
 		while up >= 0:
@@ -265,23 +268,23 @@ static func sweep(world, me: RigidBody3D, dt: float, told := false) -> void:
 		for i: int in about[2]:
 			if i >= tr.cars.size():
 				continue
-			var c: Dictionary = tr.cars[i]
-			var body: AnimatableBody3D = c["body"]
+			var c = tr.cars[i]
+			var body: AnimatableBody3D = c.body
 			var bx := body.global_transform
 			var to := bx.origin - mid
-			var cv: Vector3 = Vector3.ZERO if c.get("held", false) else -bx.basis.z * float(c["speed"]) * float(c["pace"])
+			var cv: Vector3 = -bx.basis.z * float(c.v)
 			var rel := vel - cv
 			rel.y = 0.0
-			var gap: float = reach + float(c["reach"]) + 0.3 + rel.length() * AHEAD
+			var gap: float = reach + float(c.reach) + 0.3 + rel.length() * AHEAD
 			if to.x * to.x + to.z * to.z > gap * gap:
 				continue
-			var spec: Dictionary = tr.Cars.KINDS[c["kind"]]
-			if rel.length() < SOFT or c.get("bumped", 0) > tr._tick or ground > bx.origin.y + (spec["cab"] as Vector4).y - 0.1 or mid.y + he.y < bx.origin.y + 0.2:
+			var spec: Dictionary = tr.Cars.KINDS[c.kind]
+			if rel.length() < SOFT or c.bumped > tr._tick or ground > bx.origin.y + (spec["cab"] as Vector4).y - 0.1 or mid.y + he.y < bx.origin.y + 0.2:
 				disarm(me, body)
 				continue
 			if mine.is_empty():
 				mine = _lay(xf, plan_of(me))
-			var met := _near(me, body, mine, _lay(bx, plan(c["kind"])), rel, dt, false)
+			var met := _near(me, body, mine, _lay(bx, plan(c.kind)), rel, dt, false)
 			if not met.is_empty():
 				_with_traffic(world, me, mid, he, c, bx, cv, rel, met)
 				vel = me.linear_velocity
@@ -403,9 +406,9 @@ static func _near(a: PhysicsBody3D, b: PhysicsBody3D, qa: PackedVector2Array, qb
 
 ## `me` and a car of the traffic: these run on rails, and the physics would stop anything that hits one like a
 ## wall does. Hard enough, and it's off its rails for good.
-static func _with_traffic(world, me: RigidBody3D, mid: Vector3, he: Vector3, car: Dictionary, bx: Transform3D, cv: Vector3, rel: Vector3, met: Dictionary) -> void:
+static func _with_traffic(world, me: RigidBody3D, mid: Vector3, he: Vector3, car, bx: Transform3D, cv: Vector3, rel: Vector3, met: Dictionary) -> void:
 	var tr = world.anchors["traffic"]
-	var spec: Dictionary = tr.Cars.KINDS[car["kind"]]
+	var spec: Dictionary = tr.Cars.KINDS[car.kind]
 	var n: Vector3 = met["n"]
 	var vn: float = met["vn"]
 	var rng := RandomNumberGenerator.new()
@@ -423,20 +426,21 @@ static func _with_traffic(world, me: RigidBody3D, mid: Vector3, he: Vector3, car
 	var along := Vector2(at.x, at.z).dot(Vector2(n.x, n.z))
 	var pa := at + n * (float(met["a"]) - along)
 	var pb := at + n * (float(met["b"]) - along)
-	disarm(me, car["body"])
+	disarm(me, car.body)
 	var v1 := me.linear_velocity - n * (j / m1)
 	var s1 := me.angular_velocity + Vector3(0, float(got[1]) * 0.8, 0)
 	if vn < HARD or me.mass < 300.0:
 		# a bump: a dent and a word or two
-		car["bumped"] = tr._tick + 40
-		car["lag"] += 3.0 * vn
-		world._event_all("bump", [int(car["id"]), bx.affine_inverse() * pb, bx.basis.inverse() * n, vn, seed])
+		tr.nudge(car, n * minf(j / m2, 4.0))
+		world._event_all("bump", [car.id, bx.affine_inverse() * pb, bx.basis.inverse() * n, vn, seed])
+		if me.get("hull_e") != null and me.driver() != 0:
+			tr.complain(car, me.driver())
 		_hurt(world, me, v1, s1, pa, -n, j / m1, deep, met["wide"], vn)
 		return
 	var tangent := rel - n * vn
 	var out := cv * 0.92 + n * (j / m2) + tangent * 0.12 * m1 / (m1 + m2) + _hop(vn, m1, m2)
 	var spin := Vector3(rng.randf_range(-0.4, 0.4), float(got[2]) * 0.8, 0.0) + n.cross(Vector3.UP) * -vn * rng.randf_range(0.0, 0.05)
-	world.wreck_traffic(int(car["id"]), bx, out, spin, pb, n, clampf(j / m2 * 1.1, 3.0, 24.0), seed, me, deep * (1.0 - hers), met["wide"])
+	world.wreck_traffic(car.id, bx, out, spin, pb, n, clampf(j / m2 * 1.1, 3.0, 24.0), seed, me, deep * (1.0 - hers), met["wide"])
 	_hurt(world, me, v1, s1, pa, -n, j / m1, deep * hers, met["wide"], vn)
 
 

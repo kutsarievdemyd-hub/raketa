@@ -31,8 +31,15 @@ const KINDS := {
 	"truck_garbage": {"w": 2.44, "body": 1.4, "l": 7.5, "cab": Vector4(2.36, 3.02, 7.2, 0.05), "mass": 5400.0, "wr": 0.50, "wb": 4.17, "own": true, "fast": 0.75, "big": true},
 	"truck_box": {"w": 2.44, "body": 1.3, "l": 6.5, "cab": Vector4(2.36, 3.1, 6.2, 0.05), "mass": 3400.0, "wr": 0.44, "wb": 3.95, "paint": "#2C8F63", "fast": 0.85, "big": true},
 	"ambulance": {"w": 2.08, "body": 1.2, "l": 5.9, "cab": Vector4(2.0, 2.52, 4.6, -0.65), "mass": 2400.0, "wr": 0.38, "wb": 3.7, "own": true, "fast": 1.2, "big": true},
+	# what digs and what lifts (tools/make_machines.py, digger.gd): not in the traffic, just about
+	"excavator": {"w": 2.72, "body": 1.0, "l": 3.9, "cab": Vector4(2.48, 2.8, 3.1, 0.35), "mass": 12000.0, "wr": 0.40, "wb": 2.8, "paint": "#F2B21C", "fast": 0.4, "big": true, "digs": true},
+	"forklift": {"w": 1.24, "body": 1.06, "l": 2.4, "cab": Vector4(1.0, 2.15, 1.16, 0.12), "mass": 3200.0, "wr": 0.32, "wb": 1.27, "fast": 0.3, "big": true, "digs": true},
 	"ice_cream": {"w": 1.98, "body": 1.15, "l": 5.0, "cab": Vector4(1.9, 2.40, 3.9, -0.5), "mass": 2100.0, "wr": 0.34, "wb": 3.12, "own": true, "fast": 0.8, "big": true},
 }
+## What you take when it isn't just a car.
+const CALLED := {"bus": "bus", "bus_school": "school bus", "truck_fire": "fire engine", "truck_garbage": "garbage truck", "truck_box": "box truck",
+	"ambulance": "ambulance", "ice_cream": "ice cream van", "excavator": "excavator", "forklift": "forklift", "car_taxi": "taxi",
+	"car_police": "police car", "car_limo": "limo", "car_pickup": "pickup", "car_van": "van"}
 ## Who has a siren.
 const SIRENS := ["car_police", "ambulance", "truck_fire"]
 const WEIGHTED := ["car", "car", "car", "car", "car_sedan", "car_sedan", "car_sedan", "car_sedan", "car_wagon", "car_wagon", "car_van", "car_van",
@@ -130,6 +137,11 @@ static func shapes(body: Node, kind: String, up := 0.0) -> void:
 		Art.shape_box(body, Vector3(0, (float(b[3]) + float(b[4])) * 0.5, (float(b[1]) + l * 0.5) * 0.5), Vector3(float(b[2]) * 2.0, float(b[4]) - float(b[3]), l * 0.5 - float(b[1])))
 	else:
 		_slab(body, plan, up, top)
+	if k.has("digs"):
+		# (what stands on it and sticks out of it, as it's parked)
+		for b in CarModel.book_of(kind).notes["boxes"]:
+			Art.shape_box(body, Vector3(b[0], b[1], b[2]), Vector3(b[3], b[4], b[5]), Basis(Vector3.RIGHT, float(b[6])))
+		return
 	var cab: Vector4 = k["cab"]
 	Art.shape_box(body, Vector3(0, (top + cab.y) * 0.5, cab.w), Vector3(cab.x, cab.y - top, cab.z))
 

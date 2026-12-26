@@ -21,7 +21,11 @@ const Planes = preload("res://scripts/planes.gd")
 const StreetScript = preload("res://scripts/street.gd")
 const BoomScript = preload("res://scripts/boom.gd")
 const CarVehicle = preload("res://scripts/car_vehicle.gd")
+const Digger = preload("res://scripts/digger.gd")
+const Lifter = preload("res://scripts/lifter.gd")
 const Cars = preload("res://scripts/cars.gd")
+## Who's driven by a script of their own.
+const MACHINES := {"excavator": Digger, "forklift": Lifter}
 const Fx = preload("res://scripts/fx.gd")
 const Jobs = preload("res://scripts/jobs.gd")
 const Career = preload("res://scripts/career.gd")
@@ -248,7 +252,8 @@ func apply_gfx() -> void:
 	RenderingServer.environment_set_ssil_quality(RenderingServer.ENV_SSIL_QUALITY_LOW, true, 0.5, 3, 50.0, 200.0)
 	_env.ssao_enabled = q >= 1
 	RenderingServer.environment_set_ssao_quality([RenderingServer.ENV_SSAO_QUALITY_VERY_LOW, RenderingServer.ENV_SSAO_QUALITY_LOW,
-		RenderingServer.ENV_SSAO_QUALITY_MEDIUM, RenderingServer.ENV_SSAO_QUALITY_HIGH][q], q < 3, 0.5, 2, 50.0, 300.0)
+		RenderingServer.ENV_SSAO_QUALITY_MEDIUM, RenderingServer.ENV_SSAO_QUALITY_HIGH][q], true, 0.5, 2, 50.0, 300.0)
+	# (worked out at full size it cost Ultra as much as all its shadows, and looked the same)
 	# a whisper of light in the air: sunbeams between the buildings
 	_env.volumetric_fog_density = 0.0012
 	_env.volumetric_fog_albedo = Color("#F2F5FF")
@@ -347,6 +352,7 @@ func _build_level() -> void:
 	shells.adopt(anchors["walkup"])
 	carriers.clear()
 	riding.clear()
+	Digger.forget()
 	for k in ["traffic", "air", "woods", "lift", "skiers", "park"]:
 		if anchors.has(k):
 			anchors[k].world = self
@@ -1106,10 +1112,10 @@ func steal_candidate(pos: Vector3) -> Dictionary:
 	var tr = anchors.get("traffic")
 	if tr != null:
 		var r: Array = tr.car_near(pos, best_d)
-		var car: Dictionary = r[0]
-		if not car.is_empty():
+		var car = r[0]
+		if car != null:
 			best_d = r[1]
-			best = {"type": "traffic", "key": car["id"], "kind": car["kind"], "color": car["color"], "xform": (car["body"] as Node3D).global_transform}
+			best = {"type": "traffic", "key": car.id, "kind": car.kind, "color": car.color, "xform": (car.body as Node3D).global_transform}
 	if anchors.has("air"):
 		var r: Array = anchors["air"].near_one(pos, best_d)
 		if r[0] != null:
@@ -1219,7 +1225,7 @@ func _make_stolen(a: Array) -> void:
 					b.queue_free()
 					break
 	var air := Planes.has(String(a[1]))
-	var v = PlaneScript.new() if air else CarVehicle.new()
+	var v = PlaneScript.new() if air else MACHINES[String(a[1])].new() if MACHINES.has(String(a[1])) else CarVehicle.new()
 	v.hurt = hurt
 	v.configure(String(a[1]), Color(String(a[2])), looks)
 	v.setup(self, multiplayer.is_server())
@@ -1260,7 +1266,10 @@ func _flee(id: int, kind: String, xf: Transform3D, line: int) -> void:
 		return
 	var air := Planes.has(kind)
 	var crew: Array = Traffic.crew_of(id, kind) if not air else anchors["air"].crew_of(id)
+	var out: Array = anchors["traffic"].were_out(id) if not air and anchors.has("traffic") else []
 	for i in crew.size():
+		if out.has(i):
+			continue         # (they weren't in it)
 		var spot: Vector3 = Cars.door(kind, Traffic.seat_of(crew, i)) if not air else Planes.door(kind, i)
 		var side := signf(spot.x)
 		var b := xf.basis.orthonormalized()
@@ -1320,6 +1329,26 @@ func _apply_drive(id: int, throttle: float, steer: float, handbrake: bool, lift:
 	if v.kind == "plane":
 		v.lift_input = clampf(lift, -1.0, 1.0)
 		v.yaw_input = clampf(rudder, -1.0, 1.0)
+
+
+## Somebody at the levers of something that works (machine.gd): what they look at, which way that faces, and their
+## buttons (1: have at it, 2: take hold of it, or let go).
+func send_dig(at: Vector3, up: Vector3, keys: int) -> void:
+	if multiplayer.is_server():
+		_apply_dig(multiplayer.get_unique_id(), at, up, keys)
+	else:
+		_c_dig.rpc_id(1, at, up, keys)
+
+
+@rpc("any_peer", "unreliable_ordered")
+func _c_dig(at: Vector3, up: Vector3, keys: int) -> void:
+	_apply_dig(multiplayer.get_remote_sender_id(), at, up, keys)
+
+
+func _apply_dig(id: int, at: Vector3, up: Vector3, keys: int) -> void:
+	var v = vehicle_of(id)
+	if v != null and v.driver() == id and v.get("works") == true and at.is_finite() and up.is_finite():
+		v.levers(at, up, keys)
 
 
 ## C: over to the other seat (from the passenger's to the wheel and back), if nobody's in it.
@@ -1617,6 +1646,8 @@ func on_person_hit(at: Vector3, v: Node3D, speed: float, _kind: String) -> void:
 	if not multiplayer.is_server() or no < 0:
 		return
 	stats["ran_over"] = int(stats.get("ran_over", 0)) + 1
+	if speed > 5.5 and anchors.get("traffic") != null:
+		anchors["traffic"].rescue.wanted("ambulance", at, "medic", "", 2.5)
 	v.linear_velocity *= 1.0 - minf(0.3, 62.0 / (v.mass + 62.0))
 	v._prev_vel = v.linear_velocity
 	if v.kind in ["car", "truck"] and speed > 5.5:
@@ -1699,6 +1730,8 @@ func on_boom(key: String, at: Vector3) -> void:
 	elif is_playing():
 		dispatch("boom", 14.0)
 	stats["booms"] = int(stats.get("booms", 0)) + 1
+	if anchors.get("traffic") != null:
+		anchors["traffic"].rescue.wanted("truck_fire", at, "hose", key, 3.5)
 
 
 func _send_spare(delta: float) -> void:
@@ -2038,7 +2071,28 @@ func _s_event(ev: String, args: Array) -> void:
 			street.shunt(int(args[0]), args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8], args[9])
 		"bump":
 			if anchors.get("traffic") != null:
-				anchors["traffic"].bump(int(args[0]), args[1], args[2], args[3], args[4])
+				anchors["traffic"].bump(int(args[0]), args[1], args[2], args[3], args[4], args.size() > 5)
+		"scene":
+			if anchors.get("traffic") != null:
+				anchors["traffic"].scene(args)
+		"newcar":
+			if anchors.get("traffic") != null:
+				anchors["traffic"].new_car(int(args[0]), args[1])
+		"tour":
+			if anchors.get("traffic") != null:
+				anchors["traffic"].new_tour(int(args[0]), args[1], args[2])
+		"sent":
+			if anchors.get("traffic") != null:
+				anchors["traffic"].sent(int(args[0]), args[1], args[2], args[3])
+		"unsent":
+			if anchors.get("traffic") != null:
+				anchors["traffic"].unsent(int(args[0]))
+		"sentfor":
+			if anchors.get("traffic") != null:
+				anchors["traffic"].rescue.world = self
+				anchors["traffic"].rescue.told(args[0], args[1])
+		"douse":
+			boom.douse(args[0])
 		"upset":
 			if anchors.get("traffic") != null:
 				anchors["traffic"].upset(args[0])
@@ -2087,6 +2141,12 @@ func _s_event(ev: String, args: Array) -> void:
 				dvh.dent(args[0], args[1], args[2], args[3], args[4], wide)
 				if args.size() > 6 and dvh.kind in ["car", "truck"]:
 					Crash.fold(dvh, args[0], args[1], float(args[6]) * 0.9, [dvh._proxy])
+		"dig":
+			Digger.dug(self, args[0], args[1], args[2])
+		"tip":
+			Digger.tipped(self, args[0], args[1])
+		"spark":
+			Fx.sparks(level_root, args[0], args[1])
 		"splash":
 			Fx.splash(level_root, args[0], args[1])
 			sfx.play_at("splash", args[0], -4.0 + 4.0 * float(args[1]), randf_range(0.85, 1.1))
