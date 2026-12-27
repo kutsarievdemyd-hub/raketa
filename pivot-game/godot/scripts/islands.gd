@@ -19,6 +19,7 @@ const Skins = preload("res://scripts/skins.gd")
 const Alps = preload("res://scripts/alps.gd")
 const Lavaland = preload("res://scripts/lavaland.gd")
 const Precinct = preload("res://scripts/precinct.gd")
+const Depot = preload("res://scripts/depot.gd")
 const Sites = preload("res://scripts/sites.gd")
 const Isle = preload("res://scripts/isle.gd")
 
@@ -112,6 +113,7 @@ static func build(c: Dictionary) -> void:
 	Alps.build(c)
 	Lavaland.build(c)
 	Precinct.build(c)
+	Depot.build(c)
 	for k in keep:
 		if keep[k] == null:
 			c.erase(k)

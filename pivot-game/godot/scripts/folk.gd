@@ -64,6 +64,9 @@ const POSES := {
 		"fl": Vector3(-0.30, 0.16, 0.42), "fr": Vector3(0.09, 0.085, -0.03), "kl": Vector3(-0.3, 0.2, -1), "kr": Vector3(0.05, 0.3, -1)},
 	"skate2": {"hips": Vector3(-0.03, -0.13, 0.05), "hip": Vector3(0, 0, 4), "chest": Vector3(-26, 10, -4), "head": Vector3(19, -6, 0), "l": Vector3(-0.34, 0.86, 0.20), "r": Vector3(0.30, 0.92, -0.22), "el": Vector3(-1, -0.3, 0.4), "er": Vector3(1, -0.3, 0.6),
 		"fl": Vector3(-0.09, 0.085, -0.03), "fr": Vector3(0.30, 0.16, 0.42), "kl": Vector3(-0.05, 0.3, -1), "kr": Vector3(0.3, 0.2, -1)},
+	# (flat on their back on a couch, head towards +z, dead to the world)
+	"sleep": {"hips": Vector3(0, -0.24, 0.06), "hip": Vector3(84, 0, 0), "chest": Vector3(-4, 0, 0), "head": Vector3(-26, 0, 14), "l": Vector3(-0.05, 0.80, 0.19), "r": Vector3(0.27, 0.70, 0.62), "el": Vector3(-1, -0.4, 0), "er": Vector3(1, 0.3, 0.2),
+		"fl": Vector3(-0.10, 0.64, -0.66), "fr": Vector3(0.12, 0.74, -0.60), "kl": Vector3(-0.1, 1, 0.1), "kr": Vector3(0.3, 1, 0.1), "toes": Vector3(72, 0, 0)},
 	"lie": {"l": Vector3(-0.42, 1.0, 0.0), "r": Vector3(0.46, 1.22, 0.02), "el": Vector3(-0.2, -1, 0), "er": Vector3(0.2, -1, 0), "head": Vector3(0, 24, 6), "fl": Vector3(-0.19, 0.10, 0.02), "fr": Vector3(0.14, 0.12, -0.10), "kr": Vector3(0.6, 0, -1)},
 	"flail": {"l": Vector3(-0.52, 1.34, -0.12), "r": Vector3(0.50, 1.42, -0.16), "el": Vector3(-0.3, -1, 0.3), "er": Vector3(0.3, -1, 0.3), "chest": Vector3(12, 0, 0), "head": Vector3(-14, 0, 0), "fl": Vector3(-0.22, 0.22, -0.28), "fr": Vector3(0.24, 0.14, 0.16)},
 	"punch": {"l": Vector3(-0.16, 1.22, -0.24), "r": Vector3(0.05, 1.26, -0.50), "el": Vector3(-1, -0.8, 0), "er": Vector3(1, -0.3, 0), "chest": Vector3(-6, 26, 0), "head": Vector3(0, -14, 0)},
@@ -385,7 +388,7 @@ static func pose(n: String) -> Array:
 		var foot: Vector3 = p.get(s[0], Vector3(0.1 * s[3], 0.085, 0.012))
 		_limb(q, q[HIPS], hp + q[HIPS] * (JOINT[a] - JOINT[HIPS]), a, foot, p.get(s[1], Vector3(0.12 * s[3], 0, -1)), Vector3.LEFT)
 		# the sole stays flat
-		q[a + 2] = (q[HIPS] * q[a] * q[a + 1]).inverse() * _deg(Vector3(0, -7.0 * s[3], 0))
+		q[a + 2] = (q[HIPS] * q[a] * q[a + 1]).inverse() * _deg(p.get("toes", Vector3(0, -7.0 * s[3], 0)))
 	var r := [q, hips, arms if p.has("arms") else ""]
 	_poses[n] = r
 	return r

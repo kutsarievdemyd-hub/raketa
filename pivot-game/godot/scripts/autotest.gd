@@ -3655,7 +3655,7 @@ func _look_dig() -> void:
 	v.setup(world, true)
 	world.level_root.add_child(v)
 	world.vehicles.append(v)
-	var yard := Vector3(-202, 0.1, 200)
+	var yard := Vector3(-202, 0.1, 287)
 	v.place(yard, 0.0)
 	await _frames(10)
 	world._event_all("seat", [p.peer_id, 0, world.vehicles.size() - 1])
@@ -3796,7 +3796,7 @@ func _look_fork() -> void:
 	v.setup(world, true)
 	world.level_root.add_child(v)
 	world.vehicles.append(v)
-	var yard := Vector3(-202, 0.1, 200)
+	var yard := Vector3(-202, 0.1, 287)
 	v.place(yard, 0.0)
 	await _frames(10)
 	world._event_all("seat", [p.peer_id, 0, world.vehicles.size() - 1])
@@ -3988,7 +3988,7 @@ func _look_fork() -> void:
 ## (as the list of sorts names them, or the beginning of that), PIVOT_FROM=n, PIVOT_N=how many sorts, PIVOT_SPEED=m/s.
 func _look_break() -> void:
 	var p = world.local_player()
-	_put(p, Vector3(-202, 0.2, 200), null)
+	_put(p, Vector3(-202, 0.2, 287), null)
 	_blind(true)
 	var shots := DisplayServer.get_name() != "headless"
 	var sorts := {}
@@ -8500,7 +8500,7 @@ func _look_police() -> void:
 			if what == "hide" and hidden < 0.0 and not po.cops.is_empty() and t > 8.0:
 				hidden = t
 				print("  %.1f s: away" % t)
-				_put(me, Vector3(-190, 0.1, 210), null)
+				_put(me, Vector3(-190, 0.1, 290), null)
 			for u in po.units:
 				var d: float = u.v.global_position.distance_to(here)
 				nearest = minf(nearest, d)
@@ -11510,6 +11510,31 @@ func _look_what() -> void:
 			print("WHAT   %s (%s, layer %d) at %s, shape %s %s, metas %s, meshes %s" % [world.get_path_to(o), o.get_class(), o.collision_layer, o.global_position.snapped(Vector3.ONE * 0.01),
 				cs.global_position.snapped(Vector3.ONE * 0.01) if cs is Node3D else "-", (cs.shape.get("size") if cs is CollisionShape3D else ""), o.get_meta_list(),
 				o.find_children("*", "MeshInstance3D", true, false).map(func(m: Node) -> String: return str((m as MeshInstance3D).mesh.get_aabb().size.snapped(Vector3.ONE * 0.01)))])
+
+
+## PIVOT_LOOK=lot PIVOT_RECT="x0,z0,x1,z1;…": what stands on a piece of land: trees, things that break, cars, lamps, loose things.
+func _look_lot() -> void:
+	for s in OS.get_environment("PIVOT_RECT").split(";", false):
+		var v := s.split_floats(",")
+		var r := Rect2(v[0], v[1], v[2] - v[0], v[3] - v[1])
+		print("LOT %s" % r)
+		var woods = world.anchors.get("woods")
+		if woods != null:
+			for i in woods.planted.size():
+				var e: Array = woods.planted[i]
+				if r.has_point(Vector2(e[1].x, e[1].z)):
+					print("LOT   tree %d %s at %s, size %.2f" % [i, e[0], (e[1] as Vector3).snapped(Vector3.ONE * 0.1), e[3]])
+		for i in Smash.items.size():
+			var e: Dictionary = Smash.items[i]
+			var p: Vector3 = e["pos"]
+			if r.has_point(Vector2(p.x, p.z)) and not (e["node"] is Node and is_instance_valid(e["node"]) and str((e["node"] as Node).name).begins_with("cv_")):
+				print("LOT   item %d %s%s at %s, r %.2f" % [i, e["kind"], " " + str(e.get("made", "")) if e.has("made") else "", p.snapped(Vector3.ONE * 0.1), e["r"]])
+		for b in world.find_children("*", "RigidBody3D", true, false):
+			var p: Vector3 = b.global_position
+			if r.has_point(Vector2(p.x, p.z)):
+				print("LOT   body %s at %s" % [b.name, p.snapped(Vector3.ONE * 0.1)])
+		for l in world.city_lamps() if world.has_method("city_lamps") else []:
+			print("LOT   lamp %s" % l)
 
 
 ## PIVOT_LOOK=surfaces: every mesh in the town that's drawn in more than one go, and why.

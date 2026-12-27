@@ -118,6 +118,7 @@ static func build(root: Node3D) -> Dictionary:
 		"isle_houses": city["isle_houses"],
 		"main_houses": city["main_houses"],
 		"cell": city["cell"],
+		"garage": city["garage"],
 		"walkup": up,
 		"drill_pos": Vector3(-4.8, 1.2, -4.0),
 		"client_pos": Vector3(-11.0, FLOOR2, -8.8),

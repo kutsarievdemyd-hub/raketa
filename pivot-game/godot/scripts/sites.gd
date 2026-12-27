@@ -43,6 +43,11 @@ static func at(x: float, z: float, up := 0.0) -> Vector3:
 	return Vector3(x, ground(x, z) + up, z)
 
 
+## Takes the trees off a plot that something's about to be built on (the lawns had theirs long before).
+static func clear(c: Dictionary, plot: Rect2) -> void:
+	c["planted"] = (c["planted"] as Array).filter(func(e: Array) -> bool: return not plot.has_point(Vector2(e[1].x, e[1].z)))
+
+
 static func build(c: Dictionary) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 8181

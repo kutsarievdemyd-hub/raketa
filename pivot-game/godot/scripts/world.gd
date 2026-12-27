@@ -374,6 +374,13 @@ func _build_level() -> void:
 	job = Jobs.get_job(job_id)
 	par_time = float(job["par"]) * (0.6 if Jobs.has_twist(job, "rush") else 1.0)
 	_job_sites()
+	if free_roam and not (anchors.get("garage", {}) as Dictionary).is_empty():
+		# a day off begins at home, with the cars
+		var home: Dictionary = anchors["garage"]
+		anchors["spawns"] = home["start"]
+		anchors["spawn_yaw"] = home["yaw"]
+		anchors["truck_pos"] = home["truck"][0]
+		anchors["truck_yaw"] = home["truck"][1]
 	# the job says how the stuff travels: the truck, or a boat, a train or a plane
 	match String(job.get("transport", "truck")):
 		"ship":

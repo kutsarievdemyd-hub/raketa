@@ -25,6 +25,7 @@ static func build(c: Dictionary) -> void:
 	rng.seed = 1313
 	var was: String = c.get("town", "")
 	c["town"] = "outer"
+	Sites.clear(c, Rect2(AT.x - 9.5, AT.z - 16.0, WALK - AT.x + 9.5, 41.0))
 	var s: Dictionary = Sites.put(c, "cv_police", AT, EAST, rng, {"who": WHO, "sits": SITS})["spots"]
 	c["cell"] = s["cell"][0]
 	_furnish(c, s, rng)
