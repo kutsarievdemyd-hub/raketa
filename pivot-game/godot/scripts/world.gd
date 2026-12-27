@@ -21,6 +21,9 @@ const Planes = preload("res://scripts/planes.gd")
 const StreetScript = preload("res://scripts/street.gd")
 const BoomScript = preload("res://scripts/boom.gd")
 const PoliceScript = preload("res://scripts/police.gd")
+const GarageScript = preload("res://scripts/garage.gd")
+const Tuning = preload("res://scripts/tuning.gd")
+const Skills = preload("res://scripts/skills.gd")
 const CarVehicle = preload("res://scripts/car_vehicle.gd")
 const Digger = preload("res://scripts/digger.gd")
 const Lifter = preload("res://scripts/lifter.gd")
@@ -96,6 +99,10 @@ var voice: Node
 var street: Node    # online: keeps everybody's street the same
 var boom: Node3D    # fire and explosions
 var police: Node    # ...and who comes to ask about them
+var garage: Node    # whose cars are whose, and what's been done to them
+var good := {}      # host: mover -> {what: 0..1}, how good they've got at it (skills.gd)
+var learning := true      # (the tests have to come out the same every time)
+var _lesson := 0.0
 var not_us := false # host: whatever's being broken just now, it isn't the crew's doing (truck.gd)
 var hud: Control
 var stats: Dictionary = {}
@@ -179,6 +186,10 @@ func _ready() -> void:
 	police = PoliceScript.new()
 	police.world = self
 	add_child(police)
+	garage = GarageScript.new()
+	garage.name = "Garage"
+	garage.world = self
+	add_child(garage)
 	_build_level()
 	Net.player_joined.connect(_on_player_joined)
 	Net.player_left.connect(_on_player_left)
@@ -328,11 +339,13 @@ func _time_of_day(kind: String) -> void:
 	Art.set_night(kind == "night")
 	Arch.set_night(kind == "night")
 	Cars.night(kind == "night")
+	Tuning.night(kind == "night")
 
 
 func _build_level() -> void:
 	Net.town_coming()
 	police.forget()
+	garage.forget()
 	if level_root != null:
 		level_root.free()
 	items.clear()
@@ -551,6 +564,7 @@ func _build_level() -> void:
 	_was_flipped = false
 	street.town_built()
 	boom.clear()
+	garage.open_up(anchors.get("garage", {}))
 	if not Net.automated():
 		boom.warm()
 
@@ -845,6 +859,7 @@ func _server_add_player(id: int) -> void:
 			_s_event.rpc_id(id, "seat", [r, 1, _index_of(riding[r])])
 		street.catch_up(id)
 		police.catch_up(id)
+		garage.catch_up(id)
 		_fleet_all_until = Time.get_ticks_msec() * 0.001 + 3.0
 		if not results.is_empty():
 			_s_results.rpc_id(id, results)
@@ -880,6 +895,9 @@ func _spawn_player(id: int, pname: String, color_idx: int, pos: Vector3, face_ya
 	p.setup(self, id, pname, Net.COLORS[color_idx % Net.COLORS.size()], pos, face_yaw)
 	players_root.add_child(p)
 	players[id] = p
+	if id == multiplayer.get_unique_id():
+		learning = not Net.automated() or OS.get_environment("PIVOT_SKILLS") != ""
+		tell_good()
 
 
 func _despawn(id: int) -> void:
@@ -1266,16 +1284,20 @@ func _make_stolen(a: Array) -> void:
 	v.configure(String(a[1]), Color(String(a[2])), looks)
 	v.setup(self, multiplayer.is_server())
 	level_root.add_child(v)
+	if a.size() > 7 and a[7] is Dictionary and not (a[7] as Dictionary).is_empty():
+		Tuning.put_on(v, a[7])
 	var f := -xf.basis.z
 	f.y = 0.0
 	var yaw := atan2(-f.x, -f.z) if f.length() > 0.01 else 0.0
 	# parked nose-in against a wall (a bike in a rack): it comes out facing the open side
-	if src != "traffic" and src != "police" and not air and _nose_blocked(v, xf.origin, yaw, gone) and not _nose_blocked(v, xf.origin, yaw + PI, gone):
+	if not src in ["traffic", "police", "garage"] and not air and _nose_blocked(v, xf.origin, yaw, gone) and not _nose_blocked(v, xf.origin, yaw + PI, gone):
 		yaw += PI
 	v.place(xf.origin + Vector3(0, 0.06, 0), yaw)
 	v.home = v.global_transform
-	v.headlights(hour != "day")
+	v.headlights(hour != "day" and src != "garage")
 	vehicles[vi] = v
+	if src == "garage":
+		garage.kept(vi, int(a[5]))
 	if src == "police" and v.kind == "car":
 		v.lend()
 	if src in ["traffic", "air"]:
@@ -1324,7 +1346,8 @@ func _flee(id: int, kind: String, xf: Transform3D, line: int) -> void:
 func _tidy_fleet() -> void:
 	var taken: Array = []
 	for a in _hijack_log:
-		if _vehicle_at(int(a[0])) != null:
+		var theirs = _vehicle_at(int(a[0]))
+		if theirs != null and theirs.bay < 0:
 			taken.append(int(a[0]))
 	var extra := taken.size() - MAX_TAKEN
 	for i in taken:
@@ -1342,6 +1365,43 @@ func _tidy_fleet() -> void:
 		_event_all("unhijack", [i])
 		_hijack_log = _hijack_log.filter(func(a): return int(a[0]) != i)
 		extra -= 1
+
+
+## How good mover `id` is at `what`, 0..1.
+func skill(id: int, what: String) -> float:
+	var g: Dictionary = good.get(id, {})
+	return float(g.get(what, 0.0))
+
+
+## This machine's own mover tells the host how good they are (when they come in, and when they've got better).
+func tell_good() -> void:
+	var g := Skills.good() if learning else {}
+	good[multiplayer.get_unique_id()] = g
+	if not multiplayer.is_server():
+		_c_good.rpc_id(1, g)
+
+
+@rpc("any_peer", "reliable")
+func _c_good(g: Dictionary) -> void:
+	if not multiplayer.is_server():
+		return
+	var kept := {}
+	for k: String in Skills.ALL:
+		if g.get(k) is float or g.get(k) is int:
+			kept[k] = clampf(float(g[k]), 0.0, 1.0)
+	good[multiplayer.get_remote_sender_id()] = kept
+
+
+## Once a second: has anybody (well: the one at this machine) got better at something?
+func _learnt(delta: float) -> void:
+	_lesson += delta
+	if _lesson < 1.0 or not learning:
+		return
+	_lesson = 0.0
+	for e: Array in Skills.count():
+		voice.note(Skills.said(e[0], e[1]), 5.0)
+		sfx.play("ding", -4.0, 0.9)
+		tell_good()
 
 
 ## The driver sends steering input every frame.
@@ -1367,6 +1427,8 @@ func _apply_drive(id: int, throttle: float, steer: float, handbrake: bool, lift:
 	if v.kind == "plane":
 		v.lift_input = clampf(lift, -1.0, 1.0)
 		v.yaw_input = clampf(rudder, -1.0, 1.0)
+	else:
+		v.gas = lift > 0.5      # (the nitro)
 
 
 ## Somebody at the levers of something that works (machine.gd): what they look at, which way that faces, and their
@@ -1935,7 +1997,7 @@ func _do_throw(item_id: int, dir: Vector3, by: int) -> void:
 	if it == null:
 		return
 	it.sleeping = false
-	var strength := clampf(60.0 / it.mass, 0.6, 9.0)
+	var strength := clampf(60.0 / it.mass, 0.6, 9.0) * (1.0 + 0.7 * skill(by, "arms"))
 	it.apply_central_impulse(dir.normalized() * strength * it.mass + Vector3.UP * it.mass * 0.8)
 	it.last_holder = by
 	it.set_meta("thrown_at", time)
@@ -2117,13 +2179,15 @@ func _s_event(ev: String, args: Array) -> void:
 			# (only for coming and going: whoever changes seats climbs over)
 			if sv != null and sv.kind == "car" and (was < 0) != (int(args[1]) < 0):
 				sv.model.use_door(was if was >= 0 else int(args[1]))
+				if sv.bay >= 0 and hour != "day":
+					sv.headlights(sv.seats.any(func(x): return int(x) != 0))      # (not all night long in the garage)
 		"siren":
 			var wv = _vehicle_at(int(args[0]))
 			if wv != null and wv.kind == "car":
 				wv.wail(args[1], args.size() > 2)
 		"hijack":
 			_make_stolen(args)
-			if not String(args[4]) in ["bike", "police"] and _hijacker_is_me(args):
+			if not String(args[4]) in ["bike", "police", "garage"] and _hijacker_is_me(args):
 				Achievements.unlock("grand_theft")
 		"air":
 			if anchors.has("air"):
@@ -2183,6 +2247,12 @@ func _s_event(ev: String, args: Array) -> void:
 			boom.go(args[0], args[1], args[2], args[3], args.size() > 4)
 		"mend":
 			boom.mend(args[0], args[1], args[2])
+		"tune":
+			garage.tuned(int(args[0]), args[1], String(args[2]))
+		"kept":
+			garage.kept(int(args[0]), int(args[1]))
+		"bank":
+			garage.banked(int(args[0]), String(args[1]), args[2])
 		"wanted":
 			police.told(int(args[0]), int(args[1]), args[2], args[3])
 		"heli":
@@ -2382,6 +2452,7 @@ func _physics_process(delta: float) -> void:
 func _do_physics_process(delta: float) -> void:
 	if state == State.PLAYING and not Net.covered():
 		time += delta
+	_learnt(delta)
 	if not multiplayer.is_server():
 		return
 	_carry_strapped()
@@ -2410,7 +2481,7 @@ func _apply_grabs(delta: float) -> void:
 		if it.strapped:
 			_unstrap(it, false)  # grabbing it undoes the strap
 		it.sleeping = false
-		var err: float = it.apply_hold(p.local_velocity(), p.grab_local, p.grab_target, n)
+		var err: float = it.apply_hold(p.local_velocity(), p.grab_local, p.grab_target, n, 1.0 + 0.6 * skill(id, "back"))
 		it.last_holder = id
 		if not holders_by_item.has(it):
 			holders_by_item[it] = []
@@ -2676,7 +2747,8 @@ func is_playing() -> bool:
 
 
 func can_move() -> bool:
-	return not hud.paused
+	# (the key that closed the counter is still down: it isn't meant for the car as well)
+	return not hud.paused and hud.tuner == null and Engine.get_physics_frames() > hud.tuner_gone
 
 
 func mouse_captured() -> bool:

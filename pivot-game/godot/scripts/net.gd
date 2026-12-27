@@ -182,6 +182,7 @@ func _setup_input() -> void:
 	_key("strap", [KEY_F])
 	_key("view", [KEY_V])
 	_key("seat", [KEY_C])
+	_key("tune", [KEY_T])
 	_key("photo", [KEY_F12, KEY_P])
 	# in the air: the throttle and the rudder on one side, the stick on the other (push it, and down goes the nose)
 	_key("fly_power", [KEY_W])
@@ -208,6 +209,7 @@ func _setup_input() -> void:
 	_pad_button("strap", JOY_BUTTON_DPAD_UP)
 	_pad_button("view", JOY_BUTTON_RIGHT_STICK)
 	_pad_button("seat", JOY_BUTTON_DPAD_RIGHT)
+	_pad_button("tune", JOY_BUTTON_DPAD_DOWN)
 	_pad_button("sprint", JOY_BUTTON_LEFT_STICK)
 	_pad_axis("grab", JOY_AXIS_TRIGGER_RIGHT, 1.0)
 	_pad_axis("throw", JOY_AXIS_TRIGGER_LEFT, 1.0)
@@ -439,7 +441,7 @@ func lift_curtain() -> void:
 			if n != _card_no:
 				return
 		await warm.look_round(world, 9.0)
-		if n == _card_no and pace != null and gfx_auto and gfx_for != RenderingServer.get_video_adapter_name():
+		if n == _card_no and is_instance_valid(world) and pace != null and gfx_auto and gfx_for != RenderingServer.get_video_adapter_name():
 			await pace.tune(world)
 			if n != _card_no:
 				return

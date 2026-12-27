@@ -54,6 +54,13 @@ static func _in(x: float, z: float, y := 0.06) -> Vector3:
 
 static func _furnish(c: Dictionary, s: Dictionary, rng: RandomNumberGenerator) -> void:
 	for n: String in s:
+		if n == "treadmill":
+			# (this one works: whoever stands on it had better run, see player.gd)
+			for q in s[n]:
+				var yaw := float(q[1]) + PI
+				City._prop(c, "treadmill", q[0], yaw, Vector3.ONE, 40.0)
+				(c["root"] as Node).get_child(-1).set_meta("belt", Basis(Vector3.UP, yaw) * Vector3.BACK)
+			continue
 		if THINGS.has(n):
 			var w: Array = THINGS[n]
 			for q in s[n]:

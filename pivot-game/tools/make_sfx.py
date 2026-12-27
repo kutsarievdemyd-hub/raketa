@@ -688,7 +688,124 @@ def screech(r):
     return finish(np.tanh(x * 0.8) * env, -13.0, 1.2)
 
 
+# ---------------------------------------------------------------- horns nobody needs (BODGE & DODGE sell them)
+
+def reed(sec, f, formants, tilt=-3.0, top=7500.0, r=None, rough=0.0):
+    """Something blown, or a throat: all the harmonics of the note `f` (Hz, one per sample), as loud as the `formants` [(Hz, width, gain), ...]
+    (Hz may change over time) let them through; `tilt` dB per octave on top."""
+    t = times(sec)
+    f = np.broadcast_to(np.asarray(f, float), t.shape).copy()
+    if r is not None:
+        j = np.interp(t, np.linspace(0, sec, max(4, int(sec * 45))), r.standard_normal(max(4, int(sec * 45))))
+        f *= 1.0 + 0.006 * j
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    x = np.zeros(len(t))
+    k = 1
+    while k * f.min() < top and k < 90:
+        fk = k * f
+        g = sum(a * np.exp(-((fk - c) / w) ** 2) for c, w, a in formants) + 0.04
+        g = g * 10.0 ** (tilt * np.log2(k) / 20.0) * (fk < top)
+        x += g * np.sin(k * ph + 1.7 * k * k)
+        k += 1
+    if rough > 0.0 and r is not None:
+        x *= 1.0 + rough * noise(r, sec, 20.0, 160.0)[:len(x)]
+    return x
+
+
+def swell(sec, up=0.02, down=0.05):
+    t = times(sec)
+    return np.minimum(1.0, t / up) * np.minimum(1.0, (sec - t) / down)
+
+
+def tune(notes, tone):
+    """[(note as a MIDI number or None, seconds, how much of that it sounds), ...] played with `tone(Hz, seconds)`."""
+    x = np.zeros(int((sum(n[1] for n in notes) + 0.3) * SR))
+    at = 0.0
+    for m, sec, k in notes:
+        if m is not None:
+            add(x, tone(440.0 * 2.0 ** ((m - 69) / 12.0), sec * k), at)
+        at += sec
+    return x
+
+
+def trumpet(f, sec):
+    t = times(sec)
+    x = reed(sec, f * (1.0 + 0.012 * np.exp(-t / 0.02)), [(1200.0, 900.0, 1.0), (2600.0, 900.0, 0.5), (f, f * 0.6, 0.6)], -2.0)
+    y = reed(sec, f * 1.006, [(1200.0, 900.0, 1.0), (2600.0, 900.0, 0.5), (f, f * 0.6, 0.6)], -2.0)
+    return (x + y * 0.7) * swell(sec, 0.012, 0.03)
+
+
+def ahooga(r):
+    t = times(1.15)
+    f = np.interp(t, [0.0, 0.10, 0.22, 0.36, 0.78, 0.92, 1.15], [150.0, 290.0, 300.0, 505.0, 520.0, 300.0, 170.0])
+    x = reed(1.15, f, [(900.0, 500.0, 1.0), (1900.0, 700.0, 0.8), (3200.0, 900.0, 0.4)], -1.0, 8000.0, r, 0.16)
+    e = np.interp(t, [0.0, 0.03, 0.18, 0.24, 0.32, 0.80, 0.98, 1.15], [0.0, 0.7, 0.75, 0.45, 1.0, 1.0, 0.5, 0.0])
+    return finish(np.tanh(x * e * 1.6), -7.0)
+
+
+def cucaracha(r):
+    c, f, a, e, d = 72, 77, 81, 76, 74
+    s, l = 0.125, 0.29
+    p = [(c, s, 0.8), (c, s, 0.8), (c, s, 0.8), (f, l, 0.88), (a, l * 0.8, 0.85)]
+    return finish(tune(p + p + [(f, l * 0.8, 0.85), (f, s, 0.8), (e, s, 0.8), (e, s, 0.8), (d, s, 0.8), (d, s, 0.8), (c, 0.5, 0.95)], trumpet), -8.0)
+
+
+def haircut(r):
+    q, h = 0.27, 0.135
+    return finish(tune([(72, q, 0.8), (67, h, 0.75), (67, h, 0.75), (69, q, 0.85), (67, q, 0.85), (None, q, 0), (71, q, 0.8), (72, 0.42, 0.95)], trumpet), -8.0)
+
+
+def moo(r):
+    t = times(1.5)
+    f = np.interp(t, [0.0, 0.25, 0.8, 1.2, 1.5], [118.0, 150.0, 158.0, 140.0, 104.0])
+    f1 = np.interp(t, [0.0, 0.35, 0.6, 1.5], [230.0, 260.0, 470.0, 400.0])
+    f2 = np.interp(t, [0.0, 0.35, 0.6, 1.5], [760.0, 700.0, 880.0, 760.0])
+    x = reed(1.5, f, [(f1, 150.0, 1.0), (f2, 180.0, 0.5), (2300.0, 400.0, 0.05)], -1.0, 3600.0, r, 0.05)
+    x += 0.05 * noise(r, 1.5, 300.0, 1600.0) * np.interp(t, [0.0, 0.5, 1.5], [0.2, 1.0, 0.5])
+    return finish(x * np.interp(t, [0.0, 0.08, 0.4, 0.62, 1.1, 1.5], [0.0, 0.45, 0.55, 1.0, 0.85, 0.0]), -8.0)
+
+
+def goat(r):
+    t = times(1.0)
+    wob = np.sin(2 * np.pi * 10.5 * t + 0.4 * np.sin(2 * np.pi * 2.0 * t))
+    f = np.interp(t, [0.0, 0.08, 0.7, 1.0], [300.0, 372.0, 350.0, 290.0]) * (1.0 + 0.045 * wob)
+    x = reed(1.0, f, [(760.0, 260.0, 1.0), (1750.0, 380.0, 0.8), (2900.0, 500.0, 0.4)], -1.5, 7000.0, r, 0.14)
+    return finish(x * (0.62 + 0.38 * wob) * np.interp(t, [0.0, 0.03, 0.7, 1.0], [0.0, 1.0, 0.8, 0.0]), -8.0)
+
+
+def quack(r):
+    x = np.zeros(int(0.62 * SR))
+    for at, k, sec in ((0.0, 1.0, 0.2), (0.27, 0.94, 0.26)):
+        t = times(sec)
+        f = np.interp(t, [0.0, 0.03, sec], [250.0 * k, 300.0 * k, 185.0 * k])
+        y = reed(sec, f, [(1080.0, 260.0, 1.0), (2150.0, 420.0, 0.9), (3300.0, 500.0, 0.3)], -0.5, 6500.0, r, 0.22)
+        add(x, np.tanh(y * 1.5) * np.interp(t, [0.0, 0.012, sec * 0.5, sec], [0.0, 1.0, 0.7, 0.0]), at)
+    return finish(x, -8.0)
+
+
+def doorbell(r):
+    x = np.zeros(int(1.9 * SR))
+    for at, f, sec in ((0.0, 659.3, 1.0), (0.48, 523.3, 1.4)):
+        add(x, ring(r, sec, [f, f * 2.01, f * 3.02, f * 4.17, f * 5.43], [0.55, 0.34, 0.2, 0.11, 0.07], [1.0, 0.42, 0.22, 0.12, 0.07], 0.0015), at)
+        add(x, decay(noise(r, 0.05, 1500.0, 6000.0), 0.006), at, 0.12)
+    return finish(x, -9.0)
+
+
+def trombone(r):
+    x = np.zeros(int(2.7 * SR))
+    for i, (m, sec) in enumerate(((58, 0.40), (57, 0.40), (56, 0.40), (55, 1.30))):
+        t = times(sec)
+        f = 440.0 * 2.0 ** ((m - 69) / 12.0) * (1.0 - 0.035 * np.exp(-t / 0.05))
+        if i == 3:
+            f = f * (1.0 + 0.028 * np.sin(2 * np.pi * 5.6 * t) * np.minimum(1.0, t / 0.3)) * np.interp(t, [0.0, 0.8, 1.3], [1.0, 0.98, 0.9])
+        wah = np.interp(t, [0.0, 0.09, 0.2, sec], [380.0, 1150.0, 900.0, 420.0]) if i < 3 else 700.0 + 360.0 * np.sin(2 * np.pi * 5.6 * t - 0.5)
+        y = reed(sec, f, [(wah, 330.0, 1.0), (wah * 1.9, 420.0, 0.35), (260.0, 160.0, 0.5)], -1.5, 5000.0, r, 0.03)
+        add(x, y * swell(sec, 0.03, 0.09 if i < 3 else 0.35), i * 0.43)
+    return finish(x, -8.0)
+
+
 SOUNDS = {   # name -> [maker, how many takes]
+    "ahooga": [ahooga, 1], "cucaracha": [cucaracha, 1], "haircut": [haircut, 1], "moo": [moo, 1], "goat": [goat, 1], "quack": [quack, 1], "doorbell": [doorbell, 1], "trombone": [trombone, 1],
     "screech": [screech, 3],
     "beeper": [beeper, 1], "whistle": [whistle, 3],
     "hydraulic": [hydraulic, 1],

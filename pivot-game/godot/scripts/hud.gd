@@ -9,6 +9,7 @@ const Planes = preload("res://scripts/planes.gd")
 const Cars = preload("res://scripts/cars.gd")
 const SettingsUI = preload("res://scripts/settings_ui.gd")
 const Career = preload("res://scripts/career.gd")
+const Skills = preload("res://scripts/skills.gd")
 const AirTraffic = preload("res://scripts/air_traffic.gd")
 const INK := UI.INK
 const CREAM := UI.CREAM
@@ -16,6 +17,8 @@ const CREAM := UI.CREAM
 var world: Node
 var paused: bool = false
 
+var tuner: Control = null       # BODGE & DODGE's counter, while one's standing at it (tune_ui.gd)
+var tuner_gone := 0             # (till which tick what one does with the keys isn't for the game yet)
 var _menu: PanelContainer
 var _pause_root: Control
 var _menu_body: Control
@@ -156,7 +159,7 @@ func _show_pause_main() -> void:
 	col.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	col.add_theme_constant_override("separation", 10)
 	_menu_body.add_child(col)
-	var specs := [["Back to work", _resume, "Primary"], ["Settings", _show_pause_settings, "Seg"]]
+	var specs := [["Back to work", _resume, "Primary"], ["What you're good at", _show_pause_skills, "Seg"], ["Settings", _show_pause_settings, "Seg"]]
 	if multiplayer.is_server():
 		specs.append(["Restart job", _restart, "Seg"])
 	specs.append(["Leave to menu", _leave, "Seg"])
@@ -171,6 +174,12 @@ func _show_pause_main() -> void:
 
 ## Sound, mouse, screen and graphics, without leaving the job.
 func _show_pause_settings() -> void:
+	_pause_page().add_child(SettingsUI.build(world.sfx if world != null else null, true))
+	_fit_pause()
+
+
+## An empty page of the pause window, with a way back.
+func _pause_page() -> VBoxContainer:
 	for c in _menu_body.get_children():
 		c.queue_free()
 	_in_settings = true
@@ -182,8 +191,56 @@ func _show_pause_settings() -> void:
 	back.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	back.pressed.connect(_show_pause_main)
 	col.add_child(back)
-	col.add_child(SettingsUI.build(world.sfx if world != null else null, true))
+	return col
+
+
+## What they've got better at by doing it, and how far it is to the next bit.
+func _show_pause_skills() -> void:
+	var page := _pause_page()
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	page.add_child(scroll)
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 8)
+	scroll.add_child(list)
+	for k: String in Skills.ALL:
+		var card := PanelContainer.new()
+		var look := SettingsUI.flat(Color.WHITE, 12, 2, Color(SettingsUI.TEXT, 0.07))
+		look.content_margin_top = 10
+		look.content_margin_bottom = 12
+		look.content_margin_left = 18
+		look.content_margin_right = 18
+		card.add_theme_stylebox_override("panel", look)
+		list.add_child(card)
+		var v := VBoxContainer.new()
+		v.add_theme_constant_override("separation", 2)
+		card.add_child(v)
+		var top := HBoxContainer.new()
+		v.add_child(top)
+		var name_ := SettingsUI.label(Skills.ALL[k][0], 22, SettingsUI.TEXT)
+		name_.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		top.add_child(name_)
+		top.add_child(SettingsUI.label("%d of %d" % [Skills.level(k), Skills.MOST], 20, SettingsUI.ACCENT_DARK))
+		v.add_child(SettingsUI.label(Skills.ALL[k][2], 15, SettingsUI.MUTED))
+		var bar := Control.new()
+		bar.custom_minimum_size = Vector2(0, 18)
+		bar.draw.connect(_draw_level.bind(bar, k))
+		v.add_child(bar)
 	_fit_pause()
+
+
+## Ten boxes, the full ones filled, the next one as far as they've got.
+func _draw_level(bar: Control, k: String) -> void:
+	var n := Skills.level(k)
+	var w := (bar.size.x + 6.0) / Skills.MOST
+	for i in Skills.MOST:
+		var r := Rect2(i * w, 7, w - 6.0, 10)
+		bar.draw_style_box(UI.flat(SettingsUI.PAPER2.darkened(0.04), 5), r)
+		var much := 1.0 if i < n else Skills.on_the_way(k) if i == n else 0.0
+		if much > 0.06:
+			bar.draw_style_box(UI.flat(SettingsUI.ACCENT if i < n else Color(SettingsUI.ACCENT, 0.5), 5), Rect2(r.position, Vector2(r.size.x * much, r.size.y)))
 
 
 ## However short the window: the panel takes at most the screen less a margin, and its
@@ -193,7 +250,7 @@ func _fit_pause() -> void:
 		return
 	var vp := get_viewport_rect().size
 	var w := 460.0 if not _in_settings else minf(760.0, vp.x - 80.0)
-	var want_h := 330.0 if not _in_settings else 720.0
+	var want_h := 392.0 if not _in_settings else 720.0
 	var h := minf(want_h, vp.y - 260.0)
 	_menu_body.custom_minimum_size = Vector2(w, maxf(200.0, h))
 
@@ -218,7 +275,10 @@ func _leave() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("pause"):
+	if event.is_action_pressed("pause") and tuner != null:
+		get_viewport().set_input_as_handled()
+		tuner.close()
+	elif event.is_action_pressed("pause"):
 		get_viewport().set_input_as_handled()
 		if paused and _in_settings:
 			# Escape in the settings: back to the list, not straight back to work
@@ -241,7 +301,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		world.again()
 	elif event is InputEventKey and event.pressed and event.physical_keycode == KEY_N and not world.results.is_empty() and multiplayer.is_server():
 		world.again(Career.next_job(world.job_id))
-	elif event is InputEventMouseButton and event.pressed and not paused and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not world.test_mode:
+	elif event is InputEventMouseButton and event.pressed and not paused and tuner == null and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not world.test_mode:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
@@ -681,6 +741,10 @@ func _draw() -> void:
 	var title := UI.title()
 	var bold := UI.bold()
 	var body := UI.body()
+	if tuner != null:
+		# (at the counter: only what Dot has to say about it)
+		_draw_cards(sz, world.voice)
+		return
 
 	# --- top-left: the job ticket ---
 	var free: bool = world.free_roam
@@ -1275,7 +1339,7 @@ func _draw_cards(sz: Vector2, v) -> void:
 		if not v.cards.has(ch):
 			continue
 		var e: Dictionary = v.cards[ch]
-		var h := _draw_card(Vector2(24.0, y), e, now, sz)
+		var h := _draw_card(Vector2(24.0 if tuner == null else 618.0, y), e, now, sz)
 		y -= h + 12.0
 
 
@@ -1486,6 +1550,12 @@ func _draw_truck(sz: Vector2, c: Vector2, me, _now: float) -> void:
 	draw_arc(dc, 54, PI * 0.75, PI * 0.75 + PI * 1.5 * f, 40, UI.RED if danger else UI.YELLOW, 6.0)
 	_t(title, Vector2(dc.x - 60, dc.y + 10), "%d" % int(value), 34, CREAM, HORIZONTAL_ALIGNMENT_CENTER, 120, 6)
 	_t(bold, Vector2(dc.x - 60, dc.y + 30), String(info["unit"]), 13, Color(CREAM, 0.7), HORIZONTAL_ALIGNMENT_CENTER, 120)
+	var tank: float = info.get("tank", -1.0)
+	if tank >= 0.0:
+		# the bottle: a blue band round the dial, white while it's burning
+		draw_arc(dc, 68, PI * 0.75, PI * 2.25, 40, Color(INK, 0.55), 9.0)
+		if tank > 0.01:
+			draw_arc(dc, 68, PI * 0.75, PI * 0.75 + PI * 1.5 * tank, 40, Color("#F4FBFF") if truck.boosting else Color("#39A9FF"), 5.0)
 	var extra: String = info["extra"]
 	if extra != "":
 		var ew := bold.get_string_size(extra, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 24.0
@@ -1494,6 +1564,9 @@ func _draw_truck(sz: Vector2, c: Vector2, me, _now: float) -> void:
 		_t(bold, Vector2(er.position.x, er.position.y + 18), extra, 15, CREAM, HORIZONTAL_ALIGNMENT_CENTER, ew)
 	if info.has("flight"):
 		_draw_flight(sz, dc, info["flight"], truck, me)
+	var home: Array = world.garage.hint(me)
+	if not home.is_empty() and tuner == null:
+		_key_row(Vector2(c.x, c.y + 52), home)
 	if _show_keys() or (truck.kind == "plane" and _flown < 90.0):
 		var keys: Array = [["E", "get out"]]
 		if me.seat == 0:

@@ -12,6 +12,7 @@ const Crumple = preload("res://scripts/crumple.gd")
 const Smash = preload("res://scripts/smash.gd")
 const Crash = preload("res://scripts/crash.gd")
 const CarModel = preload("res://scripts/car_model.gd")
+const Tuning = preload("res://scripts/tuning.gd")
 
 const W := 2.3
 const L := 4.4
@@ -159,6 +160,25 @@ var steam_spots: Array = [Vector3(0.3, 1.4, -4.0), Vector3(-0.4, 1.2, -4.0), Vec
 var ramp_fits_ground := false
 var _sunk := 0.0
 var _steaming := 0
+
+## What the workshop's done to it (tuning.gd). On one that's never been there everything's 1.
+var tune := {}
+var extras: Node3D            # what's screwed to its outside
+var t_push := 1.0             # the engine: how hard it pushes,
+var t_top := 1.0              # how fast it goes,
+var t_front := 0.0            # and how much of that the front wheels do
+var t_brake := 1.0
+var t_hand := 0.0             # host: how good whoever's driving is at it, 0..1
+var t_grip := 1.0             # the tyres: how much they hold,
+var t_side := 1.0             # how stiffly, sideways,
+var t_tail := 1.0             # and at the back
+var t_studs := false          # (ice and rubble don't bother them)
+var t_tank := 0.0             # nitro: seconds of it,
+var nitro := 0.0              # what's left,
+var gas := false              # (host input: they're asking for it)
+var boosting := false         # and there it goes
+var bay := -1                 # it's theirs, and lives in this bay of the depot (garage.gd)
+var _jets: Node3D
 var _lights_out: Array = [false, false]   # headlights smashed (left, right)
 
 const SEA_LEVEL := -1.2    # the water (islands.gd SEA_Y)
@@ -295,6 +315,8 @@ func mend() -> void:
 	for t in _toys:
 		(t[0] as Node3D).visible = true
 	_apply_lights()
+	if not tune.is_empty():
+		Tuning.dress(self, tune)
 
 
 ## It blew up: black, no glass, and a good deal of it lying about.
@@ -411,7 +433,10 @@ func can_exit() -> bool:
 func hud_info() -> Dictionary:
 	var mph := absf(speed) * 2.237
 	var lat := absf(angular_velocity.y * speed)
-	return {"enter": "drive", "keys": [["WASD", "drive"], ["E", "get out"]], "horn": "honk",
+	var keys := [["WASD", "drive"], ["E", "get out"]]
+	if t_tank > 0.0:
+		keys.insert(1, ["Shift", "nitro"])
+	return {"enter": "drive", "keys": keys, "horn": "honk", "tank": nitro / t_tank if t_tank > 0.0 else -1.0,
 		"value": mph, "unit": "mph", "max": 45.0, "danger": mph > 30.0 or lat > 6.0 or absf(global_basis.x.y) > 0.2, "extra": ""}
 
 
@@ -512,6 +537,8 @@ func _do_physics_process(delta: float) -> void:
 			seen_velocity = seen_velocity.lerp((global_position - was) / maxf(delta, 0.001), 0.3)
 	frame_delta = global_transform * _prev_xform.affine_inverse()
 	_prev_xform = global_transform
+	if is_host:
+		t_hand = world.skill(driver(), "wheel" if kind != "plane" else "wings")
 	_smash_sweep()
 
 	# ramp: open when parked with nobody driving, closed (tailgate) otherwise
@@ -639,6 +666,9 @@ func _drive(state: PhysicsDirectBodyState3D) -> void:
 	var up := xf.basis.y
 	var fwd_body := -xf.basis.z
 	speed = state.linear_velocity.dot(fwd_body)
+	_squirt(dt)
+	var push := t_push * (NITRO_PUSH if boosting else 1.0)
+	var top := MAX_SPEED * t_top * (NITRO_TOP if boosting else 1.0)
 	# Keyboard steering is all-or-nothing, so the lock shrinks with speed: at town speeds a
 	# full turn stays a sane ~0.4 g. Floor it past ~45 km/h and yank the wheel, though,
 	# and the corner asks for more than a tall box truck can give. Over she goes.
@@ -668,7 +698,7 @@ func _drive(state: PhysicsDirectBodyState3D) -> void:
 			continue
 		var spring_len: float = mount.distance_to(hit["position"]) - wr
 		_comp[i] = SUSP_MAX - spring_len
-		hits.append([hit["position"], mount, _carrier(hit["collider"]), ICE if (hit["collider"] as Object).has_meta("ice") else MU])
+		hits.append([hit["position"], mount, _carrier(hit["collider"]), ICE * (3.2 if t_studs else 1.0) if (hit["collider"] as Object).has_meta("ice") else MU * t_grip * (1.0 + 0.14 * t_hand)])
 	for i in WHEELS.size():
 		if hits[i] == null:
 			continue
@@ -689,7 +719,7 @@ func _drive(state: PhysicsDirectBodyState3D) -> void:
 		var side := fwd.cross(up)
 		var v_side := v.dot(side)
 		var v_fwd := v.dot(fwd)
-		var lat_k := LAT_K * (0.3 if (handbrake and not front) else 1.0)
+		var lat_k := LAT_K * t_side * (0.3 if (handbrake and not front) else 1.0) * (1.0 if front else t_tail)
 		var f_lat := -v_side * lat_k
 		var f_long := -v_fwd * 25.0
 		if wheel_off[i]:
@@ -697,13 +727,14 @@ func _drive(state: PhysicsDirectBodyState3D) -> void:
 			f_long = -signf(v_fwd) * minf(load * 0.5, absf(v_fwd) * mass * 0.25 / dt)
 			state.apply_force(side * f_lat * 0.35 + fwd * f_long, p - xf.origin)
 			continue
-		if not front:
-			if throttle > 0.0 and speed < MAX_SPEED * (1.0 - limp * 0.5):
-				f_long += throttle * ENGINE * 0.5 * (1.0 - limp) * (1.0 if _rough <= 0.0 else 0.15)
+		var share := t_front if front else 1.0 - t_front
+		if share > 0.0:
+			if throttle > 0.0 and speed < top * (1.0 - limp * 0.5):
+				f_long += throttle * ENGINE * 0.5 * push * share * (1.0 - limp) * (1.0 if _rough <= 0.0 or t_studs else 0.15)
 			elif throttle < 0.0 and speed > -MAX_REVERSE and speed < 1.0:
 				f_long += throttle * ENGINE * 0.35
 		if (throttle < 0.0 and speed > 1.0) or (throttle > 0.0 and speed < -1.0):
-			f_long += -signf(v_fwd) * BRAKE * 0.25
+			f_long += -signf(v_fwd) * BRAKE * t_brake * 0.25
 		if handbrake and not front:
 			f_long += -signf(v_fwd) * minf(BRAKE * 0.4, absf(v_fwd) * mass * 0.25 / dt)
 		if driver() != 0 and throttle == 0.0 and not handbrake and absf(v_fwd) < 0.4:
@@ -1058,6 +1089,10 @@ func _do_process(delta: float) -> void:
 	if (Engine.get_process_frames() + get_index()) % 8 != 0 and _dozing():
 		return
 	_animate(_dozed)
+	if extras != null:
+		Tuning.alive(self, _dozed, world.time if world != null else 0.0)
+	if t_tank > 0.0:
+		_blaze(_dozed)
 	_dozed = 0.0
 
 
@@ -1131,7 +1166,7 @@ func engine_rpm(delta: float) -> float:
 	var top: float = spec[1]
 	var want := idle
 	var rate: float = spec[2]
-	var v := absf(speed)
+	var v := absf(speed) / t_top
 	if engine_kind == "truck" or engine_kind == "car":
 		var g := _box_gear
 		while g < gear_top.size() - 1 and v > float(gear_top[g]):
@@ -1162,7 +1197,11 @@ func engine_rpm(delta: float) -> float:
 # ---------------------------------------------------------------- network
 
 func snapshot() -> Array:
-	return [global_transform, speed, steer, seats.duplicate(), ramp_open, flipped, throttle, crashes]
+	var s: Array = [global_transform, speed, steer, seats.duplicate(), ramp_open, flipped, throttle, crashes]
+	if t_tank > 0.0:
+		s.append(boosting)
+		s.append(snappedf(nitro, 0.01))
+	return s
 
 
 func apply_snapshot(s: Array) -> void:
@@ -1180,6 +1219,9 @@ func apply_snapshot(s: Array) -> void:
 			if _damage_shown >= 4:
 				_show_damage(4)
 		crashes = s[7]
+	if t_tank > 0.0 and s.size() > 9:
+		boosting = s[8]
+		nitro = s[9]
 
 
 ## Host: put a tipped truck back on its wheels.
@@ -1241,6 +1283,8 @@ func dent(p: Vector3, push: Vector3, radius: float, dv: float, seed: int, wide :
 			if not (did["gone"] as Array).is_empty():
 				sfx.play_at("clang", at, -2.0, 0.85 + 0.3 * fposmod(seed * 0.137, 1.0))
 		_knock_out(model.panes, seed)
+		if extras != null:
+			Tuning.knocked(self, p, dv, seed, linear_velocity if is_host else seen_velocity)
 	else:
 		Crumple.dent(model, self, p, push * 1.2, radius, ["Wheel", "SteeringWheel", "Seat"], seed, hull_c, maxf(0.0, minf(wide, 1.15) - radius * 0.3))
 	Fx.shards(parent, at, [Color("#2E5AAC"), Color("#C9CED6"), Color("#FFF6D8")], 6 + mini(int(dv), 10), 0.07, 3.0)
@@ -1258,6 +1302,114 @@ func dent(p: Vector3, push: Vector3, radius: float, dv: float, seed: int, wide :
 
 
 var _lights_on := false
+
+## The workshop asks: the colour it came in, that it's another one now, its own horn, and how high it stands on what wheels.
+func came_in() -> Color:
+	return model.book.paint if model != null else Color.WHITE
+
+
+func paint_now(_col: Color) -> void:
+	pass
+
+
+var _horn: Array = []
+
+func own_horn() -> void:
+	if _horn.is_empty():
+		_horn = [horn_sound, horn_pitch]
+	horn_sound = _horn[0]
+	horn_pitch = _horn[1]
+
+
+func stands(_higher: float, _wheels: float) -> void:
+	pass
+
+
+const NITRO_PUSH := 1.9
+const NITRO_TOP := 1.3
+
+## Host, every step: are they asking for it, and is there any?
+func _squirt(dt: float) -> void:
+	if t_tank <= 0.0:
+		return
+	boosting = gas and throttle > 0.1 and nitro > (0.0 if boosting else 0.3) and not burnt and driver() > 0
+	nitro = maxf(0.0, nitro - dt) if boosting else minf(t_tank, nitro + dt * t_tank / 16.0)
+
+
+## Fire out of the pipes, and the noise that goes with it.
+func _blaze(delta: float) -> void:
+	if _jets == null:
+		if not boosting:
+			return
+		_jets = _make_jets()
+	var up: float = _jets.get_meta("up", 0.0)
+	up = move_toward(up, 1.0 if boosting else 0.0, delta * (9.0 if boosting else 5.0))
+	_jets.set_meta("up", up)
+	_jets.visible = up > 0.01
+	for j in _jets.get_children():
+		if j is MeshInstance3D:
+			(j as Node3D).scale = Vector3(0.6 + 0.4 * up, (0.55 + 0.45 * up) * randf_range(0.8, 1.15), 0.6 + 0.4 * up)
+		elif j is OmniLight3D:
+			(j as OmniLight3D).light_energy = up * randf_range(1.2, 2.0)
+		elif j is AudioStreamPlayer3D:
+			var s := j as AudioStreamPlayer3D
+			s.volume_db = linear_to_db(maxf(0.001, up)) - 1.0
+			if up > 0.01 and not s.playing:
+				s.play()
+			elif up <= 0.01 and s.playing:
+				s.stop()
+
+
+## Where its exhausts end (in its own frame).
+func _pipes() -> Array:
+	return [Vector3(-0.52, 0.34, 2.62)]
+
+
+func _make_jets() -> Node3D:
+	var root := Node3D.new()
+	root.name = "Jets"
+	var c := CylinderMesh.new()
+	c.top_radius = 0.012
+	c.bottom_radius = 0.075
+	c.height = 0.95
+	c.radial_segments = 12
+	c.rings = 5
+	c.cap_bottom = false
+	c.cap_top = false
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/flame.gdshader")
+	var mid := Vector3.ZERO
+	var from: Array = _pipes()
+	for p: Vector3 in from:
+		var pivot := MeshInstance3D.new()
+		pivot.mesh = c
+		pivot.material_override = m
+		pivot.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		pivot.visibility_range_end = 220.0
+		pivot.set_meta("no_dent", true)
+		root.add_child(pivot)
+		pivot.transform = Transform3D(Basis(Vector3.RIGHT, PI * 0.5), p + Vector3(0, 0, 0.44))
+		mid += p / from.size()
+	var o := OmniLight3D.new()
+	o.light_color = Color(0.55, 0.7, 1.0)
+	o.light_energy = 0.0
+	o.omni_range = 4.5
+	o.shadow_enabled = false
+	o.position = mid + Vector3(0, 0.2, 0.7)
+	root.add_child(o)
+	var sfx = get_tree().get_first_node_in_group("sfx")
+	if sfx != null:
+		var s := AudioStreamPlayer3D.new()
+		s.stream = sfx.stream("burner")
+		s.unit_size = 6.0
+		s.max_distance = 160.0
+		s.pitch_scale = 1.35
+		s.position = mid
+		root.add_child(s)
+	add_child(root)
+	Art.smooth(self)
+	return root
+
 
 func headlights(on: bool) -> void:
 	_lights_on = on

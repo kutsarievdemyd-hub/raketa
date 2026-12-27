@@ -805,6 +805,61 @@ const LINES := {
 		"Backup! I need backup! And a lift!",
 		"I'll have you know I was FIFTH at the police sports day!"
 	],
+	"gar_first": [
+		"Going to keep that one? Leave it in one of our bays at the depot and it's yours. That's how it works. I made that up.",
+		"We've got six empty bays at the depot. I'm not saying anything. I'm saying six. Empty. Bays."
+	],
+	"gar_kept": [
+		"It's ours now. I've written 'ours' on it in the book.",
+		"Nice. That one's got a home. More than I can say for the last owner.",
+		"Parked in our bay, so it's our car. That's the law. I think.",
+		"I'll have a key cut. Oh, it's got a screwdriver in it. Even better."
+	],
+	"gar_big": [
+		"That doesn't go in a bay. That's not a car, that's a building.",
+		"No. It won't fit. We've tried. There's a plaque."
+	],
+	"gar_full": [
+		"Six bays, six cars. Sell one next door, or stop stealing. I know which it'll be.",
+		"There's no room. I'm not parking it in the break room again."
+	],
+	"gar_towed": [
+		"We've fetched your car. In three goes. It's back in its bay, good as new.",
+		"Your car's home. The tow truck driver cried a bit.",
+		"I had them put your car back together. There was a bit left over. It's on my desk."
+	],
+	"gar_shop": [
+		"BODGE and DODGE say thank you. They also say 'no refunds'. In that order.",
+		"That's coming out of the coffee money, you know.",
+		"They've promised it's legal. They crossed their fingers, but they promised.",
+		"Lovely. It'll look great upside down."
+	],
+	"gar_papers": [
+		"They've thrown in the papers. It's your car now. Your name is 'Trevor'.",
+		"New owner, new number, new life. Take it home when they're done."
+	],
+	"gar_poor": [
+		"You can't afford that. Have you considered working?",
+		"The card's been declined. The card laughed.",
+		"Not enough in the bank. There's a piano on Maple Lane that pays, just saying."
+	],
+	"gar_sold": [
+		"Sold. By tonight it'll be four toasters and a bench.",
+		"They've bought it. They paid in coins. I'll be here a while.",
+		"Money's in the bank. The car was never here. What car?"
+	],
+	"gar_wished": [
+		"That's the one they were after! Double money. Don't ask what it's for. I asked.",
+		"Double! They hugged it. I've never been hugged like that."
+	],
+	"gar_hot": [
+		"BODGE and DODGE are shut. They can see the blue lights from there.",
+		"Lose the police first. They don't like having the police in the pictures."
+	],
+	"gar_lost": [
+		"New paint, new car. The police are asking everybody about the OLD colour.",
+		"They've driven right past you. One of them said 'nice colour'."
+	],
 	"fr_stole": [
 		"Is that... not our truck? Dispatch did not see that. Dispatch is looking at a spreadsheet.",
 		"If anyone asks, you're test-driving it.",

@@ -6,6 +6,7 @@ extends CharacterBody3D
 const Art = preload("res://scripts/art.gd")
 const Folk = preload("res://scripts/folk.gd")
 const Ragdoll = preload("res://scripts/ragdoll.gd")
+const Skills = preload("res://scripts/skills.gd")
 const Woods = preload("res://scripts/woods.gd")
 const CREW := ["mover", "mover2", "mover3", "mover4"]
 
@@ -286,8 +287,15 @@ func _aim_tool(v, can_act: bool) -> void:
 	world.send_dig(tool_at, tool_up, keys)
 
 
+## How good at it this one is, 0..1 (their own machine asks; the host has everybody's: world.skill).
+func _good(what: String) -> float:
+	return world.skill(peer_id, what)
+
+
 ## Watching the vehicle you're in from behind, rather than from the seat?
 func chasing() -> bool:
+	if is_local and seat >= 0 and vehicle != null and world.hud.tuner != null:
+		return true          # (standing on BODGE & DODGE's turntable, looked at from outside)
 	return is_local and seat >= 0 and vehicle != null and vehicle.kind != "ride" \
 		and bool(vehicle.chase_cam) != bool(_other_view.get(vehicle.chase_cam, false))
 
@@ -389,7 +397,13 @@ func _local_physics(delta: float) -> void:
 				th = Input.get_action_strength("move_forward") - Input.get_action_strength("move_back")
 				sr = Input.get_action_strength("move_right") - Input.get_action_strength("move_left")
 				hb = Input.is_action_pressed("jump")
+				up = 1.0 if truck.t_tank > 0.0 and Input.is_action_pressed("sprint") else 0.0
 			world.send_drive(th, sr, hb, up, rd)
+			if world.learning and truck.kind != "ride" and absf(truck.speed) > 4.0:
+				if truck.kind != "plane":
+					Skills.did("wheel", absf(truck.speed) * delta * 0.1)
+				elif truck.global_position.y > 12.0:
+					Skills.did("wings", delta)
 			if truck.get("aims") == true:
 				_aim_tool(truck, can_act)
 			elif truck.get("works") == true:
@@ -398,6 +412,8 @@ func _local_physics(delta: float) -> void:
 			world.request_honk()
 		if can_act and Input.is_action_just_pressed("seat"):
 			world.request_seat()
+		if can_act and Input.is_action_just_pressed("tune"):
+			world.garage.open_panel(self)
 		if can_act and Input.is_action_just_pressed("shout"):
 			world.request_shout()
 		if can_act and Input.is_action_just_pressed("hand_over"):
@@ -428,11 +444,11 @@ func _local_physics(delta: float) -> void:
 		input = test_move if world.test_mode else Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	var basis_yaw := Basis(Vector3.UP, yaw)
 	var dir := basis_yaw * Vector3(input.x, 0, input.y)
-	var speed := SPRINT if (Input.is_action_pressed("sprint") and can_act) else WALK
-	if grab_item >= 0:
-		var it = world.item_by_id(grab_item)
-		if it != null and it.heavy:
-			speed *= 0.6
+	var runs: bool = Input.is_action_pressed("sprint") and can_act
+	var speed := SPRINT * (1.0 + 0.22 * _good("legs")) if runs else WALK
+	var load_ = world.item_by_id(grab_item) if grab_item >= 0 else null
+	if load_ != null and load_.heavy:
+		speed *= lerpf(0.6, 0.95, _good("back"))
 	if input != Vector2.ZERO:
 		speed *= _through_the_bushes(delta)
 	var target_vel := dir * speed
@@ -447,10 +463,11 @@ func _local_physics(delta: float) -> void:
 	var jump_pressed := test_jump if world.test_mode else Input.is_action_just_pressed("jump")
 	test_jump = false
 	if can_act and not stunned and jump_pressed and _coyote > 0.0:
-		velocity.y = JUMP
+		velocity.y = JUMP * (1.0 + 0.1 * _good("legs"))
 		_coyote = 0.0
 		world.sfx.play("jump", -10.0, randf_range(0.9, 1.1))
 	move_and_slide()
+	_on_the_belt(delta)
 	_kick_props()
 	_mind_the_sea(truck)
 
@@ -460,6 +477,13 @@ func _local_physics(delta: float) -> void:
 		shake = maxf(shake, 0.05)
 	_was_on_floor = is_on_floor()
 	var hspeed := Vector2(velocity.x, velocity.z).length()
+	if is_on_floor() and hspeed > 0.5 and world.learning:
+		# (practice: metres run, and metres carried times what it weighs)
+		if runs and hspeed > WALK + 0.4:
+			Skills.did("legs", hspeed * delta)
+		if load_ != null:
+			Skills.did("back", hspeed * delta * clampf(load_.mass / 16.0, 0.1, 4.0))
+			Skills.did("hands", hspeed * delta * clampf(load_.fragility, 0.2, 3.0) * 0.6)
 	if is_on_floor() and hspeed > 0.5:
 		_step_dist += hspeed * delta
 		_bob += hspeed * delta * 2.2
@@ -496,6 +520,8 @@ func _local_physics(delta: float) -> void:
 				release()
 			elif throw_down:
 				world.request_throw(grab_item, -camera.global_basis.z)
+				if world.learning and load_ != null:
+					Skills.did("arms", 3.0 + minf(load_.mass, 40.0) * 0.4)
 				world.sfx.play("whoosh", -4.0)
 				release(false)
 		if Input.is_action_just_pressed("shout"):
@@ -599,6 +625,31 @@ func near_truck_prompt() -> String:
 
 
 ## Is there ice under your shoes?
+var _belt := 0.0
+var _mill = null
+
+## On a treadmill: it takes one back as fast as one can just about run, and it doesn't wait.
+func _on_the_belt(delta: float) -> void:
+	for i in get_slide_collision_count():
+		var c := get_slide_collision(i)
+		if c.get_normal().y > 0.7 and c.get_collider() != null and (c.get_collider() as Object).has_meta("belt"):
+			_mill = c.get_collider()
+	if _mill == null:
+		return
+	# (somebody who stands still touches nothing new: one's on it till one's somewhere else)
+	var on := Vector3.INF
+	if is_instance_valid(_mill):
+		on = (_mill as Node3D).global_transform.affine_inverse() * global_position
+	if absf(on.x) > 0.75 or absf(on.z) > 1.32 or on.y < 0.04 or on.y > 0.5:
+		_mill = null
+		_belt = 0.0
+		return
+	_belt = move_toward(_belt, SPRINT * (0.82 + 0.22 * _good("legs")), delta * 2.6)
+	move_and_collide((_mill.get_meta("belt") as Vector3) * _belt * delta)
+	if _belt > 3.0 and velocity.length() < 1.0 and randf() < delta * 2.0:
+		shake = maxf(shake, 0.1)
+
+
 func _on_ice() -> bool:
 	for i in get_slide_collision_count():
 		var c := get_slide_collision(i)
@@ -815,7 +866,7 @@ func _update_camera(delta: float) -> void:
 		if v.get("aims") == true:
 			on *= Basis(Vector3.UP, -_yaw_of(on))      # (how it leans, but not which way it points)
 		head.global_basis = on * Basis(Vector3.UP, yaw - _ref) * Basis(Vector3.RIGHT, pitch)
-		want_fov = 78.0 + clampf(absf(v.speed) - 8.0, 0.0, 12.0) * 0.8
+		want_fov = 78.0 + clampf(absf(v.speed) - 8.0, 0.0, 12.0) * 0.8 + (9.0 if v.kind != "ride" and v.boosting else 0.0)
 		jitter += _wobbly(_shake_t * 11.0) * clampf(absf(v.speed) / 18.0, 0.0, 1.0) * 0.003
 	camera.transform = Transform3D(Basis(), jitter)
 	camera.fov = lerpf(camera.fov, want_fov, minf(1.0, delta * 6.0))
@@ -869,7 +920,7 @@ func _chase_camera(v, delta: float, jitter: Vector3) -> void:
 		fwd = -vb.z
 	var cx := Transform3D(Basis.looking_at(fwd.normalized(), up), _chase_pos) * Transform3D(Basis(), jitter)
 	camera.transform = (Art.shown(self) * head.transform).affine_inverse() * cx
-	camera.fov = lerpf(camera.fov, 72.0 + clampf(absf(v.speed) - 10.0, 0.0, 20.0) * 0.5, minf(1.0, delta * 4.0))
+	camera.fov = lerpf(camera.fov, 72.0 + clampf(absf(v.speed) - 10.0, 0.0, 20.0) * 0.5 + (11.0 if v.boosting else 0.0), minf(1.0, delta * 4.0))
 
 
 ## Over the shoulder of something with an arm: where the mouse points is where the arm goes, so this one

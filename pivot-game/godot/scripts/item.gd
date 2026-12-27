@@ -139,7 +139,7 @@ func lift_per_player(players: int) -> float:
 	return w * maxf(0.6, 1.2 / float(players)) + 40.0
 
 
-func apply_hold(holder_vel: Vector3, local_point: Vector3, target: Vector3, players: int) -> float:
+func apply_hold(holder_vel: Vector3, local_point: Vector3, target: Vector3, players: int, strong := 1.0) -> float:
 	var gp := to_global(local_point)
 	var err := target - gp
 	var r := gp - global_position
@@ -150,7 +150,7 @@ func apply_hold(holder_vel: Vector3, local_point: Vector3, target: Vector3, play
 	var c := 1.6 * sqrt(k * m)
 	var f := err * k - rel * c
 	var horiz := Vector3(f.x, 0.0, f.z).limit_length(mass * 9.8 * 1.4 + 60.0)
-	var lift := lift_per_player(players)
+	var lift := lift_per_player(players) * strong
 	var vert := clampf(f.y, -lift, lift)
 	apply_force(horiz + Vector3(0, vert, 0), r)
 	# calm down wild spinning a little while held
@@ -228,6 +228,9 @@ func _physics_process(_delta: float) -> void:
 		if hit_world:
 			_last_hit = world.time
 			var dmg := minf(45.0, (dv - HIT_SPEED) * 5.0 * fragility)
+			var by: Array = world.holders_of(self)
+			if not by.is_empty():
+				dmg *= 1.0 - 0.4 * world.skill(int(by[0]), "hands")
 			condition = maxf(0.0, condition - dmg)
 			biggest_hit = maxf(biggest_hit, dv)
 			world.on_item_hit(self, dmg, dv)

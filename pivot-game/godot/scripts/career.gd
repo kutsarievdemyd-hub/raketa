@@ -24,9 +24,20 @@ static func save() -> void:
 	_load()
 	if OS.get_cmdline_user_args().has("--autotest") or OS.get_cmdline_user_args().has("--shots") or OS.get_cmdline_user_args().has("--jobshots") or OS.get_cmdline_user_args().has("--steamshots") or OS.get_cmdline_user_args().has("--trailer") or OS.get_cmdline_user_args().has("--trailer2") or OS.get_cmdline_user_args().has("--trailer3"):
 		return  # tests never touch the player's save
-	var f := FileAccess.open(PATH, FileAccess.WRITE)
-	if f != null:
-		f.store_string(JSON.stringify(data))
+	# (into a second file first: should the lights go out half-way, the old one's still whole)
+	var f := FileAccess.open(PATH + ".new", FileAccess.WRITE)
+	if f == null:
+		return
+	var ok := f.store_string(JSON.stringify(data))
+	f.close()
+	if ok:
+		DirAccess.rename_absolute(PATH + ".new", PATH)
+
+
+## Everything there is (anybody may keep something of their own in it, and save()s it afterwards).
+static func all() -> Dictionary:
+	_load()
+	return data
 
 
 static func stars(job: int) -> int:
@@ -66,6 +77,17 @@ static func pay_fine(much: int) -> void:
 	_load()
 	data["money"] = maxi(0, int(data["money"]) - much)
 	save()
+
+
+## At BODGE & DODGE's counter (garage.gd saves afterwards).
+static func spend(much: int) -> void:
+	_load()
+	data["money"] = maxi(0, int(data["money"]) - much)
+
+
+static func earn(much: int) -> void:
+	_load()
+	data["money"] = int(data["money"]) + much
 
 
 ## The next job worth playing: the first unlocked one without 5 stars.

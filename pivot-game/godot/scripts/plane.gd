@@ -346,7 +346,7 @@ func _stand(state: PhysicsDirectBodyState3D, braking: bool, skids := false) -> v
 		if f.length() > cap:
 			f = f.normalized() * cap
 		state.apply_force(f, p - xf.origin)
-	if _grounded > 0 and _air_t > 0.4 and v.y < -4.6 - tough and is_host:
+	if _grounded > 0 and _air_t > 0.4 and v.y < -4.6 - tough - 1.5 * t_hand and is_host:
 		_touched.call_deferred(-v.y)
 	_air_t = _air_t + dt if _grounded == 0 else 0.0
 	air_k = move_toward(air_k, 1.0 if _air_t > 0.25 else 0.0, dt * 2.0)
@@ -509,7 +509,7 @@ func _fly(state: PhysicsDirectBodyState3D) -> void:
 			state.apply_torque(b * Vector3(_inertia.x * clampf(9.0 * (goal - tilt) - 4.0 * lw.x, -0.5, 3.0) * auth, 0, 0))
 			climb = 0.07
 	if _loose > 0.0 and auth > 0.0:
-		var spin: float = spec.get("roll", 1.0)
+		var spin: float = spec.get("roll", 1.0) * (1.0 + 0.3 * t_hand)
 		var quick := 1.4 + spin * 0.25
 		var stiff := clampf(sqrt(q), 1.0, 2.0)
 		var lean := -1.5 * bank

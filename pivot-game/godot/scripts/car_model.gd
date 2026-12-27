@@ -62,6 +62,8 @@ var _far: MeshInstance3D
 var _reach := Vector2(150.0, 6.0)
 var _tint := 0.0
 var _spin := 0.0
+var _rim: Array = []             # other wheels than its own: [their mesh (null: its own, only bigger), their colour, its finish, how much bigger]
+var fine := 1.0                  # up to how many times as far off it's drawn in detail (one that's been to the workshop is worth a look)
 
 
 # ---------------------------------------------------------------- what they're made of
@@ -238,6 +240,8 @@ func _part(n: String, on: Node3D, under := Transform3D.IDENTITY) -> MeshInstance
 		var k := wheel_names.find(n)
 		var own: Array = book.notes["wheels"][k] if machine else []
 		var r: float = own[4] if machine else book.notes["radii"][k] if book.notes.has("radii") else book.notes["wr"]
+		if not _rim.is_empty():
+			_shoe(mi, i, r, mi.transform)
 		wheels.append([mi, mi.transform, bool(own[5]) if machine else n.begins_with("WheelF"), k, r])
 	elif n == "SteeringWheel":
 		steering = mi
@@ -271,14 +275,72 @@ func _repaint() -> void:
 func _dress(g: GeometryInstance3D) -> void:
 	for k in _look:
 		g.set_instance_shader_parameter(k, _look[k])
+	if _look.has("wrap"):
+		_place(g)
+	if g.has_meta("rim"):
+		g.set_instance_shader_parameter("paint2", _rim[1])
+		g.set_instance_shader_parameter("finish", _rim[2])
 
 
 func look(what: String, v: Variant) -> void:
 	_look[what] = v
 	for g in find_children("*", "GeometryInstance3D", true, false):
-		if what == "lamps" and g.has_meta("broken") or g.name == "Shadow":
+		if what == "lamps" and g.has_meta("broken") or g.name == "Shadow" or g.has_meta("rim") and (what == "paint2" or what == "finish"):
 			continue
 		(g as GeometryInstance3D).set_instance_shader_parameter(what, v)
+
+
+## Something stuck over the paint: pattern `k` (car.gdshader; 0: nothing) in a colour of its own.
+func wrap(k: int, col := Color.WHITE) -> void:
+	if k == 0 and not _look.has("wrap"):
+		return
+	look("wrap", Color(col.r, col.g, col.b, k / 16.0))
+	for g in find_children("*", "GeometryInstance3D", true, false):
+		if g.name != "Shadow":
+			_place(g)
+
+
+## Tells a part where on the car it sits, so that a stripe goes on over the gap when a door hangs open.
+func _place(g: GeometryInstance3D) -> void:
+	var o := Vector3(0, 0, -float(book.notes.get("mid", 0.0)))
+	if pieces and g != _far and book.index.has(String(g.name)):
+		var i: int = book.index[String(g.name)]
+		while i >= 0:
+			o += (book.parts[i][2] as Transform3D).origin
+			i = int(book.parts[i][1])
+	g.set_instance_shader_parameter("place", Vector4(o.x, o.y, o.z, book.notes["l"]))
+
+
+## Other wheels (tuning.gd): `mesh` looks out along +x and is 0.33 m high and 0.22 m wide (null: its own ones, only bigger).
+func rims(mesh: Mesh, col := Color.WHITE, shine := Vector4(0.85, 0.3, 0.0, 0.0), big := 1.0) -> void:
+	_rim = [mesh, col, shine, big] if mesh != null or big != 1.0 else []
+	for e in wheels:
+		var mi: MeshInstance3D = e[0]
+		if not is_instance_valid(mi) or mi.has_meta("detached"):
+			continue
+		var i: int = book.index[String(mi.name)]
+		mi.mesh = book.meshes[i]
+		mi.remove_meta("rim")
+		mi.transform = book.parts[i][2]
+		if not _rim.is_empty():
+			_shoe(mi, i, e[4], mi.transform)
+		e[1] = mi.transform
+		_dress(mi)
+
+
+func _shoe(mi: MeshInstance3D, i: int, r: float, was: Transform3D) -> void:
+	var big: float = _rim[3]
+	var out := signf(was.origin.x)
+	var own: float = (book.meshes[i] as Mesh).get_aabb().size.x
+	var wide := 1.0 + (big - 1.0) * 1.2
+	if _rim[0] == null:
+		mi.transform = Transform3D(was.basis * Basis.from_scale(Vector3(wide, big, big)), was.origin + Vector3(out * own * (wide - 1.0) * 0.5, 0, 0))
+		return
+	mi.mesh = _rim[0]
+	mi.set_meta("rim", true)
+	var k := clampf(own / 0.235, 0.85, 1.9) * wide
+	var b := Basis.from_scale(Vector3(k, r * big / 0.33, r * big / 0.33))
+	mi.transform = Transform3D(b if out > 0.0 else Basis(Vector3.UP, PI) * b, was.origin + Vector3(out * own * (wide - 1.0) * 0.5, 0, 0))
 
 
 func paint(col: Color) -> void:
@@ -326,7 +388,7 @@ static func near_range() -> float:
 ## still its own a good bit further out).
 func set_range(dist: float, margin := 6.0) -> void:
 	_reach = Vector2(dist, margin)
-	var near := minf(near_range() * (huge if machine else 1.6 if float(book.notes["l"]) > 5.7 or jointed else 1.0), dist)     # (a bus is a lot of glass)
+	var near := minf(near_range() * (huge if machine else 1.6 if float(book.notes["l"]) > 5.7 or jointed else 1.0) * fine, dist)     # (a bus is a lot of glass)
 	var swap := minf(near * 2.2, dist) if pieces else near
 	for g in find_children("*", "GeometryInstance3D", true, false):
 		var gi := g as GeometryInstance3D

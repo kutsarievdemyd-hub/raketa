@@ -27,6 +27,9 @@ var c_brake := 0.0
 var c_reverse := 8.0
 var c_alat := Vector2(6.0, 12.0)   # how hard it may corner: slow, fast (m/s²)
 var _wheel_vis: Array = []         # (the bicycle's) [node, base transform, front?]
+var c_drop := 0.0                  # how much lower the wheels sit on it than they came (raised springs, other wheels)
+var c_lift := 0.0                  # ...and how much higher that makes it stand
+var _came := Color.WHITE           # the colour it came in
 var _lean := 0.0
 var _pedal := 0.0
 var _given: Node3D
@@ -77,6 +80,7 @@ func _build_car() -> void:
 			_given.queue_free()
 	model.set_range(220.0)
 	add_child(model)
+	_came = model.colour
 	_steering_wheel = model.steering
 	_steering_base = model.steering_at
 	grip_r = 0.16
@@ -146,6 +150,56 @@ func _build_car() -> void:
 
 func _shapes_on(body: Node) -> void:
 	Cars.shapes(body, car_kind, 0.3)
+
+
+func came_in() -> Color:
+	return _came
+
+
+func paint_now(col: Color) -> void:
+	paint = col
+
+
+## Other springs, other wheels: it stands `higher` (m) than it came, on wheels so many times as big.
+func stands(higher: float, wheels: float) -> void:
+	if bike or kind != "car":
+		return
+	var spec: Dictionary = Cars.spec(car_kind)
+	var was := c_lift
+	c_lift = higher
+	c_wheel_r = float(spec["wr"]) * wheels
+	c_drop = c_wheel_r - float(spec["wr"]) - higher
+	center_of_mass = Vector3(0, 0.42 - maxf(0.0, higher) * 0.7 + minf(0.0, higher) * 0.5, 0)
+	c_arb = c_spring * (0.9 if higher >= 0.0 else 1.3)
+	for i in 2:
+		skid_spots[i] = Vector3(c_wheels[i + 2].x * (1.0 + (wheels - 1.0) * 0.25), -higher, c_wheels[i + 2].z)
+	for i in door_spots.size():
+		door_spots[i] = Vector3(door_spots[i].x, -higher, door_spots[i].z)
+	if model != null and model._far != null:
+		model._far.position.y = -higher     # (its plain double's wheels don't come off it)
+	# (it's stood up, not shot up)
+	if is_host and is_inside_tree() and absf(higher - was) > 0.001:
+		var f := -global_basis.z
+		place(global_position - Vector3(0, was, 0), atan2(-f.x, -f.z))
+
+
+func place(pos: Vector3, yaw: float) -> void:
+	super(pos + Vector3(0, c_lift, 0), yaw)
+
+
+func _pipes() -> Array:
+	var w: float = hull_e.x
+	var l: float = hull_e.z
+	if Tuning.at(tune, "pipes") > 0:
+		var k := w / 0.9
+		var y := 0.27 if w < 1.1 else 0.42
+		return [Vector3(-0.12 * k, y, l + 0.16), Vector3(0.12 * k, y, l + 0.16), Vector3(-0.255 * k, y, l + 0.16), Vector3(0.255 * k, y, l + 0.16)]
+	var own: Array = model.book.notes.get("pipes", [])
+	var out: Array = []
+	for p in own:
+		if float(p[1]) < 1.2:
+			out.append(Vector3(p[0], p[1], maxf(float(p[2]), l - 0.1)))
+	return out if not out.is_empty() else [Vector3(-w + 0.35, 0.26, l + 0.05), Vector3(w - 0.35, 0.26, l + 0.05)]
 
 
 ## A bicycle: four narrow raycast wheels hold it up (nobody wants to balance in a game);
@@ -225,8 +279,11 @@ func hud_info() -> Dictionary:
 	if bike:
 		return {"enter": "ride", "keys": [["WASD", "pedal"], ["E", "get off"]], "horn": "ring", "value": mph, "unit": "mph",
 			"max": 25.0, "danger": false, "extra": ""}
-	return {"enter": "drive", "keys": [["WASD", "drive"], ["Space", "handbrake"], ["E", "get out"]], "horn": "siren" if has_siren() else "jingle" if car_kind == "ice_cream" else "honk",
-		"value": mph, "unit": "mph", "max": 80.0, "danger": mph > 55.0, "extra": ""}
+	var keys := [["WASD", "drive"], ["Space", "handbrake"], ["E", "get out"]]
+	if t_tank > 0.0:
+		keys.insert(1, ["Shift", "nitro"])
+	return {"enter": "drive your " + String(Tuning.CALLS.get(car_kind, "car")) if bay >= 0 else "drive", "keys": keys, "horn": "siren" if has_siren() else "jingle" if car_kind == "ice_cream" else "honk",
+		"value": mph, "unit": "mph", "max": 80.0, "danger": mph > 55.0, "extra": "", "tank": nitro / t_tank if t_tank > 0.0 else -1.0}
 
 
 ## Raycast wheels with this car's numbers (the truck's _drive, but nothing hard-wired).
@@ -236,11 +293,14 @@ func _drive(state: PhysicsDirectBodyState3D) -> void:
 	var up := xf.basis.y
 	var fwd_body := -xf.basis.z
 	speed = state.linear_velocity.dot(fwd_body)
+	_squirt(dt)
+	var push := t_push * (NITRO_PUSH if boosting else 1.0)
+	var top := top_speed * t_top * (NITRO_TOP if boosting else 1.0)
 	var v_abs := absf(speed)
-	var a_lat := lerpf(c_alat.x, c_alat.y, clampf((v_abs - 8.0) / 10.0, 0.0, 1.0))
+	var a_lat := lerpf(c_alat.x, c_alat.y * t_grip * (1.0 + 0.14 * t_hand), clampf((v_abs - 8.0) / 10.0, 0.0, 1.0))
 	var max_steer := clampf(atan(c_wheelbase * a_lat / maxf(v_abs * v_abs, 0.01)), 0.1, 0.62)
 	var target := steer_input * max_steer
-	var rate := lerpf(2.4, 1.1, clampf(v_abs / top_speed, 0.0, 1.0))
+	var rate := lerpf(2.4, 1.1, clampf(v_abs / top_speed, 0.0, 1.0)) * (1.0 if t_tail > 0.9 else 1.5)
 	if absf(target) < absf(steer) or signf(target) != signf(steer):
 		rate = 3.2
 	steer = move_toward(steer, target, dt * rate)
@@ -251,7 +311,7 @@ func _drive(state: PhysicsDirectBodyState3D) -> void:
 	for i in c_wheels.size():
 		var wl: Vector3 = c_wheels[i]
 		var wr := c_wheel_r if not wheel_off[i] else c_wheel_r * 0.45   # (down on the hub)
-		var mount := xf * (wl + Vector3(0, c_susp - 0.15, 0))
+		var mount := xf * (wl + Vector3(0, c_susp - 0.15 + c_drop, 0))
 		var q := PhysicsRayQueryParameters3D.create(mount, mount - up * (c_susp + wr), 1 | 2)
 		q.exclude = _ray_exclude
 		var hit := space.intersect_ray(q)
@@ -261,7 +321,7 @@ func _drive(state: PhysicsDirectBodyState3D) -> void:
 			continue
 		var spring_len: float = mount.distance_to(hit["position"]) - wr
 		_comp[i] = c_susp - spring_len
-		hits.append([hit["position"], mount, _carrier(hit["collider"]), ICE if (hit["collider"] as Object).has_meta("ice") else c_mu])
+		hits.append([hit["position"], mount, _carrier(hit["collider"]), ICE * (3.2 if t_studs else 1.0) if (hit["collider"] as Object).has_meta("ice") else c_mu * t_grip * (1.0 + 0.14 * t_hand)])
 	var drive_scale := 1.0 - limp
 	for i in c_wheels.size():
 		if hits[i] == null:
@@ -282,7 +342,7 @@ func _drive(state: PhysicsDirectBodyState3D) -> void:
 		var side := fwd.cross(up)
 		var v_side := v.dot(side)
 		var v_fwd := v.dot(fwd)
-		var lat := c_lat * (0.25 if (handbrake and not front) else 1.0)
+		var lat := c_lat * t_side * (0.25 if (handbrake and not front) else 1.0) * (1.0 if front else t_tail)
 		var f_lat := -v_side * lat
 		var f_long := -v_fwd * c_roll
 		if wheel_off[i]:
@@ -291,15 +351,16 @@ func _drive(state: PhysicsDirectBodyState3D) -> void:
 			f_long = -signf(v_fwd) * minf(load * 0.5, absf(v_fwd) * mass * 0.25 / dt)
 			state.apply_force(side * f_lat + fwd * f_long, p - xf.origin)
 			continue
-		if not front:
-			if throttle > 0.0 and speed < top_speed * (1.0 - limp * 0.5):
+		var share := t_front if front else 1.0 - t_front
+		if share > 0.0:
+			if throttle > 0.0 and speed < top * (1.0 - limp * 0.5):
 				# a bit less shove near the top (it's a city car, not a rocket)
-				var fade := 1.0 - clampf((speed / top_speed - 0.7) / 0.3, 0.0, 1.0) * 0.6
-				f_long += throttle * c_engine * 0.5 * drive_scale * fade * (1.0 if _rough <= 0.0 else 0.15)
+				var fade := 1.0 - clampf((speed / top - 0.7) / 0.3, 0.0, 1.0) * 0.6
+				f_long += throttle * c_engine * 0.5 * push * share * drive_scale * fade * (1.0 if _rough <= 0.0 or t_studs else 0.15)
 			elif throttle < 0.0 and speed > -c_reverse and speed < 1.0:
 				f_long += throttle * c_engine * 0.3
 		if (throttle < 0.0 and speed > 1.0) or (throttle > 0.0 and speed < -1.0):
-			f_long += -signf(v_fwd) * c_brake * 0.25
+			f_long += -signf(v_fwd) * c_brake * t_brake * 0.25
 		if handbrake and not front:
 			f_long += -signf(v_fwd) * minf(c_brake * 0.4, absf(v_fwd) * mass * 0.25 / dt)
 		if driver() != 0 and throttle == 0.0 and not handbrake:
@@ -325,7 +386,7 @@ func _animate(delta: float) -> void:
 	_spin += speed * delta / c_wheel_r
 	if not bike:
 		for i in 4:
-			_lifts[i] = lerpf(_lifts[i], clampf(float(_comp[i]) - 0.15, -0.12, 0.11) if is_host else 0.0, minf(1.0, delta * 25.0))
+			_lifts[i] = lerpf(_lifts[i], (clampf(float(_comp[i]) - 0.15, -0.12, 0.11) if is_host else 0.0) + c_drop, minf(1.0, delta * 25.0))
 		model.roll(_spin, steer, _lifts)
 		_show_lights(delta, siren != null or flash)
 		if _lamp != null and is_instance_valid(_lamp):
@@ -440,6 +501,8 @@ func dent(p: Vector3, push: Vector3, radius: float, dv: float, seed: int, wide :
 	if sfx != null and int(did["glass"]) >= 2:
 		sfx.play_at("shatter", global_position + Vector3(0, 1.0, 0), -2.0, randf_range(1.05, 1.25))
 	_knock_out(model.panes, seed)
+	if extras != null:
+		Tuning.knocked(self, p, dv, seed, linear_velocity if is_host else seen_velocity)
 	if dv > 9.5 and p.z < 0.0 and _airbag == null and driver() != 0:
 		_pop_airbag()
 
@@ -479,6 +542,14 @@ func burn_out(late := false, seed := 0) -> void:
 	if bike:
 		return
 	model.burn_out(self, late, seed)
+	if extras != null:
+		if late:
+			extras.queue_free()
+			extras = null
+		else:
+			for e in extras.find_children("Glow", "", true, false) + extras.find_children("Tubes", "", true, false) + extras.find_children("NeonLight", "", true, false):
+				e.queue_free()
+			Tuning.knocked(self, Vector3.ZERO, 40.0, seed, Vector3(0, 4.0, 0))
 	_steering_wheel = model.steering
 	for i in 4:
 		wheel_off[i] = model.bit(model.WHEELS[i]) == null
@@ -509,3 +580,5 @@ func mend() -> void:
 	_steering_wheel = model.steering
 	_steering_base = model.steering_at
 	_apply_lights()
+	if not tune.is_empty():
+		Tuning.put_on(self, tune)

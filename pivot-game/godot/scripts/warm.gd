@@ -22,6 +22,7 @@ const Boom = preload("res://scripts/boom.gd")
 const Engine_ = preload("res://scripts/engine_sound.gd")
 const Digger = preload("res://scripts/digger.gd")
 const Police = preload("res://scripts/police.gd")
+const Tuning = preload("res://scripts/tuning.gd")
 
 ## What the streets and the walk-up are made of: wanted straight away, for the town behind the menu.
 const RAIL := ["rail_engine", "rail_boxcar", "rail_caboose", "rail_railcar", "rail_tank", "rail_hopper", "rail_flat", "rail_steam", "truck_movers"]
@@ -85,6 +86,7 @@ func gather() -> void:
 	_todo.append(Woods.stones)
 	_todo.append(Police.icing)
 	_todo.append(Police.throwable)
+	_todo.append(Tuning.book)
 	for k: String in Engine_.LOOPS:
 		for r: int in Engine_.LOOPS[k]:
 			_ask("res://assets/audio/engine/%s_%d.wav" % [k, r])
@@ -218,3 +220,14 @@ func _parade(root: Node3D, at: Vector3) -> void:
 	var car: Node3D = Cars.model("car", Color.WHITE)
 	root.add_child(car)
 	car.global_position = at + Vector3(2.5, -1.4, -2.0)
+	var glow := Tuning.things("car", {"neon": 1})      # (light under a car, and what comes out of the pipes with the nitro)
+	root.add_child(glow)
+	glow.global_position = at + Vector3(2.5, -1.4, -2.0)
+	var fire := MeshInstance3D.new()
+	fire.mesh = CylinderMesh.new()
+	fire.scale = Vector3(0.1, 0.4, 0.1)
+	var fm := ShaderMaterial.new()
+	fm.shader = load("res://shaders/flame.gdshader")
+	fire.material_override = fm
+	root.add_child(fire)
+	fire.global_position = at + Vector3(1.0, -1.0, 0)

@@ -976,6 +976,7 @@ static func _prop(c: Dictionary, model_name: String, pos: Vector3, yaw: float, c
 
 ## Props you can get into, or under: what of them is solid, [middle, size(, how it's turned)].
 const SHAPES := {
+	"treadmill": [[Vector3(0, 0.1, 0.02), Vector3(0.78, 0.2, 1.84)], [Vector3(0, 0.98, -0.72), Vector3(0.76, 0.75, 0.2)]],
 	"bus_stop": [[Vector3(0, 1.3, 0.62), Vector3(3.1, 2.5, 0.1)], [Vector3(-1.5, 1.3, 0.05), Vector3(0.09, 2.5, 1.2)], [Vector3(1.5, 1.3, 0.05), Vector3(0.09, 2.5, 1.2)],
 		[Vector3(0, 2.55, 0), Vector3(3.2, 0.12, 1.4)], [Vector3(0, 0.27, 0.36), Vector3(2.4, 0.54, 0.44)]],
 	"soccer_goal": [[Vector3(-3.66, 1.24, 0), Vector3(0.12, 2.48, 0.12)], [Vector3(3.66, 1.24, 0), Vector3(0.12, 2.48, 0.12)], [Vector3(0, 2.44, 0), Vector3(7.44, 0.12, 0.12)],

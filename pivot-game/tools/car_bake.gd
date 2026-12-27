@@ -37,8 +37,128 @@ func _init() -> void:
 		var n := f.get_basename()
 		if f.get_extension() != "glb" or n.ends_with("_far") or (not only.is_empty() and not only.has(n)):
 			continue
-		_bake(raw, n)
+		if n == "tuning":
+			_bake_tuning(raw)
+		else:
+			_bake(raw, n)
 	quit()
+
+
+## What the workshop puts on a car (tools/make_tuning.py): every part by itself, all of them round the same spot; and where on each
+## kind of car such things go. notes: {"spots": {kind: {"hood"|"roof"|"tail"|"end": [y, z, slope, half the width there]}}}
+var Cars: GDScript      # (loaded when it's needed: it knows the game's autoloads, which aren't there yet when this file is read)
+
+func _bake_tuning(raw: String) -> void:
+	Cars = load("res://scripts/cars.gd")
+	var src := _scene(raw.path_join("tuning.glb"))
+	var b := Book.new()
+	b.kind = "tuning"
+	for node in src.find_children("*", "Node3D", true, false):
+		var mesh: Mesh = (node as ImporterMeshInstance3D).mesh.get_mesh() if node is ImporterMeshInstance3D else (node as MeshInstance3D).mesh if node is MeshInstance3D else null
+		if mesh == null:
+			continue
+		var solid := _none()
+		for s in mesh.get_surface_count():
+			_pour(solid, mesh.surface_get_arrays(s), mesh.surface_get_material(s) as BaseMaterial3D, String(node.name), 0.6, b)
+		var a: Array = _whole(solid)
+		b.parts.append([String(node.name), -1, Transform3D(), a, null, _levels(a, [0.004, 0.012, 0.035, 0.09])])
+	src.free()
+	var spots := {}
+	for k: String in Cars.KINDS.keys() + ["truck_movers"]:
+		var path := "res://assets/cars/%s.res" % k
+		if ResourceLoader.exists(path):
+			spots[k] = _spots(load(path), k)
+			print("SPOTS %-14s %s" % [k, str(spots[k])])
+	b.notes = {"spots": spots}
+	var err := ResourceSaver.save(b, "res://assets/cars/tuning.res", ResourceSaver.FLAG_COMPRESS)
+	for e in b.parts:
+		print("  %-12s %5d triangles, %s" % [e[0], (e[3][Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3, str((e[5] as Dictionary).values().map(func(q): return q.size() / 3))])
+	print("BAKED tuning %d parts, %d kB, err %d" % [b.parts.size(), FileAccess.get_file_as_bytes("res://assets/cars/tuning.res").size() / 1024, err])
+
+
+## How high the car is at (x, z), looked at from above (-1: there's nothing), and which way it slopes there.
+func _top(tris: Array, x: float, z: float) -> float:
+	var best := -1.0
+	for q: PackedVector3Array in tris:
+		for i in range(0, q.size(), 3):
+			var a := q[i]
+			var c := q[i + 1]
+			var d := q[i + 2]
+			if minf(a.x, minf(c.x, d.x)) > x or maxf(a.x, maxf(c.x, d.x)) < x or minf(a.z, minf(c.z, d.z)) > z or maxf(a.z, maxf(c.z, d.z)) < z:
+				continue
+			var hit: Variant = Geometry3D.ray_intersects_triangle(Vector3(x, 50.0, z), Vector3.DOWN, a, c, d)
+			if hit != null:
+				best = maxf(best, (hit as Vector3).y)
+	return best
+
+
+func _spots(book: Resource, k: String) -> Dictionary:
+	# (`tris`: just the bodywork; `all`: with whatever's been stuck on it already)
+	var tris: Array = []
+	var all: Array = []
+	for i in book.parts.size():
+		var e: Array = book.parts[i]
+		var n: String = e[0]
+		if n.begins_with("Wheel") or n.begins_with("Steering"):
+			continue
+		var xf: Transform3D = e[2]
+		var up: int = e[1]
+		var odd := n in ["Spoiler", "TaxiSign", "Siren", "Antenna", "RoofRails", "RoofBox", "Cone", "Ladder", "Horns"]
+		while up >= 0:
+			odd = odd or book.parts[up][0] in ["Spoiler", "TaxiSign", "Siren", "RoofRails", "RoofBox", "Cone"]
+			xf = (book.parts[up][2] as Transform3D) * xf
+			up = book.parts[up][1]
+		for j in [3, 4]:
+			if e[j] == null:
+				continue
+			var v: PackedVector3Array = xf * (e[j][Mesh.ARRAY_VERTEX] as PackedVector3Array)
+			var q := PackedVector3Array()
+			for c in e[j][Mesh.ARRAY_INDEX]:
+				q.append(v[c])
+			all.append(q)
+			if not odd:
+				tris.append(q)
+	var l: float = book.notes["l"]
+	var w: float = book.notes["w"]
+	var mid: float = book.notes.get("mid", 0.0)
+	var cab: Vector4 = Cars.KINDS[k]["cab"] if Cars.KINDS.has(k) else Vector4(2.36, 3.21, 6.3, mid)
+	var nose := mid - l * 0.5
+	var tail := mid + l * 0.5
+	var fore := cab.w - cab.z * 0.5         # where the cab begins...
+	var aft := cab.w + cab.z * 0.5          # ...and ends
+	var out := {}
+	var at := func(z: float, x := 0.0) -> Array:
+		var y: float = _top(tris, x, z)
+		var y2: float = _top(tris, x, z + 0.16)
+		var y1: float = _top(tris, x, z - 0.16)
+		return [snappedf(y, 0.001), snappedf(z, 0.001), snappedf(atan2(y2 - y1, 0.32), 0.001) if y1 > 0.0 and y2 > 0.0 and absf(y2 - y1) < 0.2 else 0.0, snappedf(w * 0.5, 0.01)]
+	if fore - nose > 0.8:
+		out["hood"] = at.call(nose + (fore - nose) * 0.52)
+	# the nearest flat bit to the middle of the roof
+	var best: Array = [snappedf(_top(tris, 0.0, cab.w + 0.42), 0.001), snappedf(cab.w + 0.42, 0.001), 0.0, snappedf(w * 0.5, 0.01)]      # (behind a taxi's sign)
+	for i in 34:
+		var z := cab.w + (0.09 * ((i + 1) / 2)) * (1.0 if i % 2 == 0 else -1.0)
+		if z < fore + 0.45 or z > minf(aft, tail) - 0.3:
+			continue
+		var lo := 99.0
+		var hi := -99.0
+		for x: float in [-0.2, 0.0, 0.2]:
+			for dz: float in [-0.3, -0.24, -0.18, -0.12, -0.06, 0.0, 0.06, 0.12, 0.18, 0.24, 0.3]:
+				var y := _top(all, x, z + dz)
+				lo = minf(lo, y)
+				hi = maxf(hi, y)
+		if hi - lo < 0.075 and lo > cab.y * 0.7:
+			best = [snappedf(_top(all, 0.0, z), 0.001), snappedf(z, 0.001), snappedf(atan2(_top(all, 0.0, z + 0.2) - _top(all, 0.0, z - 0.2), 0.4), 0.001), snappedf(w * 0.5, 0.01)]
+			break
+	out["roof"] = best
+	if tail - aft > 0.5 and not (Cars.KINDS.has(k) and Cars.KINDS[k].has("bed")):
+		out["tail"] = at.call(tail - 0.34, 0.42)
+		out["deck"] = at.call((aft + tail) * 0.5 + 0.05)
+	else:
+		out["tail"] = at.call(minf(aft, tail) - 0.42, 0.42)
+	# where the bodywork ends at the back, low down: the pipes come out there
+	out["end"] = [0.3, snappedf(tail, 0.001), 0.0, snappedf(w * 0.5, 0.01)]
+	return out
 
 
 func _scene(path: String) -> Node3D:

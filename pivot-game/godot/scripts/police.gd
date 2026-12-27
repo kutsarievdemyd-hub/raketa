@@ -308,6 +308,23 @@ func _bill(s: Suspect) -> Array:
 	return [list.map(func(e: Array) -> Array: return [e[1], e[2]]), fine]
 
 
+## Host: they can go home.
+func _give_up(s: Suspect) -> void:
+	for c in cops:
+		if c.who == s and c.state == "run":
+			c.state = "look"
+			c.t = 0.0
+	_clean(s)
+
+
+## Host: a new coat of paint, and nobody was looking: that isn't the car they're after.
+func lose(id: int) -> void:
+	if not suspects.has(id) or (suspects[id] as Suspect).stars < 1:
+		return
+	world.dispatch("gar_lost", 5.0)
+	_give_up(suspects[id])
+
+
 ## Host: they've given up on them (or they've got them): the slate's clean.
 func _clean(s: Suspect) -> void:
 	s.heat = 0.0
@@ -411,11 +428,7 @@ func _watch(s: Suspect, dt: float) -> void:
 		world.dispatch("lost_cops", 5.0)
 		if now - s.since > 45.0:
 			world._event_to(s.id, "got_away", [s.most])
-		for c in cops:
-			if c.who == s and c.state == "run":
-				c.state = "look"
-				c.t = 0.0
-		_clean(s)
+		_give_up(s)
 		return
 	if (_n + s.id * 5) % 24 == 0:
 		_on_the_beat(s)

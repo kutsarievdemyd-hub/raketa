@@ -162,6 +162,7 @@ var others: Dictionary = {}      # those who come and go (indoors, thrown out of
 var crowds: Array = []
 var extras: Crowd = null         # who turns up in the course of things (drivers, thrown out)
 var _done: Array = []            # crowds that go when the last of them has left
+var shy := 0.0                   # nobody's drawn nearer to the camera than this (one that goes round something by itself)
 var _clock := -1.0
 var _frame := 0
 var _item_prev: Dictionary = {}
@@ -816,7 +817,7 @@ func _move(p: Person, delta: float, dist: float, far: float, me: Node3D, cam: Ca
 		l = 0.0
 		dist = cam.global_position.distance_to(to)
 	p.at = to
-	var seen := dist < far
+	var seen := dist < far and dist > shy
 	if f.visible != seen:
 		f.visible = seen
 	if not seen:

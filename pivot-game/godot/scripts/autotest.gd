@@ -45,6 +45,11 @@ func _ready() -> void:
 				await _fly_host()
 			else:
 				await _fly_guest()
+		elif OS.get_environment("PIVOT_NET") == "garage":
+			if multiplayer.is_server():
+				await _garage_host()
+			else:
+				await _garage_guest()
 		elif multiplayer.is_server():
 			await _net_host()
 		else:
@@ -1385,6 +1390,131 @@ func _fly_guest() -> void:
 			_phase = ""
 			var v = world.vehicles.filter(func(q): return q != null and q.kind == "plane")[0]
 			_t_report.rpc_id(1, {"burnt": v.burnt, "at": v.global_position, "aboard": p.seat >= 0, "me": p.global_position.round()})
+	_check("guest: stayed till the end", _phase == "done", "%.0f s" % t)
+	_done()
+
+
+## PIVOT_NET=garage (--freeroam on the host and one guest): the guest sees the host's cars the way they were done up,
+## buys something for one at the counter, drives off with nitro, and sells it.
+func _garage_host() -> void:
+	var Career_ = load("res://scripts/career.gd")
+	_check("garage: the guest joins", await _wait_players(2, 90.0), "%d players" % world.players.size())
+	await _rsecs(2.0)
+	var a: int = _guests()[0]
+	var d: Dictionary = Career_.all()
+	d["garage"] = [null, {"kind": "car_sedan", "paint": "3c9a5b", "tune": {"paint": 3, "wing": 2, "rims": 7, "own": {"wing": [2], "rims": [7]}}},
+		null, {"kind": "car_sport", "paint": "d8452f", "tune": {"wrap": 5, "wrap2": 19, "ride": 2, "own": {"wrap": [5], "ride": [2]}}}, null, null]
+	d["truck"] = {"paint": 12, "wrap": 2, "wrap2": 3, "own": {"wrap": [2]}}
+	d["money"] = 20000
+	var ask := func(what: String, secs: float) -> Dictionary:
+		_reports.erase(a)
+		_t_phase.rpc_id(a, what)
+		var t := 0.0
+		while t < secs and not _reports.has(a):
+			await _rsecs(0.1)
+			t += 0.1
+		return _reports.get(a, {})
+	world.restart()
+	var r: Dictionary = await ask.call("cars", 60.0)
+	var mine := _garage_report()
+	_check("garage: the guest has the same cars in the same bays", not r.is_empty() and var_to_str(r["cars"]) == var_to_str(mine["cars"]) and (mine["cars"] as Array).size() == 2, "%s\n   %s" % [r.get("cars"), mine["cars"]])
+	_check("garage: ...the same truck, and the same money", r.get("truck") == mine["truck"] and int(r.get("bank", -1)) == 20000 and r.get("wish") == mine["wish"], "%s / %s" % [r, mine])
+	# onto the turntable with it, the guest at the wheel
+	var g = world.garage
+	var i: int = g.cars[1]
+	var v = world.vehicles[i]
+	v.place(g.shop[0] + Vector3(0, 0.1, 0), g.shop[1])
+	v.seats[0] = a
+	world._event_all("seat", [a, 0, i])
+	r = await ask.call("buy", 25.0)
+	await _rsecs(0.5)
+	var saved: Dictionary = d["garage"][1]
+	_check("garage: the guest bought it a cow's coat, nitro and a doorbell", v.tune.get("wrap") == 5 and v.tune.get("nitro") == 2 and v.tune.get("horn") == 6 and v.t_tank > 0.0 and saved["tune"].hash() == v.tune.hash(), "%s, saved %s" % [v.tune, saved])
+	_check("garage: ...and both know what's left", int(d["money"]) == int(r.get("bank", -1)) and int(d["money"]) < 20000 and r.get("tune", {}).hash() == v.tune.hash(), "$%d / $%s, %s" % [int(d["money"]), r.get("bank"), r.get("tune")])
+	# down the road with the bottle open
+	v.place(Vector3(-169.4, 0.2, 240), PI)
+	r = await ask.call("nitro", 20.0)
+	_check("garage: the guest's nitro is lit, on both machines", bool(r.get("lit", false)) and float(r.get("fast", 0.0)) > 14.0 and float(r.get("left", 9.0)) < v.t_tank - 0.8, str(r))
+	# and sold
+	v.place(g.shop[0] + Vector3(0, 0.1, 0), g.shop[1])
+	var had := int(d["money"])
+	r = await ask.call("sell", 20.0)
+	await _rsecs(0.5)
+	_check("garage: sold; it's gone from both, and the guest's on foot", world.vehicles[i] == null and bool(r.get("gone", false)) and int(d["money"]) > had and d["garage"][1] == null and world.vehicle_of(a) == null, "%s, $%d -> $%d" % [r, had, int(d["money"])])
+	# somebody who comes in later gets it all told (the guest leaves and comes back: here just the telling)
+	_t_phase.rpc_id(a, "done")
+	await _rsecs(1.5)
+	_done()
+
+
+func _garage_report() -> Dictionary:
+	var cars: Array = []
+	for b in world.garage.cars.size():
+		var v = world._vehicle_at(world.garage.cars[b]) if world.garage.cars[b] >= 0 else null
+		if v != null:
+			cars.append([b, world.garage.cars[b], v.car_kind, v.tune, (v.model.colour as Color).to_html(false), v.extras != null, v.global_position.snapped(Vector3.ONE * 0.2)])
+	return {"cars": cars, "truck": world.truck.tune, "bank": world.garage.bank(), "wish": world.garage.wish}
+
+
+func _garage_guest() -> void:
+	var t := 0.0
+	while is_instance_valid(world) and _phase != "done" and t < 150.0:
+		await _rsecs(0.05)
+		t += 0.05
+		if not is_instance_valid(world):
+			break
+		var p = world.local_player()
+		if not _phase in ["cars", "buy", "nitro", "sell"] or p == null:
+			continue
+		var ph := _phase
+		_phase = ""
+		if ph == "cars":
+			await _rsecs(2.5)
+			_t_report.rpc_id(1, _garage_report())
+		elif ph == "buy":
+			for k in 60:
+				if p.seat == 0 and world.garage.on_table(p.vehicle):
+					break
+				await _rsecs(0.05)
+			world.garage.open_panel(p)
+			var ui = world.hud.tuner
+			_check("guest: at the counter", ui != null, "seat %d, on the table %s" % [p.seat, world.garage.on_table(p.vehicle)])
+			if ui != null:
+				for e in [["wrap", 5], ["nitro", 2], ["horn", 6]]:
+					ui._choose(e[0], e[1])
+					await _rsecs(0.3)
+					ui._buy()
+					await _rsecs(0.7)
+				ui.close()
+				await _rsecs(0.3)
+			_t_report.rpc_id(1, {"bank": world.garage.bank(), "tune": p.vehicle.tune if p.vehicle != null else {}, "horn": p.vehicle.horn_sound if p.vehicle != null else ""})
+		elif ph == "nitro":
+			await _rsecs(1.0)
+			var v = p.vehicle
+			p.test_drive = Vector3(1, 0, 0)
+			await _rsecs(2.0)
+			p.test_lift = 1.0
+			await _rsecs(1.6)
+			var out := {"lit": v.boosting, "fast": v.speed, "left": v.nitro, "at": v.global_position.round()}
+			p.test_lift = 0.0
+			p.test_drive = Vector3(-1, 0, 0)
+			await _rsecs(1.5)
+			p.test_drive = Vector3.ZERO
+			_t_report.rpc_id(1, out)
+		elif ph == "sell":
+			for k in 60:
+				if world.garage.on_table(p.vehicle):
+					break
+				await _rsecs(0.05)
+			var i: int = world.vehicles.find(p.vehicle)
+			world.garage.open_panel(p)
+			var ui = world.hud.tuner
+			if ui != null:
+				ui._sell_it()
+				await _rsecs(0.2)
+				ui._sell_it()
+			await _rsecs(1.2)
+			_t_report.rpc_id(1, {"gone": world._vehicle_at(i) == null, "seat": p.seat, "closed": world.hud.tuner == null, "me": p.global_position.round(), "bank": world.garage.bank()})
 	_check("guest: stayed till the end", _phase == "done", "%.0f s" % t)
 	_done()
 
@@ -4082,6 +4212,400 @@ func _look_break() -> void:
 
 
 ## Every machine that stands about on the map is walked up to, taken and driven. PIVOT_KINDS=excavator,forklift (or any car).
+## The garage and the workshop: PIVOT_GAR = keep, shop, drive, again, crash, tow, sell (all of them, in this order, if it isn't said).
+func _look_garage() -> void:
+	var p = world.local_player()
+	var g = world.garage
+	var T = load("res://scripts/tuning.gd")
+	var Career_ = load("res://scripts/career.gd")
+	var shots := DisplayServer.get_name() != "headless"
+	var which: String = OS.get_environment("PIVOT_GAR") if OS.get_environment("PIVOT_GAR") != "" else "keep,shop,drive,crash,tow,again,sell"
+	Career_.money()
+	Career_.data["money"] = 30000
+	Career_.data.erase("garage")
+	Career_.data.erase("truck")
+	world.hud.visible = shots
+	if shots:
+		_fp(true)
+	_blind(true)
+	var tell := func(ok: bool, what: String) -> void:
+		print("GARAGE %s %s" % ["PASS" if ok else "FAIL", what])
+	var make := func(kind: String, col: String, at: Vector3, yaw: float):
+		var vi: int = world.vehicles.size()
+		world._event_all("hijack", [vi, kind, col, Transform3D(Basis(Vector3.UP, yaw), at), "test", -1, -1])
+		world._hijack_log.append([vi, kind, col, Transform3D(Basis(Vector3.UP, yaw), at), "test", -1, -1])
+		return world.vehicles[vi]
+	var sit := func(v, seat: int) -> void:
+		if seat >= 0:
+			v.seats[seat] = p.peer_id
+		world._event_all("seat", [p.peer_id, seat, world.vehicles.find(v)])
+	print("GARAGE bays %s, table %s, wish %s" % [str(g.bays.map(func(b): return b[0])), str(g.shop), g.wish])
+	tell.call(g.bays.size() == 6 and g.cars == [-1, -1, -1, -1, -1, -1], "it's open, and empty")
+	var v = null
+	for what in which.split(","):
+		var t0 := Time.get_ticks_msec()
+		match what:
+			"keep":
+				# in from the street, nose first, get out: ours
+				var b0: Transform3D = g._in_bay(2)
+				world.anchors["traffic"].clear(b0.origin + Vector3(14, 0, 0), 30.0)
+				v = make.call("car_sedan", "3c9a5b", Vector3(-177.0, 0.1, b0.origin.z), PI * 0.5)
+				await _ticks(30)
+				sit.call(v, 0)
+				p.test_drive = Vector3(0.45, 0, 0)
+				var seen: Array = []
+				for i in 400:
+					await _ticks(1)
+					var h: Array = g.hint(p)
+					if not h.is_empty() and seen.is_empty():
+						seen = h
+					var x: float = v.global_position.x
+					p.test_drive = Vector3(0.4 if x > b0.origin.x + 2.0 and v.speed < 4.0 else -1.0 if v.speed > 0.6 and x < b0.origin.x + 1.6 else 0.0, 0, 0)
+					if x < b0.origin.x + 1.9 and absf(v.speed) < 0.3:
+						break
+				p.test_drive = Vector3.ZERO
+				await _ticks(20)
+				if shots:
+					await _gar_shot("ga_bay.png")
+				p.test_interact = true
+				await _ticks(130)
+				var saved: Array = Career_.data.get("garage", [])
+				tell.call(v.bay == 2 and g.cars[2] == world.vehicles.find(v) and saved.size() == 6 and saved[2] is Dictionary and saved[2]["kind"] == "car_sedan", "left in bay 2: bay %d, saved %s, it stands at %s, the hint was %s" % [v.bay, str(saved), v.global_position, str(seen)])
+				# a bus: no
+				var bus = make.call("bus", "ffffff", g._in_bay(4).origin + Vector3(1.0, 0.1, 0), PI * 0.5)
+				await _ticks(120)
+				tell.call(bus.bay < 0, "a bus isn't a car")
+				world._event_all("unhijack", [world.vehicles.find(bus)])
+				# ours into another bay: moves; a second one where the first lived
+				v.place(g._in_bay(0).origin + Vector3(0, 0.1, 0), PI * 0.5)
+				await _ticks(120)
+				tell.call(v.bay == 0 and g.cars == [world.vehicles.find(v), -1, -1, -1, -1, -1], "moved over to bay 0: %s" % str(g.cars))
+				var w = make.call("car_sport", "d83a34", g._in_bay(1).origin + Vector3(0, 0.1, 0), -PI * 0.5)
+				await _ticks(120)
+				tell.call(w.bay == 1, "a second one in bay 1: %s" % str(g.cars))
+			"shop":
+				if v == null:
+					v = make.call("car_sedan", "3c9a5b", g.shop[0] + Vector3(0, 0.1, 0), PI * 0.5)
+				v.place(g.shop[0] + Vector3(0, 0.1, 0), PI * 0.5)
+				await _ticks(30)
+				sit.call(v, 0)
+				await _ticks(30)
+				var h: Array = g.hint(p)
+				var had: int = g.bank()
+				g.open_panel(p)
+				var ui = world.hud.tuner
+				tell.call(ui != null and not h.is_empty() and h[0][0] == "T" and not world.can_move(), "on the turntable: hint %s, the counter's open" % str(h))
+				if ui == null:
+					continue
+				await _ticks(5)
+				if shots:
+					await _gar_pics(ui, v)
+				# only looked at: nothing's changed
+				ui._show_shelf(0)
+				ui._choose("paint", 3)
+				var tried: Color = v.model.colour
+				ui._show_shelf(4)
+				tell.call(tried.is_equal_approx(Color("#FFE14A")) and v.model.colour.is_equal_approx(v.came_in()) and g.bank() == had, "tried yellow on, took it off again: %s, then %s" % [tried, v.model.colour])
+				var spent := 0
+				for e: Array in [[0, "paint", 3], [0, "finish", 2], [1, "wrap", 2], [2, "rims", 7], [2, "tyres", 1], [3, "wing", 3], [3, "hood", 2], [3, "pipes", 1], [3, "top", 5], [3, "neon", 1], [3, "horn", 5], [4, "engine", 3], [4, "brakes", 2], [4, "ride", 2], [4, "nitro", 2]]:
+					ui._show_shelf(e[0])
+					ui._choose(e[1], e[2])
+					await _ticks(2)
+					ui._buy()
+					await _ticks(2)
+					spent += T.price(e[1], e[2])
+				tell.call(g.bank() == had - spent and T.at(v.tune, "engine") == 3 and v.horn_sound == "moo" and v.t_tank > 4.0, "bought it all: $%d gone of $%d, %s" % [had - g.bank(), had, str(v.tune)])
+				var was: int = g.bank()
+				ui._choose("engine", 0)
+				ui._buy()
+				ui._choose("engine", 3)
+				ui._buy()
+				tell.call(g.bank() == was and T.at(v.tune, "engine") == 3, "the old engine and the new one back: nothing to pay")
+				Career_.data["money"] = 50
+				ui._choose("nitro", 1)
+				ui._buy()
+				tell.call(T.at(v.tune, "nitro") == 2, "no money, no bottle")
+				Career_.data["money"] = 30000
+				if shots:
+					await _gar_shot("ga_done.png")
+				ui.close()
+				await _ticks(3)
+				tell.call(world.hud.tuner == null and world.can_move() and T.at(v.tune, "nitro") == 2 and v.t_tank > 4.0, "closed: what's paid for is on")
+				await _ticks(90)
+				tell.call(v.is_upright() and absf(v.global_position.y) < 0.6 and v.linear_velocity.length() < 0.3, "it stands on its new springs: %s" % v.global_position)
+				sit.call(v, -1)
+			"skills":
+				await _gar_skills(p, tell)
+			"drive":
+				await _gar_drive(T, make, sit)
+			"crash":
+				await _gar_crash(T, make, sit, tell)
+			"tow":
+				if g.cars[1] < 0:
+					var q = make.call("car_sport", "d83a34", g._in_bay(1).origin + Vector3(0, 0.1, 0), PI * 0.5)
+					await _ticks(120)
+					print("  (%s)" % str(g.cars))
+				var i: int = g.cars[1]
+				var c = world.vehicles[i]
+				world._event_all("tune", [i, T.bought(c.tune, "wing", 2), ""])
+				c.place(Vector3(-150, 0.1, 201.3), 0.0)
+				_put(p, Vector3(-150, 0.1, 235), null)
+				await _ticks(60)
+				world.boom.set_off("v%d" % i, c.global_position + Vector3(0, 0.5, 0), 1.0)
+				await _ticks(60)
+				var black: bool = c.burnt
+				_put(p, Vector3(-90, 0.1, 201), null)
+				for k in g._burnt:
+					g._burnt[k] -= 30.0
+				await _ticks(60)
+				for k in g._burnt:
+					g._burnt[k] -= 30.0
+				await _ticks(120)
+				tell.call(black and not c.burnt and g.bay_at(c.global_position) == 1 and c.extras != null and c.extras.has_node("Wing"), "blown up (%s), fetched: at %s, wing %s" % [str(black), c.global_position, str(c.extras != null and c.extras.has_node("Wing"))])
+				c.place(Vector3(100, 0.1, 9.3), 0.0)
+				_put(p, Vector3(-190, 0.1, 230), null)
+				g._far = 100.0
+				await _ticks(60)
+				for k in g._alone:
+					g._alone[k] -= 200.0
+				await _ticks(60)
+				tell.call(g.bay_at(c.global_position) == 1, "left at the other end of town: at %s" % c.global_position)
+			"again":
+				var before: Array = (Career_.data["garage"] as Array).duplicate(true)
+				world.restart()
+				await _ticks(60)
+				p = world.local_player()
+				var same := true
+				var list: Array = []
+				for b in 6:
+					var i: int = g.cars[b]
+					var e = before[b]
+					if e == null:
+						same = same and i < 0
+						continue
+					var c = world.vehicles[i] if i >= 0 else null
+					same = same and c != null and c.car_kind == e["kind"] and c.tune == e["tune"] and g.bay_at(c.global_position) == b and c.came_in().to_html(false) == e["paint"]
+					list.append([b, c.car_kind if c != null else "-", c.global_position if c != null else Vector3.ZERO, c.linear_velocity.length() if c != null else -1.0])
+				tell.call(same and not list.is_empty(), "the next day they're all there: %s" % str(list))
+			"sell":
+				if g.cars[1] < 0:
+					make.call("car_sport", "d83a34", g._in_bay(1).origin + Vector3(0, 0.1, 0), PI * 0.5)
+					await _ticks(120)
+				var i: int = g.cars[1]
+				var c = world.vehicles[i]
+				c.place(g.shop[0] + Vector3(0, 0.1, 0), PI * 0.5)
+				await _ticks(20)
+				sit.call(c, 0)
+				await _ticks(20)
+				g.wish = "car_sport"
+				var much: int = g.offer(c)
+				var had: int = g.bank()
+				g.open_panel(p)
+				await _ticks(3)
+				world.hud.tuner._sell_it()
+				world.hud.tuner._sell_it()
+				await _ticks(10)
+				tell.call(g.bank() == had + much and much > 3000 and world._vehicle_at(i) == null and g.cars[1] < 0 and p.vehicle == null and world.hud.tuner == null and Career_.data["garage"][1] == null, "sold for $%d (what they'd wanted): bays %s, I'm at %s" % [much, str(g.cars), p.global_position])
+		print("  (%s: %.1f s)" % [what, (Time.get_ticks_msec() - t0) / 1000.0])
+	print("GARAGE DONE")
+
+
+## Getting better at things: practice, what it changes, and the treadmill.
+func _gar_skills(p, tell: Callable) -> void:
+	var S = load("res://scripts/skills.gd")
+	var Career_ = load("res://scripts/career.gd")
+	Career_.all().erase("skills")
+	world.learning = true
+	world.tell_good()
+	var run := func(on: bool) -> float:
+		_put(p, Vector3(-200, 0.1, 270), null)
+		p.test_look_at = Vector3(-200, 1.6, 320)
+		if on:
+			Input.action_press("sprint")
+		await _ticks(30)
+		p.test_move = Vector2(0, -1)
+		await _ticks(90)
+		var v: float = Vector2(p.velocity.x, p.velocity.z).length()
+		p.test_move = Vector2.ZERO
+		Input.action_release("sprint")
+		return v
+	var v0: float = await run.call(true)
+	await _ticks(70)
+	var had: float = S.points("legs")
+	S.learn("legs", 140.0 * 55.0)
+	world.tell_good()
+	var v1: float = await run.call(true)
+	var w1: float = await run.call(false)
+	tell.call(had > 3.0 and S.level("legs") == 10 and absf(v0 - 6.6) < 0.2 and v1 > 7.9 and absf(w1 - 4.3) < 0.1, "legs: %.1f m of practice, sprints %.2f m/s, at level %d %.2f m/s (walks %.2f)" % [had, v0, S.level("legs"), v1, w1])
+	# throwing: the same box, before and after
+	var far: Array = []
+	for lv: float in [0.0, 60.0 * 55.0]:
+		Career_.all()["skills"]["arms"] = lv
+		world.tell_good()
+		var it = null
+		for x in world.items:
+			if x.mass < 7.0 and x.mass > 2.0 and x.kind != "cactus" and not x.strapped and x.item_name.begins_with("Traffic"):
+				it = x
+		if it == null:
+			it = world.items[0]
+		_put(p, Vector3(-200, 0.1, 270), Vector3(-200, 1.6, 320))
+		p.test_look_at = Vector3(-200, 1.3, 320)
+		it.global_transform = Transform3D(Basis(), Vector3(-200, 1.2, 271.6))
+		it.linear_velocity = Vector3.ZERO
+		it.angular_velocity = Vector3.ZERO
+		await _ticks(2)
+		p.grab_item = it.item_id
+		p.grab_local = Vector3.ZERO
+		p.hold_dist = 1.6
+		p.test_grab = true
+		await _ticks(40)
+		p.test_throw = true
+		await _ticks(3)
+		p.test_grab = false
+		await _ticks(150)
+		far.append([it.item_name, snappedf(it.mass, 0.1), snappedf(it.global_position.z - 271.6, 0.1)])
+	tell.call(float(far[1][2]) > float(far[0][2]) * 1.25, "throwing: %s" % str(far))
+	# the treadmill: standing still one goes off the back of it, running one stays
+	Career_.all()["skills"] = {}
+	world.tell_good()
+	var mill: Node3D = null
+	for b in world.level_root.find_children("*", "StaticBody3D", true, false):
+		if b.has_meta("belt"):
+			mill = b
+	if mill == null:
+		tell.call(false, "there's no treadmill")
+		return
+	var way: Vector3 = mill.get_meta("belt")
+	var stays := [0.0, 0.0]
+	for k in 2:
+		_put(p, mill.global_position + Vector3(0, 0.35, 0) + way * 0.1, null)
+		p.test_look_at = p.global_position - way * 30.0 + Vector3(0, 1.5, 0)
+		if k == 1:
+			Input.action_press("sprint")
+		await _ticks(10)
+		var off := 0
+		var x0 := 0.0
+		for i in 360:
+			var rel: float = (p.global_position - mill.global_position).dot(way)
+			# (running just as hard as it takes)
+			p.test_move = Vector2(0, -clampf(0.5 + (rel - 0.0) * 1.6 + p._belt / 6.6 * 0.5, 0.0, 1.0)) if k == 1 else Vector2.ZERO
+			await _ticks(1)
+			if p.global_position.y > mill.global_position.y + 0.12:
+				off = i
+			else:
+				break
+		stays[k] = off / 60.0
+		p.test_move = Vector2.ZERO
+		Input.action_release("sprint")
+		await _ticks(20)
+	tell.call(stays[0] < 2.0 and stays[0] > 0.3 and stays[1] > 5.5, "the treadmill at %s: standing one's off it after %.1f s, running one stays %.1f s; legs %.0f points" % [mill.global_position, stays[0], stays[1], S.points("legs")])
+	Career_.all().erase("skills")
+	world.learning = false
+	world.tell_good()
+
+
+func _gar_shot(file: String) -> void:
+	_blind(false)
+	await _shot(file)
+	_blind(true)
+
+
+## The counter from in front, every shelf of it.
+func _gar_pics(ui, v) -> void:
+	ui._look(9.0)
+	for e: Array in [[0, "paint", 3, 0.75], [1, "wrap", 2, 0.75], [2, "rims", 7, 1.4], [3, "top", 5, 2.4], [4, "engine", 2, -0.6]]:
+		ui._show_shelf(e[0])
+		ui._choose(e[1], e[2])
+		ui._turn = v.global_rotation.y + e[3]
+		ui._idle = 0.0
+		ui._bar_now = load("res://scripts/tuning.gd").figures("car_sedan", ui._wearing())
+		await _ticks(3)
+		ui._look(9.0)
+		await _gar_shot("ga_shelf_%d.png" % e[0])
+
+
+## How fast, how hard, how well round a corner: as it came and with everything on (on the runway).
+func _gar_drive(T, make: Callable, sit: Callable) -> void:
+	var p = world.local_player()
+	var at := Vector3(-332.0, 0.1, 300.0)
+	for kind: String in (OS.get_environment("PIVOT_KINDS") if OS.get_environment("PIVOT_KINDS") != "" else "car_sedan,car_sport,truck_box").split(","):
+		for t: Dictionary in [{}, {"engine": 3, "brakes": 2, "tyres": 1, "nitro": 2}, {"engine": 3, "tyres": 3}, {"ride": 3, "engine": 2}, {"ride": 1, "tyres": 1}]:
+			var v = make.call(kind, "ffffff", at, 0.0)
+			T.put_on(v, t)
+			await _ticks(40)
+			sit.call(v, 0)
+			await _ticks(5)
+			var line := "GARDRIVE %-10s %-50s" % [kind, str(t)]
+			# flat out
+			var gone := 0.0
+			var to60 := 0.0
+			for i in 60 * 11:
+				p.test_drive = Vector3(1, clampf((v.global_position.x + 332.0) * -0.03 - v.global_basis.z.x * -1.2, -0.3, 0.3), 0)
+				p.test_lift = 1.0 if t.has("nitro") else 0.0
+				await _ticks(1)
+				if to60 == 0.0 and v.speed > 26.8:
+					to60 = (i + 1) / 60.0
+				gone = maxf(gone, v.speed)
+			var x_end: float = absf(v.global_position.x + 332.0)
+			var up: float = v.global_basis.y.y
+			# and stop
+			p.test_lift = 0.0
+			var from: Vector3 = v.global_position
+			var v0: float = v.speed
+			var n := 0
+			while v.speed > 0.5 and n < 600:
+				p.test_drive = Vector3(-1, 0, 0)
+				await _ticks(1)
+				n += 1
+			var stop: float = from.distance_to(v.global_position)
+			line += "  60 mph in %4.1f s, flat out %4.1f m/s (%.1f m off the line, upright %.2f), stops from there in %3.0f m (%.1f m/s2)" % [to60, gone, x_end, up, stop, v0 * v0 / maxf(2.0 * stop, 0.1)]
+			# round a corner at 14 m/s
+			v.place(Vector3(-332.0, 0.1, 300.0), 0.0)
+			await _ticks(20)
+			while v.speed < 14.0:
+				p.test_drive = Vector3(1, 0, 0)
+				await _ticks(1)
+			var turned := 0.0
+			var slip := 0.0
+			var lean := 1.0
+			for i in 90:
+				p.test_drive = Vector3(0.45, 1, 0)
+				await _ticks(1)
+				if i > 30:
+					turned += absf(v.angular_velocity.y) * v.linear_velocity.length() / 59.0
+					var side: Vector3 = v.global_basis.inverse() * v.linear_velocity
+					slip = maxf(slip, absf(atan2(side.x, -side.z)))
+				lean = minf(lean, v.global_basis.y.y)
+			line += "; corner %.1f m/s2, slides %.0f deg, leans %.2f" % [turned, rad_to_deg(slip), lean]
+			p.test_drive = Vector3.ZERO
+			print(line)
+			sit.call(v, -1)
+			world._event_all("unhijack", [world.vehicles.find(v)])
+			await _ticks(3)
+
+
+## Into a wall with everything on the roof: it comes off; mended, it's on again.
+func _gar_crash(T, make: Callable, sit: Callable, tell: Callable) -> void:
+	var p = world.local_player()
+	for dv: float in [4.0, 13.0]:
+		var v = make.call("car_sedan", "4fa3e0", Vector3(-202.0, 0.1, 287.0), PI)
+		T.put_on(v, {"top": 5, "wing": 2, "hood": 2, "pipes": 1, "wrap": 5, "rims": 2, "ride": 1})
+		await _ticks(40)
+		var had: Array = v.extras.get_children().map(func(n): return String(n.name))
+		var loose0 := get_tree().get_nodes_in_group("rubble").size()
+		world._event_all("tdent", [Vector3(0, 0.6, -2.2), Vector3(0, 0, 0.35 * dv / 13.0), 0.9, dv, 77, world.vehicles.find(v)])
+		await _ticks(20)
+		var has: Array = v.extras.get_children().map(func(n): return String(n.name))
+		var off := had.size() - has.size()
+		tell.call(off == 0 if dv < 5.0 else off >= 2, "hit with %.0f m/s: %s of %s still on" % [dv, str(has), str(had)])
+		world._event_all("mend", [world.vehicles.find(v), v.global_position + Vector3(0, 0.1, 0), v.global_rotation.y])
+		await _ticks(30)
+		var again: Array = v.extras.get_children().map(func(n): return String(n.name))
+		tell.call(again.size() == had.size() and v.is_upright(), "mended: %s" % str(again))
+		world._event_all("unhijack", [world.vehicles.find(v)])
+	print("  (rubble before %d)" % 0)
+
+
 func _look_take() -> void:
 	var p = world.local_player()
 	var env := OS.get_environment("PIVOT_KINDS")
