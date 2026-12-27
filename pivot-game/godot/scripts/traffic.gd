@@ -625,11 +625,13 @@ func _drive(car: Car, dt: float, host: bool) -> void:
 	car.gone += d
 	if d != 0.0:
 		_go(car, d)
+	# (one that stands: the host said where, news(); a guest's may still have a bit to go)
+	var late := 0.0 if host or car.v_to != 0.0 else 0.7
 	if car.off != car.off_to:
-		car.off = move_toward(car.off, car.off_to, dt * clampf(car.v * 0.75, 0.0, 2.6))
+		car.off = move_toward(car.off, car.off_to, dt * clampf(car.v * 0.75, late, 2.6))
 	if car.off_b != car.off:
 		# (the back wheels come after the front ones)
-		car.off_b = lerpf(car.off_b, car.off, clampf(absf(d) * 1.4 / (car.fore + car.aft), 0.0, 1.0))
+		car.off_b = lerpf(car.off_b, car.off, clampf(maxf(absf(d) * 1.4 / (car.fore + car.aft), late * dt), 0.0, 1.0))
 		if absf(car.off_b - car.off) < 0.005:
 			car.off_b = car.off
 
@@ -1657,7 +1659,7 @@ func news(turn: int) -> PackedByteArray:
 		car.told = 0.0
 		out.encode_u16(n, car.id)
 		out.encode_u32(n + 2, (int(car.s * 100.0) & 0xFFFFFF) | clampi(roundi((car.v + 3.0) / 0.18), 0, 255) << 24)
-		out.encode_s8(n + 6, clampi(roundi(car.off_to * 25.0), -127, 127))
+		out.encode_s8(n + 6, clampi(roundi((car.off_to if absf(car.v) > 0.1 else car.off) * 25.0), -127, 127))
 		out.encode_u8(n + 7, car.flags & 0xFF)
 		n += NEWS
 	out.resize(n)

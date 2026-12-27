@@ -7427,10 +7427,15 @@ func _open_ground(at: Vector3) -> Vector3:
 ## does to the houses, the people and the cars round it is printed). PIVOT_BOOM=n picks another car.
 ## What stands within `far` metres of a car's nose: [who, how far] (empty: a free road).
 func _ahead(car: Node3D, far: float) -> Array:
-	var q := PhysicsRayQueryParameters3D.create(car.global_position + Vector3(0, 0.6, 0), car.global_position + Vector3(0, 0.6, 0) - car.global_basis.z * far, 1 | 2 | 16)
-	q.exclude = [car.get_rid()]
-	var hit := car.get_world_3d().direct_space_state.intersect_ray(q)
-	return [] if hit.is_empty() else [str(hit["collider"]), snappedf(car.global_position.distance_to(hit["position"]), 0.1)]
+	# (the middle, and both its corners)
+	for x in [0.0, -0.85, 0.85]:
+		var from: Vector3 = car.global_position + Vector3(0, 0.6, 0) + car.global_basis.x * x
+		var q := PhysicsRayQueryParameters3D.create(from, from - car.global_basis.z * far, 1 | 2 | 16)
+		q.exclude = [car.get_rid()]
+		var hit := car.get_world_3d().direct_space_state.intersect_ray(q)
+		if not hit.is_empty():
+			return [str(hit["collider"]), snappedf(from.distance_to(hit["position"]), 0.1)]
+	return []
 
 
 ## PIVOT_LOOK=fly (--freeroam): each kind in the air over the coast, from behind (the camera you
@@ -11924,6 +11929,8 @@ func _free_roam_tests() -> void:
 			continue      # (or it's the one just left that opens its door)
 		if d < bd and world.anchors["woods"].in_the_way(b.global_position, b.global_position - (b as Node3D).global_basis.z * 12.0, 1.1):
 			continue      # (it's parked with its nose to a tree)
+		if d < bd and not _ahead(b, 9.0).is_empty():
+			continue      # (or to a house, in somebody's drive)
 		if d < bd:
 			bd = d
 			best = b
