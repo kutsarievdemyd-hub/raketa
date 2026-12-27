@@ -30,6 +30,8 @@ const LIST := {
 	"glug": ["Glug Glug", "Drive something into the sea."],
 	"window_shopping": ["Window Shopping", "Drive into a shop. Through the front."],
 	"grand_theft": ["Grand Theft Moving", "Take somebody's car in free roam."],
+	"busted": ["Busted", "Get arrested. Smile for the camera."],
+	"getaway": ["Moved On", "Shake off the police with three stars or more."],
 }
 
 

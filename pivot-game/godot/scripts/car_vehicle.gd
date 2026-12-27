@@ -327,7 +327,10 @@ func _animate(delta: float) -> void:
 		for i in 4:
 			_lifts[i] = lerpf(_lifts[i], clampf(float(_comp[i]) - 0.15, -0.12, 0.11) if is_host else 0.0, minf(1.0, delta * 25.0))
 		model.roll(_spin, steer, _lifts)
-		_show_lights(delta, siren != null)
+		_show_lights(delta, siren != null or flash)
+		if _lamp != null and is_instance_valid(_lamp):
+			var on := (siren != null or flash) and fposmod(world.time * 2.6, 1.0) < 0.5
+			(_lamp.get_child(1) as MeshInstance3D).material_override.emission_energy_multiplier = 5.0 if on else 0.0
 	for e in _wheel_vis:
 		var n: Node3D = e[0]
 		if not is_instance_valid(n) or n.has_meta("detached"):
@@ -355,19 +358,58 @@ func _animate(delta: float) -> void:
 
 ## The siren (police, ambulance, firemen): the horn button turns it on and off.
 var siren: AudioStreamPlayer3D
+var flash := false                 # only the blue lights, not a sound
+var _lamp: Node3D                  # (the police have borrowed it, and stuck one of theirs on the roof)
 
 func has_siren() -> bool:
-	return car_kind in Cars.SIRENS and not burnt
+	return (car_kind in Cars.SIRENS or _lamp != null) and not burnt
 
 
-func wail(on: bool) -> void:
+func wail(on: bool, lights := false) -> void:
+	flash = lights and has_siren()
 	if not on or not has_siren():
 		if siren != null:
 			siren.queue_free()
 			siren = null
 		return
 	if siren == null:
-		siren = Cars.siren(self)
+		siren = Cars.siren(self) if car_kind != "ice_cream" else Cars.jingle(self)
+
+
+## Theirs for now: a blue lamp with a magnet under it, a bit crooked.
+func lend() -> void:
+	if _lamp != null or car_kind in Cars.SIRENS:
+		return
+	var cab: Vector4 = Cars.spec(car_kind)["cab"]
+	_lamp = Node3D.new()
+	_lamp.name = "Borrowed"
+	_lamp.position = Vector3(-cab.x * 0.22, cab.y + 0.01, cab.w - cab.z * 0.5 + minf(cab.z * 0.3, 1.0))
+	_lamp.rotation = Vector3(0.0, 0.4, 0.07)
+	var foot := CylinderMesh.new()
+	foot.top_radius = 0.12
+	foot.bottom_radius = 0.15
+	foot.height = 0.07
+	foot.radial_segments = 16
+	var dome := SphereMesh.new()
+	dome.radius = 0.11
+	dome.height = 0.26
+	dome.radial_segments = 16
+	dome.rings = 8
+	for e in [[foot, Art.flat(Color("#1C1E24"), 0.6), 0.03], [dome, StandardMaterial3D.new(), 0.1]]:
+		var mi := MeshInstance3D.new()
+		mi.mesh = e[0]
+		mi.material_override = e[1]
+		mi.position.y = e[2]
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visibility_range_end = 180.0
+		_lamp.add_child(mi)
+	var m: StandardMaterial3D = (_lamp.get_child(1) as MeshInstance3D).material_override
+	m.albedo_color = Color("#1B57D6")
+	m.roughness = 0.15
+	m.emission_enabled = true
+	m.emission = Color("#2F78FF")
+	m.emission_energy_multiplier = 0.0
+	add_child(_lamp)
 
 
 ## A knock (every peer, from the same seed): panels, bits, lamps and glass are the model's

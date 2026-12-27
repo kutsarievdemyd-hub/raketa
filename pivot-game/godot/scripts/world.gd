@@ -20,6 +20,7 @@ const PlaneScript = preload("res://scripts/plane.gd")
 const Planes = preload("res://scripts/planes.gd")
 const StreetScript = preload("res://scripts/street.gd")
 const BoomScript = preload("res://scripts/boom.gd")
+const PoliceScript = preload("res://scripts/police.gd")
 const CarVehicle = preload("res://scripts/car_vehicle.gd")
 const Digger = preload("res://scripts/digger.gd")
 const Lifter = preload("res://scripts/lifter.gd")
@@ -94,6 +95,8 @@ var sfx: Node
 var voice: Node
 var street: Node    # online: keeps everybody's street the same
 var boom: Node3D    # fire and explosions
+var police: Node    # ...and who comes to ask about them
+var not_us := false # host: whatever's being broken just now, it isn't the crew's doing (truck.gd)
 var hud: Control
 var stats: Dictionary = {}
 var results: Dictionary = {}
@@ -142,7 +145,7 @@ func city_total() -> int:
 
 
 func on_city_damage(kind: String) -> void:
-	if multiplayer.is_server() and is_playing() and city_damage.has(kind):
+	if multiplayer.is_server() and is_playing() and city_damage.has(kind) and not not_us:
 		city_damage[kind] += 1
 		city_bill += int(CITY_PRICES[kind])
 
@@ -173,6 +176,9 @@ func _ready() -> void:
 	boom.name = "Boom"
 	boom.world = self
 	add_child(boom)
+	police = PoliceScript.new()
+	police.world = self
+	add_child(police)
 	_build_level()
 	Net.player_joined.connect(_on_player_joined)
 	Net.player_left.connect(_on_player_left)
@@ -326,6 +332,7 @@ func _time_of_day(kind: String) -> void:
 
 func _build_level() -> void:
 	Net.town_coming()
+	police.forget()
 	if level_root != null:
 		level_root.free()
 	items.clear()
@@ -360,6 +367,7 @@ func _build_level() -> void:
 				carriers.append(anchors[k])
 	if anchors.has("people"):
 		anchors["people"].world = self
+	police.cell = anchors.get("cell", [])
 	var host: bool = multiplayer.is_server()
 	free_roam = Net.free_roam
 	job_id = 0 if free_roam else Net.job_id
@@ -829,6 +837,7 @@ func _server_add_player(id: int) -> void:
 		for r in riding:
 			_s_event.rpc_id(id, "seat", [r, 1, _index_of(riding[r])])
 		street.catch_up(id)
+		police.catch_up(id)
 		_fleet_all_until = Time.get_ticks_msec() * 0.001 + 3.0
 		if not results.is_empty():
 			_s_results.rpc_id(id, results)
@@ -971,14 +980,25 @@ func _do_interact(id: int) -> void:
 	for v in vehicles:
 		if v == null or v.burnt or not v.is_upright():
 			continue
+		var law: bool = v.seats.has(PoliceScript.ABOARD)
 		for i in v.seats.size():
-			if int(v.seats[i]) != 0:
+			if int(v.seats[i]) != (PoliceScript.ABOARD if law else 0):
 				continue
 			var d: float = pos.distance_to(v.door_position(i))
 			if d < best_d:
 				best_d = d
 				best = v
 				best_i = i
+	if best != null and best.seats[best_i] == PoliceScript.ABOARD:
+		# there's an officer in it. Was.
+		if best.linear_velocity.length() > 6.0:
+			return
+		p.release(false)
+		police.pull_out(id, vehicles.find(best))
+		best.seats[0] = id
+		_event_all("seat", [id, 0, vehicles.find(best)])
+		_event_all("sfx", ["door", best.door_position(best_i), -4.0, 1.0, 0.0])
+		return
 	if best == null and anchors.has("park"):
 		var s = anchors["park"].seat_near(pos)
 		if s != null:
@@ -988,6 +1008,8 @@ func _do_interact(id: int) -> void:
 			return
 	if best != null:
 		p.release(false)
+		if best_i == 0 and police.has(vehicles.find(best)):
+			police.crime(id, "cop_car", pos)        # (they'd only got out for a moment)
 		best.seats[best_i] = id
 		_event_all("seat", [id, best_i, vehicles.find(best)])
 		_event_all("sfx", ["door", best.door_position(best_i), -6.0, 1.0, 0.0])
@@ -1177,6 +1199,13 @@ func _hijack(id: int, c: Dictionary) -> void:
 			dispatch("fr_stole", 60.0)
 	stats["taken"] = int(stats.get("taken", 0)) + 1
 	_tidy_fleet()
+	var law: bool = c["kind"] in ["car_police", "air_heli_police"]
+	police.crime(id, "cop_car" if law else {"traffic": "jack", "air": "air", "bike": "bike"}.get(c["type"], "steal"), v.global_position)
+	if law and c["type"] == "traffic":
+		# (whoever was in it is on the pavement now. Not for long.)
+		var crew: Array = Traffic.crew_of(int(c["key"]), c["kind"])
+		for i in crew.size():
+			police.floored(1000000 + int(c["key"]) * 16 + i, id)
 
 
 ## Every peer: was it the local player who took it? (the host seats them right after)
@@ -1201,9 +1230,9 @@ func _make_stolen(a: Array) -> void:
 	var looks: Node3D = null    # (it's still the same car, dents and all)
 	var hurt := 0.0
 	match src:
-		"traffic":
+		"traffic", "police":
 			var tr = anchors.get("traffic")
-			if tr != null:
+			if tr != null and int(a[5]) >= 0:
 				looks = tr.take_car(int(a[5]))
 		"air":
 			if anchors.has("air"):
@@ -1234,12 +1263,14 @@ func _make_stolen(a: Array) -> void:
 	f.y = 0.0
 	var yaw := atan2(-f.x, -f.z) if f.length() > 0.01 else 0.0
 	# parked nose-in against a wall (a bike in a rack): it comes out facing the open side
-	if src != "traffic" and not air and _nose_blocked(v, xf.origin, yaw, gone) and not _nose_blocked(v, xf.origin, yaw + PI, gone):
+	if src != "traffic" and src != "police" and not air and _nose_blocked(v, xf.origin, yaw, gone) and not _nose_blocked(v, xf.origin, yaw + PI, gone):
 		yaw += PI
 	v.place(xf.origin + Vector3(0, 0.06, 0), yaw)
 	v.home = v.global_transform
 	v.headlights(hour != "day")
 	vehicles[vi] = v
+	if src == "police" and v.kind == "car":
+		v.lend()
 	if src in ["traffic", "air"]:
 		_flee(int(a[5]), String(a[1]), xf, int(a[6]) if a.size() > 6 else 0)
 
@@ -1293,7 +1324,7 @@ func _tidy_fleet() -> void:
 		if extra <= 0:
 			break
 		var v = vehicles[i]
-		if v.seats.any(func(x): return int(x) != 0):
+		if v.seats.any(func(x): return int(x) != 0) or police.has(i):
 			continue
 		var near := false
 		for pid in players:
@@ -1411,6 +1442,8 @@ func _do_punch(id: int, what: String, key, dir: Vector3) -> void:
 	dir = dir.normalized()
 	_event_all("punch", [id, what, key, dir])
 	match what:
+		"ped":
+			police.punched(id, int(key), p.global_position)
 		"player":
 			var to = players.get(int(key))
 			if to != null and to.global_position.distance_to(p.global_position) < 3.0:
@@ -1428,6 +1461,7 @@ func _do_punch(id: int, what: String, key, dir: Vector3) -> void:
 		"glass":
 			if key is Array and key.size() == 2:
 				break_glass(int(key[0]), int(key[1]), dir * 5.0)
+				police.crime(id, "glass", p.global_position)
 
 
 func request_honk() -> void:
@@ -1514,6 +1548,8 @@ func whereabouts() -> Array:
 		var vel: Vector3 = v.linear_velocity if v.is_host else v.seen_velocity
 		if vel.length() > 0.8 or v.seats.any(func(id: int) -> bool: return id != 0):
 			out.append([v.global_position, vel, false])
+	for at: Vector3 in police.on_foot():
+		out.append([at, Vector3.ZERO, true])
 	return out
 
 
@@ -1530,8 +1566,10 @@ func anything_in(r: Rect2, lo := -INF, hi := INF) -> bool:
 ## Host: something went through a wall (shells.gd): everybody gets the same hole.
 func wall_cut(i: int, k: int, poly: PackedVector2Array, vel: Vector3, seed: int, v = null, area: float = 0.0) -> void:
 	_event_all("cut", [i, k, poly, vel, seed])
-	if v == null:
+	if v == null or at_wheel(v) < 0:
 		return
+	if area > 0.8 and at_wheel(v) > 0:
+		police.crime(at_wheel(v), "house", v.global_position)
 	on_city_damage("walls")
 	stats["crashes"] += 1
 	if area > 0.8:
@@ -1615,9 +1653,10 @@ func on_truck_crash(dv: float, pre: Vector3 = Vector3.ZERO, dvec: Vector3 = Vect
 		v = truck
 	if v.kind == "plane" and v.smash_up(dv, dvec, at):
 		return
-	stats["crashes"] += 1
+	if v.driver() >= 0:
+		stats["crashes"] += 1
 	_event_all("sfx", ["crunch" if v.kind != "bike" else "clang", v.global_position, clampf(-14.0 + dv * 1.5, -14.0, 3.0), randf_range(0.8, 1.1), minf(0.5, dv * 0.05)])
-	if dv > 7.0 and _crash_cd <= 0.0:
+	if dv > 7.0 and _crash_cd <= 0.0 and v.driver() >= 0:
 		_crash_cd = 4.0
 		dispatch("crash")
 	# (against a wall the nose goes in all by itself; and it's that much closer to the wall then)
@@ -1638,14 +1677,21 @@ func on_truck_crash(dv: float, pre: Vector3 = Vector3.ZERO, dvec: Vector3 = Vect
 
 ## Every player: vehicle `v`, doing `speed`, has run over somebody (a `kind`) who stood at `at`. The people are everybody's own, so
 ## what it does to the vehicle goes by the host's: a bit of speed gone, a dent in the bonnet, a crack in the windscreen.
-func on_person_hit(at: Vector3, v: Node3D, speed: float, _kind: String) -> void:
+func on_person_hit(at: Vector3, v: Node3D, speed: float, kind: String) -> void:
 	var me = local_player()
 	var no := vehicles.find(v)
 	if me != null and no >= 0 and me.seat >= 0 and me.global_position.distance_squared_to(v.global_position) < 90.0:
 		_shake = maxf(_shake, clampf(speed * 0.035, 0.12, 0.6))
+	if not multiplayer.is_server() and no >= 0 and me != null and v.driver() == me.peer_id:
+		_c_person_hit.rpc_id(1, at, no, speed, kind)     # (the host may be too far off to have seen that)
 	if not multiplayer.is_server() or no < 0:
 		return
-	stats["ran_over"] = int(stats.get("ran_over", 0)) + 1
+	_person_hits = _person_hits.filter(func(e: Array) -> bool: return time - float(e[0]) < 2.5)
+	_person_hits.append([time, at])
+	if v.driver() > 0:
+		stats["ran_over"] = int(stats.get("ran_over", 0)) + 1
+		if speed > 3.5:
+			police.crime(v.driver(), "cop_over" if kind == "ped_police" else "run_over", at)
 	if speed > 5.5 and anchors.get("traffic") != null:
 		anchors["traffic"].rescue.wanted("ambulance", at, "medic", "", 2.5)
 	v.linear_velocity *= 1.0 - minf(0.3, 62.0 / (v.mass + 62.0))
@@ -1655,12 +1701,26 @@ func on_person_hit(at: Vector3, v: Node3D, speed: float, _kind: String) -> void:
 		var from: Vector3 = v.global_transform * Vector3(clampf(l.x, -v.hull_e.x * 0.8, v.hull_e.x * 0.8), v.hull_c.y + minf(0.1, v.hull_e.y * 0.3), l.z)
 		var dv := clampf(2.4 + (speed - 5.5) * (0.42 if v.kind == "car" else 0.2), 2.4, 7.5)
 		_truck_dent(dv, -(v.linear_velocity as Vector3).normalized() * dv, from, v, 0.55, clampf((speed - 5.0) * 0.007, 0.02, 0.11), 0.0)
-	if time - _ran_over_t > 25.0:
+	if time - _ran_over_t > 25.0 and v.driver() > 0:
 		_ran_over_t = time
 		dispatch("ran_over")
 
 
 var _ran_over_t := -99.0
+var _person_hits: Array = []      # host: who's been run over just now: [when, where]
+
+
+## A guest has run somebody over (everybody has the passers-by to themselves: the host's may have been luckier).
+@rpc("any_peer", "reliable")
+func _c_person_hit(at: Vector3, no: int, speed: float, kind: String) -> void:
+	var v = _vehicle_at(no) if no >= 0 and no < vehicles.size() else null
+	if v == null or not at.is_finite() or v.driver() != multiplayer.get_remote_sender_id() or v.global_position.distance_to(at) > 25.0:
+		return
+	for e: Array in _person_hits:
+		if (e[1] as Vector3).distance_to(at) < 3.0:
+			return                # (seen that)
+	on_person_hit(at, v, clampf(speed, 0.0, 40.0), kind)
+
 
 ## Host: vehicle `v` went through a wall, or a lamp post, and it cost it something.
 func on_ploughed(v, dv: float, dvec: Vector3, at: Vector3, radius := 0.0) -> void:
@@ -1675,8 +1735,9 @@ func on_rammed(v, dv: float, dir: Vector3, at: Vector3, deep := -1.0, wide := 0.
 	if dv < 0.6 and deep < 0.05:
 		return
 	v.crashes += 1
-	stats["crashes"] += 1
-	if dv > 4.0 and _crash_cd <= 0.0:
+	if v.driver() >= 0:
+		stats["crashes"] += 1
+	if dv > 4.0 and _crash_cd <= 0.0 and v.driver() >= 0:
 		_crash_cd = 4.0
 		dispatch("crash")
 	_truck_dent(dv * 1.2 + 1.0, dir * maxf(dv, 0.01), at, v, 0.0, deep, wide)
@@ -1710,9 +1771,18 @@ func _truck_dent(dv: float, dvec: Vector3, at: Vector3, v = null, radius := 0.0,
 		dispatch("truck_hurt")
 
 
+## Who's at the wheel of whatever that is: a mover's number, 0 (nobody: a car that's been knocked about, say) or -1 (an officer).
+static func at_wheel(v) -> int:
+	return v.driver() if v != null and is_instance_valid(v) and v.has_method("driver") else 0
+
+
 ## Host: something hit a car of the traffic hard: for everybody, it's a wreck now (Traffic.wreck).
 func wreck_traffic(id: int, xf: Transform3D, vel: Vector3, spin: Vector3, at: Vector3, n: Vector3, dv: float, seed: int, by = null, deep := -1.0, wide := 0.0) -> void:
+	if at_wheel(by) > 0 and anchors.get("traffic") != null and anchors["traffic"].car_of(id) != null:
+		police.crime(at_wheel(by), "cop_ram" if anchors["traffic"].car_of(id).kind == "car_police" else "ram", at)
+	not_us = at_wheel(by) < 0
 	_event_all("wreck", [id, xf, vel, spin, at, n, dv, seed, vehicles.find(by) if by != null else -1, deep, wide])
+	not_us = false
 
 
 var _spare_t := -1.0      # host: how long till dispatch sends another truck
@@ -1730,6 +1800,7 @@ func on_boom(key: String, at: Vector3) -> void:
 	elif is_playing():
 		dispatch("boom", 14.0)
 	stats["booms"] = int(stats.get("booms", 0)) + 1
+	police.on_boom(key, at)
 	if anchors.get("traffic") != null:
 		anchors["traffic"].rescue.wanted("truck_fire", at, "hose", key, 3.5)
 
@@ -2042,10 +2113,10 @@ func _s_event(ev: String, args: Array) -> void:
 		"siren":
 			var wv = _vehicle_at(int(args[0]))
 			if wv != null and wv.kind == "car":
-				wv.wail(args[1])
+				wv.wail(args[1], args.size() > 2)
 		"hijack":
 			_make_stolen(args)
-			if String(args[4]) != "bike" and _hijacker_is_me(args):
+			if not String(args[4]) in ["bike", "police"] and _hijacker_is_me(args):
 				Achievements.unlock("grand_theft")
 		"air":
 			if anchors.has("air"):
@@ -2105,6 +2176,37 @@ func _s_event(ev: String, args: Array) -> void:
 			boom.go(args[0], args[1], args[2], args[3], args.size() > 4)
 		"mend":
 			boom.mend(args[0], args[1], args[2])
+		"wanted":
+			police.told(int(args[0]), int(args[1]), args[2], args[3])
+		"heli":
+			if anchors.get("air") != null:
+				anchors["air"].hunt(int(args[0]))
+		"loud":
+			police.loud(args[0], int(args[1]))
+		"glaze":
+			police.glazed(args[0], args[1], int(args[2]))
+		"cop":
+			police.got_out(int(args[0]), int(args[1]), int(args[2]), int(args[3]), args[4])
+		"beat":
+			police.joined(int(args[0]), int(args[1]), args[2])
+		"copup":
+			police.got_up(int(args[0]), int(args[1]), int(args[2]), args[3])
+		"copin":
+			police.got_in(int(args[0]))
+		"copoff":
+			police.went_home(int(args[0]))
+		"copsay":
+			police.says(int(args[0]), args[1], int(args[2]))
+		"evict":
+			police.evicted(int(args[0]), int(args[1]), int(args[2]))
+		"doughnut":
+			police.thrown(int(args[0]), args[1], args[2], int(args[3]), args[4])
+		"busted":
+			police.busted(int(args[0]), args[1], int(args[2]), int(args[3]), int(args[4]))
+		"ticket":
+			police.ticket(int(args[0]), args[1], int(args[2]), int(args[3]))
+		"got_away":
+			police.got_away(int(args[0]))
 		"soot":
 			var sp = players.get(int(args[0]))
 			if sp != null:
@@ -2448,7 +2550,7 @@ func _rules_free() -> void:
 		_intro_pending = false
 		dispatch("fr_intro")
 	for v in vehicles:
-		if v != null and v.driver() != 0:
+		if v != null and v.driver() > 0:
 			stats["top_speed"] = maxf(stats["top_speed"], absf(v.speed))
 const HINTS := ["", "Let go of the couch to deliver it!", "Delivering...", "Tip: look at cargo and press F to strap it down",
 	"Put everything in the drop-off zone!", "Let go to deliver it!", "Press G to hand over what's here"]
@@ -2709,6 +2811,9 @@ func _finish(won: bool) -> void:
 		r["city_bill"] = [", ".join(parts), bill]
 		if won:
 			total = maxf(0.0, total - bill)
+	if int(stats.get("fines", 0)) > 0:
+		r["fines"] = [int(stats["tickets"]), int(stats["fines"])]
+		total = maxf(0.0, total - int(stats["fines"]))
 	r["missing"] = missing
 	r["lines"] = lines
 	r["time_bonus"] = int(time_bonus)

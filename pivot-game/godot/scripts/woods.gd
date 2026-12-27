@@ -561,6 +561,14 @@ func _make_solid(t: Tile) -> void:
 static var _hulls := {}
 
 
+## What shape the rocks are, once and for all (it has to come back from the card: not while somebody's playing).
+static func stones() -> void:
+	var b := plants()
+	for kind: StringName in b.info:
+		if (b.info[kind] as Dictionary).has("stone") and kind != &"rock_d":
+			_hull_of(kind)
+
+
 static func _hull_of(kind: StringName) -> PackedVector3Array:
 	if not _hulls.has(kind):
 		var seen := {}

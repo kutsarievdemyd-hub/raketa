@@ -992,6 +992,12 @@ func _smash_sweep() -> void:
 		if kind in ["car", "truck"]:
 			Crash.sweep(world, self, get_physics_process_delta_time(), true)
 		return
+	world.not_us = driver() < 0        # (what the police knock down, they pay for)
+	_sweep_up()
+	world.not_us = false
+
+
+func _sweep_up() -> void:
 	if kind != "ship":
 		Crash.sweep(world, self, get_physics_process_delta_time())
 	var v := linear_velocity

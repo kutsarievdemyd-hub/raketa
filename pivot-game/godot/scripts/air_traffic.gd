@@ -30,6 +30,7 @@ var _tick := 0
 var _smoke: ShaderMaterial
 var _hour := ""
 var _trails: Array = []         # high up: [the plane, its line, from, how fast, how often, when]
+var copter: Flyer = null        # the police's helicopter: it can be sent after somebody (police.gd)
 static var _lamp_mat: ShaderMaterial
 
 
@@ -61,6 +62,19 @@ class Flyer extends RefCounted:
 	var bumped := 0
 	var vel := Vector3.ZERO
 	var how := Vector4.ZERO
+	var free := false           # off its rounds (the police's helicopter, after somebody or on its way back):
+	var after := 0              # ...whom: a mover's number
+	var spot := Vector3.ZERO    # ...where it is
+	var going := Vector3.ZERO   # ...how fast
+	var yaw := 0.0
+	var spin := 0.0             # ...how fast it's turning
+	var tilt := Vector2.ZERO    # ...nose down, to the right
+	var roof := 0.0             # ...the highest thing under its way
+	var wall := 0.0             # ...and right in front of it
+	var back := 0.0             # ...how far it's on its rounds again
+	var to := Vector3.INF       # ...where they are, or were last seen
+	var their := Vector3.ZERO   # ...and how fast they're going
+	var aim := Vector3.INF      # ...where its lamp points
 
 
 # ------------------------------------------------------------------ who flies where
@@ -81,7 +95,7 @@ func build() -> void:
 	_add("air_biplane", null, _round(show[0]), "round", 6.0, "", ["ped_pilot"])
 	_smoke_line(show[0], show[1])
 	_add("air_flyboat", null, _sea_legs(), "tour", 118.0, "sea", ["ped_pilot", "ped_tourist"])
-	_add("air_heli_police", null, _round(_patrol_way()), "round", 0.0, "", ["ped_police", "ped_police"])
+	copter = _add("air_heli_police", null, _round(_patrol_way()), "round", 0.0, "", ["ped_police", "ped_police"])
 	_add("air_heli", null, _round(_tour_way()), "round", 30.0, "", ["ped_pilot", "ped_tourist"])
 	_add("air_blimp", null, _round(_blimp_way()), "round", 40.0, "", ["ped_pilot", "ped_mayor"])
 	for e in [["air_balloon", [Vector3(-560.0, 88.0, 90.0), 110.0, 230.0, 1100.0, 200.0]], ["air_balloon2", [Vector3(470.0, 96.0, 470.0), 130.0, 120.0, 900.0, 0.0]],
@@ -648,6 +662,8 @@ func _put(f: Flyer, now: float, delta := 0.0) -> void:
 		var c: Vector3 = d[0]
 		xf = Transform3D(Basis(Vector3.UP, a * 2.3 + f.id), c + Vector3(cos(a) * float(d[1]) + sin(a * 3.0) * 14.0, sin(a * 5.0) * 13.0 + sin(a * 2.0) * 9.0, sin(a) * float(d[2])))
 		f.how = Vector4(2.0, 0.0, 0.0, 0.0)
+	elif f.free:
+		xf = _hunt(f, now, delta)
 	else:
 		var w: RefCounted = f.legs[f.leg]["way"]
 		var t := now - f.t0
@@ -675,6 +691,153 @@ func _put(f: Flyer, now: float, delta := 0.0) -> void:
 	f.body.global_transform = xf
 	f.body.collision_layer = 1 if f.near < 140.0 else 0
 	f.was = f.near
+
+
+# ------------------------------------------------------------------ the police's helicopter, after somebody
+
+const FLAT_OUT := 42.0          # m/s
+
+## Every peer: it's after mover `id` from now on (0: that was that, back to its rounds). Everybody works out for themselves
+## where it is: it's drawn to the same place everywhere.
+func hunt(id: int) -> void:
+	var f := copter
+	if f == null or f.body == null:
+		return
+	f.after = id
+	f.back = 0.0
+	if id <= 0 or f.free:
+		return
+	var xf := f.body.global_transform
+	f.free = true
+	f.spot = xf.origin
+	f.going = f.vel.limit_length(FLAT_OUT)
+	f.yaw = atan2(xf.basis.z.x, xf.basis.z.z)
+	f.spin = 0.0
+	f.tilt = Vector2.ZERO
+	f.roof = 40.0
+	f.wall = 0.0
+	f.to = Vector3.INF
+	f.their = Vector3.ZERO
+	f.aim = Vector3.INF
+
+
+## Is it still after somebody?
+func hunting() -> bool:
+	return copter != null and copter.body != null and copter.free and copter.after > 0
+
+
+## Where it is now: over whoever it's after, slowly round them, above whatever's in the way.
+func _hunt(f: Flyer, now: float, dt: float) -> Transform3D:
+	var home := Transform3D()
+	var goal: Vector3
+	var want: Vector3
+	if f.after > 0:
+		_whereabouts(f, dt)
+		var lost := _lost(f)
+		var a := now * 0.17
+		goal = f.to + Vector3(cos(a), 0, sin(a)) * (12.0 if lost else 21.0) + f.their * 0.9
+		want = f.their + (goal - f.spot) * 0.9
+	else:
+		var w: RefCounted = f.legs[f.leg]["way"]
+		home = w.at(now - f.t0)
+		goal = home.origin
+		want = w.vel(now - f.t0) + (goal - f.spot) * 0.6
+	want.y = 0.0
+	want = want.limit_length(FLAT_OUT if f.after > 0 else 30.0)
+	if (_tick + f.id) % 5 == 0 or f.roof == 40.0:
+		_roofs(f, goal)
+	var high := maxf(f.to.y + 27.0 if f.after > 0 else goal.y, f.roof + 11.0)
+	want = want.limit_length(f.wall)       # (over the roofs first)
+	want.y = clampf((high - f.spot.y) * 1.1, -8.0, 13.0)
+	var was := f.going
+	f.going = f.going.move_toward(want, 13.0 * dt)
+	f.spot += f.going * dt
+	# nose to them, or along with the speed
+	var to := goal - f.spot if f.after <= 0 else f.to - f.spot
+	var fast := Vector2(f.going.x, f.going.z).length()
+	var look := f.going if fast > 13.0 or Vector2(to.x, to.z).length() > 70.0 else to
+	var round_ := angle_difference(f.yaw, atan2(-look.x, -look.z)) if Vector2(look.x, look.z).length() > 1.0 else 0.0
+	f.spin = move_toward(f.spin, clampf(round_ * 1.6, -1.5, 1.5), dt * 2.6)
+	f.yaw += f.spin * dt
+	# and it leans the way it's being pulled
+	var acc := (f.going - was) / maxf(dt, 0.001)
+	var ahead := Vector3(-sin(f.yaw), 0, -cos(f.yaw))
+	var right := Vector3(cos(f.yaw), 0, -sin(f.yaw))
+	var lean := Vector2(acc.dot(ahead) * 0.03 + f.going.dot(ahead) * 0.0075, acc.dot(right) * 0.03 + f.going.dot(right) * 0.0075)
+	f.tilt = f.tilt.lerp(lean.clamp(Vector2(-0.4, -0.4), Vector2(0.4, 0.4)), 1.0 - exp(-dt * 2.6))
+	f.how = Vector4(fast, 0.85, 0.0, 0.0)
+	var xf := Transform3D(Basis(Vector3.UP, f.yaw) * Basis(Vector3.RIGHT, -f.tilt.x) * Basis(Vector3.BACK, -f.tilt.y), f.spot + Vector3(sin(now * 0.7) * 0.4, sin(now * 0.9) * 0.5, 0.0))
+	if f.after <= 0 and (f.back > 0.0 or home.origin.distance_to(f.spot) < 9.0):
+		f.back += dt / 2.5
+		xf = xf.interpolate_with(home, smoothstep(0.0, 1.0, f.back))
+		if f.back >= 1.0:
+			f.free = false
+	return xf
+
+
+## Does nobody know where they are?
+func _lost(f: Flyer) -> bool:
+	return bool(world.police.wanted.get(f.after, [0, true])[1])
+
+
+## Where whoever it's after is (or where they were last seen), and how fast that's going.
+func _whereabouts(f: Flyer, dt: float) -> void:
+	var w: Array = world.police.wanted.get(f.after, [])
+	var p = world.players.get(f.after)
+	if p == null or w.is_empty():
+		f.their = f.their.move_toward(Vector3.ZERO, dt * 20.0)
+		if not f.to.is_finite():
+			f.to = f.spot - Vector3(0, 30, 0)
+		return
+	var v = world.vehicle_of(f.after)
+	var at: Vector3 = w[2] if w[1] else v.global_position if v != null else p.global_position
+	if not f.to.is_finite():
+		f.to = at
+	var their := (at - f.to) / maxf(dt, 0.001)
+	their.y = 0.0
+	f.their = f.their.lerp(their if their.length() < 95.0 else Vector3.ZERO, 0.08)
+	f.to = at
+
+
+## How high it has to be, here and where it will be soon; and how fast it may go there, so that it's over a roof before it's at it.
+func _roofs(f: Flyer, goal: Vector3) -> void:
+	var space := get_world_3d().direct_space_state
+	var but: Array[RID] = [f.body.get_rid()]
+	f.roof = SEA
+	f.wall = FLAT_OUT
+	var way := Vector3(f.going.x, 0, f.going.z)
+	if way.length() < 5.0:
+		way = Vector3(goal.x - f.spot.x, 0, goal.z - f.spot.z)
+	way = way.normalized() if way.length() > 0.5 else Vector3.ZERO
+	var side := Vector3(-way.z, 0, way.x) * 5.5
+	for far: float in [0.0, 7.0, 14.0, 22.0, 32.0, 44.0]:
+		var y := SEA
+		for k: float in [-1.0, 0.0, 1.0]:
+			var at := f.spot + way * far + side * k
+			var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(at.x, 320.0, at.z), Vector3(at.x, SEA, at.z), 1, but))
+			if not hit.is_empty():
+				y = maxf(y, (hit["position"] as Vector3).y)
+		f.roof = maxf(f.roof, y)
+		var up := y + 6.0 - f.spot.y
+		if up > 0.0:
+			f.wall = minf(f.wall, maxf(far - 8.0, 0.0) / (up / 11.0 + 0.3))
+
+
+## Its lamp: on them, a little late; to and fro over where they were if nobody knows.
+func _point(f: Flyer, delta: float) -> void:
+	var t: float = world.time
+	var lost := _lost(f)
+	var to := f.to + Vector3(sin(t * 0.9) * 13.0 + sin(t * 0.37) * 6.0, 0.0, cos(t * 0.73) * 14.0)
+	if not lost:
+		var p = world.players.get(f.after)
+		var v = world.vehicle_of(f.after)
+		if p == null:
+			return
+		to = Art.shown(v if v != null else p).origin
+	f.aim = f.aim.lerp(to, 1.0 - exp(-delta * (2.0 if lost else 5.0))) if f.aim.is_finite() else to
+	var d: Vector3 = (Art.shown(f.body).affine_inverse() * f.aim - f.beam.position).normalized()
+	if d.is_finite() and d.length() > 0.5:
+		f.beam.basis = Basis.looking_at(d, Vector3.FORWARD if absf(d.y) > 0.9 else Vector3.UP)
 
 
 func _process(delta: float) -> void:
@@ -713,7 +876,9 @@ func _alive(f: Flyer, delta: float) -> void:
 			_tow(f.body)
 	if not f.legs.is_empty():
 		f.rig.run(delta, how.y if f.kind != "air_heli" and f.kind != "air_heli_police" else maxf(0.8, how.y), 0.35)
-		if f.near < 260.0:
+		if f.free:
+			f.rig.steer(clampf(f.tilt.y * 2.5, -1.0, 1.0), clampf(-f.tilt.x * 2.5, -1.0, 1.0), 0.0, 0.0)
+		elif f.near < 260.0:
 			var w: RefCounted = f.legs[f.leg]["way"]
 			var t: float = world.time - f.t0
 			var lean: float = w.at(t).basis.x.y
@@ -731,9 +896,11 @@ func _alive(f: Flyer, delta: float) -> void:
 		var low2 := f.body.global_position.y < 260.0 and how.x > 6.0 or how.x < 6.0 and how.y > 0.36
 		f.lamps.set_instance_shader_parameter("land", 1.0 if low2 else 0.0)
 	if f.beam != null:
-		var on2: bool = world.hour == "night" and f.near < 420.0
+		var on2: bool = f.near < 620.0 if f.free and f.after > 0 else world.hour == "night" and f.near < 420.0
 		f.beam.visible = on2
-		if on2:
+		if on2 and f.free:
+			_point(f, delta)
+		elif on2:
 			f.beam.rotation = Vector3(-PI / 2 + 0.5 + sin(world.time * 0.43) * 0.3, sin(world.time * 0.31) * 0.6, 0.0)
 	_crew(f, f.near < (75.0 if f.who.is_empty() else 90.0))
 
@@ -924,6 +1091,8 @@ func _free(f: Flyer, whole := true) -> void:
 	f.beam = null
 	f.then = []
 	f.near = INF
+	f.free = false
+	f.after = 0
 	if f.has_meta("lively"):
 		f.remove_meta("lively")
 

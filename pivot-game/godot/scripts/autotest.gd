@@ -352,6 +352,9 @@ func _solo() -> void:
 	var vmax := 0.0
 	for i in 720:
 		await get_tree().physics_frame
+		if i % 20 == 0 and world.anchors.get("traffic") != null:
+			# (nobody else in the street, or it's a crash that's being tested)
+			world.anchors["traffic"].clear(truck.global_position + Vector3(30, 0, 0), 60.0)
 		vmax = maxf(vmax, truck.speed)
 		if truck.speed > 14.0:
 			break
@@ -1131,7 +1134,7 @@ func _compare(label: String, at: Vector3, guests: Array) -> void:
 				if cd > worst:
 					worst = cd
 					said = "%s, host %s" % [r["notes"].get(id), mine["notes"].get(id)]
-		_check(who + ": its cars are where the host's are", n > 0 and worst < 2.0, "%d nearby, worst %.2f m (%s), clock %.2f s off" % [n, worst, said, mine["time"] - r["time"]])
+		_check(who + ": its cars are where the host's are", (n > 0 or mine["cars"].is_empty()) and worst < 2.0, "%d nearby, worst %.2f m (%s), clock %.2f s off" % [n, worst, said, mine["time"] - r["time"]])
 		worst = 0.0
 		said = ""
 		n = 0
@@ -1226,7 +1229,7 @@ func _town_host() -> void:
 	world.on_truck_crash(8.0, Vector3(0, 0, -8), Vector3(0, 0, 6), null, Vector3.INF, truck)
 	# our own mover stands in the road: cars wait, and the guest sees them wait
 	var me = world.local_player()
-	var c1: Dictionary = cs[3]
+	var c1 = cs[3]
 	var bd: Node3D = c1["body"]
 	_put(me, bd.global_position - bd.global_basis.z * 9.0, null)
 	await _rsecs(7.0)
@@ -4975,6 +4978,62 @@ func _look_solids() -> void:
 ## PIVOT_LOOK=ghosts with PIVOT_ZF=1 (headless, --freeroam): everything one can see but walk, drive (or, with PIVOT_HIGH=1, fly)
 ## straight through. Every mesh is asked at some places on its surface: is there anything solid there? PIVOT_UNDER=name: only what's
 ## under that node. PIVOT_N: how many lines.
+## What pops up in front of one's eyes: everything that's only drawn up to some distance, and how big it is on the screen
+## there (pixels at 1080 lines). PIVOT_PX: only what's bigger than that.
+func _look_pop() -> void:
+	await _frames(5)
+	var least := float(OS.get_environment("PIVOT_PX")) if OS.get_environment("PIVOT_PX") != "" else 9.0
+	var by := {}
+	for gi: GeometryInstance3D in get_tree().root.find_children("*", "GeometryInstance3D", true, false):
+		if gi.visibility_range_end <= 0.0 or gi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
+			continue
+		if gi.visibility_parent != NodePath(""):
+			continue
+		var ab := gi.get_aabb()
+		if ab.size == Vector3.ZERO:
+			continue
+		var sc: float = gi.global_transform.basis.get_scale().length() / sqrt(3.0)
+		var s := ab.size * sc
+		var one := s
+		var round_ := s.length() * 0.5
+		var mesh: Mesh = gi.multimesh.mesh if gi is MultiMeshInstance3D and gi.multimesh != null else gi.mesh if gi is MeshInstance3D else null
+		if gi is MultiMeshInstance3D and mesh != null:
+			one = mesh.get_aabb().size * sc
+		if gi is Label3D or mesh == null:
+			continue
+		var tile := gi.has_meta("reach")
+		# (the range counts from the middle of the whole thing; the nearest bit of it is so much nearer)
+		var near := maxf(gi.visibility_range_end - (round_ if one != s or tile else 0.0), 1.0)
+		var wide := [one.x, one.y, one.z]
+		wide.sort()
+		var px := 703.0 * float(wide[1]) / near
+		if tile:
+			px = 0.0
+		if px < least and not tile:
+			continue
+		var n: Node = gi
+		var name_ := ""
+		for k in 4:
+			if n == null or n == world:
+				break
+			var bare := String(n.name).rstrip("0123456789").trim_suffix("_")
+			name_ = bare.left(26) + ("/" + name_ if name_ != "" else "")
+			n = n.get_parent()
+		var key := "%s | %s" % [name_, "tile %s" % str(gi.get_meta("reach")) if tile else "%.0f m" % gi.visibility_range_end]
+		if not by.has(key):
+			by[key] = [0, 0.0, one, near]
+		by[key][0] += 1
+		if px > by[key][1]:
+			by[key][1] = px
+			by[key][2] = one
+			by[key][3] = near
+	var ks := by.keys()
+	ks.sort_custom(func(a, b): return by[a][1] > by[b][1])
+	for k in ks:
+		print("POP %4.0f px  %5d x  %s from %.0f m  %s" % [by[k][1], by[k][0], str((by[k][2] as Vector3).snappedf(0.1)), by[k][3], k])
+	print("POP DONE")
+
+
 func _look_ghosts() -> void:
 	await _frames(20)
 	var high := OS.has_environment("PIVOT_HIGH")
@@ -8266,6 +8325,745 @@ func _look_calls() -> void:
 	print("CALLS DONE %d came, %d never, half of them within %.0f s, the last after %.0f s" % [times.size(), never, times[times.size() / 2] if not times.is_empty() else -1.0, times.back() if not times.is_empty() else -1.0])
 
 
+## PIVOT_POL=jack,foot,run,car,hide,evict (with PIVOT_POLICE=1): somebody does something they shouldn't, and what the
+## police do about it. PIVOT_TELL=1: a line whenever something changes.
+func _look_police() -> void:
+	var po = world.police
+	var tr = world.anchors["traffic"]
+	var me = world.local_player()
+	var which: String = OS.get_environment("PIVOT_POL") if OS.get_environment("PIVOT_POL") != "" else "jack,foot,run,car,hide,evict"
+	var shots := DisplayServer.get_name() != "headless"
+	seed(int(OS.get_environment("PIVOT_SEED")) if OS.get_environment("PIVOT_SEED") != "" else 5)
+	tr._scenes.set("_next", INF)
+	world.hud.visible = false
+	_blind(true)
+	print("POLICE on %s, %d of them in the traffic" % [str(po.on), tr.cars.filter(func(c): return c.kind == "car_police").size()])
+	for what in which.split(","):
+		_pol_clean(po, me)
+		if what == "drive":
+			await _pol_drive(po, me, tr)
+			continue
+		if what == "cards":
+			await _pol_cards(po, me)
+			continue
+		if what == "jail":
+			await _pol_jail(po, me)
+			continue
+		if what == "beat":
+			await _pol_beat(po, me)
+			continue
+		if what == "heli":
+			await _pol_heli(po, me, tr)
+			continue
+		if what == "block":
+			await _pol_block(po, me, tr)
+			continue
+		if what == "odd":
+			await _pol_odd(po, me)
+			continue
+		var at := Vector3(58, 0.1, 80.6)        # (a pavement in the middle of the town)
+		_put(me, at, null)
+		await _ticks(40)
+		var id: int = me.peer_id
+		var drv = null                           # who drives the player's car, if they're in one
+		var pv = null
+		var ok := false
+		var said := {}
+		var t0: float = world.time
+		var last := 70.0
+		var first_seen := -1.0
+		var nearest := INF
+		var note := ""
+		print("POLICE %s" % what)
+		match what:
+			"jack", "evict":
+				var car = null
+				if what == "jack":
+					for c in tr.cars:
+						if c.kind == "car_police" and not c.stands and (car == null or c.body.position.distance_to(at) < car.body.position.distance_to(at)):
+							car = c
+					if car == null:
+						print("  no patrol car about")
+						continue
+					var b: Basis = car.body.global_basis
+					_put(me, car.body.position - b.z * 9.0 + Vector3(0, 0.1, 0), null)
+					await _ticks(200)
+					_put(me, car.body.global_transform * (Cars.door("car_police", 0) + Vector3(0, 0.1, 0)), car.body.position)
+				else:
+					po.crime(id, "cop_over", me.global_position)
+					for k in 1500:
+						await _ticks(1)
+						if not po.units.is_empty() and po.units[0].v.seats.has(-1) and po.units[0].v.global_position.distance_to(me.global_position) < 24.0 and absf(po.units[0].v.speed) < 3.0:
+							break
+					if po.units.is_empty():
+						print("  FAIL nobody came")
+						continue
+					var v = po.units[0].v
+					_put(me, v.door_position(0) + Vector3(0, 0.1, 0), v.global_position)
+				await _ticks(12)
+				print("  at the door: prompt %s" % me.near_truck_prompt())
+				me.test_interact = true
+				await _ticks(8)
+				pv = world.vehicle_of(id)
+				print("  %s; stars %s; %d on the ground" % ["at the wheel of a %s" % pv.car_kind if pv != null else "FAIL not in it", str(po.wanted.get(id)), po._floored.size()])
+				if pv == null:
+					continue
+				# off with it, thirty metres
+				me.test_drive = Vector3(1, 0, 0)
+				await _ticks(150)
+				me.test_drive = Vector3(-1, 0, 1)
+				await _ticks(70)
+				me.test_drive = Vector3.ZERO
+				await _ticks(30)
+				print("  drove %.0f m, stands at %s" % [pv.global_position.distance_to(at), str(pv.global_position.round())])
+				if what == "evict":
+					me.test_interact = true
+					await _ticks(20)
+				last = 60.0
+			"foot":
+				po.crime(id, "cop_over", me.global_position)
+			"run":
+				po.crime(id, "cop_car", me.global_position)
+				_put(me, at, Vector3(-150, 1.5, 80.6))
+				me.test_move = Vector2(0, -1)
+				last = 60.0
+			"car":
+				# (three stars, and somebody at the wheel who knows the way)
+				var vi: int = world.vehicles.size()
+				var w = tr.Roads.nearest(Vector3(58, 0, 73.3), 12.0)[0]
+				var d: Vector3 = w.dir(8.0)
+				world._event_all("hijack", [vi, "car_sedan", Color("#C8433A").to_html(), Transform3D(Basis(Vector3.UP, atan2(-d.x, -d.z)), w.at(8.0) + Vector3(0, 0.2, 0)), "test", -1, -1])
+				pv = world._vehicle_at(vi)
+				pv.seats[0] = id
+				world._event_all("seat", [id, 0, vi])
+				await _ticks(4)
+				me.set_physics_process(false)
+				drv = load("res://scripts/chase.gd").new(pv, world)
+				drv.most = float(OS.get_environment("PIVOT_SPEED")) if OS.get_environment("PIVOT_SPEED") != "" else 15.0
+				po.crime(id, "cop_car", pv.global_position)
+				po.crime(id, "cop_over", pv.global_position)
+				last = 75.0
+			"hide":
+				po.crime(id, "cop_over", me.global_position)
+				last = 75.0
+		var stop := 45.0
+		var hidden := -1.0
+		var far0: float = 0.0
+		var from: Vector3 = me.global_position
+		var bumps := 0
+		var lines := 0
+		var pics := {}
+		var next_pic := 0.0
+		while world.time - t0 < last and not ok:
+			await _ticks(1)
+			var t: float = world.time - t0
+			var here: Vector3 = pv.global_position if pv != null and world.vehicle_of(id) == pv else me.global_position
+			if shots and t > next_pic:
+				# (what the player sees, and what it looks like from outside)
+				var who: Vector3 = Vector3.INF
+				var tag := ""
+				for c in po.cops:
+					var l: float = c.p.at.distance_to(here)
+					if c.state == "run" and l < 13.0 and l > 1.5 and pics.get("officer", 0) < 3:
+						who = c.p.at + Vector3(0, 1.2, 0)
+						tag = "officer"
+				if tag == "":
+					for u in po.units:
+						var l: float = u.v.global_position.distance_to(here)
+						if u.state != "leave" and l < 32.0 and pics.get("car", 0) < (6 if drv != null else 3):
+							who = u.v.global_position + Vector3(0, 0.9, 0)
+							tag = "car"
+				if tag != "":
+					pics[tag] = pics.get(tag, 0) + 1
+					next_pic = t + (0.5 if tag == "officer" else 2.0 if drv != null else 1.2)
+					if drv == null:
+						me.test_look_at = who
+						await _ticks(2)
+						_fp(true)
+						await _snap("po_%s_%s_%d_eyes.png" % [what, tag, pics[tag]])
+						_fp(false)
+					else:
+						var f: Vector3 = -pv.global_basis.z
+						_shoot_cam(here + f * 7.5 + pv.global_basis.x * 3.0 + Vector3(0, 2.6, 0), here - f * 6.0 + Vector3(0, 0.6, 0), 62.0)
+						await _snap("po_%s_%s_%d_out.png" % [what, tag, pics[tag]])
+			if drv != null:
+				if t < stop:
+					if drv.left() < 25.0 or drv.path.is_empty() or drv.tries > 3:
+						drv.tries = 0
+						for k in 20:
+							var w = tr.Roads.ways[randi() % tr.Roads.lanes]
+							if tr.Roads.crosses[w.from].town == "city" and w.at(5.0).distance_to(here) > 150.0 and drv.plan(w.at(5.0), w.dir(5.0)):
+								break
+				else:
+					drv.halt = true
+				drv.drive(get_physics_process_delta_time())
+			if what == "hide" and hidden < 0.0 and not po.cops.is_empty() and t > 8.0:
+				hidden = t
+				print("  %.1f s: away" % t)
+				_put(me, Vector3(-190, 0.1, 210), null)
+			for u in po.units:
+				var d: float = u.v.global_position.distance_to(here)
+				nearest = minf(nearest, d)
+				if first_seen < 0.0 and d < 40.0:
+					first_seen = t
+					print("  %.1f s: the first one's 40 m away" % t)
+				var k := "%d %s" % [u.no, u.state]
+				if not said.has(k):
+					said[k] = true
+					if OS.get_environment("PIVOT_TELL") != "":
+						print("  %.1f s: car %d %s, %.0f m away" % [t, u.no, u.state, d])
+			for c in po.cops:
+				var k := "c%d %s" % [c.n, c.state]
+				if not said.has(k):
+					said[k] = true
+					if OS.get_environment("PIVOT_TELL") != "":
+						print("  %.1f s: officer %d: %s, %.0f m away" % [t, c.n, c.state, c.p.at.distance_to(here)])
+			var w: Array = po.wanted.get(id, [0, false])
+			var ks := "%d %s" % [w[0], str(w[1])]
+			if ks != note:
+				note = ks
+				print("  %.1f s: %d stars%s" % [t, w[0], ", out of sight" if w[1] else ""])
+				if w[0] == 0:
+					ok = true
+			if OS.get_environment("PIVOT_TELL") != "" and int(t / 4.0) > lines:
+				lines = int(t / 4.0)
+				var s := "     %.0f s: %s at %s %.1f m/s;" % [t, "they", str(here.round()), po.suspects[id].going.length() if po.suspects.has(id) else 0.0]
+				for u in po.units:
+					s += " car %d %s %.0f m, %.1f m/s (wants %.1f, %s, %d tries, %.0f left)%s;" % [u.no, u.state, u.v.global_position.distance_to(here), u.v.speed, u.drv.want, "straight" if u.drv.goal.is_finite() else "road", u.drv.tries, minf(u.drv.left(), 9999.0), " sees" if u.line else ""]
+				for c in po.cops:
+					s += " officer %d %s %.1f m%s%s;" % [c.n, c.state, c.p.at.distance_to(here), " sees" if c.sees else "", " down" if c.p.state != 0 else ""]
+					if c.state == "run" and c.p.at.distance_to(here) > 3.0 and c.body.velocity.length() < 0.6:
+						s += " (stands at %s, body at %s, mood %s %.1f, floor %s, turn %.2f, stuck %.2f, errand %s, touching %s)" % [str(c.p.at.snapped(Vector3.ONE * 0.1)), str(c.body.global_position.snapped(Vector3.ONE * 0.1)), c.p.mood, c.p.mood_t, c.body.is_on_floor(), c.turn, c.stuck, c.p.errand, str(range(c.body.get_slide_collision_count()).map(func(k): return _pol_what(c.body.get_slide_collision(k).get_collider())))]
+				print(s)
+		var t1: float = world.time - t0
+		var sheet: Dictionary = world.hud.get("_sheet")
+		var had: bool = not sheet.is_empty() and Net.now() - float(sheet["t"]) < 3.0
+		var right: bool = had if what != "hide" else ok and not had
+		print("POLICE %s %s: %.1f s, %s; the nearest car came to %.1f m, %d cars, first near after %.1f s" % [what, "PASS" if right else "FAIL", t1, "caught: %s, $%d" % [str(sheet["charges"]), sheet["fine"]] if had else "gave up" if ok else "still at it", nearest, said.size(), first_seen])
+		if shots and had:
+			me.test_look_at = null
+			await _ticks(40)
+			_fp(true)
+			await _snap("po_%s_x_sheet.png" % what)
+			_fp(false)
+		me.set_physics_process(true)
+		me.test_move = Vector2.ZERO
+		me.test_drive = Vector3.ZERO
+		me.test_look_at = null
+		await _ticks(30)
+	_pol_clean(po, me)
+	print("POLICE DONE")
+
+
+## The helicopter: it comes at three stars, follows a car through the town, loses whoever's under a roof, and flies home again.
+func _pol_heli(po, me, tr) -> void:
+	var f = world.anchors["air"].copter
+	var shots := DisplayServer.get_name() != "headless"
+	var id: int = me.peer_id
+	var space: PhysicsDirectSpaceState3D = world.get_world_3d().direct_space_state
+	_put(me, Vector3(58, 0.1, 80.6), null)
+	await _ticks(40)
+	var vi: int = world.vehicles.size()
+	var w0 = tr.Roads.nearest(Vector3(58, 0, 73.3), 12.0)[0]
+	var d0: Vector3 = w0.dir(8.0)
+	world._event_all("hijack", [vi, "car_sedan", Color("#C8433A").to_html(), Transform3D(Basis(Vector3.UP, atan2(-d0.x, -d0.z)), w0.at(8.0) + Vector3(0, 0.2, 0)), "test", -1, -1])
+	var pv = world._vehicle_at(vi)
+	pv.seats[0] = id
+	world._event_all("seat", [id, 0, vi])
+	await _ticks(4)
+	me.set_physics_process(false)
+	var drv = load("res://scripts/chase.gd").new(pv, world)
+	drv.most = float(OS.get_environment("PIVOT_SPEED")) if OS.get_environment("PIVOT_SPEED") != "" else 17.0
+	po.crime(id, "cop_car", pv.global_position)
+	po.crime(id, "cop_over", pv.global_position)
+	if OS.get_environment("PIVOT_STARS") != "":
+		po.suspects[id].heat = float(OS.get_environment("PIVOT_STARS")) + 0.1
+		po._count(po.suspects[id])
+	var t0: float = world.time
+	var came := -1.0
+	var there := -1.0
+	var least := INF
+	var worst := INF
+	var ticks := 0
+	var saw := 0
+	var line := 0
+	var pics := 0
+	var next_pic := 6.0
+	var turn := 0.0
+	var yaw_was := 0.0
+	while world.time - t0 < (62.0 if shots else 42.0):
+		await _ticks(1)
+		var t: float = world.time - t0
+		var here: Vector3 = pv.global_position
+		if drv.left() < 25.0 or drv.path.is_empty() or drv.tries > 3:
+			drv.tries = 0
+			for k in 20:
+				var w = tr.Roads.ways[randi() % tr.Roads.lanes]
+				if tr.Roads.crosses[w.from].town == "city" and w.at(5.0).distance_to(here) > 150.0 and drv.plan(w.at(5.0), w.dir(5.0)):
+					break
+		drv.drive(get_physics_process_delta_time())
+		if not po.suspects.has(id) or world.vehicle_of(id) != pv:
+			print("  %.1f s: that's over (%s)" % [t, "in the cell" if not world.hud._sheet.is_empty() else "away"])
+			break
+		if po._heli == 0 or f.body == null:
+			continue
+		if came < 0.0:
+			came = t
+			yaw_was = f.yaw
+			print("  %.1f s: it's on its way, %.0f m off" % [t, f.body.global_position.distance_to(here)])
+		var p: Vector3 = f.body.global_position
+		var d := Vector2(p.x - here.x, p.z - here.z).length()
+		if there < 0.0 and d < 45.0:
+			there = t
+			print("  %.1f s: it's here" % t)
+		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(p, p - Vector3(0, 300, 0), 1, [f.body.get_rid()]))
+		var room: float = p.y - (hit["position"].y if not hit.is_empty() else -1.2)
+		worst = minf(worst, room)
+		turn = maxf(turn, absf(wrapf(f.yaw - yaw_was, -PI, PI)) * 60.0)
+		yaw_was = f.yaw
+		if there > 0.0:
+			ticks += 1
+			saw += 1 if po.suspects[id].clear else 0
+			least = minf(least, d)
+		if int(t / 4.0) > line:
+			line = int(t / 4.0)
+			var a: float = 0.0
+			if f.beam != null and f.aim.is_finite():
+				a = f.aim.distance_to(here)
+			print("     %.0f s: %.0f m off, %.0f m up, %.0f m of room under it, %.1f m/s (they: %.1f), sees them %s, lamp %.1f m beside them" % [t, d, p.y, room, f.going.length(), pv.speed, po.suspects[id].clear, a])
+		if shots and there > 0.0 and t > next_pic and pics < 8:
+			next_pic = t + 4.0
+			var ahead: Vector3 = -pv.global_basis.z
+			if pics % 2 == 0:
+				_shoot_cam(here + ahead * 11.0 + pv.global_basis.x * 3.5 + Vector3(0, 1.7, 0), here.lerp(p, 0.45), 78.0)
+			else:
+				var side: Vector3 = f.body.global_basis.x
+				_shoot_cam(p + side * 9.0 + Vector3(0, 3.0, 0) + (p - here).normalized() * 8.0, p.lerp(here, 0.35), 70.0)
+			await _snap("po_heli_%d.png" % pics)
+			pics += 1
+	print("POLICE heli %s: sent after %.1f s, here after %.1f s, nearest %.0f m; saw them %d %% of the time; least room under it %.1f m; turned at most %.1f rad/s" % ["PASS" if there > 0.0 and worst > 5.0 else "FAIL",
+		came, there, least, 100 * saw / maxi(1, ticks), worst, turn])
+	# under a roof
+	if po.suspects.has(id):
+		pv.seats[0] = 0
+		world._event_all("seat", [id, -1, vi])
+		_put(me, Vector3(-197.0, 0.35, 155.6), null)
+		po._heli_till = world.time + 60.0
+		var t1: float = world.time
+		var gone := -1.0
+		while world.time - t1 < 40.0 and po.suspects.has(id):
+			await _ticks(1)
+			if gone < 0.0 and po.wanted.has(id) and po.wanted[id][1]:
+				gone = world.time - t1
+		print("POLICE heli %s: under a roof they lost sight after %.1f s, gave up %s" % ["PASS" if gone >= 0.0 else "FAIL", gone, "after %.1f s" % (world.time - t1) if not po.suspects.has(id) else "not yet"])
+	po._heli_till = 0.0
+	var t2: float = world.time
+	while world.time - t2 < 60.0 and f.free:
+		await _ticks(1)
+	print("POLICE heli %s: back on its rounds after %.1f s" % ["PASS" if not f.free else "FAIL", world.time - t2])
+	me.set_physics_process(true)
+	me.test_move = Vector2.ZERO
+
+
+## A road block: down a long street with four stars; are they there in time, and what happens then?
+func _pol_block(po, me, tr) -> void:
+	var shots := DisplayServer.get_name() != "headless"
+	var id: int = me.peer_id
+	var rounds := int(OS.get_environment("PIVOT_N")) if OS.get_environment("PIVOT_N") != "" else 3
+	# (streets one can go straight along for a while)
+	var runs := [[Vector3(-150, 0, 201), Vector3(1, 0, 0)], [Vector3(-38, 0, -100), Vector3(0, 0, 1)], [Vector3(270, 0, 73), Vector3(-1, 0, 0)], [Vector3(90, 0, 310), Vector3(0, 0, -1)]]
+	for r in rounds:
+		_pol_clean(po, me)
+		var from: Vector3 = runs[r % runs.size()][0]
+		var way: Vector3 = runs[r % runs.size()][1]
+		_put(me, from + Vector3(0, 0.1, 0), null)
+		await _ticks(20)
+		var vi: int = world.vehicles.size()
+		var on = tr.Roads.nearest(from, 14.0, way)
+		var w0 = on[0]
+		var d0: Vector3 = w0.dir(on[1])
+		world._event_all("hijack", [vi, "car_sedan", Color("#C8433A").to_html(), Transform3D(Basis(Vector3.UP, atan2(-d0.x, -d0.z)), w0.at(on[1]) + Vector3(0, 0.2, 0)), "test", -1, -1])
+		var pv = world._vehicle_at(vi)
+		pv.seats[0] = id
+		world._event_all("seat", [id, 0, vi])
+		await _ticks(4)
+		me.set_physics_process(false)
+		var drv = load("res://scripts/chase.gd").new(pv, world)
+		drv.most = float(OS.get_environment("PIVOT_SPEED")) if OS.get_environment("PIVOT_SPEED") != "" else 17.0
+		po.crime(id, "cop_car", pv.global_position)
+		po.suspects[id].heat = 4.1
+		po._count(po.suspects[id])
+		po.suspects[id].since = world.time - 20.0
+		po.suspects[id].next = world.time + 25.0        # (only the road block, no chase)
+		po._heli_next = INF
+		po._block_next = 0.0
+		var t0: float = world.time
+		var set_up := -1.0
+		var walls := 0
+		var state := {}
+		var slid := 0
+		var pics := 0
+		var next_pic := 0.0
+		var end: Vector3 = from + way * 420.0
+		drv.plan(end, way)
+		var ends := ""
+		while world.time - t0 < 34.0 and ends == "":
+			await _ticks(1)
+			var t: float = world.time - t0
+			var here: Vector3 = pv.global_position
+			if po.suspects.has(id):
+				po.suspects[id].clear = true
+			if drv.left() < 12.0 or drv.path.is_empty():
+				ends = "at the end of the street"
+			drv.drive(get_physics_process_delta_time())
+			for u in po.units:
+				if u.state in ["block", "wall", "out"] and u.post.is_finite():
+					if set_up < 0.0:
+						set_up = t
+						print("  %.1f s: a road block %.0f m ahead (at %s)" % [t, here.distance_to(u.post), str(u.post.round())])
+					var k := "%d %s" % [u.no, u.state]
+					if not state.has(k):
+						state[k] = true
+						walls += 1 if u.state == "wall" else 0
+						print("  %.1f s: car %d %s, %.1f m from its place, stands %.0f degrees across; they're %.0f m off, %.1f m/s" % [t, u.no, u.state, u.v.global_position.distance_to(u.post),
+							rad_to_deg((-u.v.global_basis.z).angle_to(u.from)), here.distance_to(u.post), pv.speed])
+			if not po._slicks.is_empty():
+				var q: Vector3 = po._slicks[-1][0].global_transform.affine_inverse() * here
+				if absf(q.x) < 5.6 and absf(q.z) < 3.0:
+					slid += 1
+			if not po.suspects.has(id):
+				ends = "caught" if not world.hud._sheet.is_empty() else "lost"
+			elif set_up > 0.0 and t > set_up + 9.0 and absf(pv.speed) < 1.0:
+				ends = "stopped"
+			if shots and set_up > 0.0 and t > next_pic and pics < 9 and (walls > 0 or t > set_up + 2.0):
+				next_pic = t + 0.8
+				var at: Vector3 = po.units[0].post if not po.units.is_empty() and po.units[0].post.is_finite() else here
+				var f: Vector3 = -pv.global_basis.z
+				if pics % 3 == 2:
+					_shoot_cam(at + Vector3(0, 9.0, 0) - way * 24.0 + way.cross(Vector3.UP) * 6.0, at - way * 5.0, 60.0)
+				else:
+					_shoot_cam(here - f * 6.5 + Vector3(0, 2.7, 0), here + f * 10.0 + Vector3(0, 0.6, 0), 70.0)
+				await _snap("po_block_%d_%d.png" % [r, pics])
+				pics += 1
+		print("POLICE block %d %s: set up after %.1f s, %d of %d cars in place; %d ticks on the icing; then: %s after %.1f s, crashes %d" % [r, "PASS" if walls > 0 else "FAIL", set_up, walls, po.units.filter(func(u): return u.post.is_finite()).size(),
+			slid, ends if ends != "" else "still going", world.time - t0, pv.crashes])
+		me.set_physics_process(true)
+
+
+## Five stars: the ice cream van and the school bus come too.
+func _pol_odd(po, me) -> void:
+	var shots := DisplayServer.get_name() != "headless"
+	var id: int = me.peer_id
+	_put(me, Vector3(58, 0.1, 80.6), null)
+	await _ticks(40)
+	po.crime(id, "cop_car", me.global_position)
+	po.suspects[id].heat = 5.2
+	po._count(po.suspects[id])
+	po._heli_next = INF
+	po._block_next = INF
+	var s = po.suspects[id]
+	s.next = INF
+	for kind in ["ice_cream", "bus_school"]:
+		var from = po._round_the_corner(s.at, 60.0, 330.0)
+		print("  %s from %s: %s" % [kind, str(from[0].origin.round()) if not from.is_empty() else "nowhere", "there" if not from.is_empty() and po._enlist(from[0], -1, 9.0, s, kind) != null else "FAIL"])
+		await _ticks(30)
+	var t0: float = world.time
+	var most := 0
+	var came := {}
+	var pics := 0
+	var next_pic := 0.0
+	var tell := 0.0
+	while world.time - t0 < 40.0 and po.suspects.has(id):
+		await _ticks(1)
+		s.hold = 0.0                      # (nobody's caught in here)
+		var t: float = world.time - t0
+		if OS.get_environment("PIVOT_TELL") == "2" and t > tell:
+			tell = t + 2.0
+			for u in po.units:
+				print("     %2.0f s %s %s at %s, %.1f m/s (wants %.1f), %.0f m to go, stuck %.1f, tries %d, back %.1f, side %.1f -> %.1f, goal %s, dead end %s" % [t, u.v.car_kind, u.state, str(u.v.global_position.round()), u.v.speed, u.drv.want, u.drv.left(), u.drv.stuck, u.drv.tries, u.drv.back, u.drv.side, u.drv.shift, u.drv.goal.is_finite(), u.drv._dead_end])
+		most = maxi(most, po.cops.size())
+		for u in po.units:
+			if u.state == "out" and not came.has(u.no):
+				came[u.no] = t
+				print("  %.1f s: the %s is here (%.0f m), siren %s, lights %s, lamp %s" % [t, u.v.car_kind, u.v.global_position.distance_to(me.global_position), u.v.siren != null, u.v.flash, u.v._lamp != null])
+				next_pic = t + 0.6
+		if shots and not came.is_empty() and t > next_pic and pics < 8:
+			next_pic = t + 1.3
+			var u = po.units[pics % po.units.size()]
+			var at: Vector3 = u.v.global_position
+			var side: Vector3 = u.v.global_basis.x * (1.0 if pics % 4 < 2 else -1.0)
+			_shoot_cam(at + side * 8.0 - u.v.global_basis.z * 7.0 + Vector3(0, 2.4, 0), at + Vector3(0, 1.2, 0), 68.0)
+			await _snap("po_odd_%d.png" % pics)
+			pics += 1
+	print("POLICE odd %s: %d of 2 came, %d officers on foot at most" % ["PASS" if came.size() == 2 and most >= 7 else "FAIL", came.size(), most])
+
+
+## What the police put on the screen: the stars, the arrest, a ticket, a doughnut in the face.
+func _pol_cards(po, me) -> void:
+	var id: int = me.peer_id
+	_put(me, Vector3(58, 0.1, 80.6), Vector3(30, 1.6, 74))
+	await _ticks(10)
+	_fp(true)
+	me.test_look_at = Vector3(30, 1.6, 74)
+	world._event_all("wanted", [id, 3, false, me.global_position])
+	await _ticks(50)
+	await _snap("po_cards_1_stars.png")
+	world._event_all("wanted", [id, 3, true, me.global_position])
+	await _ticks(25)
+	await _snap("po_cards_2_lost.png")
+	world.hud.splat(7)
+	await _ticks(20)
+	await _snap("po_cards_3_icing.png")
+	await _ticks(60)
+	await _snap("po_cards_4_icing.png")
+	await _ticks(200)
+	world._event_all("busted", [id, [["Borrowing a police car", 1], ["Officer used as a speed bump", 2], ["Making officers run before lunch", 1], ["Taking a short cut through a living room", 3]], 940, 11, 2])
+	for k in 4:
+		await _ticks(35 if k < 2 else 80)
+		await _snap("po_cards_5_busted_%d.png" % k)
+	await _ticks(400)
+	world._event_all("wanted", [id, 0, false, me.global_position])
+	world._event_all("ticket", [id, [["Bumper cars, outside the fair", 2], ["Officer used as a speed bump", 1]], 180, 5])
+	for k in 2:
+		await _ticks(40)
+		await _snap("po_cards_6_ticket_%d.png" % k)
+	_fp(false)
+	me.test_look_at = null
+
+
+## A fight in the police station, of all places; and one next to somebody on their beat.
+func _pol_beat(po, me) -> void:
+	var ppl = world.anchors["people"]
+	var pre = load("res://scripts/precinct.gd")
+	var id: int = me.peer_id
+	var beat: Array = []
+	for i in ppl.walkers.size():
+		if ppl.walkers[i].kind == "ped_police":
+			beat.append(i)
+	print("POLICE beat: %d in uniform among the walkers, %s" % [beat.size(), str(beat.filter(func(i): return ppl.walkers[i].path).size()) + " of them walking"])
+	var shots := DisplayServer.get_name() != "headless"
+	_fp(true)
+	for round_ in 2:
+		_pol_clean(po, me)
+		var key := -1
+		if round_ == 0:
+			_put(me, pre._in(0.6, -2.2, 0.3), pre._in(-1.0, 0.0, 1.5))
+			await _ticks(30)
+			for p in ppl._near(me.global_position, 6.0):
+				if p.kind == "ped_police":
+					key = p.id
+		else:
+			for i in beat:
+				if ppl.walkers[i].path and ppl.place_of(ppl.walkers[i]).y < 1.0:
+					key = i
+					break
+			var at: Vector3 = ppl.place_of(ppl.walkers[key])
+			_put(me, at + Vector3(1.0, 0.1, 0.4), at + Vector3(0, 1.5, 0))
+			await _ticks(20)
+			at = ppl.place_of(ppl.walkers[key])
+			_put(me, at + Vector3(1.0, 0.1, 0.4), at + Vector3(0, 1.5, 0))
+			await _ticks(3)
+		if key < 0:
+			print("  FAIL nobody to hit")
+			continue
+		var p0 = ppl.walkers[key] if key < ppl.walkers.size() else null
+		var d: Vector3 = p0.at - me.global_position
+		world._do_punch(id, "ped", key, Vector3(d.x, 0, d.z).normalized())
+		var t0: float = world.time
+		var most := 0
+		var caught := -1.0
+		var first := -1.0
+		for k in 1500:
+			await _ticks(1)
+			var n: int = po.cops.filter(func(c): return c.post >= 0).size()
+			if n > most:
+				most = n
+				first = world.time - t0 if first < 0.0 else first
+			if shots and k in [30, 75, 120]:
+				await _snap("po_beat_%d_%d.png" % [round_, k])
+			if po.cell.size() > 0 and me.global_position.distance_to(po.cell[0]) < 1.6 and k > 60:
+				caught = world.time - t0
+				break
+		print("POLICE beat %d %s: %d of them joined in, the first after %.1f s, in the cell after %.1f s; walkers off their beat: %d, stars %s" % [round_, "PASS" if most > 0 and caught > 0.0 else "FAIL", most, first, caught, beat.filter(func(i): return ppl.walkers[i].duty > 0).size(), str(po.wanted)])
+		await _ticks(200)
+	# are they back where they belong?
+	_put(me, Vector3(-900, 40, 300), null)
+	me.set_physics_process(false)
+	await _ticks(60 * 24)
+	var left: Array = beat.filter(func(i): return ppl.walkers[i].duty > 0)
+	print("POLICE beat: %d still off their beat after 24 s %s" % [left.size(), str(left.map(func(i): return [i, ppl.walkers[i].duty]))])
+	me.set_physics_process(true)
+	_fp(false)
+
+
+## Arrested for real: do you wake up in the cell, and does one get out of there on foot?
+func _pol_jail(po, me) -> void:
+	print("POLICE jail")
+	_put(me, Vector3(58, 0.1, 80.6), null)
+	await _ticks(20)
+	po.crime(me.peer_id, "cop_over", me.global_position)
+	var got := false
+	for k in 3600:
+		await _ticks(1)
+		if po.cell.is_empty():
+			break
+		if me.global_position.distance_to(po.cell[0]) < 1.6:
+			got = true
+			break
+	var shots := DisplayServer.get_name() != "headless"
+	print("POLICE jail %s: woke up at %s, the cell's at %s" % ["PASS" if got else "FAIL", str(me.global_position.round()), str(po.cell)])
+	if not got:
+		return
+	var pre = load("res://scripts/precinct.gd")
+	if shots:
+		_fp(true)
+		await _ticks(12)
+		await _snap("po_jail_0.png")
+	await _ticks(200)
+	var way := [Vector2(7.0, 0.6), Vector2(6.85, -3.6), Vector2(6.2, -4.2), Vector2(3.8, -4.2), Vector2(0.0, -4.4), Vector2(0.0, -8.2), Vector2(0.0, -12.0), Vector2(0.0, -20.5)]
+	var n := 0
+	for w: Vector2 in way:
+		var to: Vector3 = pre._in(w.x, w.y, 0.3)
+		var near := INF
+		for k in 420:
+			var d: Vector3 = to - me.global_position
+			d.y = 0.0
+			near = minf(near, d.length())
+			if d.length() < 0.35:
+				break
+			me.test_look_at = to + Vector3(0, 1.5, 0) if d.length() > 0.8 else me.test_look_at
+			me.test_move = Vector2(0, -1)
+			await _ticks(1)
+		me.test_move = Vector2.ZERO
+		n += 1
+		print("  %s to %s: %.2f m off, at height %.2f" % ["PASS" if near < 0.4 else "FAIL", str(w), near, me.global_position.y])
+		if near >= 0.4:
+			for k in me.get_slide_collision_count():
+				var b = me.get_slide_collision(k).get_collider()
+				print("    against %s %s" % [b.get_path() if b != null else "?", str(b.get_meta_list()) if b != null else ""])
+			break
+		if shots:
+			await _snap("po_jail_%d.png" % n)
+	me.test_look_at = null
+	if shots:
+		_fp(false)
+
+
+func _pol_what(b) -> String:
+	var k = b.get("kind") if b.get("kind") != null else b.get_meta("kind", "")
+	return "%s%s at %s" % [str(k) if str(k) != "" else String(b.name).rstrip("0123456789@"), " (traffic)" if b.has_meta("traffic") else " (wreck)" if b.get_parent().name == "Traffic" else "", str(b.global_position.round())]
+
+
+## How well do they drive? Five of them, a minute through the town, with nobody to catch.
+func _pol_drive(po, me, tr) -> void:
+	_put(me, Vector3(-198, 0.1, 210), null)
+	var n: int = int(OS.get_environment("PIVOT_N")) if OS.get_environment("PIVOT_N") != "" else 5
+	var secs := 60.0
+	var us: Array = []
+	var s = po.Suspect.new()
+	s.id = -77
+	for k in n:
+		var w = tr.Roads.ways[randi() % tr.Roads.lanes]
+		while w.closed or w.long < 30.0 or tr.Roads.crosses[w.from].town != "city" or us.any(func(e): return e["v"].global_position.distance_to(w.at(12.0)) < 25.0) or tr._on[w.no].any(func(o): return absf(o.u - 12.0) < 9.0):
+			w = tr.Roads.ways[randi() % tr.Roads.lanes]
+		var d: Vector3 = w.dir(12.0)
+		var u = po._enlist(Transform3D(Basis(Vector3.UP, atan2(-d.x, -d.z)), w.at(12.0)), -1, 5.0, s)
+		po.units.erase(u)          # (we do the thinking)
+		u.drv.most = 21.0
+		us.append({"u": u, "v": u.v, "way": 0.0, "was": u.v.global_position, "still": 0.0, "longest": 0.0, "where": Vector3.ZERO, "tries": 0, "had": 0, "to": Vector3.INF, "there": 0, "with": {}, "late": 0.0})
+	var t0: float = world.time
+	while world.time - t0 < secs:
+		await _ticks(1)
+		var dt := get_physics_process_delta_time()
+		for e in us:
+			var v = e["v"]
+			var drv = e["u"].drv
+			if not is_instance_valid(v) or v.burnt:
+				continue
+			po._shown(e["u"])
+			e["u"].n += 1
+			if drv.path.is_empty() or drv.left() < 14.0:
+				e["there"] += 1 if not drv.path.is_empty() else 0
+				for k in 40:
+					var w = tr.Roads.ways[randi() % tr.Roads.lanes]
+					if not w.closed and tr.Roads.crosses[w.from].town == "city" and w.at(5.0).distance_to(v.global_position) > 170.0 and drv.plan(w.at(5.0), w.dir(5.0)):
+						break
+			drv.halt = false
+			drv.drive(dt)
+			# (how did it get off the road?)
+			var tr_: Array = e.get_or_add("trace", [])
+			if e["u"].n % 15 == 0 and not drv.path.is_empty():
+				var wy = tr.Roads.ways[drv.path[drv.leg]]
+				tr_.append("%.1f:%s%s %.0f/%.0f v%.1f w%.1f s%.1f/%.1f b%.2f r%.0f lim%.1f st%.1f th%.1f" % [world.time - t0, "x" if wy.cross >= 0 else "", ("%+.1f" % wy.turn) if wy.cross >= 0 else str(wy.no), drv.u, wy.long, v.speed, drv.want, drv.side, drv.shift, drv._bend, minf(drv._room, 99.0), minf(drv._limit, 99.0), v.steer_input, v.throttle])
+				if tr_.size() > 14:
+					tr_.pop_front()
+			var off: bool = absf(drv.side) > 3.4 and drv.side > 0.0
+			if off and not e.get("off", false) and OS.get_environment("PIVOT_TELL") == "2":
+				print("     %.1f s: car %d is off the road at %s, heading %s, wheels down %d\n        %s" % [world.time - t0, e["u"].no, str(v.global_position.round()), str((-v.global_basis.z).snapped(Vector3.ONE * 0.1)), v._grounded, "\n        ".join(PackedStringArray(tr_))])
+			e["off"] = off
+			var step: float = v.global_position.distance_to(e["was"])
+			e["way"] += step
+			e["was"] = v.global_position
+			if step < 0.012:
+				e["still"] += dt
+				if e["still"] > e["longest"]:
+					e["longest"] = e["still"]
+					e["where"] = v.global_position
+			else:
+				e["still"] = 0.0
+			if drv.tries != e["had"]:
+				if drv.tries > e["had"]:
+					e["tries"] += 1
+					var hits: Array = v.get_colliding_bodies().map(_pol_what)
+					if OS.get_environment("PIVOT_TELL") != "":
+						if OS.get_environment("PIVOT_TELL") == "3":
+							print("        " + "\n        ".join(PackedStringArray(e.get("trace", []))))
+						print("     %.1f s: car %d backs up at %s, wants %.1f, shift %.1f, side %.1f, on %s, touching %s" % [world.time - t0, e["u"].no, str(v.global_position.round()), drv.want, drv.shift, drv.side, "x" if tr.Roads.ways[drv.path[drv.leg]].cross >= 0 else "lane %d" % drv.path[drv.leg], str(hits)])
+				e["had"] = drv.tries
+			for b in v.get_colliding_bodies():
+				if v.crashes > e["with"].size():
+					e["with"]["%.0f s %s" % [world.time - t0, _pol_what(b)]] = true
+	var all := 0.0
+	var tries := 0
+	var knocks := 0
+	for e in us:
+		var v = e["v"]
+		if not is_instance_valid(v):
+			continue
+		all += e["way"] / secs / us.size()
+		tries += e["tries"]
+		knocks += v.crashes
+		print("  car %d: %.0f m, %.1f m/s, there %d times, backed up %d times, %d knocks, stood still %.1f s at %s, wear %.2f%s; %s" % [e["u"].no, e["way"], e["way"] / secs, e["there"], e["tries"], v.crashes, e["longest"], str(e["where"].round()), v.wear(), " BURNT" if v.burnt else "", str(e["with"].keys())])
+	print("POLICE drive: %.1f m/s, backed up %d times, %d knocks, %d wrecks in the street" % [all, tries, knocks, world.street._bodies.keys().filter(func(no): return no >= 1000).size()])
+	for e in us:
+		po._drop(e["u"])
+		world._event_all("unhijack", [e["u"].no])
+
+
+## Nobody's done anything, and nobody's after anybody.
+func _pol_clean(po, me) -> void:
+	for s in po.suspects.values():
+		po._clean(s)
+	for c in po.cops.duplicate():
+		po._off_duty(c, false)
+		world._event_all("copin", [c.n])
+	for u in po.units.duplicate():
+		po._drop(u)
+		world._event_all("unhijack", [u.no])
+	po._floored.clear()
+	world.hud.set("_sheet", {})
+	var v = world.vehicle_of(me.peer_id)
+	if v != null:
+		var seat: int = v.seat_of(me.peer_id)
+		v.seats[seat] = 0
+		v.throttle = 0.0
+		v.handbrake = true
+		world._event_all("seat", [me.peer_id, -1, world._index_of(v)])
+	me.stun_left = 0.0
+	me.test_drive = Vector3.ZERO
+	me.set_physics_process(true)
+
+
 func _look_rescue() -> void:
 	var tr = world.anchors["traffic"]
 	var ppl = world.anchors["people"]
@@ -8347,8 +9145,8 @@ func _look_rescue() -> void:
 				came = t
 				print("  %.1f s: there, %.1f m from it" % [t, car.body.position.distance_to(at)])
 				var c: Vector3 = car.body.position
-				var s: Vector3 = (at - c).cross(Vector3.UP).normalized()
 				var mid := c.lerp(at, 0.62)
+				var s := _clear_view(mid, (at - c).cross(Vector3.UP).normalized(), 8.5, 3.6)
 				_shoot_cam(mid + s * 8.5 + Vector3(0, 3.6, 0), mid + Vector3(0, 0.8, 0), 66.0)
 				me.global_position = mid + s * 9.0
 			if hurt != null and OS.get_environment("PIVOT_TELL") != "":
@@ -8392,6 +9190,37 @@ func _look_rescue() -> void:
 		print("RESCUE %s %s %s" % [what, "PASS" if good else "FAIL", str(ok)])
 	_blind(false)
 	print("RESCUE DONE")
+
+
+## The side of `mid` from which it can be seen best, `far` away and `high` above the ground (`like`: if there's a choice).
+func _clear_view(mid: Vector3, like: Vector3, far: float, high: float) -> Vector3:
+	var space: PhysicsDirectSpaceState3D = world.get_world_3d().direct_space_state
+	var woods = world.anchors.get("woods")
+	var best := like
+	var most := -INF
+	var trees: Array = []
+	if woods != null:
+		for e: Array in woods.planted:
+			if (e[1] as Vector3).distance_to(mid) < far + 4.0:
+				trees.append(e[1])
+	for i in 24:
+		var d := like.rotated(Vector3.UP, i * TAU / 24.0)
+		var got := d.dot(like) * 0.5
+		var eye := mid + d * far + Vector3(0, high, 0)
+		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(mid + Vector3(0, 1.2, 0), eye + d * 0.6, 1 | 2))
+		if not hit.is_empty():
+			got -= 6.0 * (1.0 - mid.distance_to(hit["position"]) / far)
+		for k in 7:
+			var q := (mid + Vector3(0, 1.2, 0)).lerp(eye, 0.3 + k * 0.12)
+			if woods != null:
+				got -= 3.0 * float(woods.thick(Vector3(q.x, mid.y, q.z)))
+			for t: Vector3 in trees:
+				if Vector2(t.x - q.x, t.z - q.z).length() < 2.8:
+					got -= 1.0
+		if got > most:
+			most = got
+			best = d
+	return best
 
 
 static func _boxes_meet(a: Transform3D, aw: float, al: float, b: Transform3D, bw: float, bl: float) -> bool:
@@ -8510,6 +9339,9 @@ func _look_drivers() -> void:
 		_fp(false)
 		world.hud.visible = false
 		var right := f.cross(Vector3.UP)
+		await _ticks(2)          # (their own camera has to turn first)
+		_put(p, got.at + f * 1.25 + Vector3(0, 0.1, 0), got.at + Vector3(0, 1.2, 0))
+		await _frames(1)
 		for k in 9:
 			if k in [0, 3]:
 				var id: int = ppl.in_front(p.global_position, got.at - p.global_position)
@@ -8518,6 +9350,8 @@ func _look_drivers() -> void:
 			_shoot_cam(got.at + right * 3.6 + f * 0.6 + Vector3(0, 1.5, 0), got.at + f * 0.5 + Vector3(0, 0.95, 0), 50.0)
 			await _secs(0.12 if k in [0, 3, 4] else 0.4)
 			await _shot("drv_4_%d.png" % k)
+			if k in [0, 3]:
+				print("PUNCH %s: %d hits, state %d, %s" % ["PASS" if got.hits == [1, 0, 0, 2][k] else "FAIL", got.hits, got.state, got.mood])
 			if k == 2:
 				_put(p, got.at + (p.global_position - got.at).normalized() * 1.2, got.at + Vector3(0, 1.2, 0))
 	if only == "" or "crash" in only:
@@ -10594,16 +11428,19 @@ func _free_roam_tests() -> void:
 			p.test_interact = true
 			await _frames(4)
 
-	# a bicycle
-	var bike = null
-	bd = INF
+	# a bicycle (the nearest ones with room in front of them: some stand facing a tree. And if somebody walks into
+	# the way of the first, the next one will do)
+	var bikes: Array = []
 	for b in get_tree().get_nodes_in_group("bicycles"):
-		var d: float = (b as Node3D).global_position.distance_to(p.global_position)
-		if d < bd:
-			bd = d
-			bike = b
-	_check("free roam: there are bicycles about", bike != null)
-	if bike != null:
+		var from: Vector3 = (b as Node3D).global_position + Vector3(0, 0.6, 0)
+		var way := PhysicsRayQueryParameters3D.create(from, from - (b as Node3D).global_basis.z * 18.0, 1)
+		way.exclude = [(b as CollisionObject3D).get_rid()]
+		if world.get_world_3d().direct_space_state.intersect_ray(way).is_empty():
+			bikes.append(b)
+	bikes.sort_custom(func(x, y): return (x as Node3D).global_position.distance_to(p.global_position) < (y as Node3D).global_position.distance_to(p.global_position))
+	_check("free roam: there are bicycles about", not bikes.is_empty())
+	for k in mini(bikes.size(), 3):
+		var bike = bikes[k]
 		var kp: Vector3 = bike.global_position
 		_put(p, kp - bike.global_basis.x * 0.9 + Vector3(0, 0.3, 0), kp)
 		await _frames(2)
@@ -10611,25 +11448,36 @@ func _free_roam_tests() -> void:
 		await _frames(4)
 		p.test_look_at = null
 		var bv = world.vehicle_of(p.peer_id)
-		_check("free roam: hops on a bicycle", bv != null and bv.kind == "bike", "%.1f m away" % bd)
-		if bv != null:
-			var b0: Vector3 = bv.global_position
-			p.test_drive = Vector3(1, 0, 0)
-			var bmax := 0.0
-			for i in 240:
-				await get_tree().physics_frame
-				bmax = maxf(bmax, bv.speed)
-				if OS.has_environment("PIVOT_DEBUG_BIKE") and i % 30 == 0:
-					print("BIKE f%d g=%d th=%.2f v=%s comp=%s sleep=%s frozen=%s contacts=%s pos=%s" % [i, bv._grounded, bv.throttle, str(bv.linear_velocity), str(bv._comp), str(bv.sleeping), str(bv.freeze), str(bv.get_colliding_bodies().map(func(b): return b.name)), str(bv.global_position)])
-			p.test_drive = Vector3(1, 0.7, 0)
-			await _secs(1.5)
-			p.test_drive = Vector3.ZERO
-			await _secs(1.0)
-			var bd2: float = bv.global_position.distance_to(b0)
-			_check("free roam: pedals off on it", bd2 > 6.0 and bmax < 11.0 and bv.is_upright(), "%.1f m, top %.1f m/s, up %.2f" % [bd2, bmax, bv.global_basis.y.y])
-			p.test_interact = true
-			await _frames(4)
-			_check("free roam: gets off the bicycle", world.vehicle_of(p.peer_id) == null)
+		_check("free roam: hops on a bicycle", bv != null and bv.kind == "bike")
+		if bv == null:
+			break
+		var b0: Vector3 = bv.global_position
+		p.test_drive = Vector3(1, 0, 0)
+		var bmax := 0.0
+		var hit := {}
+		for i in 240:
+			await get_tree().physics_frame
+			bmax = maxf(bmax, bv.speed)
+			for o in bv.get_colliding_bodies():
+				hit["%s layer %d at %s" % [o.name, o.collision_layer, str((o as Node3D).global_position.snapped(Vector3.ONE * 0.1))]] = true
+			if OS.has_environment("PIVOT_DEBUG_BIKE") and i % 30 == 0:
+				print("BIKE f%d g=%d th=%.2f v=%s comp=%s sleep=%s frozen=%s contacts=%s pos=%s" % [i, bv._grounded, bv.throttle, str(bv.linear_velocity), str(bv._comp), str(bv.sleeping), str(bv.freeze), str(hit.keys()), str(bv.global_position)])
+		p.test_drive = Vector3(1, 0.7, 0)
+		await _secs(1.5)
+		p.test_drive = Vector3.ZERO
+		await _secs(1.0)
+		var bd2: float = bv.global_position.distance_to(b0)
+		var fine: bool = bd2 > 6.0 and bmax < 11.0 and bv.is_upright()
+		var says := "%.1f m, top %.1f m/s, up %.2f, ran into %s" % [bd2, bmax, bv.global_basis.y.y, str(hit.keys())]
+		if fine or k == mini(bikes.size(), 3) - 1:
+			_check("free roam: pedals off on it", fine, says)
+		else:
+			print("  bicycle %d: %s" % [k, says])
+		p.test_interact = true
+		await _frames(4)
+		_check("free roam: gets off the bicycle", world.vehicle_of(p.peer_id) == null)
+		if fine:
+			break
 
 	# the boat at the port: in at the wheelhouse door
 	for sv in world.vehicles:

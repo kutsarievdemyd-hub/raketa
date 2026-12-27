@@ -553,7 +553,7 @@ static func _yaw_of(b: Basis) -> float:
 
 
 ## What E would do here: "drive"/"passenger" (seated), "flip", "enter_driver",
-## "enter_passenger", and in free roam "steal" / "steal_bike". prompt_vehicle: which one.
+## "enter_passenger", "evict" (there's an officer in it), and in free roam "steal" / "steal_bike". prompt_vehicle: which one.
 func near_truck_prompt() -> String:
 	prompt_vehicle = vehicle
 	if seat == 0:
@@ -569,14 +569,15 @@ func near_truck_prompt() -> String:
 	for v in world.vehicles:
 		if v == null or v.burnt or not v.is_upright():
 			continue
+		var law: bool = v.seats.has(-1)
 		for i in v.seats.size():
-			if int(v.seats[i]) != 0:
+			if int(v.seats[i]) != (-1 if law else 0):
 				continue
 			var d: float = global_position.distance_to(v.door_position(i))
 			if d < best_d:
 				best_d = d
 				prompt_vehicle = v
-				res = "enter_driver" if i == 0 else "enter_passenger"
+				res = "evict" if law else "enter_driver" if i == 0 else "enter_passenger"
 	if res == "" and world.anchors.has("park"):
 		var t := Time.get_ticks_msec() * 0.001
 		if t - _ride_t > 0.1:
@@ -732,6 +733,14 @@ func bonk(push: Vector3, seconds: float) -> void:
 	stunned = true
 	velocity = push + Vector3(0, 3.0, 0)
 	shake = maxf(shake, 0.6)
+
+
+## Stood there with nothing to do about it, for so many seconds.
+func stun(seconds: float) -> void:
+	release(false)
+	stun_left = maxf(stun_left, seconds)
+	stunned = true
+	velocity = Vector3(0, minf(velocity.y, 0.0), 0)
 
 
 func sneeze() -> void:

@@ -61,6 +61,13 @@ static func record(job: int, got_stars: int, pay: int) -> void:
 	save()
 
 
+## What the judge wants (there's never less than nothing in the bank).
+static func pay_fine(much: int) -> void:
+	_load()
+	data["money"] = maxi(0, int(data["money"]) - much)
+	save()
+
+
 ## The next job worth playing: the first unlocked one without 5 stars.
 static func next_job(after: int) -> int:
 	var ids: Array = Jobs.order()

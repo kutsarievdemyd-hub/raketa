@@ -558,6 +558,7 @@ def finish(a):
     hollow = np.clip(0.5 + (blur(a.H, 14) - a.H) * -0.05 + (blur(a.H, 50) - a.H) * -0.012, 0, 1)
     known = json.load(open(os.path.join(HERE, "plant_raw", "plants.json")))
     trees = {k: v["far"][0] for k, v in known.items() if "far" in v}
+    a.dry()
     under = a.canopy({k: known[k]["r"] for k in trees})
     hollow = np.clip(hollow * (1 - 0.42 * under), 0, 1)
     dry = np.clip(0.5 + 0.5 * noise(a.X, a.Z, 140, 4, 0.55, a.seed + 201), 0, 1)

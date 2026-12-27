@@ -665,6 +665,146 @@ const LINES := {
 		"Day off, crew. No clients, no clock. The truck's yours, the city's yours. Please return both in one piece.",
 		"Free roam. Nobody is paying you today, so please don't break anything expensive. Or anything."
 	],
+	"wanted": [
+		"There's a policeman asking about you. I said we've never met.",
+		"The police want a word. Several words. Most of them are numbers.",
+		"Blue lights, your way. Smile. Not that smile.",
+		"A patrol car's on you now. They have doughnuts. They're in a mood anyway.",
+		"Two stars! On our reviews that would be an improvement.",
+		"The police scanner just said 'furniture van' and sighed.",
+		"Three stars. The whole station's out. The doughnuts are UNATTENDED.",
+		"They've cancelled lunch for you. Do you know how serious that is?",
+		"Every blue light in town is coming to see your driving.",
+		"Four stars! I'm taking our name off the truck. From here. With my mind.",
+		"The sergeant is out of his chair. Nobody has seen that since spring.",
+		"They're closing roads. For US. We couldn't even get a parking permit.",
+		"FIVE stars. I'm framing it. It's the only five stars we'll ever get.",
+		"That's everybody. That's every policeman there is. Who's watching the doughnuts?",
+		"I've told them you're a freelancer. Good luck, freelancer."
+	],
+	"lost_cops": [
+		"They've lost you. They're blaming the map.",
+		"Police radio says 'gone'. Then somebody ordered lunch.",
+		"You're clear. Act natural. More natural than that.",
+		"They've given up. One of them is hugging a hydrant, all out of breath.",
+		"Gone quiet. Now come out of the hedge."
+	],
+	"block": [
+		"They're closing a road up ahead. It's not for repairs.",
+		"Road block coming up. They've poured icing all over the tarmac. It smells amazing.",
+		"Two patrol cars across the road ahead. Even WE don't park like that."
+	],
+	"cop_block": [
+		"ROAD CLOSED! BECAUSE OF YOU!",
+		"THAT'S FAR ENOUGH! I HOPE!",
+		"WE'VE ICED THE ROAD! IT WAS KEVIN'S IDEA!",
+		"STOP! THAT'S A NEW CAR! I'VE ONLY JUST WAXED IT!",
+		"TURN ROUND! NO! DON'T TURN ROUND!"
+	],
+	"odd_ice_cream": [
+		"They've borrowed the ice cream van. If you hear music, drive faster.",
+		"That's an ice cream van with a blue light on. It has a flake AND a warrant."
+	],
+	"odd_bus_school": [
+		"There's a school bus after you. It's full of policemen. They're singing.",
+		"They've run out of patrol cars. They've not run out of school buses."
+	],
+	"heli_up": [
+		"They've sent up the helicopter. We pay for that, you know. Well, YOU do.",
+		"There's a helicopter looking for you. Do an impression of a pigeon.",
+		"That noise isn't your engine this time. Look up. Don't wave.",
+		"Helicopter. It can't see through roofs. I'm only saying."
+	],
+	"heli_home": [
+		"The helicopter's gone home. Out of fuel, or out of doughnuts. It was a bad line.",
+		"The helicopter's gone for a refill. Take your time. No. Don't."
+	],
+	"heli_loud": [
+		"THIS IS THE POLICE. YOU ARE SURROUNDED. BY ONE HELICOPTER.",
+		"PUT DOWN THE SOFA AND NOBODY GETS HURT.",
+		"WE CAN SEE YOU. WE CAN SEE YOUR HOUSE. OH! WE CAN SEE MY HOUSE!",
+		"PLEASE STOP RUNNING IN CIRCLES. THE LIGHT IS GETTING DIZZY.",
+		"THIS IS VERY LOUD, ISN'T IT? SORRY, EVERYBODY ELSE.",
+		"GIVE YOURSELF UP. KEVIN NEEDS THE TOILET.",
+		"IF YOU CAN HEAR THIS, WAVE. THANK YOU. THAT'S YOU, THEN."
+	],
+	"heli_lost": [
+		"COME OUT, WHEREVER YOU ARE! ...PLEASE?",
+		"WE KNOW YOU'RE DOWN THERE. WE'RE FAIRLY SURE.",
+		"HAS ANYBODY SEEN A MOVER? ANYBODY? HELLO?"
+	],
+	"heli_drop": [
+		"DOUGHNUT AWAY!",
+		"INCOMING! IT'S CINNAMON!",
+		"FAMILY SIZE, COMING DOWN!"
+	],
+	"cop_stop": [
+		"STOP! IN THE NAME OF THE LAW! AND MY KNEES!",
+		"POLICE! STAND STILL! PLEASE!",
+		"OI! MOVER! STOP MOVING!",
+		"HALT! OR I'LL SAY HALT AGAIN!",
+		"STAY WHERE YOU ARE! IT'S EASIER FOR EVERYONE!"
+	],
+	"cop_out": [
+		"ALL UNITS! WELL, BOTH OF US!",
+		"There they are! Finish your doughnut, Kevin!",
+		"Out of the car, partner! I'll take the slow one!",
+		"I'm getting too old for this. I'm thirty-four.",
+		"GO GO GO! No, the OTHER left!"
+	],
+	"cop_grab": [
+		"GOT YOU!",
+		"You're coming with me. Mind your head.",
+		"Hands where I can see them! Oh, they're full.",
+		"That's a very nice arrest, if I say so myself.",
+		"Nobody outruns the law! ...Twice!"
+	],
+	"cop_lost": [
+		"Where'd they go?",
+		"They were RIGHT here.",
+		"Check the hedge. You check the hedge.",
+		"I need... a minute. And a sandwich.",
+		"Did you see a mover? About this tall? Guilty-looking?"
+	],
+	"cop_throw": [
+		"HAVE A DOUGHNUT!",
+		"DOUGHNUT AWAY!",
+		"That one was my LUNCH!",
+		"GLAZE 'EM!",
+		"FIRE! I MEAN, JAM!"
+	],
+	"cop_ticket": [
+		"Sign here. And here. And here, for the hedge.",
+		"That'll come out of your wages.",
+		"Do you know why I'm giving you this? So do I. It's a long list.",
+		"Keep the pen. No, give me the pen."
+	],
+	"cop_cell": [
+		"Morning. The lock's broken. Just pretend, would you? It's good for morale.",
+		"You get one phone call. Dot hung up already.",
+		"Breakfast's at seven. It's a doughnut. It's always a doughnut.",
+		"The mime hasn't said a word about you. We're getting somewhere, though.",
+		"You're free to go. You were the whole time. Mind the door.",
+		"We've looked through your pockets. Why do you carry that much tape?"
+	],
+	"cop_evict": [
+		"Hey! That's a POLICE car! It says so on the SIDE!",
+		"You can't steal THIS one!",
+		"MY SANDWICH IS IN THERE!",
+		"Give it back! I signed for that!"
+	],
+	"cop_punched": [
+		"You did NOT just do that.",
+		"Assault on an officer! With a MITTEN!",
+		"Right. THAT'S going in the notebook.",
+		"My hat! You knocked my HAT!"
+	],
+	"cop_up": [
+		"OI! COME BACK WITH THAT!",
+		"Right. RIGHT. Now I'm running.",
+		"Backup! I need backup! And a lift!",
+		"I'll have you know I was FIFTH at the police sports day!"
+	],
 	"fr_stole": [
 		"Is that... not our truck? Dispatch did not see that. Dispatch is looking at a spreadsheet.",
 		"If anyone asks, you're test-driving it.",

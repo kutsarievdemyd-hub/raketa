@@ -11,12 +11,13 @@ const NEAR := 14.0           # a client this close talks to you in person, not o
 const MAX_BUBBLES := 4
 const DOT := Color("#7FE0C8")
 const CLIENT := Color("#FFC4E1")
+const LAW := Color("#A9CBFF")
 
 var world: Node
 ## speech bubbles: {"node", "who", "text", "color", "t0", "until", "h", "big"}
 var bubbles: Array = []
-## the cards in the corner, one per channel: "radio" (Dot) and "phone" (the client)
-## {"kind": "radio"|"phone"|"near", "who", "text", "color", "t0", "until"}
+## the cards in the corner, one per channel: "radio" (Dot), "phone" (the client) and "loud" (the police's helicopter)
+## {"kind": "radio"|"phone"|"near"|"loud", "who", "text", "color", "t0", "until"}
 var cards: Dictionary = {}
 ## small system notes at the top: {"text", "t0", "until"}
 var notes: Array = []
@@ -91,6 +92,14 @@ func client(group: String, idx: int, who: String, node: Node3D) -> void:
 		_card("phone", {"kind": "near", "who": who.to_upper(), "text": line, "color": CLIENT})
 		return
 	_card("phone", {"kind": "phone", "who": who.to_upper(), "text": line, "color": CLIENT})
+
+
+## Down from the police's helicopter, for the whole street to hear.
+func loud(group: String, idx: int) -> void:
+	_said[group] = Net.now()
+	var line := text(group, idx)
+	if line != "":
+		_card("loud", {"kind": "loud", "who": "HELICOPTER", "text": line, "color": LAW})
 
 
 ## Someone out in the world says a line from a group. Returns how long the bubble stays up.
@@ -180,7 +189,7 @@ func _card(channel: String, e: Dictionary) -> void:
 	e["until"] = now + read_time(e["text"], 3.0, 9.5)
 	cards[channel] = e
 	if world != null and world.get("sfx") != null:
-		world.sfx.play("radio_on" if channel == "radio" else "buzz", -13.0, randf_range(0.95, 1.05))
+		world.sfx.play("buzz" if channel == "phone" else "radio_on", -13.0 if channel != "loud" else -7.0, randf_range(0.95, 1.05) * (0.6 if channel == "loud" else 1.0))
 
 
 func _valid(node) -> bool:

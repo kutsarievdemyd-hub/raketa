@@ -774,10 +774,251 @@ func _draw() -> void:
 			var f := fmod(now * 0.9, 1.0)
 			draw_arc(c, 20.0, -PI / 2, -PI / 2 + TAU * f, 32, Color(UI.GREEN, 0.9), 4.0)
 
+	_draw_wanted(sz, me, now, free)
 	_draw_speech(sz)
+	_draw_icing(sz, now)
+	_draw_sheet(sz, me, now)
 
 	if not world.results.is_empty():
 		_draw_results(sz)
+
+
+# ---------------------------------------------------------------- the law (police.gd)
+
+var _stars_seen := 0
+var _stars_at := -9.0            # when there was one more of them
+var _sheet := {}                 # what's on the charge sheet: {"charges", "fine", "seed", "jail", "t"}
+var _icing: Array = []           # doughnuts in the face: [when, seed, how much of one]
+
+const SHEET_NOTES := ["You have the right to remain silent. You never say a word anyway.", "One phone call. You called the office. Dot laughed.",
+	"The cell door sticks. Not enough, though.", "They kept your belt. You don't wear a belt.", "The officer who drew this wanted to be an artist.",
+	"Breakfast is at seven. It's doughnuts.", "Your lawyer is Mrs. Higgins' nephew. Good luck.", "Please leave the cell as you found it."]
+
+
+## Five stars, as many of them lit as the police mean it. They blink while nobody knows where you are.
+func _draw_wanted(sz: Vector2, me, now: float, free: bool) -> void:
+	if me == null or world.police == null:
+		return
+	var w: Array = world.police.wanted.get(me.peer_id, [])
+	var n: int = w[0] if not w.is_empty() else 0
+	if n > _stars_seen:
+		_stars_at = now
+	_stars_seen = n
+	if n == 0:
+		return
+	var lost: bool = w[1]
+	var px := sz.x - 286.0
+	var y := 20.0 if free else 166.0
+	_tilt(Vector2(px, y), 1.0)
+	_card(Rect2(0, 0, 268, 60), UI.SLATE)
+	# a blue lamp and a red one
+	var beat := fmod(now * 2.4, 1.0)
+	for i in 2:
+		var c := Vector2(24.0 + i * 220.0, 30.0)
+		var col := Color("#3E8BFF") if i == 0 else Color("#FF4343")
+		var on := (beat < 0.5) == (i == 0) and not lost
+		if on:
+			draw_circle(c, 17.0, Color(col, 0.28))
+		draw_circle(c, 11.0, INK)
+		draw_circle(c, 8.5, col if on else col.darkened(0.6))
+	for i in 5:
+		var pop := 1.0 + 0.7 * maxf(0.0, 1.0 - (now - _stars_at) * 3.0) if i == n - 1 else 1.0
+		var lit := i < n and not (lost and fmod(now * 2.0, 1.0) < 0.45)
+		_star(Vector2(60.0 + i * 37.0, 31.0), 14.0 * pop, UI.YELLOW if lit else Color("#465062"))
+	_untilt()
+	if lost:
+		_t(UI.bold(), Vector2(px, y + 82), "They've lost you. Stay lost.", 15, CREAM, HORIZONTAL_ALIGNMENT_CENTER, 268, 6)
+
+
+## You've been had: that's what for. (`jail`: and you'll wake up in a cell.)
+func show_sheet(charges: Array, fine: int, seed: int, jail: bool) -> void:
+	_sheet = {"charges": charges, "fine": fine, "seed": seed, "jail": jail, "t": Net.now()}
+
+
+func splat(seed: int, much := 1.0) -> void:
+	_icing.append([Net.now(), seed, much])
+
+
+func _draw_icing(sz: Vector2, now: float) -> void:
+	for k in range(_icing.size() - 1, -1, -1):
+		var age: float = now - _icing[k][0]
+		if age > 3.6:
+			_icing.remove_at(k)
+			continue
+		var rng := RandomNumberGenerator.new()
+		rng.seed = _icing[k][1]
+		var big: float = sz.y * 0.15 * float(_icing[k][2])
+		var c := sz * Vector2(rng.randf_range(0.36, 0.64), rng.randf_range(0.32, 0.5))
+		# it sits there, runs a bit, and then the whole lot slides off
+		c.y += pow(maxf(0.0, age - 2.3), 2.0) * sz.y * 0.85
+		var blobs: Array = []
+		for i in 15:
+			var far := sqrt(rng.randf())
+			blobs.append([c + Vector2.from_angle(rng.randf() * TAU) * far * big * Vector2(2.4, 1.5), lerpf(0.8, 0.2, far) * big * rng.randf_range(0.8, 1.15), rng.randf_range(12.0, 85.0)])
+		for coat in 3:
+			for b: Array in blobs:
+				var r: float = b[1] * minf(1.0, age * 14.0)
+				var at: Vector2 = b[0]
+				var run := minf(age * float(b[2]), sz.y * 0.22)
+				if coat == 2:
+					draw_arc(at, r * 0.66, -2.75, -1.75, 9, Color(1, 1, 1, 0.6), r * 0.13, true)
+					continue
+				var col := Color("#C9577F") if coat == 0 else Color("#F792B8")
+				var o := Vector2(0, 5) if coat == 0 else Vector2.ZERO
+				var w := 3.0 if coat == 0 else 0.0
+				draw_circle(at + o, r + w, col, true, -1.0, true)
+				draw_line(at + o, at + o + Vector2(0, r * 0.6 + run), col, (r * 0.24 + w) * 2.0)
+				draw_circle(at + o + Vector2(0, r * 0.6 + run), r * 0.24 + w, col, true, -1.0, true)
+		for i in 26:
+			var b: Array = blobs[i % blobs.size()]
+			var at: Vector2 = b[0] + Vector2.from_angle(rng.randf() * TAU) * float(b[1]) * rng.randf_range(0.1, 0.8)
+			var d := Vector2.from_angle(rng.randf() * TAU) * 7.0
+			draw_line(at - d, at + d, [Color("#FFFFFF"), UI.YELLOW, UI.BLUE, UI.GREEN][i % 4], 6.0, true)
+		# and what's left of the doughnut goes first
+		var fell := pow(maxf(0.0, age - 0.45), 2.0) * sz.y * 1.1
+		if fell < sz.y:
+			var r := big * 0.62
+			var at := c + Vector2(sin(age * 3.0) * 6.0, fell)
+			draw_arc(at + Vector2(0, 6), r * 0.7, 0.0, TAU, 40, Color("#8A5A33"), r * 0.68, true)
+			draw_arc(at, r * 0.7, 0.0, TAU, 40, Color("#D9A25F"), r * 0.62, true)
+			draw_arc(at, r * 0.7, 0.0, TAU, 40, Color("#E86F9C"), r * 0.44, true)
+			for i in 11:
+				var q := at + Vector2.from_angle(i * 0.571 + age * 0.4) * r * (0.6 + 0.2 * (i % 2))
+				var d := Vector2.from_angle(i * 2.3) * 5.0
+				draw_line(q - d, q + d, [Color("#FFFFFF"), UI.YELLOW, UI.BLUE, UI.GREEN][i % 4], 5.0, true)
+
+
+func _draw_sheet(sz: Vector2, me, now: float) -> void:
+	if _sheet.is_empty():
+		return
+	var t: float = now - _sheet["t"]
+	var jail: bool = _sheet["jail"]
+	var last := 8.5 if jail else 6.0
+	if t > last:
+		_sheet = {}
+		return
+	var title := UI.title()
+	var bold := UI.bold()
+	var body := UI.body()
+	var charges: Array = _sheet["charges"]
+	var a := clampf((last - t) / 0.35, 0.0, 1.0)
+	var in_ := 1.0 - pow(1.0 - clampf(t / 0.35, 0.0, 1.0), 3.0)
+	if not jail:
+		# a ticket, handed over from the right
+		var h := 118.0 + mini(charges.size(), 3) * 22.0
+		_tilt(Vector2(sz.x - 372.0 * in_ * a, sz.y * 0.42), -2.0)
+		_card(Rect2(0, 0, 340, h), CREAM)
+		draw_style_box(UI.card(UI.BLUE, 18, 4, 0), Rect2(0, 0, 340, 46))
+		_t(title, Vector2(16, 34), "TICKET", 28, CREAM, HORIZONTAL_ALIGNMENT_LEFT, -1, 7)
+		_t(title, Vector2(16, 34), "-$%d" % int(_sheet["fine"]), 26, UI.YELLOW, HORIZONTAL_ALIGNMENT_RIGHT, 308, 7)
+		_charges(Vector2(16, 72), charges, 3, 308.0, 16)
+		_t(body, Vector2(16, h - 14.0), "It comes out of your pay. Drive safely!", 14, Color(INK, 0.65))
+		_untilt()
+		return
+	# the lights go out, and come on again in the cell
+	var dark := clampf(t / 1.6, 0.0, 1.0) * clampf((3.6 - t) / 0.9, 0.0, 1.0)
+	draw_rect(Rect2(Vector2.ZERO, sz), Color(0.02, 0.03, 0.06, 0.25 * a + 0.74 * dark))
+	var w := 660.0
+	var hh := 392.0
+	var k := minf(1.0, minf(sz.x / 720.0, sz.y / 470.0))
+	_tilt(Vector2(sz.x * 0.5 - w * 0.5 * k, sz.y * 0.5 - hh * 0.5 * k - (1.0 - in_) * sz.y * 0.8 - (1.0 - a) * sz.y * 0.8), -1.6, k)
+	_card(Rect2(0, 0, w, hh), CREAM, 20, 5, 9)
+	# the photo: against the wall with the feet and inches on it
+	var ph := Rect2(24, 24, 224, 300)
+	draw_rect(ph.grow(4.0), INK)
+	draw_rect(ph, Color("#C9D6DF"))
+	for i in 9:
+		var y := ph.position.y + 18.0 + i * 33.0
+		draw_line(Vector2(ph.position.x, y), Vector2(ph.end.x, y), Color(INK, 0.35 if i % 2 == 0 else 0.15), 2.0)
+		if i % 2 == 0 and i < 8:
+			_t(bold, Vector2(ph.position.x + 5, y - 3), "%d'%d" % [6 - i / 4, 6 if i % 4 == 0 else 0], 12, Color(INK, 0.6))
+	_mugshot(ph, me, int(_sheet["seed"]))
+	_t(body, Vector2(24, 350), ["Side profile not available.", "Third best photo of three.", "Said \"cheese\". Got doughnuts."][int(_sheet["seed"]) % 3], 14, Color(INK, 0.65), HORIZONTAL_ALIGNMENT_CENTER, 224)
+	_t(title, Vector2(272, 78), "BUSTED!", 60, UI.RED, HORIZONTAL_ALIGNMENT_LEFT, -1, 12)
+	_t(bold, Vector2(274, 108), "THE CHARGES", 15, Color(INK, 0.55))
+	_charges(Vector2(274, 134), charges, 6, 360.0, 17)
+	draw_line(Vector2(274, 292), Vector2(636, 292), INK, 3.0)
+	_t(title, Vector2(274, 324), "FINE", 26, INK)
+	_t(title, Vector2(274, 326), "-$%d" % int(_sheet["fine"]), 32, UI.RED, HORIZONTAL_ALIGNMENT_RIGHT, 362)
+	_multi(body, Vector2(272, 352), SHEET_NOTES[(int(_sheet["seed"]) >> 4) % SHEET_NOTES.size()], 15, Color(INK, 0.7), 366.0, HORIZONTAL_ALIGNMENT_LEFT)
+	_untilt()
+	# the stamp comes down on it
+	if t > 0.9:
+		var s := 1.0 + 1.4 * maxf(0.0, 1.0 - (t - 0.9) * 7.0)
+		var c := Vector2(sz.x * 0.5 + 232.0 * k, sz.y * 0.5 - 138.0 * k - (1.0 - a) * sz.y * 0.8)
+		draw_set_transform(c, deg_to_rad(12.0), Vector2.ONE * s * k)
+		var red := Color(UI.RED, 0.85)
+		draw_rect(Rect2(-84, -27, 168, 54), red, false, 5.0)
+		_t(title, Vector2(-84, 14), "BOOKED", 36, red, HORIZONTAL_ALIGNMENT_CENTER, 168)
+		_untilt()
+	if t < 0.5 and t > 0.3:
+		draw_rect(Rect2(Vector2.ZERO, sz), Color(1, 1, 1, (0.5 - t) * 4.0))      # (say cheese)
+
+
+func _charges(at: Vector2, charges: Array, most: int, wide: float, size: int) -> void:
+	var body := UI.body()
+	for i in mini(charges.size(), most):
+		var s := String(charges[i][0])
+		if i == most - 1 and charges.size() > most:
+			s = "...and %d more things" % (charges.size() - most + 1)
+		elif int(charges[i][1]) > 1:
+			s += "  x%d" % int(charges[i][1])
+		var fs := size
+		while fs > 11 and body.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > wide - 16.0:
+			fs -= 1
+		draw_circle(at + Vector2(4, i * 25.0 * size / 17.0 - 6.0), 3.0, UI.RED)
+		_t(body, at + Vector2(16, i * 25.0 * size / 17.0), s, fs, INK)
+
+
+## One of the crew, from the front, looking as if they had nothing to do with it.
+func _mugshot(r: Rect2, me, seed: int) -> void:
+	var col: Color = me.color if me != null else UI.TEAL
+	var c := r.position + Vector2(r.size.x * 0.5, r.size.y * 0.46)
+	var skin := Color("#F0BE94")
+	# shoulders, in overalls
+	var y1 := r.end.y
+	_blob(PackedVector2Array([Vector2(c.x - 86, y1), Vector2(c.x - 78, y1 - 78), Vector2(c.x - 34, y1 - 104), Vector2(c.x + 34, y1 - 104), Vector2(c.x + 78, y1 - 78), Vector2(c.x + 86, y1)]), Color("#F4EFE3"))
+	_blob(PackedVector2Array([Vector2(c.x - 48, y1), Vector2(c.x - 46, y1 - 62), Vector2(c.x + 46, y1 - 62), Vector2(c.x + 48, y1)]), col)
+	for sx in [-1.0, 1.0]:
+		draw_line(Vector2(c.x + sx * 38, y1 - 60), Vector2(c.x + sx * 44, y1 - 100), INK, 17.0)
+		draw_line(Vector2(c.x + sx * 38, y1 - 58), Vector2(c.x + sx * 44, y1 - 99), col, 11.0)
+	draw_line(Vector2(c.x, y1 - 118), Vector2(c.x, y1 - 96), INK, 34.0)
+	draw_line(Vector2(c.x, y1 - 120), Vector2(c.x, y1 - 98), skin.darkened(0.12), 28.0)
+	# the head
+	for sx in [-1.0, 1.0]:
+		draw_circle(c + Vector2(sx * 52, 4), 14.0, INK)
+		draw_circle(c + Vector2(sx * 52, 4), 11.0, skin)
+	draw_circle(c, 56.0, INK)
+	draw_circle(c, 52.5, skin)
+	# a black eye, or a plaster
+	if seed % 3 == 0:
+		draw_circle(c + Vector2(20, -2), 19.0, Color("#6F8596", 0.55))
+	for sx in [-1.0, 1.0]:
+		draw_circle(c + Vector2(sx * 20, -2), 13.0, INK)
+		draw_circle(c + Vector2(sx * 20, -2), 10.5, Color.WHITE)
+		draw_circle(c + Vector2(sx * 20 + 3.5, 0), 4.8, INK)
+	draw_line(c + Vector2(-34, -20), c + Vector2(-8, -24), INK, 6.0)
+	draw_line(c + Vector2(34, -26), c + Vector2(8, -22), INK, 6.0)
+	draw_circle(c + Vector2(0, 14), 9.5, INK)
+	draw_circle(c + Vector2(0, 13), 7.5, skin.lerp(Color("#E8806A"), 0.35))
+	match (seed >> 2) % 3:
+		0:
+			draw_line(c + Vector2(-15, 33), c + Vector2(15, 33), INK, 5.0)
+		1:
+			draw_arc(c + Vector2(0, 44), 15.0, PI + 0.5, TAU - 0.5, 12, INK, 5.0)
+		2:
+			draw_arc(c + Vector2(2, 24), 15.0, 0.4, PI - 0.4, 12, INK, 5.0)
+	if seed % 3 == 1:
+		draw_line(c + Vector2(-42, 16), c + Vector2(-26, 28), Color("#FFE0B8"), 11.0)
+	# the cap
+	_blob(_dome(c + Vector2(0, -24), 55.0, 46.0), col)
+	_blob(PackedVector2Array([c + Vector2(-60, -24), c + Vector2(60, -24), c + Vector2(52, -13), c + Vector2(-52, -13)]), col.darkened(0.25))
+	# the board with the number on it
+	var b := Rect2(c.x - 74, y1 - 52, 148, 44)
+	draw_rect(b.grow(3.5), INK)
+	draw_rect(b, Color("#23282F"))
+	_t(UI.bold(), Vector2(b.position.x, b.position.y + 17), "FRAGILE MOVERS", 13, CREAM, HORIZONTAL_ALIGNMENT_CENTER, b.size.x)
+	_t(UI.title(), Vector2(b.position.x, b.position.y + 39), "No. %06d" % (absi(seed) % 1000000), 20, UI.YELLOW, HORIZONTAL_ALIGNMENT_CENTER, b.size.x)
 
 
 ## Top right: the client's face, name, and how close they are to calling a lawyer.
@@ -1030,7 +1271,7 @@ func _draw_cards(sz: Vector2, v) -> void:
 		return
 	var now := Net.now()
 	var y := sz.y - 24.0
-	for ch in ["radio", "phone"]:
+	for ch in ["radio", "phone", "loud"]:
 		if not v.cards.has(ch):
 			continue
 		var e: Dictionary = v.cards[ch]
@@ -1052,7 +1293,7 @@ func _draw_card(bottom_left: Vector2, e: Dictionary, now: float, sz: Vector2) ->
 	var lh := 23.0
 	var lines := _wrap(body, e["text"], fsize, maxw)
 	var who: String = e["who"]
-	var sub: String = {"radio": "", "phone": "  ·  ON THE PHONE", "near": "  ·  BEHIND YOU"}.get(e["kind"], "")
+	var sub: String = {"radio": "", "phone": "  ·  ON THE PHONE", "near": "  ·  BEHIND YOU", "loud": "  ·  LOUDSPEAKER"}.get(e["kind"], "")
 	var w := maxf(_lines_width(body, lines, fsize), bold.get_string_size(who + sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x) + 92.0
 	var h := 44.0 + lines.size() * lh
 	var r := Rect2(bottom_left.x + slide, bottom_left.y - h, w, h)
@@ -1076,6 +1317,15 @@ func _draw_card(bottom_left: Vector2, e: Dictionary, now: float, sz: Vector2) ->
 			for q in 2:
 				var ph := fmod(now * 2.0 + q * 0.5, 1.0)
 				draw_arc(ic + Vector2(4, -16), 5.0 + ph * 8.0, -PI * 0.85, -PI * 0.15, 8, Color(CREAM, alpha * (1.0 - ph)), 2.0)
+	elif e["kind"] == "loud":
+		# a loudspeaker, and what comes out of it
+		draw_circle(ic, 22, Color(INK, alpha))
+		draw_circle(ic, 19, Color(col, alpha))
+		draw_colored_polygon(PackedVector2Array([ic + Vector2(-11, -4), ic + Vector2(-4, -4), ic + Vector2(6, -11), ic + Vector2(6, 11), ic + Vector2(-4, 4), ic + Vector2(-11, 4)]), Color(INK, alpha))
+		if age < float(e["until"]) - float(e["t0"]) - 0.5:
+			for q in 2:
+				var ph := fmod(now * 2.4 + q * 0.5, 1.0)
+				draw_arc(ic + Vector2(5, 0), 5.0 + ph * 10.0, -0.75, 0.75, 8, Color(INK, alpha * (1.0 - ph)), 2.5)
 	else:
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		_portrait(ic, 19, _shown_rage)
@@ -1217,7 +1467,7 @@ func _draw_truck(sz: Vector2, c: Vector2, me, _now: float) -> void:
 	var bold := UI.bold()
 	var title := UI.title()
 	var labels := {"enter_driver": info["enter"], "enter_passenger": "ride along", "enter_ride": info["enter"], "flip": "flip it back",
-		"steal": "take the car", "steal_bike": "ride the bike"}
+		"steal": "take the car", "steal_bike": "ride the bike", "evict": "drag the officer out"}
 	if pr == "steal" and Planes.has(me._steal.get("kind", "")):
 		labels["steal"] = "take the " + String(Planes.KINDS[me._steal["kind"]]["name"])
 	elif pr == "steal":
@@ -1406,6 +1656,10 @@ func _draw_results(sz: Vector2) -> void:
 			_t(bold, Vector2(x0 + 140, y), nm, 19, INK if l[2] else Color(INK, 0.45))
 			_t(bold, Vector2(x0 + 140, y), ("$%d" % l[3]) if l[2] else "not delivered", 19, UI.TEAL if l[2] else Color(INK, 0.45), HORIZONTAL_ALIGNMENT_RIGHT, w - 280)
 			draw_line(Vector2(x0 + 140, y + 7), Vector2(x0 + w - 140, y + 7), Color(INK, 0.12), 2.0)
+			y += 27
+		if r.has("fines"):
+			_t(bold, Vector2(x0 + 140, y), "Police: %d ticket%s" % [r["fines"][0], "s" if int(r["fines"][0]) > 1 else ""], 19, INK)
+			_t(bold, Vector2(x0 + 140, y), "-$%d" % r["fines"][1], 19, Color("#E5484D"), HORIZONTAL_ALIGNMENT_RIGHT, w - 280)
 			y += 27
 		if r.has("city_bill"):
 			_t(bold, Vector2(x0 + 140, y), "City damages: " + str(r["city_bill"][0]), 19, INK)

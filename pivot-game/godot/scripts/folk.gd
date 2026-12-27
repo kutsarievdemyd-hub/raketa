@@ -114,6 +114,7 @@ var doing := "stand"         # a pose, or a gait
 var hold := ""               # what the arms do on top of that
 var phase := 0.0             # of the gait, in cycles
 var speed := 0.0             # m/s it's walking at (how far the legs go)
+var looks := 0               # the number its looks were made from
 var watching: Node3D = null  # whom it looks at, if they're in front
 var talk := 0.0              # seconds of talking left
 var quick := 9.0             # how fast it gets from one pose to the next
@@ -179,7 +180,8 @@ static func make(k: String, looks := 0) -> Node3D:
 	return f
 
 
-func _setup(k: String, looks: int) -> void:
+func _setup(k: String, looks_: int) -> void:
+	looks = looks_
 	kind = k
 	name = k
 	var b := book(k)
@@ -288,11 +290,11 @@ static func _k(from: String, to: String) -> Vector3:
 
 
 ## The same person twice in a street is one too many: other clothes, other hair. 0: as made.
-func dye(looks: int) -> void:
-	if looks == 0:
+func dye(looks_: int) -> void:
+	if looks_ == 0:
 		return
 	var rng := RandomNumberGenerator.new()
-	rng.seed = looks
+	rng.seed = looks_
 	var base: Dictionary = meta.get("base", {})
 	if not UNIFORM.has(kind):
 		if base.has("top") and rng.randf() < 0.85:

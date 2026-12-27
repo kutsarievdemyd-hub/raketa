@@ -468,6 +468,24 @@ class Isle:
         ok = (self.at(self.keep, out[:, 0], out[:, 1]) < 0.2) & (self.at(self.town, out[:, 0], out[:, 1]) < 0.5) & (self.at(self.H, out[:, 0], out[:, 1]) > SEA + 1.2)
         return out[ok]
 
+    def dry(self):
+        """Takes out what would stand in the water: only rocks may, and reeds where it's shallow. (Last of all: the
+        beds of lakes and rivers are dug after a lot of it has been planted.)"""
+        for k, parts in self.plants.items():
+            if k.startswith("rock"):
+                continue
+            q = np.vstack(parts)
+            g = self.at(self.H, q[:, 0], q[:, 2])
+            if k.startswith("reed"):
+                ok = g > SEA - 0.32
+            else:
+                ok = g > SEA + 0.35
+                for dx, dz in ((1.6, 0), (-1.6, 0), (0, 1.6), (0, -1.6)):
+                    ok &= self.at(self.H, q[:, 0] + dx, q[:, 2] + dz) > SEA + 0.1
+            if not ok.all():
+                print("DRY %s: %d of %d %s stood in the water" % (self.name, (~ok).sum(), len(q), k))
+                self.plants[k] = [q[ok]]
+
     def canopy(self, sizes):
         """How much of the sky the trees hide (0..1), seen from the ground."""
         out = np.zeros(self.X.size)

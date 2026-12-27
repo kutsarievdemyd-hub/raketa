@@ -433,7 +433,7 @@ static func _with_traffic(world, me: RigidBody3D, mid: Vector3, he: Vector3, car
 		# a bump: a dent and a word or two
 		tr.nudge(car, n * minf(j / m2, 4.0))
 		world._event_all("bump", [car.id, bx.affine_inverse() * pb, bx.basis.inverse() * n, vn, seed])
-		if me.get("hull_e") != null and me.driver() != 0:
+		if me.get("hull_e") != null and me.driver() > 0:
 			tr.complain(car, me.driver())
 		_hurt(world, me, v1, s1, pa, -n, j / m1, deep, met["wide"], vn)
 		return

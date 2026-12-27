@@ -313,7 +313,8 @@ static func build(root: Node3D) -> Dictionary:
 		ppl.add_way(w, 9, prng3, "lava")
 	Net.step(0.86, "people")
 	return {"markers": c["markers"], "houses": c["houses"], "traffic": tr, "air": air, "woods": woods, "lift": lift, "skiers": skiers, "park": park, "people": ppl, "shops": c["shop_windows"],
-		"buildings": c["buildings"], "landmarks": c["landmark_spots"], "transport": c["transport"], "isle_houses": c["isle_houses"], "main_houses": c["main_houses"]}
+		"buildings": c["buildings"], "landmarks": c["landmark_spots"], "transport": c["transport"], "isle_houses": c["isle_houses"], "main_houses": c["main_houses"],
+		"cell": c.get("cell", [])}
 
 
 static func _people_round(c: Dictionary, ppl: Node3D, r: Rect2, n: int, rng: RandomNumberGenerator) -> void:

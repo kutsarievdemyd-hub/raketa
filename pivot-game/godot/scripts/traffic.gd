@@ -644,6 +644,7 @@ var _ob_kind := PackedByteArray()
 var _ob_own := PackedInt32Array()
 var _ob_in := {}                       # Vector2i -> which of them are there
 var _sirens: Array[Car] = []
+var blue: Array[Car] = []          # ...and those that aren't ours: the police after somebody (police.gd)
 var _wide: Array[Car] = []         # whoever's on the wrong side of the road, going round something
 var _hit_v := 0.0                      # what _look found: how fast it's going my way, what it is and which
 var _hit_kind := 0
@@ -710,7 +711,7 @@ func _gather() -> void:
 		for q in world.anchors["people"].in_the_road():
 			_put(q, 0.7, Vector3.ZERO, SOMEBODY)
 	# those of us who are in the way of the rest
-	_sirens.clear()
+	_sirens.assign(blue)
 	_wide.clear()
 	for car in cars:
 		if car.urgent:

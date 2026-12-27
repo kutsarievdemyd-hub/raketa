@@ -500,10 +500,10 @@ static func copy(e: Dictionary) -> Node3D:
 		if bit.has("shade") or bit.has("row"):
 			continue
 		var m := MeshInstance3D.new()
-		m.mesh = bit["mesh"]
+		m.mesh = bit.get("mesh")
 		m.material_override = bit["m"]
 		if bit.has("mm"):
-			m.mesh = (bit["mm"] as MultiMesh).mesh
+			m.mesh = (bit["mm"] as MultiMesh).mesh          # (a lamp on it: that's all it knows)
 		elif bit.has("node") and is_instance_valid(bit["node"]):
 			var src := bit["node"] as MeshInstance3D
 			m.mesh = src.mesh

@@ -122,6 +122,10 @@ class Person:
 	var then := ""               # ...and after that
 	var other: Node3D = null     # whom they have it out with
 	var guest := false           # only joined the others round the block: gone when nobody looks
+	var duty := 0                # (the police: 1 off their beat, after somebody; 2 on their way back to it)
+	var back_at := 0.0
+	var goal := Vector3.ZERO     # (the police: where the host has them, and how fast they're going)
+	var drift := Vector3.ZERO
 	var clock := 0.0
 	# indoors
 	var gone_for_good := false
@@ -669,6 +673,8 @@ func _do_process(delta: float) -> void:
 				_feel(c)
 		for i in range(c.people.size() - 1, -1, -1):
 			var p: Person = c.people[i]
+			if p.duty > 0 and not _back_on_the_beat(p, eye, ahead):
+				continue
 			# those further off, and whoever's behind the camera, only take their turn now and then
 			if p.every > 1 and (_frame + i) % p.every != 0 and p.state != DOWN and not p.fresh:
 				continue
@@ -694,6 +700,45 @@ func _do_process(delta: float) -> void:
 				continue
 			if p.every == 1 and dist > 14.0 and (p.at - eye).dot(ahead) < dist * 0.3:
 				p.every = 3 * fast
+
+
+## Where one of those who are always about would be now, whether or not anybody sees them.
+func place_of(p: Person) -> Vector3:
+	if not p.fresh:
+		return p.at
+	return _sample(p.crowd, p.s0 + (world.time * p.speed - p.lag) * p.dir, p.side * p.dir) if p.path else p.spot
+
+
+## An officer who was walking about (or having a coffee) is after somebody: police.gd has a figure of its own for that,
+## and this one's not to be seen till it's over.
+func on_duty(p: Person) -> void:
+	p.duty = 1
+	p.fresh = true
+	p.node.visible = false
+	p.away = Vector3.ZERO
+	p.mood = ""
+	p.mood_t = 0.0
+	p.leap_t = 0.0
+	p.panic = 0.0
+	p.hits = 0
+	p.next = []
+
+
+func off_duty(p: Person) -> void:
+	if p.duty == 1:
+		p.duty = 2
+		p.back_at = _clock + 20.0
+
+
+## Back where they always are, as soon as nobody sees them turn up there out of nowhere.
+func _back_on_the_beat(p: Person, eye: Vector3, ahead: Vector3) -> bool:
+	if p.duty == 1 or _clock < p.back_at:
+		return false
+	var d := place_of(p) - eye
+	if d.length_squared() < 4900.0 and (d.length_squared() < 200.0 or d.normalized().dot(ahead) > 0.3):
+		return false
+	p.duty = 0
+	return true
 
 
 func _hide(c: Crowd) -> void:
@@ -818,7 +863,7 @@ func _move(p: Person, delta: float, dist: float, far: float, me: Node3D, cam: Ca
 			p.yaw = lerp_angle(p.yaw, p.yaw0, 1.0 - exp(-delta * 6.0))
 		if (p.mood_t > 0.0 or p.leap_t > 0.0) and is_instance_valid(p.foe):
 			var w := p.foe.global_position - to
-			if p.mood in ["fist", "guard", "punch", "akimbo", "cross", "wave", "stand", "point", "film", "film1", "shock", "shock1", "kneel"] and w.length_squared() > 0.1:
+			if p.mood in ["fist", "guard", "punch", "akimbo", "cross", "wave", "stand", "point", "film", "film1", "shock", "shock1", "kneel", "reach"] and w.length_squared() > 0.1:
 				p.yaw = lerp_angle(p.yaw, atan2(-w.x, -w.z), 1.0 - exp(-delta * 8.0))
 	if p.mood_t > 0.0 and p.leap_t <= 0.0:
 		p.mood_t -= delta
@@ -1225,6 +1270,13 @@ func _up_again(at: Vector3, yaw: float, p: Person) -> void:
 		p.errand = "angry"
 		p.clock = 0.0
 		p.mood_t = 0.8
+	elif p.errand == "police":
+		# (that's not going to stop them)
+		p.next = []
+		p.mood_t = minf(p.mood_t, 2.2)
+		p.limp_t = minf(p.limp_t, 9.0)
+		p.goal = p.at
+		p.drift = Vector3.ZERO
 	if p.waits > 0.0:
 		p.mood = "dazed"
 		p.mood_t = p.waits
@@ -1706,8 +1758,11 @@ func punched(id: int, by: Node3D, dir: Vector3, hard := 1.0) -> void:
 		return
 	p.leap = dir * 2.4 * hard
 	p.leap_t = 0.22
-	_say(p, "ped_punch")
-	if FIGHTERS.has(p.kind):
+	_say(p, "ped_punch" if p.errand != "police" else "cop_punched")
+	if p.errand == "police":
+		p.mood = "dazed"
+		p.mood_t = 1.5
+	elif FIGHTERS.has(p.kind):
 		p.mood = "guard"
 		p.mood_t = 6.0
 	else:
@@ -1773,6 +1828,16 @@ func throw_out(id: int, kind: String, looks: int, xf: Transform3D, vel: Vector3,
 	if group != "" and world.get("voice") != null:
 		world.voice.at(p.node, group, line, "Driver", Color("#FF9A8A"), true)
 	return p
+
+
+## One of them belongs to other people from now on, and has another number.
+func hand_over(p: Person, to: Crowd, id: int) -> void:
+	others.erase(p.id)
+	p.crowd.people.erase(p)
+	p.crowd = to
+	to.people.append(p)
+	p.id = id
+	others[id] = p
 
 
 ## One of those who come and go is off.
@@ -1887,6 +1952,12 @@ func _errand(p: Person, delta: float, dist: float, cam: Camera3D) -> void:
 	match p.errand:
 		"acts":
 			_act(p, delta)
+		"police":
+			# (where they are, and which way they're going, the host says: police.gd)
+			p.goal += p.drift * delta
+			if p.leap_t <= 0.0:
+				var want := p.goal - p.spot
+				p.away = p.away.lerp(want, 1.0 - exp(-delta * 16.0)) if want.distance_squared_to(p.away) < 16.0 else want
 		"stroll":
 			p.away += p.leap * 1.35 * delta
 			if p.clock > 60.0 or p.clock > 4.0 and (dist > 45.0 or dist > 14.0 and cam.is_position_behind(p.at + Vector3(0, 1, 0))):

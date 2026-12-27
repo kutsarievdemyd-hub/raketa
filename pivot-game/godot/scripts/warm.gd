@@ -16,10 +16,12 @@ const Burst = preload("res://scripts/burst.gd")
 const Planes = preload("res://scripts/planes.gd")
 const Arch = preload("res://scripts/arch.gd")
 const Smash = preload("res://scripts/smash.gd")
+const Woods = preload("res://scripts/woods.gd")
 const Crumple = preload("res://scripts/crumple.gd")
 const Boom = preload("res://scripts/boom.gd")
 const Engine_ = preload("res://scripts/engine_sound.gd")
 const Digger = preload("res://scripts/digger.gd")
+const Police = preload("res://scripts/police.gd")
 
 ## What the streets and the walk-up are made of: wanted straight away, for the town behind the menu.
 const RAIL := ["rail_engine", "rail_boxcar", "rail_caboose", "rail_railcar", "rail_tank", "rail_hopper", "rail_flat", "rail_steam", "truck_movers"]
@@ -80,6 +82,9 @@ func gather() -> void:
 		_todo.append(Digger.mound.bind(k))
 	_ask("res://assets/textures/scorch.png")
 	_todo.append(Boom.scorch)
+	_todo.append(Woods.stones)
+	_todo.append(Police.icing)
+	_todo.append(Police.throwable)
 	for k: String in Engine_.LOOPS:
 		for r: int in Engine_.LOOPS[k]:
 			_ask("res://assets/audio/engine/%s_%d.wav" % [k, r])

@@ -148,7 +148,9 @@ func set_off(key: String, at: Vector3, size: float) -> void:
 		var vi := int(key.substr(1))
 		for k in n.seats.size():
 			var id: int = n.seats[k]
-			if id == 0:
+			if id < 0 and world.police != null:
+				world.police.blown(vi, k)      # (an officer)
+			if id <= 0:
 				continue
 			var side := -1.0 if (n.door_spots[k] as Vector3).x < 0.0 else 1.0
 			var out: Vector3 = n.global_transform * Vector3(side * (n.hull_e.x + 1.1), 0.0, (n.door_spots[k] as Vector3).z)

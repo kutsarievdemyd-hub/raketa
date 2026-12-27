@@ -628,6 +628,27 @@ def spray(r):
     return out / np.sqrt(np.mean(out ** 2)) * 10.0 ** (-17.0 / 20.0)
 
 
+def whistle(r):
+    """A policeman's whistle: two pipes a little apart, and a pea that rattles about in front of them."""
+    sec = 0.62 + 0.14 * r.random()
+    t = times(sec)
+    pea = 0.5 + 0.5 * np.sin(2 * np.pi * np.cumsum(33.0 + 5.0 * np.sin(2 * np.pi * 2.1 * t + r.random() * 6)) / SR)
+    push = np.clip(t / 0.03, 0, 1) * (1.0 - 0.10 * np.clip((t - sec + 0.12) / 0.12, 0, 1))
+    f = (2260.0 + 90.0 * r.random()) * push ** 0.2 * (1.0 + 0.012 * pea)
+    a = 2 * np.pi * np.cumsum(f) / SR
+    b = 2 * np.pi * np.cumsum(f * 1.095) / SR
+    x = np.sin(a) + 0.12 * np.sin(2 * a) + 0.75 * np.sin(b) + 0.09 * np.sin(2 * b + 1.0)
+    x *= 0.42 + 0.58 * pea ** 0.7
+    x += noise(r, sec, 1800.0, 5200.0) * 0.35 * (0.5 + 0.5 * pea)
+    x *= np.clip(t / 0.018, 0, 1) * np.clip((sec - t) / 0.05, 0, 1)
+    y = np.concatenate([x, np.zeros(int(0.35 * SR))])
+    z = y.copy()       # (the houses across the street)
+    for d, g in ((0.043, 0.16), (0.097, 0.11), (0.171, 0.08), (0.263, 0.05)):
+        k = int(d * SR)
+        z[k:] += y[:-k] * g
+    return finish(z, -9.0, 1.4)
+
+
 def beeper(r):
     """What a machine says when it goes backwards."""
     t = times(0.42)
@@ -669,7 +690,7 @@ def screech(r):
 
 SOUNDS = {   # name -> [maker, how many takes]
     "screech": [screech, 3],
-    "beeper": [beeper, 1],
+    "beeper": [beeper, 1], "whistle": [whistle, 3],
     "hydraulic": [hydraulic, 1],
     "spray": [spray, 1],
     "siren": [siren, 1], "chimes": [chimes, 1], "burner": [burner, 1],

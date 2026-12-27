@@ -9,7 +9,7 @@ const RATE := 22050
 const TAKES := {"crash": 3, "crunch": 4, "shatter": 3, "clang": 3, "clink": 3, "thud": 4, "bonk": 3, "step": 5, "land": 2,
 	"door": 2, "rattle": 2, "whoosh": 2, "honk": 1, "airhorn": 1, "drill": 1, "cash": 1, "win": 1, "lose": 1, "meow": 1,
 	"ambience": 1, "boom": 3, "fire": 1, "punch": 3, "woof": 3, "siren": 1, "chimes": 1, "burner": 1, "rustle": 3,
-	"hydraulic": 1, "beeper": 1, "screech": 3, "spray": 1}
+	"hydraulic": 1, "beeper": 1, "screech": 3, "spray": 1, "whistle": 3}
 
 var _sounds: Dictionary = {}
 var _players2d: Array = []

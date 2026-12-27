@@ -104,6 +104,18 @@ static func siren(on: Node3D) -> AudioStreamPlayer3D:
 	return p
 
 
+## The ice cream van's idea of a siren: the same eight notes, in a hurry, over and over.
+static func jingle(on: Node3D) -> AudioStreamPlayer3D:
+	var p := siren(on)
+	var sfx = on.get_tree().get_first_node_in_group("sfx") if on.is_inside_tree() else null
+	if sfx != null:
+		p.stream = sfx.stream("chimes")
+		p.pitch_scale = 1.55
+		p.finished.connect(p.play)
+		p.play()
+	return p
+
+
 static func near_range() -> float:
 	return CarModel.near_range()
 

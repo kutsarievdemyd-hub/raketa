@@ -135,6 +135,13 @@ func _do_physics_process(_delta: float) -> void:
 		_s_street.rpc_id(peer, news, moved)
 
 
+## A guest: where the officers on foot are (police.gd).
+@rpc("authority", "unreliable_ordered", "call_remote", 2)
+func _s_beat(news: PackedByteArray) -> void:
+	if world != null and world.police != null:
+		world.police.take_news(news)
+
+
 ## Host: everything that happened before mover `id` came.
 func catch_up(id: int) -> void:
 	if not _down.is_empty():
