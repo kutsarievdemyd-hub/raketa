@@ -19,7 +19,8 @@ const CELL := 32.0
 ## Roads over land that are fit for cars: [island, name, m/s].
 const LAND := [["country", "Route 66 and a half", 21.0], ["country", "Lower Backache Rd", 14.0], ["country", "Lakeside Dr", 15.0],
 	["country", "Windy Lane", 8.0], ["country", "Splinter Track", 8.0], ["country", "Stargazer Track", 7.5],
-	["snow", "Black Ice Rd", 10.5], ["volcano", "Hot Foot Rd", 12.0], ["cove", "Lighthouse Rd", 9.5], ["cove", "Gull Loop", 7.5], ["palm", "Sunburn Blvd", 14.0]]
+	["snow", "Black Ice Rd", 10.5], ["volcano", "Hot Foot Rd", 12.0], ["cove", "Lighthouse Rd", 9.5], ["cove", "Gull Loop", 7.5], ["palm", "Sunburn Blvd", 14.0],
+	["home", "Upper Crust Dr", 11.0], ["home", "Sourdough Ln", 8.5], ["home", "Rolling Dough Rd", 8.0], ["home", "Hitchhiker Rd", 10.5]]
 
 
 class Cross extends RefCounted:
@@ -194,6 +195,8 @@ static func _town_at(p: Vector3) -> String:
 		return "country"
 	if p.z < -300.0:
 		return "snow" if p.x > 300.0 else "palm"
+	if p.x > 342.0 and p.x < 560.0 and p.z < 540.0 or p.x > 340.0 and p.x < 870.0 and p.z > 240.0 and p.z < 540.0 or p.x > 230.0 and p.z < -135.0:
+		return "hills"
 	if p.x > 440.0:
 		return "crate" if p.z < 400.0 else "lava"
 	return "cove" if p.z > 600.0 else "city"

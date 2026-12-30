@@ -105,6 +105,7 @@ func _bake(raw: String, n: String) -> void:
 			b.sorts.append(s)
 			whole.append(_arrays(all[s], s))
 	b.whole = _mesh(whole, b.sorts)
+	b.floor = _floor(all)
 	if not (shade["i"] as PackedInt32Array).is_empty():
 		var w: Array = Shade.weld(shade["v"], shade["i"], 0.004)
 		# (thin()'s error is a share of the whole thing's size: in metres, please. A roof 90 m long
@@ -120,6 +121,51 @@ func _bake(raw: String, n: String) -> void:
 			lods += "/%d" % ((l["index_data"] as PackedByteArray).size() / (12 if b.whole.surface_get_array_len(s) > 65536 else 6))
 	print("BAKED %-16s %d parts,%s, shadow %d, %d kB, %d ms, err %d" % [n, b.parts.size(), lods, b.shadow.surface_get_array_index_len(0) / 3 if b.shadow != null else 0,
 		FileAccess.get_file_as_bytes(path).size() / 1024, Time.get_ticks_msec() - t, err])
+
+
+## Where there's something lying flat on the ground (paths, steps, floors), in squares of a quarter of a metre.
+func _floor(all: Dictionary) -> PackedFloat32Array:
+	const CELL := 0.25
+	var on := {}
+	for s: String in all:
+		var v: PackedVector3Array = all[s]["v"]
+		var ix: PackedInt32Array = all[s]["i"]
+		for k in range(0, ix.size(), 3):
+			var a := v[ix[k]]
+			var b := v[ix[k + 1]]
+			var c := v[ix[k + 2]]
+			var up := (b - a).cross(c - a)
+			var lo := minf(a.y, minf(b.y, c.y))
+			var hi := maxf(a.y, maxf(b.y, c.y))
+			if absf(up.y) < up.length() * 0.7 or hi > 1.0 or lo < -0.3 or absf(up.y) < 0.02:
+				continue
+			for x in range(floori(minf(a.x, minf(b.x, c.x)) / CELL), ceili(maxf(a.x, maxf(b.x, c.x)) / CELL)):
+				for z in range(floori(minf(a.z, minf(b.z, c.z)) / CELL), ceili(maxf(a.z, maxf(b.z, c.z)) / CELL)):
+					if not on.has(Vector2i(z, x)) and Geometry2D.point_is_inside_triangle(Vector2(x + 0.5, z + 0.5) * CELL, Vector2(a.x, a.z), Vector2(b.x, b.z), Vector2(c.x, c.z)):
+						on[Vector2i(z, x)] = true
+	var keys := on.keys()
+	keys.sort()
+	# (in rows; a row like the one before it makes that one deeper)
+	var rows := {}
+	var out: Array = []
+	var i := 0
+	while i < keys.size():
+		var k: Vector2i = keys[i]
+		var n := 1
+		while i + n < keys.size() and keys[i + n] == Vector2i(k.x, k.y + n):
+			n += 1
+		i += n
+		var key := Vector2i(k.y, n)
+		if rows.has(key) and out[rows[key]][3] == k.x:
+			out[rows[key]][3] = k.x + 1
+		else:
+			rows[key] = out.size()
+			out.append([k.y, k.x, k.y + n, k.x + 1])
+	var f := PackedFloat32Array()
+	for e in out:
+		for q in e:
+			f.append(q * CELL)
+	return f
 
 
 func _bounds(v: PackedVector3Array) -> AABB:

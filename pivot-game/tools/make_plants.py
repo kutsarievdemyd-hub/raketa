@@ -327,6 +327,126 @@ def pine(seed, H, R, r0, bare, lean=0.0, layers=4, size=1.9):
     return out, dict(h=H, r=R, stem=r0 * 1.1, trunk=bare)
 
 
+def cypress(seed, H, R, r0, foot=0.35, step=0.44):
+    """A slim dark column with a pointed top: branches that all grow upwards, close to it."""
+    out = []
+    for lod in (0, 1):
+        r = np.random.default_rng(seed)
+        g = Mesh()
+        g.tube(bend([[0, -0.35, 0], [0, H * 0.4, 0], [0, H * 0.9, 0]], 4 if lod == 0 else 2), [r0, r0 * 0.6, 0.02], 7 if lod == 0 else 4, BARK, 0.5, flare=0.3 if lod == 0 else 0)
+        wide = lambda t: R * (np.clip(t / 0.16, 0, 1) ** 0.5 * 0.35 + 0.65 * np.clip(t / 0.30, 0, 1) ** 0.7) * np.clip((1 - t) / 0.80, 0, 1) ** 0.62      # (t: how far up)
+        x, yy, w, h = CELLS["fir"]
+        y, k = foot, 0
+        gap = step if lod == 0 else step * 1.9
+        while y < H - 0.5:
+            t = (y - foot) / (H - foot)
+            q = float(wide(t + 0.05))
+            n = max(5, int(round(2 * math.pi * q / (0.40 if lod == 0 else 0.74))))
+            L = (1.30 if lod == 0 else 1.9) * (1 - 0.35 * t)
+            for j in range(n):
+                a = 2 * math.pi * (j + 0.5 * (k % 2)) / n + r.uniform(-0.22, 0.22)
+                o = np.array([math.cos(a), 0, math.sin(a)])
+                s = np.array([-math.sin(a), 0, math.cos(a)])
+                foot_ = o * q * r.uniform(0.80, 0.98) + [0, y + r.uniform(-0.2, 0.2), 0]
+                t2 = min(1.0, t + L / (H - foot))
+                tip = o * (float(wide(t2)) + 0.05) * r.uniform(0.92, 1.12) + [0, foot_[1] + L * r.uniform(0.9, 1.1), 0]
+                b = L * (0.27 if lod == 0 else 0.36)
+                lean = s * r.uniform(-0.12, 0.12)
+                pos = [foot_ - s * b, foot_ + s * b, tip + s * b * 0.8 + lean, tip - s * b * 0.8 + lean]
+                e = 0.0015
+                uv = [(x + e, yy + e), (x + e, yy + h - e), (x + w - e, yy + h - e), (x + w - e, yy + e)]
+                op = float(np.clip(0.46 + 0.50 * t + r.normal(0, 0.10), 0.3, 1))
+                ph = r.random()
+                nr = [unit(o + [0, 0.22, 0] - s * 0.45), unit(o + [0, 0.22, 0] + s * 0.45), unit(o + [0, 0.4, 0] + s * 0.45), unit(o + [0, 0.4, 0] - s * 0.45)]
+                g.add(pos, nr, uv, [(0.0, ph, op * 0.7, LEAF)] * 2 + [(0.5 + 0.5 * t, ph, op, LEAF)] * 2, [(0, 1, 2), (0, 2, 3)])
+            y += gap
+            k += 1
+        for j in range(3 if lod == 0 else 2):
+            a = j * (2.09 if lod == 0 else 1.57)
+            s = np.array([math.cos(a), 0, math.sin(a)]) * 0.16
+            uv = [(x + w * 0.4, yy + 0.002), (x + w * 0.4, yy + h - 0.002), (x + w - 0.002, yy + h - 0.002), (x + w - 0.002, yy + 0.002)]
+            g.add([[0, H - 1.1, 0] - s, [0, H - 1.1, 0] + s, [0, H + 0.1, 0] + s, [0, H + 0.1, 0] - s], [0, 1, 0], uv, [(1.0, 0.3, 0.95, LEAF)] * 4, [(0, 1, 2), (0, 2, 3)])
+        out.append(g)
+    return out, dict(h=H, r=R, stem=r0 * 1.2, trunk=foot)
+
+
+def stonepine(seed, H, R, r0, bare, size=1.75):
+    """A pine like an umbrella: a tall trunk that parts high up, and one wide flat roof of needles."""
+    out = []
+    for lod in (0, 1):
+        r = np.random.default_rng(seed)
+        g = Mesh()
+        lean = r.uniform(-0.05, 0.05, 2)
+        fork = np.array([lean[0] * H, bare, lean[1] * H])
+        g.tube(bend([[0, -0.35, 0], [r.normal(0, 0.12), bare * 0.45, r.normal(0, 0.12)], fork], 8 if lod == 0 else 3), [r0, r0 * 0.82, r0 * 0.66], 9 if lod == 0 else 5, BARK, np.linspace(1.0, 0.7, 8 if lod == 0 else 3), flare=0.35 if lod == 0 else 0)
+        mid = fork * [1, 0, 1] + [0, H - 0.9, 0]
+        clumps = [(mid + [0, 0.15, 0], R * 0.40)]
+        for n, q, down, s in ((6, 0.44, 0.35, 0.36), (10, 0.80, 1.05, 0.30)):
+            a0 = r.uniform(0, 6.28)
+            for k in range(n):
+                a = a0 + 2 * math.pi * k / n + r.uniform(-0.15, 0.15)
+                f = q * r.uniform(0.92, 1.08) * R
+                clumps.append((mid + [math.cos(a) * f, -down * R / 4.6 + r.uniform(-0.18, 0.18), math.sin(a) * f], R * s * r.uniform(0.9, 1.12)))
+        for c, s in clumps[1:] if lod == 0 else clumps[7::2]:
+            a = fork - [0, r.uniform(0.0, 0.9) if lod == 0 else 0.1, 0]
+            path = [a, a * 0.62 + c * 0.38 + [0, -0.12 * np.hypot(*(c - a)[[0, 2]]), 0], c - [0, 0.15, 0]]
+            m = 6 if lod == 0 else 3
+            g.tube(bend(path, m), [r0 * (0.36 if lod == 0 else 0.46), r0 * 0.24, r0 * 0.05], 5 if lod == 0 else 3, BARK, np.linspace(0.6, 0.35, m))
+        for c, s in clumps:
+            n = max(5, int(round((22 if lod == 0 else 6) * (s / 1.4) ** 1.6)))
+            for o in ball(n):
+                o = unit(o * [1, 0.8, 1] + r.normal(0, 0.2, 3))
+                if o[1] < -0.35:
+                    continue
+                p = c + o * s * [1, 0.46, 1] * 0.86
+                op = float(np.clip(0.44 + 0.36 * o[1] + 0.22 * smooth(0.4, 1.0, np.hypot(p[0] - mid[0], p[2] - mid[2]) / R) + 0.1, 0.2, 1))
+                g.card(p, unit(o * 0.55 + [0, 0.8, 0] + r.normal(0, 0.22, 3)), size * r.uniform(0.8, 1.12) * (1.0 if lod == 0 else 1.6), "pine", r.uniform(0, 6.28), r.random(), c - [0, s * 0.6, 0], 0.3, op, 0.10)
+        out.append(g)
+    return out, dict(h=H, r=R, stem=r0 * 1.1, trunk=bare)
+
+
+def topiary(seed, H, R, shape, cell="bush", step=0.30, size=0.55):
+    """Trimmed within an inch of its life: a ball on a stem, a cone, or balls one on top of another."""
+    out = []
+    for lod in (0, 1):
+        r = np.random.default_rng(seed)
+        g = Mesh()
+        z = size if lod == 0 else size * 1.55
+        lumps, stem = [], 0.0
+        if shape == "ball":
+            stem = H - 2 * R
+            lumps = [(np.array([0, H - R, 0]), R)]
+        elif shape == "tiers":
+            y = 0.25
+            for q in (R, R * 0.74, R * 0.5):
+                lumps.append((np.array([0, y + q, 0]), q))
+                y += 2 * q + 0.12
+            stem = H * 0.8
+        if stem > 0:
+            g.tube([[0, -0.2, 0], [0, stem + 0.3, 0]], [0.055, 0.045], 6 if lod == 0 else 4, BARK, 0.6)
+        for c, q in lumps:
+            n = int(4 * math.pi * q * q / (step * step) * (0.95 if lod == 0 else 0.34))
+            for o in ball(max(n, 12)):
+                g.card(c + o * q * r.uniform(0.95, 1.03), unit(o + r.normal(0, 0.12, 3)), z * r.uniform(0.88, 1.12), cell, r.uniform(0, 6.28), r.random(), c, 0.16, float(np.clip(0.56 + 0.42 * o[1], 0.3, 1)), 0.08, round_=0.5)
+            # (dark inside, not hollow)
+            for o in ball(max(8, int(n * 0.42))):
+                g.card(c + o * q * 0.70, o, z * 1.25, cell, r.uniform(0, 6.28), r.random(), c, 0.0, 0.26, 0.05, round_=0.3)
+        if shape == "cone":
+            y = 0.12
+            while y < H - 0.1:
+                q = R * (1 - y / H) + 0.05
+                n = max(4, int(2 * math.pi * q / (step * (1.0 if lod == 0 else 1.65))))
+                for k in range(n):
+                    a = 2 * math.pi * (k + r.uniform(-0.2, 0.2)) / n + y
+                    o = unit(np.array([math.cos(a), R / H, math.sin(a)]))
+                    g.card(np.array([math.cos(a) * q, y, math.sin(a) * q]), unit(o + r.normal(0, 0.12, 3)), z * r.uniform(0.88, 1.12), cell, r.uniform(0, 6.28), r.random(), [0, y - 0.3, 0], 0.2, float(np.clip(0.48 + 0.5 * y / H, 0.3, 1)), 0.08, round_=0.4)
+                    if k % 2 == 0 and q > 0.2:
+                        g.card(np.array([math.cos(a) * q * 0.68, y, math.sin(a) * q * 0.68]), o, z * 1.3, cell, r.uniform(0, 6.28), r.random(), [0, y - 0.3, 0], 0.0, 0.26, 0.05, round_=0.3)
+                y += step * (0.85 if lod == 0 else 1.5)
+        out.append(g)
+    return out, dict(h=H, r=R)
+
+
 # ---------------------------------------------------------------------------- the south
 
 def palm(seed, H, curve, fronds=17, length=3.5, r0=0.19, cell="frond", nuts=True, fat=False):
@@ -672,6 +792,11 @@ KINDS = {
     "rock_b": lambda: rock(142, 1.7, 0.52, 13),
     "rock_c": lambda: rock(143, 1.1, 1.35, 12),
     "rock_d": lambda: rock(144, 0.34, 0.7, 8, 5),
+    "cypress_a": lambda: cypress(161, 10.5, 1.05, 0.17),
+    "stonepine_a": lambda: stonepine(162, 11.5, 4.9, 0.30, 7.4),
+    "ball_a": lambda: topiary(163, 1.95, 0.56, "ball"),
+    "cone_a": lambda: topiary(164, 2.5, 0.72, "cone"),
+    "tier_a": lambda: topiary(165, 2.9, 0.62, "tiers"),
     "log_a": lambda: log(151, 4.6, 0.27),
     "stump_a": lambda: stump(152, 0.30, 0.55),
 }

@@ -630,7 +630,7 @@ func _job_tests() -> void:
 		_check("job %d '%s' spawns its cargo" % [id, job["title"]], real == job["items"].size() and seen, "%d/%d items" % [real, job["items"].size()])
 		var pk: Vector3 = world.anchors["pickup"]
 		await _secs(2.0)
-		var low := 99.0
+		var low := INF
 		var far := 0.0
 		var from_apt: bool = job["pickup"] is String and job["pickup"] == "higgins"
 		for it in world.items:
@@ -645,7 +645,7 @@ func _job_tests() -> void:
 		_check("job %d cargo rests at the pickup" % id, low > pk.y - 0.5 and far < 14.0, "lowest %.2f vs %.2f, farthest %.1f m" % [low, pk.y, far])
 		var tkind: String = job.get("transport", "truck")
 		if tkind == "truck":
-			_check("job %d truck parks by the pickup" % id, world.truck.global_position.distance_to(pk) < 25.0, "%.1f m" % world.truck.global_position.distance_to(pk))
+			_check("job %d truck parks by the pickup" % id, world.truck.global_position.distance_to(pk) < 36.0 and world.truck.is_upright(), "%.1f m" % world.truck.global_position.distance_to(pk))
 		else:
 			var dock: Vector3 = world.anchors["truck_pos"]
 			var vd: float = world.truck.global_position.distance_to(dock)
@@ -654,19 +654,26 @@ func _job_tests() -> void:
 				(world.anchors["dropoff"] as Vector3).distance_to(world.anchors["arrive"])])
 			await _vehicle_trip(id, tkind)
 		# carry everything to the drop-off by magic
-		var drop: Vector3 = world.anchors["dropoff"]
-		if world.drop_rect.size == Vector3.ZERO:
-			drop = Vector3(-8.5, world.Level.APT_MIN.y + 0.1, -5.0)
-		var k := 0
-		var cols := maxi(3, int(world.drop_rect.size.x / 1.6))
+		var put := PackedInt32Array()
+		put.resize(world.stops.size())
 		for it in world.items:
 			if it.junk:
 				continue
+			var s: Dictionary = world.stops[it.stop]
+			var k := put[it.stop]
+			put[it.stop] += 1
+			var drop: Vector3 = s["at"]
+			var turn := Basis((s["xf"] as Transform3D).basis)
 			var off := Vector3((k % 3 - 1) * 1.3, 0.0, (k / 3 - 1) * 1.2)
-			if world.drop_rect.size != Vector3.ZERO:
+			if s["rect"].size == Vector3.ZERO:
+				drop = Vector3(-8.5, world.Level.APT_MIN.y + 0.1, -5.0)
+			else:
+				var cols := maxi(3, int(s["rect"].size.x / 1.6))
 				off = Vector3((k % cols - (cols - 1) * 0.5) * 1.5, 0.0, (k / cols - 1) * 1.1)
-			await _place_item(it, Transform3D(Basis.IDENTITY, drop + off + Vector3(0, it.half_extents.y + 0.3, 0)))
-			k += 1
+			var at := drop + turn * off
+			if s["xf"] != Transform3D():
+				at.y = world._floor_y(at)
+			await _place_item(it, Transform3D(turn, at + Vector3(0, it.half_extents.y + 0.3, 0)))
 		var done := 0
 		for t in 8:
 			await _secs(1.0)
@@ -676,7 +683,7 @@ func _job_tests() -> void:
 			if not it.junk and world.is_delivered(it):
 				done += 1
 		_check("job %d pays out when it's all delivered" % id, not world.results.is_empty() and world.results["state"] == world.State.WON,
-			"%d/%d in zone, results %s" % [done, real, str(world.results.get("total", "-"))])
+			"%d/%d in zone, results %s%s" % [done, real, str(world.results.get("total", "-")), "" if done == real else " " + str(world.items.filter(func(i) -> bool: return not i.junk and not world.is_delivered(i)).map(func(i) -> String: return "%s %s cond %d" % [i.kind, ((world.stops[i.stop]["xf"] as Transform3D).affine_inverse() * i.global_position).snapped(Vector3.ONE * 0.1), i.condition]))])
 	world.load_job(0)
 	await _frames(30)
 
@@ -8868,6 +8875,8 @@ func _look_police() -> void:
 	_blind(true)
 	print("POLICE on %s, %d of them in the traffic" % [str(po.on), tr.cars.filter(func(c): return c.kind == "car_police").size()])
 	for what in which.split(","):
+		if not (world.hud.get("_sheet") as Dictionary).is_empty():
+			await _ticks(480)      # (arrested: they're still on their way to the cell)
 		_pol_clean(po, me)
 		if what == "drive":
 			await _pol_drive(po, me, tr)
@@ -12041,6 +12050,334 @@ func _look_what() -> void:
 			print("WHAT   %s (%s, layer %d) at %s, shape %s %s, metas %s, meshes %s" % [world.get_path_to(o), o.get_class(), o.collision_layer, o.global_position.snapped(Vector3.ONE * 0.01),
 				cs.global_position.snapped(Vector3.ONE * 0.01) if cs is Node3D else "-", (cs.shape.get("size") if cs is CollisionShape3D else ""), o.get_meta_list(),
 				o.find_children("*", "MeshInstance3D", true, false).map(func(m: Node) -> String: return str((m as MeshInstance3D).mesh.get_aabb().size.snapped(Vector3.ONE * 0.01)))])
+
+
+## PIVOT_LOOK=sites PIVOT_FIND="name,x,z,r[,how far the road may be];…": somewhere near there for a job to begin or to
+## end (places.gd): seven metres by five of open, level ground, and a road beside it with room for the truck.
+## Without PIVOT_FIND: whether the ones there are still are.
+func _look_sites() -> void:
+	const Places = preload("res://scripts/places.gd")
+	await _ticks(4)
+	if not OS.has_environment("PIVOT_FIND"):
+		var bad := 0
+		for k: String in Places.LIST:
+			var e: Array = Places.LIST[k]
+			var m := _bay(e[1], e[2])
+			var t := _truck_room(e[3], e[4])
+			if m[0] > 1.1 or m[1] != "" or t != "":
+				bad += 1
+				print("SITE %s: slope %.2f, in the way: %s, the truck: %s" % [k, m[0], m[1], t])
+		print("SITES DONE %d, %d bad" % [Places.LIST.size(), bad])
+		return
+	for s in OS.get_environment("PIVOT_FIND").split(";", false):
+		var w := s.split(",")
+		var c := Vector3(float(w[1]), 0, float(w[2]))
+		var r := float(w[3]) if w.size() > 3 else 26.0
+		var far := float(w[4]) if w.size() > 4 else 22.0
+		var steep := float(w[5]) if w.size() > 5 else 0.55
+		var roads := _roads_by(c, r + far)
+		var found: Array = []
+		var why := {}
+		var x := -r
+		while x <= r:
+			var z := -r
+			while z <= r:
+				var p := c + Vector3(x, 0, z)
+				z += 2.0
+				if Vector2(p.x - c.x, p.z - c.z).length() > r:
+					continue
+				p.y = _ground_at(p)
+				var way := _road_at(roads, p, far)
+				if p.y < -0.9 or way.is_empty() or way[2] < 6.0:
+					why["no road"] = why.get("no road", 0) + 1
+					continue
+				# (its rows end at the road, or stand across to it)
+				var to: Vector3 = way[0] - p
+				var yaw := atan2(to.x, to.z)      # (away from the road)
+				var m := _bay(p, yaw)
+				if m[0] > steep or m[1] != "":
+					var k: String = "slope" if m[1] == "" else m[1]
+					why[k] = why.get(k, 0) + 1
+					continue
+				why["bay ok"] = why.get("bay ok", 0) + 1
+				# the truck: on the road beside it, or in the yard with its nose to the road
+				var best: Array = []
+				for i in 16:
+					for far_: float in ([9.0, 12.0, 15.0, 19.0] if w.size() < 6 else [9.0, 12.0, 15.0, 19.0, 24.0, 29.0]):
+						var t := p + Basis(Vector3.UP, TAU * i / 16.0) * Vector3.FORWARD * far_
+						t.y = _ground_at(t)
+						var road := _road_at(roads, t, far)
+						if t.y < p.y - 2.5 or t.y > p.y + 2.5 or road.is_empty():
+							continue
+						for turn in 8:
+							var ty := TAU * turn / 8.0
+							if road[2] < 3.5:
+								# (along it, on the right)
+								if turn > 1:
+									break
+								var d: Vector3 = road[1] * (1.0 if turn == 0 else -1.0)
+								ty = atan2(-d.x, -d.z)
+								t = road[0] + Vector3(-d.z, 0, d.x) * 0.5
+								t.y = _ground_at(t)
+							var tb := Basis(Vector3.UP, ty)
+							var tilt := absf(_ground_at(t + tb * Vector3(1.0, 0, 0)) - _ground_at(t - tb * Vector3(1.0, 0, 0))) + absf(_ground_at(t + tb * Vector3(0, 0, 3.5)) - _ground_at(t - tb * Vector3(0, 0, 3.5))) * 0.5
+							if tilt > 0.5 or _truck_room(t, ty) != "":
+								continue
+							var space: PhysicsDirectSpaceState3D = world.get_world_3d().direct_space_state
+							if not space.intersect_ray(PhysicsRayQueryParameters3D.create(p + Vector3(0, 1.3, 0), t + Vector3(0, 1.7, 0), 1 | 16)).is_empty() or \
+									not space.intersect_ray(PhysicsRayQueryParameters3D.create(t + Vector3(0, 1.7, 0), road[0] + Vector3(0, 1.2, 0), 1 | 16)).is_empty():
+								continue
+							var nose := (tb * Vector3.FORWARD).dot(((road[0] as Vector3) - t).normalized()) if road[2] > 3.5 else 1.0
+							var score: float = tilt * 20.0 + road[2] * 0.4 - nose * 4.0 + far_ * 0.3
+							if best.is_empty() or score < best[0]:
+								best = [score, t, ty, (t - p).normalized(), road[2], road[3]]
+				if not best.is_empty():
+					var away: Vector3 = best[3]
+					var m2 := _bay(p, atan2(away.x, away.z))
+					if m2[0] > steep or m2[1] != "":
+						away = to.normalized()
+					found.append([Vector2(x, z).length() + m[0] * 30.0 + best[0], p, yaw if m[1] == "" and _bay(p, atan2(away.x, away.z))[1] != "" else atan2(away.x, away.z), best[1], best[2], m[0], best[4], best[5]])
+			x += 2.0
+		found.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+		for i in mini(found.size(), 1):
+			var e: Array = found[i]
+			print("FOUND \t\"%s\": [\"\", Vector3(%.1f, %.2f, %.1f), %.2f, Vector3(%.1f, %.2f, %.1f), %.2f],   # %s, slope %.2f, the truck %.0f m off, the road %.0f m from it" % [w[0], e[1].x, e[1].y, e[1].z, e[2], e[3].x, e[3].y, e[3].z, wrapf(e[4], -PI, PI), e[7], e[5], Vector2(e[3].x - e[1].x, e[3].z - e[1].z).length(), e[6]])
+		if found.is_empty():
+			print("FOUND nothing for %s: %s" % [w[0], why])
+	print("SITES DONE")
+
+
+## The pieces of road within `reach` of `p`: the isles' (tracks, too) and the towns'. [a, b, what it's called]
+func _roads_by(p: Vector3, reach: float) -> Array:
+	const Isle = preload("res://scripts/isle.gd")
+	const Roads = preload("res://scripts/roads.gd")
+	var out: Array = []
+	for k in Isle.KINDS:
+		for l: Dictionary in Isle.book(k).lines:
+			var line: PackedVector3Array = l["line"]
+			for i in line.size() - 1:
+				if Vector2(line[i].x - p.x, line[i].z - p.z).length() < reach:
+					out.append([line[i], line[i + 1], "%s (%s)" % [l["name"], l["sort"]]])
+	for i in Roads.lanes:
+		var w: Roads.Way = Roads.ways[i]
+		if w.line.size() == 2:
+			var q := Geometry3D.get_closest_point_to_segment(p, w.line[0], w.line[1])
+			if Vector2(q.x - p.x, q.z - p.z).length() < reach:
+				out.append([w.line[0], w.line[1], "street"])
+	return out
+
+
+## [the place on the nearest of them, which way it runs there, how far that is, what it's called], or nothing within `far`.
+func _road_at(roads: Array, p: Vector3, far: float) -> Array:
+	var best: Array = []
+	var d := far
+	for e: Array in roads:
+		var q := Geometry3D.get_closest_point_to_segment(p, e[0], e[1])
+		var k := Vector2(q.x - p.x, q.z - p.z).length()
+		if k < d:
+			d = k
+			best = [q, ((e[1] as Vector3) - (e[0] as Vector3)).normalized(), k, e[2]]
+	return best
+
+
+## PIVOT_LOOK=downhill: can the truck be driven down from the summit with a piano in the back? (job "It's All
+## Downhill From Here")
+func _look_downhill() -> void:
+	var id := 0
+	for i in world.Jobs.count():
+		if str(world.Jobs.get_job(i)["pickup"]) == "summit":
+			id = i
+	world.load_job(id)
+	await _secs(1.0)
+	var v = world.truck
+	var p = world.local_player()
+	var z := 0.0
+	for it in world.items:
+		if not it.junk:
+			it.global_transform = v.global_transform * Transform3D(Basis(Vector3.UP, PI / 2), Vector3(0, 0.75 + it.half_extents.y, -1.0 + z))
+			z += 1.3
+	await _secs(1.5)
+	for it in world.items:
+		if not it.junk:
+			world.request_strap(it.item_id)
+	await _secs(0.3)
+	_put(p, v.door_position(0) + Vector3(0, 0.1, 0), null)
+	await _secs(0.4)
+	p.test_interact = true
+	await _secs(0.4)
+	print("DOWN at %s, driver %d, strapped %s" % [v.global_position.snapped(Vector3.ONE), v.driver(), world.items.filter(func(i) -> bool: return i.strapped).size()])
+	var line := preload("res://scripts/isle.gd").way("snow", "Regret Run")
+	line.append(world.stops[0]["at"] + Vector3(0, 0, -9.0))
+	var want := float(OS.get_environment("PIVOT_V")) if OS.has_environment("PIVOT_V") else 7.0
+	var k := 0
+	var t := 0.0
+	var top := 0.0
+	var tilt := 1.0
+	var over := 0
+	while k < line.size() and t < 240.0:
+		var q := Vector2(line[k].x - v.global_position.x, line[k].z - v.global_position.z).length()
+		if k < line.size() - 1 and Vector2(line[k + 1].x - v.global_position.x, line[k + 1].z - v.global_position.z).length() < q:
+			q = 0.0
+		if fmod(t, 15.0) < 0.017 and t > 50.0:
+			print("DOWN   t %.0f: point %d at %s, truck at %s, %.1f m/s" % [t, k, line[k].snapped(Vector3.ONE), v.global_position.snapped(Vector3.ONE), v.speed])
+		if q < (7.0 if k < line.size() - 1 else 6.0):
+			k += 1
+			if k % 20 == 0:
+				print("DOWN   %d of %d after %.0f s at %s, %.1f m/s" % [k, line.size(), t, v.global_position.snapped(Vector3.ONE), v.speed])
+			continue
+		p.test_drive = Vector3(clampf((want - v.speed) * 0.5, -1.0, 1.0), _steer_to(v, line[k]), 0)
+		await get_tree().physics_frame
+		t += 1.0 / 60.0
+		top = maxf(top, v.speed)
+		tilt = minf(tilt, v.global_basis.y.y)
+		if v.global_basis.y.y < 0.3:
+			over += 1
+			if over > 240:
+				break
+	p.test_drive = Vector3(0, 0, 1)
+	await _secs(1.0)
+	print("DOWN %s after %.0f s: %d of %d, top %.1f m/s, least upright %.2f, at %s, the piano %d%%" % ["DONE" if k >= line.size() else "STUCK", t, k, line.size(), top, tilt, v.global_position.snapped(Vector3.ONE), int(world.items[0].condition)])
+
+
+## PIVOT_LOOK=voyage: she's sailed from the port to the volcano and from there to the snow island, round everything
+## that's in the way, and ties up at both.
+func _look_voyage() -> void:
+	var id := 0
+	for i in world.Jobs.count():
+		if String(world.Jobs.get_job(i)["title"]) == "Job One Hundred":
+			id = i
+	var v = await _pilot_in(id)
+	var p = world.local_player()
+	var legs := [[Vector3(140, 0, 430), Vector3(300, 0, 445), Vector3(380, 0, 520), Vector3(470, 0, 700), Vector3(505, 0, 780), Vector3(540, 0, 770)],
+		[Vector3(545, 0, 620), Vector3(620, 0, 538), Vector3(700, 0, 524), Vector3(780, 0, 512), Vector3(850, 0, 400), Vector3(920, 0, 280), Vector3(1000, 0, 180), Vector3(1000, 0, -60), Vector3(860, 0, -290), Vector3(790, 0, -400)]]
+	for k in 2:
+		if OS.has_environment("PIVOT_LEG") and k != int(OS.get_environment("PIVOT_LEG")):
+			continue
+		if OS.has_environment("PIVOT_LEG") and k == 1:
+			var from: Dictionary = world.anchors["transport"]["lavaport"]
+			v.place(from["pos"], from["yaw"])
+			_put(p, v.door_position(0) + Vector3(0, 0.1, 0), null)
+			await _secs(0.5)
+			if v.driver() == 0:
+				p.test_interact = true
+				await _secs(0.5)
+			print("VOYAGE from the volcano, driver %d" % v.driver())
+		var stop: Dictionary = world.stops[k]
+		var dest: Vector3 = stop["berth"]
+		var hub: Dictionary = world.anchors["transport"]["lavaport" if k == 0 else "snowport"]
+		var fwd := Basis(Vector3.UP, float(hub["yaw"])) * Vector3.FORWARD
+		var route: Array = legs[k] + [dest - fwd * 45.0, dest - fwd * 16.0]
+		var t := 0.0
+		var wp := 0
+		var slow := 0.0
+		while t < 420.0 and wp < route.size():
+			var target: Vector3 = route[wp]
+			var last := wp == route.size() - 1
+			if Vector2(target.x - v.global_position.x, target.z - v.global_position.z).length() < (5.0 if last else 16.0):
+				wp += 1
+				continue
+			var want := 10.0 if wp < route.size() - 2 else 2.5 if last else 5.0
+			p.test_drive = Vector3(clampf((want - v.speed) * 0.6, -1.0, 1.0), _steer_to(v, target, 2.2), 0)
+			await get_tree().physics_frame
+			t += 1.0 / 60.0
+			slow = slow + 1.0 / 60.0 if absf(v.speed) < 0.4 and t > 12.0 else 0.0
+			if slow > 6.0:
+				print("VOYAGE stuck at %s on the way to %s" % [v.global_position.snapped(Vector3.ONE), target])
+				break
+		p.test_drive = Vector3.ZERO
+		var tw := 0.0
+		while tw < 30.0 and not v.docked:
+			await _secs(0.5)
+			tw += 0.5
+		await _hop_out(v)
+		var tip: Vector3 = v.global_transform * (v.ramp_frame * Transform3D(Basis(Vector3.RIGHT, v.ramp_angle), Vector3.ZERO) * Vector3(0, 0, v.ramp_size.y))
+		print("VOYAGE %s: %.0f s, docked %s, ramp's tip at %s, sticker %s next" % [stop["name"], t, v.docked, tip.snapped(Vector3.ONE * 0.1), char(65 + world.next_stop())])
+		_put(p, v.door_position(0) + Vector3(0, 0.1, 0), null)
+		await _secs(0.4)
+		p.test_interact = true
+		await _secs(0.4)
+	print("VOYAGE DONE")
+
+
+## PIVOT_LOOK=ways: how far every job has to go, by road (for its par time: jobs.gd).
+func _look_ways() -> void:
+	const Roads = preload("res://scripts/roads.gd")
+	await _ticks(4)
+	for id in world.Jobs.count():
+		var j: Dictionary = world.Jobs.get_job(id)
+		var pts: Array = [world._site(j["pickup"])["front"]]
+		for d in (j["drop"] if j["drop"] is Array else [j["drop"]]):
+			pts.append(world._site(d)["front"])
+		var far := 0.0
+		var told := PackedStringArray()
+		for i in pts.size() - 1:
+			var a := Roads.nearest(pts[i], 80.0)
+			var b := Roads.nearest(pts[i + 1], 80.0)
+			var leg: float = (pts[i] as Vector3).distance_to(pts[i + 1]) * 1.3
+			if not a.is_empty() and not b.is_empty() and not j.has("transport"):
+				var way := Roads.route((a[0] as Roads.Way).no, (b[0] as Roads.Way).no)
+				var back := Roads.route((a[0] as Roads.Way).twin, (b[0] as Roads.Way).no) if (a[0] as Roads.Way).twin >= 0 else PackedInt32Array()
+				var best := INF
+				for r: PackedInt32Array in [way, back]:
+					var l := 0.0
+					for w in r:
+						l += Roads.ways[w].long
+					if not r.is_empty():
+						best = minf(best, l)
+				if best < INF:
+					leg = best
+				else:
+					told.append("NO WAY")
+			far += leg
+			told.append("%.0f" % leg)
+		print("WAY %d %.0f %d %s" % [id, far, (j["items"] as Array).size(), " ".join(told)])
+	print("WAYS DONE")
+
+
+## The ground under `p`: not a roof, not a tree.
+func _ground_at(p: Vector3) -> float:
+	var up := maxf(preload("res://scripts/isle.gd").height(p.x, p.z), 0.0)
+	var ray := PhysicsRayQueryParameters3D.create(Vector3(p.x, up + 2.6, p.z), Vector3(p.x, up - 5.0, p.z), 1)
+	var hit: Dictionary = world.get_world_3d().direct_space_state.intersect_ray(ray)
+	return hit["position"].y if not hit.is_empty() else -9.0
+
+
+## [how uneven it is, what's in the way] where a job's things would stand.
+func _bay(p: Vector3, yaw: float) -> Array:
+	var b := Basis(Vector3.UP, yaw)
+	var lo := INF
+	var hi := -INF
+	for i in 5:
+		for k in 4:
+			var h := _ground_at(p + b * Vector3(-3.6 + i * 1.8, 0, -4.4 + k * 2.3))
+			lo = minf(lo, h)
+			hi = maxf(hi, h)
+	if hi - lo > 1.3:
+		return [hi - lo, ""]
+	var q := PhysicsShapeQueryParameters3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(7.4, 2.4, 8.7)
+	q.shape = box
+	q.transform = Transform3D(b, Vector3(p.x, hi + 0.22 + 1.2, p.z) + b * Vector3(0, 0, -0.45))
+	q.collision_mask = 1 | 2 | 16
+	for h in world.get_world_3d().direct_space_state.intersect_shape(q, 4):
+		return [hi - lo, "%s at %s" % [h["collider"].name, (h["collider"] as Node3D).global_position.snapped(Vector3.ONE * 0.1)]]
+	var ray := PhysicsRayQueryParameters3D.create(Vector3(p.x, hi + 2.0, p.z), Vector3(p.x, hi + 14.0, p.z), 1)
+	return [hi - lo, "" if world.get_world_3d().direct_space_state.intersect_ray(ray).is_empty() else "a roof"]
+
+
+func _truck_room(p: Vector3, yaw: float) -> String:
+	var q := PhysicsShapeQueryParameters3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(2.6, 2.4, 9.0)
+	q.shape = box
+	var b := Basis(Vector3.UP, yaw)
+	var tip := (_ground_at(p + b * Vector3(0, 0, -3.5)) - _ground_at(p + b * Vector3(0, 0, 3.5))) / 7.0
+	q.transform = Transform3D(b * Basis(Vector3.RIGHT, atan(tip)), p + Vector3(0, 1.75, 0))
+	q.collision_mask = 1 | 16
+	for h in world.get_world_3d().direct_space_state.intersect_shape(q, 4):
+		return "%s at %s" % [h["collider"].name, (h["collider"] as Node3D).global_position.snapped(Vector3.ONE * 0.1)]
+	return ""
 
 
 ## PIVOT_LOOK=lot PIVOT_RECT="x0,z0,x1,z1;…": what stands on a piece of land: trees, things that break, cars, lamps, loose things.

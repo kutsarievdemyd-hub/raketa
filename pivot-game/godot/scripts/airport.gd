@@ -534,7 +534,7 @@ static func _hill(c: Dictionary, at: Vector3, r: float, h: float) -> void:
 	body.set_meta("fixed", true)
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
-	mi.material_override = Art.surface("grass", 4.0, Color(0.8, 0.9, 0.7))
+	mi.material_override = Art.surface("grass", 4.0, City.LAWN)
 	mi.set_meta("keep", true)
 	var cs := CollisionShape3D.new()
 	cs.shape = mi.mesh.create_trimesh_shape()

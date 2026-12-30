@@ -6,10 +6,11 @@ const Art = preload("res://scripts/art.gd")
 const Book = preload("res://scripts/isle_book.gd")
 const Skins = preload("res://scripts/skins.gd")
 
-const KINDS := ["country", "cove", "palm", "snow", "volcano"]
+## ("home" is what lies round the city and Crate Island: the beach, the headland, the hills)
+const KINDS := ["country", "cove", "palm", "snow", "volcano", "home"]
 ## The sorts of ground (in make_isles.py's order): [texture, metres to a repeat, its colour, the same where it's dry, roughness].
 const SORTS := [
-	["grass", 3.0, Color(0.80, 0.90, 0.70), Color(1.06, 0.98, 0.62), 1.0],
+	["grass", 3.0, Color(0.86, 0.82, 0.74), Color(1.10, 0.93, 0.72), 1.0],
 	["litter", 3.0, Color(0.98, 1.0, 0.92), Color(1.08, 1.0, 0.86), 1.0],
 	["sand", 4.0, Color(1.0, 0.98, 0.94), Color(1.04, 1.0, 0.93), 1.0],
 	["rock", 6.0, Color(1.0, 0.99, 0.97), Color(1.10, 1.04, 0.95), 1.0],
@@ -27,6 +28,10 @@ const LOOKS := {
 	"volcano": {"molten": true, 0: ["grass", 3.0, Color(0.72, 0.98, 0.60), Color(0.98, 1.02, 0.56), 1.0], 2: ["sand", 4.0, Color(0.62, 0.58, 0.56), Color(0.72, 0.66, 0.62), 1.0],
 		3: ["rock", 6.0, Color(0.72, 0.66, 0.62), Color(0.86, 0.72, 0.62), 1.0], 4: ["basalt", 5.0, Color(0.8, 0.7, 0.7), Color(0.8, 0.7, 0.7), 1.0],
 		6: ["gravel", 2.5, Color(0.72, 0.68, 0.66), Color(0.8, 0.74, 0.7), 1.0]},
+	# (the south: dry grass, pale rock, and as its fifth sort the golf course, light and dark where the mower went)
+	"home": {0: ["grass", 3.0, Color(0.92, 0.76, 0.80), Color(1.22, 0.88, 0.96), 1.0], 1: ["litter", 3.0, Color(0.84, 0.92, 1.02), Color(0.98, 0.98, 1.06), 1.0],
+		2: ["sand", 4.0, Color(1.05, 1.02, 0.95), Color(1.09, 1.05, 0.96), 1.0], 3: ["rock", 6.0, Color(1.10, 1.03, 0.92), Color(1.18, 1.08, 0.94), 1.0],
+		4: ["grass", 3.0, Color(0.76, 0.72, 0.72), Color(0.95, 0.88, 0.88), 1.0]},
 }
 
 static var _books := {}

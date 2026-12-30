@@ -19,6 +19,11 @@ var biggest_hit: float = 0.0
 var last_holder: int = 0
 var model: Node3D
 var kind: String = ""
+var stop: int = 0       # which of the job's drop-offs it's for
+var _for := ""          # what that's called, when there are several
+var melts := false      # it gets smaller instead of crooked
+var _thin := 1.0
+var _whole := {}
 
 # damage you can see (every peer does this itself, from the synced condition)
 var _shown_cond := 100.0
@@ -83,6 +88,33 @@ func setup(w: Node, id: int, nm: String, model_name: String, kg: float, worth: f
 		pm.bounce = 0.3
 
 
+## One of several drop-offs: a round sticker in its colour, and its letter.
+func goes_to(k: int, where: String, col: Color) -> void:
+	stop = k
+	_for = where
+	var he := half_extents
+	var paint := Art.glow(col, 0.55)
+	for e in [[Vector3(0, he.y + 0.012, 0), Basis()], [Vector3(0, he.y * 0.35, he.z + 0.012), Basis(Vector3.RIGHT, PI / 2)], [Vector3(0, he.y * 0.35, -he.z - 0.012), Basis(Vector3.RIGHT, -PI / 2)]]:
+		var m := MeshInstance3D.new()
+		var disc := CylinderMesh.new()
+		disc.top_radius = 0.115
+		disc.bottom_radius = 0.115
+		disc.height = 0.012
+		disc.radial_segments = 20
+		disc.rings = 0
+		m.mesh = disc
+		m.material_override = paint
+		m.transform = Transform3D(e[1], e[0])
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		m.visibility_range_end = 45.0
+		add_child(m)
+		var l := Art.label(m, Vector3(0, 0.009, 0), char(65 + k), 90, Color("#1F2430"), false)
+		l.rotation.x = -PI / 2
+		l.outline_size = 0
+		l.pixel_size = 0.0019
+		l.visibility_range_end = 20.0
+
+
 func setup_network_role(is_host: bool) -> void:
 	if not is_host:
 		Art.follow(self)
@@ -125,6 +157,8 @@ func is_broken() -> bool:
 
 
 func grab_label() -> String:
+	if _for != "":
+		return "%s, for %s%s" % [item_name, _for, "  (heavy: needs a friend)" if heavy else ""]
 	if heavy:
 		return "%s  (heavy: needs a friend)" % item_name
 	return item_name
@@ -304,6 +338,17 @@ func _process(delta: float) -> void:
 # ---------------------------------------------------------------- visible damage
 
 func _damage_fx() -> void:
+	if melts and model != null and not _broken_shown:
+		# (little by little doesn't dent it)
+		if _shown_cond - condition < 3.0:
+			_shown_cond = condition
+		if not _whole.has("at"):
+			_whole = {"at": model.transform}
+		var s := snappedf(lerpf(0.55, 1.0, condition / 100.0), 0.01)
+		if s != _thin:
+			_thin = s
+			var x: Transform3D = _whole["at"]
+			model.transform = Transform3D(x.basis.scaled(Vector3.ONE * s), x.origin * s - Vector3(0, half_extents.y * (1.0 - s), 0))
 	if condition < _shown_cond - 5.0:
 		var drop := _shown_cond - condition
 		_shown_cond = condition

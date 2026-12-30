@@ -765,6 +765,21 @@ def moo(r):
     return finish(x * np.interp(t, [0.0, 0.08, 0.4, 0.62, 1.1, 1.5], [0.0, 0.45, 0.55, 1.0, 0.85, 0.0]), -8.0)
 
 
+def ghost(r):
+    """Woooo. (It has been practising.)"""
+    n = 2.1
+    t = times(n)
+    f = np.interp(t, [0.0, 0.35, 0.9, 1.5, n], [290.0, 455.0, 520.0, 400.0, 235.0]) * (1.0 + 0.028 * np.sin(2 * np.pi * 5.6 * t) * np.interp(t, [0.0, 0.5, n], [0.0, 1.0, 1.0]))
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    x = np.sin(ph) + 0.22 * np.sin(2 * ph) + 0.08 * np.sin(3 * ph)
+    x += noise(r, n, 500.0, 1600.0) * 0.10
+    x *= np.interp(t, [0.0, 0.25, 1.3, n], [0.0, 1.0, 0.85, 0.0]) ** 1.3
+    y = np.zeros(int((n + 0.6) * SR))
+    for at, k in ((0.0, 1.0), (0.17, 0.35), (0.33, 0.18), (0.5, 0.09)):
+        add(y, x, at, k)
+    return finish(y, -9.0, 1.0)
+
+
 def goat(r):
     t = times(1.0)
     wob = np.sin(2 * np.pi * 10.5 * t + 0.4 * np.sin(2 * np.pi * 2.0 * t))
@@ -805,7 +820,7 @@ def trombone(r):
 
 
 SOUNDS = {   # name -> [maker, how many takes]
-    "ahooga": [ahooga, 1], "cucaracha": [cucaracha, 1], "haircut": [haircut, 1], "moo": [moo, 1], "goat": [goat, 1], "quack": [quack, 1], "doorbell": [doorbell, 1], "trombone": [trombone, 1],
+    "ahooga": [ahooga, 1], "cucaracha": [cucaracha, 1], "haircut": [haircut, 1], "moo": [moo, 1], "goat": [goat, 1], "ghost": [ghost, 1], "quack": [quack, 1], "doorbell": [doorbell, 1], "trombone": [trombone, 1],
     "screech": [screech, 3],
     "beeper": [beeper, 1], "whistle": [whistle, 3],
     "hydraulic": [hydraulic, 1],

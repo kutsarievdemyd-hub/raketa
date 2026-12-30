@@ -13,6 +13,8 @@ extends Resource
 @export var parts: Array = []
 @export var lights: Array = []
 @export var spots: Dictionary = {}
+## What it covers of the ground, so no grass comes up through it: x0, z0, x1, z1 and so on.
+@export var floor := PackedFloat32Array()
 
 var index := {}          # name -> number of the part
 var ready := false       # (its surfaces have their materials)

@@ -38,6 +38,7 @@ const CRIMES := {
 	"cop_ram": [0.7, 0.6, "Putting a dent in the law", 210],
 	"boom": [1.2, 0.5, "Unlicensed fireworks (it was a car)", 500],
 	"house": [0.55, 0.0, "Taking a short cut through a living room", 350],
+	"stolen": [1.4, 2.0, "Moving stolen goods, with a smile", 200],
 	"doughnut": [0.0, 0.0, "Dodging a doughnut", 5],
 	"run": [0.0, 0.0, "Making officers run before lunch", 15],
 }
@@ -204,7 +205,7 @@ func crime(id: int, what: String, at: Vector3) -> void:
 		return
 	if s == null and much <= 0.0:
 		return
-	if (s == null or s.stars == 0) and not _noticed(at):
+	if (s == null or s.stars == 0) and what != "stolen" and not _noticed(at):
 		return                    # (nobody saw it: it never happened)
 	if s == null:
 		s = Suspect.new()

@@ -13,7 +13,8 @@ const Career = preload("res://scripts/career.gd")
 const MenuScript = preload("res://scripts/menu.gd")
 const TWIST_TEXT := {"drill": "a neighbour is drilling", "sneeze": "dusty: everyone sneezes", "karen": "Karen is on the stairs",
 	"rush": "RUSH: much less time", "fragile": "everything is extra fragile", "heavy": "heavy stuff needs two people",
-	"neighbour": "a nosy neighbour", "night": "night shift"}
+	"neighbour": "a nosy neighbour", "night": "night shift", "haunted": "the cargo is haunted",
+	"hot": "the police want it back", "melts": "it's melting"}
 
 var world: Node3D
 var _menu_scene: Node3D

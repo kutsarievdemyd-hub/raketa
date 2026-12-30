@@ -8,6 +8,7 @@ const SIZE := 16.0
 
 static var _meshes: Array = []
 static var _mats := {}
+static var _bare := {}         # isle -> [bytes, how many across, how many deep]: where something's been laid
 
 var _near: MultiMeshInstance3D = null
 var _far: MultiMeshInstance3D = null
@@ -50,6 +51,44 @@ static func _patch(n: int, seed: int) -> ArrayMesh:
 	return m
 
 
+## Nothing grows there from now on: `rects` = x0, z0, x1, z1 and so on, as seen from `at`.
+static func lay(at: Vector3, yaw: float, rects: PackedFloat32Array) -> void:
+	const CELL := 0.5
+	var kind := ""
+	for q in Isle.KINDS:
+		if q != "snow" and Isle.book(q).has(at.x, at.z) and Isle.book(q).height(at.x, at.z) > -8.9:
+			kind = q
+	if kind == "":
+		return
+	var b := Isle.book(kind)
+	if not _bare.has(kind):
+		var w := roundi(b.nx * b.step / CELL)
+		var d := roundi(b.nz * b.step / CELL)
+		var none := PackedByteArray()
+		none.resize(w * d)
+		_bare[kind] = [none, w, d]
+	var bytes: PackedByteArray = _bare[kind][0]
+	var wide: int = _bare[kind][1]
+	var deep: int = _bare[kind][2]
+	var ex := Vector2(cos(yaw), -sin(yaw))
+	var ez := Vector2(sin(yaw), cos(yaw))
+	var o := Vector2(at.x - b.x0 + b.step * 0.5, at.z - b.z0 + b.step * 0.5) / CELL
+	for k in range(0, rects.size(), 4):
+		var size := Vector2(rects[k + 2] - rects[k], rects[k + 3] - rects[k + 1])
+		var nx := ceili(size.x / 0.3)
+		var nz := ceili(size.y / 0.3)
+		for j in nz + 1:
+			var v := o + ez * ((rects[k + 1] + size.y * j / nz) / CELL) + ex * (rects[k] / CELL)
+			var step := ex * (size.x / nx / CELL)
+			for i in nx + 1:
+				var x := floori(v.x)
+				var z := floori(v.y)
+				if x >= 0 and z >= 0 and x < wide and z < deep:
+					bytes[z * wide + x] = 255
+				v += step
+	_bare[kind][0] = bytes
+
+
 static func _mat(kind: String) -> ShaderMaterial:
 	if _mats.has(kind):
 		return _mats[kind]
@@ -61,6 +100,8 @@ static func _mat(kind: String) -> ShaderMaterial:
 	for k in ["lie", "sorts_a", "sorts_b", "box"]:
 		m.set_shader_parameter(k, g.get_shader_parameter(k))
 	m.set_shader_parameter("heights", ImageTexture.create_from_image(Image.create_from_data(b.nx, b.nz, false, Image.FORMAT_RF, b.heights.to_byte_array())))
+	if _bare.has(kind):
+		m.set_shader_parameter("bare", ImageTexture.create_from_image(Image.create_from_data(_bare[kind][1], _bare[kind][2], false, Image.FORMAT_R8, _bare[kind][0])))
 	m.set_shader_parameter("sheet", load("res://scripts/woods.gd")._sheet())
 	var its: Array = (Isle.LOOKS[kind] as Dictionary).get(0, Isle.SORTS[0])
 	m.set_shader_parameter("green", its[2])

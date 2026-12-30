@@ -241,6 +241,8 @@ static func put(c: Dictionary, name: String, pos: Vector3, yaw: float = 0.0, how
 		e["walls"] = 0
 	for l in b.lights:
 		_lamp(root, l)
+	if not b.floor.is_empty():
+		preload("res://scripts/meadow.gd").lay(pos, yaw, b.floor)
 	var spots := {}
 	for n in b.spots:
 		var all: Array = []

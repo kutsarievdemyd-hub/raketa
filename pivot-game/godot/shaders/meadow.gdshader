@@ -10,6 +10,7 @@ uniform sampler2D lie : filter_linear_mipmap, repeat_disable;
 uniform sampler2D sorts_a : filter_linear_mipmap, repeat_disable;
 uniform sampler2D sorts_b : filter_linear_mipmap, repeat_disable;
 uniform sampler2D heights : filter_linear, repeat_disable;
+uniform sampler2D bare : filter_linear, repeat_disable, hint_default_black;   // where something's been laid
 uniform vec4 box;
 uniform vec3 green : source_color = vec3(1.0);
 uniform vec3 yellow : source_color = vec3(1.0);
@@ -37,7 +38,7 @@ void vertex() {
 	float here = smoothstep(0.30, 0.75, wa.r + (rough_ - 0.5) * 0.4) + wa.g * step(CUSTOM0.w, 0.10) * 0.8;
 	float thin = mix(1.0, 0.45, smoothstep(12.0, 24.0, dist));
 	float tall = here * step(own, thin) * (0.55 + 0.9 * rough_) * (0.75 + 0.5 * own) * (1.0 - smoothstep(42.0, 54.0, dist));
-	if (tall < 0.12 || spot.x < 0.0 || spot.y < 0.0 || spot.x > 1.0 || spot.y > 1.0) {
+	if (tall < 0.12 || textureLod(bare, spot, 0.0).r > 0.25 || spot.x < 0.0 || spot.y < 0.0 || spot.x > 1.0 || spot.y > 1.0) {
 		VERTEX = vec3(0.0);
 	} else {
 		float size = 0.36 * tall * (1.0 + 0.5 * smoothstep(14.0, 40.0, dist));

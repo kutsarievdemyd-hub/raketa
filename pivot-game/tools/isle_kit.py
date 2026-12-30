@@ -190,14 +190,18 @@ class Isle:
 
     # ------------------------------------------------ the coast
 
-    def coast(self, points, rough=14.0, size=120.0, calm=(), bold=2.2):
-        """`points`: round the island, clockwise. `rough`: how far the coast wanders off the line; `calm`:
-        rectangles near which it doesn't (a harbour's edge). Leaves self.d: metres inland."""
+    def coast(self, points, rough=14.0, size=120.0, calm=(), bold=2.2, firm=()):
+        """`points`: round the island, clockwise (or a list of such lines: several of them). `rough`: how far the coast
+        wanders off the line; `calm`: rectangles near which it doesn't (a harbour's edge); `firm`: rectangles that are
+        land whatever happens. Leaves self.d: metres inland."""
         from PIL import Image, ImageDraw
-        c = spline(points, True, 6.0)
         im = Image.new("L", (self.nx, self.nz), 0)
-        ImageDraw.Draw(im).polygon([((p[0] - self.x0) / STEP, (p[1] - self.z0) / STEP) for p in c], fill=1)
+        for line in (points if isinstance(points[0], list) else [points]):
+            c = spline(line, True, 6.0)
+            ImageDraw.Draw(im).polygon([((p[0] - self.x0) / STEP, (p[1] - self.z0) / STEP) for p in c], fill=1)
         m = np.array(im) > 0
+        for r in firm:
+            m |= (self.X > r[0]) & (self.X < r[2]) & (self.Z > r[1]) & (self.Z < r[3])
         d = distance(~m) - distance(m)
         w = np.ones(self.X.shape)
         for r in calm:
@@ -207,6 +211,8 @@ class Isle:
         d = self.at(d, self.X + nx * w, self.Z + nz * w)
         d = d + noise(self.X, self.Z, size * 0.28, 4, 0.5, self.seed + 3) * rough * 0.45 * w
         m = d > 0
+        for r in firm:
+            m |= (self.X > r[0]) & (self.X < r[2]) & (self.Z > r[1]) & (self.Z < r[3])
         # (no puddles, no crumbs: only the big piece of land, and islets worth the name)
         self.d = np.asarray(distance(~m) - distance(m), float)
         return self.d
@@ -256,6 +262,21 @@ class Isle:
         self.soft = np.minimum(self.soft, smooth(0.0, margin * 0.8, q)).astype(np.float32)
         self.town = np.maximum(self.town, 1 - smooth(0.0, 14.0, q))
         return k
+
+    def plot(self, x, z, w, deep, yaw, y=None, margin=12.0):
+        """Level ground for a house: `w` metres along its front, `deep` behind it, turned by `yaw` (as in the game:
+        at 0 the front looks to -z). Leaves the hill round it. Returns the height it has."""
+        c, s = math.cos(yaw), math.sin(yaw)
+        a, b = self.X - x, self.Z - z
+        u, v = a * c - b * s, a * s + b * c           # (across the front; from the front to the back)
+        q = np.hypot(np.maximum(np.abs(u) - w * 0.5, 0), np.maximum(np.abs(v) - deep * 0.5, 0))
+        if y is None:
+            y = float(np.mean(self.H[q < 0.5]))
+        k = 1 - smooth(0.0, margin, q)
+        self.H = mix(self.H, y, k)
+        self.soft = np.minimum(self.soft, smooth(0.0, margin * 0.8, q)).astype(np.float32)
+        self.town = np.maximum(self.town, 1 - smooth(0.0, 5.0, q))
+        return y
 
     def slab(self, r):
         """What's under a town built on its own flat ground: just out of sight below it."""

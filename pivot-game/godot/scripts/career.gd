@@ -59,7 +59,8 @@ static func money() -> int:
 
 
 static func unlocked(job: int) -> bool:
-	return total_stars() >= int(Jobs.get_job(job)["need"])
+	# (what's been done once stays open, whatever it takes today)
+	return total_stars() >= int(Jobs.get_job(job)["need"]) or stars(job) > 0
 
 
 ## A job finished: keep the best stars, bank the pay.

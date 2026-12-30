@@ -20,7 +20,7 @@ const Crash = preload("res://scripts/crash.gd")
 ## Every so often it's something bigger.
 const BIG := ["bus", "truck_box", "ambulance", "truck_garbage", "bus", "ice_cream", "bus_school", "truck_fire"]
 ## Who drives where: [town, how many, how many crossings before they think of going home].
-const HOMES := [["city", 66, 16], ["country", 7, 9], ["ring", 9, 3], ["crate", 4, 8], ["cove", 5, 8], ["palm", 7, 10], ["snow", 4, 7], ["volcano", 4, 2]]
+const HOMES := [["city", 66, 16], ["country", 7, 9], ["ring", 9, 3], ["crate", 4, 8], ["cove", 5, 8], ["palm", 7, 10], ["snow", 4, 7], ["volcano", 4, 2], ["hills", 8, 6]]
 const NAMED := {"ring": "Route 66 and a half", "volcano": "Hot Foot Rd"}          # (no streets there, but a road)
 ## How fast they'd like to go, against what's allowed.
 const TEMPER := {"ped_granny": 0.7, "ped_grandpa": 0.74, "ped_nun": 0.84, "ped_farmer": 0.86, "ped_mime": 0.82, "ped_beach": 0.9, "ped_teacher": 0.93, "ped_mayor": 0.95,

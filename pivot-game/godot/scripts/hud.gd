@@ -1427,7 +1427,9 @@ func _objective(me) -> Array:
 		if me != null and me.seat >= 0:
 			return []
 		return ["Free roam  ·  E: get in anything with wheels", truck.global_position + Vector3(0, 1.5, 0), UI.TEAL]
-	var drop: Vector3 = world.anchors["dropoff"]
+	var stop: int = world.next_stop()
+	var drop: Vector3 = world.stops[stop]["at"]
+	var to: String = world.stops[stop]["name"]
 	var real: Array = []
 	var loaded := 0
 	for it in world.items:
@@ -1446,13 +1448,20 @@ func _objective(me) -> Array:
 		if waiting:
 			return ["Load the truck  %d/%d" % [loaded, real.size()], truck.global_transform * Vector3(0, 1.0, 3.6), UI.YELLOW]
 		if me != null and me.seat == 0:
-			return ["Drive to %s. Gently." % world.drop_name, drop, UI.GREEN]
+			return ["Drive to %s. Gently." % to, drop, UI.GREEN]
 		if loaded < real.size():
 			return ["Find the rest of the stuff  %d/%d" % [loaded, real.size()], world.anchors["pickup"], UI.YELLOW]
-		return ["Hop in! Next stop: %s" % world.drop_name, truck.door_position(0), UI.GREEN]
+		return ["Hop in! Next stop: %s" % to, truck.door_position(0), UI.GREEN]
 	if world.job_id == 0:
 		return ["Up to Apt 9 · couch on the rug", drop, UI.ACCENT]
 	var inside := 0
+	if world.stops.size() > 1:
+		var here := 0
+		for it in real:
+			if it.stop == stop:
+				here += 1
+				inside += 1 if world.is_delivered(it) else 0
+		return ["Sticker %s into the drop-off zone  %d/%d" % [char(65 + stop), inside, here], drop, UI.ACCENT]
 	for it in real:
 		if world.is_delivered(it):
 			inside += 1
@@ -1469,7 +1478,9 @@ const NOUN := {"ship": "boat", "train": "train", "plane": "plane"}
 ## everything the last bit of the way.
 func _objective_by(truck, me, real: Array, loaded: int, drop: Vector3) -> Array:
 	var noun: String = NOUN.get(truck.kind, "truck")
-	var dest: String = world.anchors["arrive_name"]
+	var stop: Dictionary = world.stops[world.next_stop()]
+	var dest: String = stop["berth_name"]
+	var dock: Vector3 = stop["berth"]
 	var inside := 0
 	var left := 0  # still sitting where it started
 	for it in real:
@@ -1477,16 +1488,19 @@ func _objective_by(truck, me, real: Array, loaded: int, drop: Vector3) -> Array:
 			inside += 1
 		elif not truck.local_cargo_point(it.global_position) and it.global_position.distance_to(world.anchors["pickup"]) < 60.0:
 			left += 1
-	if truck.global_position.distance_to(world.anchors["arrive"]) > 45.0:
+	if truck.global_position.distance_to(dock) > 45.0:
 		if left > 0 and truck.global_position.distance_to(world.anchors["truck_pos"]) < 60.0:
 			return ["Load the %s  %d/%d" % [noun, loaded, real.size()], truck.load_point(), UI.YELLOW]
 		if me != null and me.seat == 0:
-			return [String(GO_TO.get(truck.kind, "Drive to %s")) % dest, world.anchors["arrive"], UI.GREEN]
+			return [String(GO_TO.get(truck.kind, "Drive to %s")) % dest, dock, UI.GREEN]
 		if loaded < real.size() and left > 0:
 			return ["Find the rest of the stuff  %d/%d" % [loaded, real.size()], world.anchors["pickup"], UI.YELLOW]
 		return ["All aboard! Next stop: %s" % dest, truck.door_position(0), UI.GREEN]
 	if inside == 0 and loaded == 0 and left > 0:
 		return ["You forgot the stuff. Back to %s!" % world.pickup_name, world.anchors["pickup"], UI.YELLOW]
+	if world.stops.size() > 1:
+		var k: int = world.next_stop()
+		return ["Sticker %s goes ashore at %s  %d/%d" % [char(65 + k), stop["name"], inside, real.size()], stop["at"], stop["col"]]
 	return ["Carry it all to %s  %d/%d   ·  G hand over" % [world.drop_name, inside, real.size()], drop, UI.ACCENT]
 
 
@@ -1659,7 +1673,7 @@ func _draw_flight(sz: Vector2, dc: Vector2, fl: Dictionary, v, me) -> void:
 		return
 	var aim: Vector3 = v.global_position
 	if not world.free_roam and v == world.truck and world.anchors.has("dropoff"):
-		aim = world.anchors["dropoff"]
+		aim = world.stops[world.next_stop()]["at"]
 	var best := Vector3.INF
 	for s: Array in AirTraffic.STRIPS.values():
 		var mid := Vector3(float(s[0]), 0.0, (float(s[2]) + float(s[3])) * 0.5)

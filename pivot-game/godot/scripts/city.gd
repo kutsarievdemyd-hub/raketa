@@ -111,8 +111,8 @@ static func build(root: Node3D) -> Dictionary:
 		"rng": rng,
 		"root": root,
 		"paving": Art.surface("paving", 2.4),
-		"grass": Art.surface("grass", 3.0),
-		"grass_dark": Art.surface("grass", 3.0, Color(0.86, 0.93, 0.84)),
+		"grass": Art.surface("grass", 3.0, LAWN),
+		"grass_dark": Art.surface("grass", 3.0, Color(0.82, 0.73, 0.70)),
 		"asphalt": Art.surface("asphalt", 6.0),
 		"curb": Art.flat(Color("#C9C4B8"), 0.8),
 		"paint": Art.flat(Color("#F2EEE3"), 0.6),
@@ -1191,6 +1191,9 @@ static func _on_knock(other: Node, b: RigidBody3D) -> void:
 		sfx.play_at(b.get_meta("snd"), b.global_position, clampf(-14.0 + v * 2.0, -14.0, 0.0), randf_range(0.85, 1.2))
 
 
+## (the texture on its own is a green that hurts: by day like a felt-tip, by night like a neon sign)
+const LAWN := Color(0.93, 0.79, 0.79)
+
 ## Little tufts of grass scattered over a lawn (one multimesh for the whole city).
 static func _tufts(c: Dictionary, rect: Rect2, per_m2: float) -> void:
 	if c.get("town", "") == "snow":
@@ -1439,8 +1442,8 @@ static func _grass_material() -> ShaderMaterial:
 	sh.code = """
 shader_type spatial;
 render_mode cull_disabled, specular_disabled;
-uniform vec3 root_col : source_color = vec3(0.16, 0.36, 0.12);
-uniform vec3 tip_col : source_color = vec3(0.55, 0.78, 0.28);
+uniform vec3 root_col : source_color = vec3(0.20, 0.32, 0.12);
+uniform vec3 tip_col : source_color = vec3(0.56, 0.69, 0.29);
 varying float h;
 varying vec3 wp;
 void vertex() {

@@ -481,6 +481,254 @@ def palm():
     return a
 
 
+# ---------------------------------------------------------------------------- round the city
+
+def home():
+    """What the city stands on: the beach and the headland in the north, the yacht harbour, the hills with the villas
+    in the east, and all of Crate Island that isn't concrete."""
+    a = Isle("home", -226, -434.7, 1054, 589.3, 16)
+    X, Z = a.X, a.Z
+    d = a.coast([
+        # the city's: from the country's coast along the beach, round the Sore Thumb, the harbour, the hills, the port
+        [(-300, -206), (-226, -205.5), (-178, -212), (-130, -236), (-86, -250), (-46, -234), (-10, -206), (34, -193), (74, -204), (104, -230), (128, -238), (152, -224), (178, -228), (210, -256), (238, -298), (282, -334),
+         (336, -350), (390, -338), (428, -298), (442, -244), (426, -192), (438, -140), (464, -90), (458, -36), (424, -2), (384, 20), (354, 30), (338, 38), (334, 110),
+         (338, 184), (362, 190), (404, 172), (450, 164), (494, 180), (526, 214), (552, 254), (588, 288), (640, 302), (696, 294), (752, 290), (802, 310), (832, 352),
+         (828, 404), (796, 448), (748, 478), (690, 496), (628, 502), (566, 488), (508, 478), (454, 468), (406, 442), (368, 414), (346, 398), (300, 384), (-140, 384), (-300, 384)],
+        # Crate Island's
+        [(588, 40), (590, -14), (612, -46), (660, -70), (716, -82), (772, -76), (826, -98), (884, -106), (938, -78), (966, -26), (960, 38), (980, 96), (968, 160), (932, 208), (888, 244),
+         (838, 256), (800, 226), (700, 224), (596, 224), (590, 120)]],
+        15, 115, [(-240, -216, -210, -196), (330, 44, 356, 182), (572, -14, 594, 226), (596, 218, 800, 236), (-230, 380, 340, 396)], 1.6, [TOWN, CRATE])
+    b = lambda *q: a.blob(*q)
+    # the city's beach: sand all the way up to the promenade, dunes behind it (not on the rocks of the Elbow)
+    bay = smooth(236, 190, X + 0.35 * (Z + 200)) * (Z < -130) * (1 - np.clip(b(-88, -262, 104, 0.55) * 2.2, 0, 1))
+    rocky = np.clip(b(-88, -250, 78, 0.6) * 1.5 + smooth(-268, -316, Z) * smooth(232, 282, X) * 1.1 + b(440, -244, 70, 0.6) * 1.3 + b(462, -64, 60, 0.6) * 1.1
+                    + b(452, 168, 72, 0.6) * 1.2 + b(536, 236, 56, 0.6) + smooth(752, 800, X) * smooth(262, 300, Z) * 1.1 + b(690, 500, 74, 0.6) * 1.2 + b(452, 470, 60, 0.6)
+                    + b(890, -100, 90, 0.6) * 1.4 + b(972, -20, 80, 0.6) * 1.2 + b(975, 110, 60, 0.5) + b(700, -80, 60, 0.6), 0, 1)
+    # (sand lies in long smooth curves; only rock is ragged)
+    d = a.d = mix(blur(d, 22), d, np.clip(rocky * 1.6, 0, 1))
+    a.shores(rocky, 8.5)
+    inland = smooth(5, 70, d) * (1 - bay)
+    a.beachy = 70 * bay
+    # (no gullies in the sand)
+    a.soft = np.minimum(a.soft, np.clip(rocky * 1.5 + smooth(14, 40, d) * (1 - bay), 0, 1)).astype(np.float32)
+    n = noise(X, Z, 150, 5, 0.5, 92, 1)
+    w = 26 * noise(X, Z, 170, 3, 0.5, 93)
+    a.H += inland * (0.7 + 3.2 * (noise(X, Z, 120, 4, 0.5, 91) * 0.5 + 0.5))
+    for x, z, r_, h, k in ((340, -236, 128, 30, 1.0), (402, -112, 92, 17, 1.0), (432, 292, 118, 33, 1.0), (690, 392, 172, 50, 0.86), (606, 436, 96, 14, 1.0), (772, 356, 84, 18, 1.0),
+                           (906, 44, 98, 38, 1.0), (904, 176, 74, 14, 1.0)):
+        a.H += smooth(3, 52, d) * h * np.clip(1 - np.hypot((X - x + w) * k, Z - z - w * 0.6) / r_, 0, 1) ** 1.25 * (0.72 + 0.44 * n)
+    # the valley between the hills
+    v = np.abs(X - 520 - 22 * noise(Z, Z * 0, 150, 2, 0.5, 94))
+    a.H = mix(a.H, np.minimum(a.H, 1.5 + 0.10 * np.maximum(v - 10, 0)), smooth(72, 24, v) * smooth(140, 180, Z) * smooth(4, 20, d))
+    a.rain(150000, 16, 56, 0.26)
+    a.scree(1.3, 16)
+    strip = bay * smooth(-196, -176, Z)
+    a.H = mix(a.H, 0.14 + 0.10 * noise(X, Z, 19, 2, 0.5, 97), strip)
+    # (dunes behind it, with a way through wherever the railing of the promenade has a gap)
+    way = np.abs((X + 213.8 + 11.22) % 22.44 - 11.22)
+    dune = smooth(5, 9, np.abs(X - 154)) * bay * smooth(-140.5, -146, Z) * smooth(-167, -159, Z + 5 * noise(X, Z, 40, 2, 0.5, 98)) * smooth(1.6, 5.0, way)
+    a.dune = dune * smooth(-0.25, 0.5, noise(X, Z, 21, 3, 0.5, 95) + 0.25)
+    a.H += a.dune * 1.15
+    a.pad(TOWN, 0.0, 9)
+    a.pad(CRATE, 0.0, 26)
+    streets(a)
+    # the city and the island's concrete stand on ground of their own
+    for r in (TOWN, CRATE):
+        q = np.minimum(np.minimum(X - r[0], r[2] - X), np.minimum(Z - r[1], r[3] - Z))
+        a.slab(r)
+        a.H = np.where(q > 7.0, FLOOR - 1, a.H)
+    a.H = np.where((np.abs(Z - TOWN[1]) < 0.5) & (X > TOWN[0] - 1) & (X < TOWN[2] + 1), 0.004, a.H)      # (the sand comes right up to the boards)
+    # quays: the port, the yacht harbour's and Crate Island's in the west and the south
+    for u, v0, v1, V in ((Z - TOWN[3], TOWN[0], 346, X), (X - TOWN[2], 36, 186, Z), (CRATE[0] - X, CRATE[1], CRATE[3], Z), (Z - CRATE[3], CRATE[0], 806, X)):
+        # (behind the wall the ground drops away too, where nobody sees it)
+        a.H = mix(a.H, np.minimum(a.H, -7.5), (u > -3.5) * smooth(60, 34, u) * smooth(-2, 12, np.minimum(V - v0, v1 - V)))
+    seam(a)
+    links(a)
+    lots(a)
+    a.shore = np.minimum(d, a.pond)
+    a.litter = 0.55
+    thumb = smooth(-60, -150, Z) * smooth(200, 250, X)
+    crate = smooth(700, 760, X) * smooth(250, 200, Z) + smooth(560, 600, X) * smooth(20, -10, Z)
+    cover(a, woods=lambda: np.clip(smooth(2.4, 9, a.H) * smooth(10, 32, d) * (0.92 + 0.35 * thumb) - 0.2 * (1 - thumb) * smooth(1.0, 0.0, np.abs(noise(X, Z, 90, 2, 0.5, 96)) * 4), 0, 1))
+    # ---- what grows there
+    F, H, s = a.forest, a.H, a.steep
+    free = (1 - a.keep) * (1 - a.town) * smooth(SEA + 1.6, SEA + 2.6, H) * smooth(1.15, 0.85, s)
+    sand = a.sorts["sand"] / np.maximum(sum(a.sorts.values()), 1e-4)
+    green = free * (1 - sand)
+    hills = smooth(330, 350, X) * smooth(150, 190, Z) * smooth(600, 560, Z)
+    # woods: pines like umbrellas, dark cypresses between them, broad trees lower down
+    a.plant({"stonepine_a": 1.5 + 0.5 * thumb, "pine_a": 0.9 * thumb + 0.35, "pine_b": 0.6 * thumb + 0.2, "cypress_a": 0.9 * hills + 0.12, "oak_b": 0.35 * (1 - thumb), "birch_b": 0.7 * crate, "birch_a": 0.6 * crate},
+            F * green * 0.95, 5.8, (0.70, 1.12), wide=46, sink=0.06)
+    # and a few out in the open, in twos and threes
+    lone = smooth(0.34, 0.56, noise(X, Z, 54, 3, 0.5, 402)) * 0.8 + 0.03
+    a.plant({"stonepine_a": 1.0, "cypress_a": 1.1 * hills + 0.05, "lime_b": 0.35 * (1 - crate), "palm_b": 0.5 * smooth(8, 3, H) * (1 - crate), "oak_a": 0.3, "birch_b": 0.8 * crate}, (1 - F) * green * lone * smooth(9, 22, a.shore) * smooth(0.7, 0.4, s), 7.5, (0.7, 1.1), wide=40, sink=0.05)
+    # an avenue of cypresses up the hill, palms along the shore
+    for name, off, gap, k in (("Upper Crust Dr", 6.4, 8.5, "cypress_a"), ("Sourdough Ln", 5.4, 12.0, "cypress_a"), ("Hitchhiker Rd", 7.0, 17.0, "stonepine_a")):
+        for r_ in [r for r in a.roads if r["name"] == name]:
+            p = a.beside(r_["line"], off, gap, shake=0.25)
+            near = np.min([np.where(q is r_, 99.0, np.hypot(q["line"][:, 0][:, None] - p[:, 0], q["line"][:, 2][:, None] - p[:, 1]).min(0)) for q in a.roads], 0)
+            on = (noise(p[:, 0], p[:, 1], 130, 2, 0.5, 404) > -0.18) & (near > 6.5) & (a.at(a.shore, p[:, 0], p[:, 1]) > 6) & (a.at(a.steep, p[:, 0], p[:, 1]) < 0.9)
+            a.plant({k: 1.0}, None, gap, (0.82, 1.08), spots=p[on])
+    p = np.array([[x, 296 + 7 * math.sin(x * 0.045)] for x in np.arange(604, 740, 9.0)] + [[x + 4 * math.sin(x * 1.7), -171.5 - 3.5 * math.sin(x)] for x in np.arange(-214, 214, 15.0)])
+    a.plant({"palm_a": 1.0, "palm_b": 0.8, "datepalm": 0.6}, None, 8, (0.85, 1.12), spots=p[(a.at(a.keep, p[:, 0], p[:, 1]) < 0.2) & (a.at(a.H, p[:, 0], p[:, 1]) > SEA + 0.9)])
+    # bushes, flowers, tall dry grass
+    rim = np.clip(blur((F > 0.4).astype(float), 22) * (1 - blur((F > 0.4).astype(float), 22)) * 4, 0, 1)
+    a.plant({"bush_a": 1.0, "bush_b": 0.8, "bloom_a": 0.9, "berry_a": 0.25}, green * np.clip(rim * 0.6 + F * 0.14 + 0.045, 0, 1), 3.4, (0.65, 1.25), wide=30)
+    mead = (1 - F) * green * smooth(0.6, 0.3, s)
+    a.plant({"daisy_a": 1.0, "poppy_a": 1.2}, mead * smooth(0.14, 0.42, noise(X, Z, 44, 3, 0.5, 406)) * 0.85, 1.9, (0.8, 1.3), wide=26)
+    a.plant({"straw_a": 1.0}, np.maximum(mead * smooth(0.1, 0.45, noise(X, Z, 38, 3, 0.5, 407)) * 0.75, (1 - a.keep) * smooth(0.25, 0.6, a.dune) * 0.95), 1.6, (0.75, 1.3))
+    a.plant({"log_a": 1.0, "stump_a": 1.0}, green * F * 0.10 * (thumb + crate), 13, (0.8, 1.2))
+    # stones
+    stony = smooth(0.55, 0.95, s) * 0.45 + a.rocky * smooth(16, 5, a.d) * smooth(-14, -4, a.d) * 0.8 + 0.006
+    a.plant({"rock_a": 1.0, "rock_b": 0.9, "rock_c": 0.45, "rock_d": 1.2}, (1 - a.keep) * (1 - a.town) * smooth(-3.6, -2.0, H) * stony * (a.shore > 3), 6.0, (0.6, 1.6), sink=0.18, tilt=0.12, tint=0.05)
+    return a
+
+
+def seam(a):
+    """Along x = -226 the country goes on: the two have to meet at the same height."""
+    b = json.load(open(os.path.join(RAW, "country.json")))
+    h = np.fromfile(os.path.join(RAW, "country_h.bin"), np.float32).reshape(b["nz"], b["nx"])
+    y = np.interp(a.Z[:, 0], b["z0"] + np.arange(b["nz"]) * STEP, h[:, -1])
+    k = smooth(30, 0, a.X - a.x0)
+    out = (a.Z < TOWN[1] - 0.5) | (a.Z > TOWN[3] + 0.5)
+    a.H = np.where(out, mix(a.H, y[:, None], k), a.H)
+
+
+TOWN = (-226.0, -136.9, 342.0, 389.3)       # (in the north the boards of the promenade end there, and the sand begins)
+CLUB = (523, 317, 30, 20, 0.0)              # the golf club's house: x, z, how wide, how deep, which way it looks (north)
+
+
+def lots(a):
+    """Where the villas stand: along the roads over the hills, their fronts to the road, on level ground of their own.
+    a.things["villas"] = [[x, y, z, yaw, how high above the sea it looks out]…]"""
+    W, D = 29.0, 27.0                       # a plot's front, and how deep it is
+    lines = [r for r in a.roads if r["name"] in ("Upper Crust Dr", "Sourdough Ln", "Rolling Dough Rd")]
+    every = [np.vstack([r["line"][:, [0, 2]]]) for r in a.roads]
+    u, v = np.meshgrid(np.linspace(-0.5, 0.5, 8), np.linspace(-0.5, 0.5, 8))
+    found = []
+    for k, r in enumerate(lines):
+        p = r["line"]
+        s = lengths(p[:, [0, 2]])
+        for at in np.arange(34.0, s[-1] - 34.0, 3.0):
+            i = int(np.searchsorted(s, at))
+            t = p[min(i + 3, len(p) - 1), [0, 2]] - p[max(i - 3, 0), [0, 2]]
+            t = t / np.linalg.norm(t)
+            for side in (-1.0, 1.0):
+                out = np.array([-t[1], t[0]]) * side                 # (away from the road)
+                mid = p[i, [0, 2]] + out * (r["wide"] + 2.6 + D * 0.5)
+                yaw = math.atan2(out[0], out[1])                      # (its front looks back at the road)
+                c, q = math.cos(yaw), math.sin(yaw)
+                x = mid[0] + (u * W) * c + (v * D) * q
+                z = mid[1] - (u * W) * q + (v * D) * c
+                h = a.at(a.H, x, z)
+                if a.at(a.d, x, z).min() < 13 or x.min() < 352 or a.at(np.maximum(np.maximum(a.mown, a.bunker), smooth(4, 0, a.pond)), x, z).max() > 0.02:
+                    continue
+                if np.abs(x - 500).min() < 8 or np.abs(x - 522).min() < 8 or np.hypot(x - CLUB[0], z - CLUB[1]).min() < 19:
+                    continue          # (the railway's going to come through there; and there's the club)
+                near = min(np.hypot(q_[:, 0][:, None] - x.ravel(), q_[:, 1][:, None] - z.ravel()).min() for q_ in every)
+                if near < r["wide"] + 1.6:
+                    continue
+                y = p[i, 1]
+                cut = max(h.max() - y, 0) + max(y - h.min(), 0) * 1.2
+                if cut > 15:
+                    continue
+                found.append((cut * 0.6 - 0.10 * y, mid, yaw, y, out))
+    found.sort(key=lambda e: e[0])
+    kept = []
+    for e in found:
+        if all(np.hypot(*(e[1] - o[1])) > 33.0 for o in kept):
+            kept.append(e)
+    a.things["villas"] = []
+    for _, mid, yaw, y, out in sorted(kept, key=lambda e: (e[1][0] > 520, e[1][0] + e[1][1])):
+        # (a little above the road, or below it where the hill falls away)
+        h = float(np.clip(a.at(a.H, mid[0], mid[1]) - y, -0.5, 0.9)) + y
+        h = a.plot(mid[0], mid[1], W - 3, D - 2, yaw, h, 11.0)
+        a.things["villas"].append([round(float(mid[0]), 2), round(h, 3), round(float(mid[1]), 2), round(yaw, 4)])
+        a.keep = np.maximum(a.keep, _box(a, mid[0], mid[1], W - 1, D + 5, yaw, 2.0))
+    x, z, w, deep, yaw = CLUB
+    y = a.plot(x, z, w, deep, yaw, None, 9.0)
+    a.things["club"] = [x, round(y, 3), z, yaw]
+    a.keep = np.maximum(a.keep, _box(a, x, z, w, deep, yaw, 2.0))
+    # what else stands there (make_shore.py, make_harbour.py; scripts/shore.gd puts it up): on level ground, or only
+    # without trees in front of it
+    end = [r for r in a.roads if r["name"] == "Hitchhiker Rd"][0]["line"][-1]
+    for name, x, z, w, deep, yaw, y, margin in (("letters", 357, 306, 50, 7, 1.745, 9.1, 5.0), ("fort", 326, -238, 25, 23, -math.pi / 2, float(end[1]), 6.0), ("bar", -94, -222, 15, 12, 0.0, None, 7.0)):
+        y = a.plot(x, z, w, deep, yaw, y, margin)
+        a.things[name] = [x, round(y, 3), z, yaw]
+        a.keep = np.maximum(a.keep, _box(a, x, z, w + 3, deep + 3, yaw, 2.0))
+    for x, z, w, deep, yaw in ((347, 304.4, 50, 14, 1.745), (337, -238, 12, 14, 0.0), (706, 300, 30, 22, 0.0), (854, 45, 50, 30, math.pi / 2), (-90, -176, 5, 80, 0.0)):
+        a.keep = np.maximum(a.keep, _box(a, x, z, w, deep, yaw, 3.0))
+    # (what was levelled mustn't bury the roads)
+    for r in a.roads:
+        a.lay(r["line"][:, [0, 2]], r["line"][:, 1], r["wide"], 1.2)
+
+
+def _box(a, x, z, w, deep, yaw, soft):
+    """1 on the turned rectangle, 0 from `soft` metres outside it on."""
+    c, s = math.cos(yaw), math.sin(yaw)
+    p, q = a.X - x, a.Z - z
+    return smooth(soft, 0.0, np.hypot(np.maximum(np.abs(p * c - q * s) - w * 0.5, 0), np.maximum(np.abs(p * s + q * c) - deep * 0.5, 0)))
+
+# The golf course (it's a short one): [tee, bends…, hole], how wide the fairway is, and its bunkers [x, z, r].
+HOLES = [
+    ([(500, 318), (506, 356), (522, 392)], 9.0, [(512, 398, 4.5), (532, 384, 4.0)]),
+    ([(546, 404), (552, 372), (546, 338)], 9.0, [(536, 334, 4.0), (556, 346, 3.6), (560, 384, 4.2)]),
+    ([(566, 350), (584, 384), (582, 420), (560, 432)], 8.5, [(572, 408, 4.0), (550, 424, 3.6)]),
+]
+POND = (524, 358, 13.0)
+
+
+def links(a):
+    """Greens, fairways and bunkers: a.mown (0..1), a.stripes (which way the mower went), a.bunker."""
+    X, Z = a.X, a.Z
+    a.mown = np.zeros(X.shape)
+    a.stripes = np.zeros(X.shape)
+    a.bunker = np.zeros(X.shape)
+    flat = blur(a.H, 9)
+    for k, (line, wide, traps) in enumerate(HOLES):
+        p = even(spline(line, False, 2.0), 2.0)
+        dd, ss, _ = a.near(p, 40)
+        w = wide + 2.2 * noise(X, Z, 24, 2, 0.5, 520 + k)
+        q = smooth(w + 1.2, w - 1.2, dd)
+        x, z = line[-1]
+        g = np.hypot(X - x, Z - z) + 1.4 * noise(X, Z, 12, 2, 0.5, 530 + k)
+        q = np.maximum(q, smooth(9.6, 7.6, g))
+        t = np.hypot(X - line[0][0], Z - line[0][1])
+        q = np.maximum(q, smooth(6.0, 4.4, t))
+        a.H = mix(a.H, flat, q * 0.8)
+        a.stripes = np.where(q > 0.05, np.where(g < 8.4, 0.92, 0.5 + 0.34 * np.sign(np.sin(ss * math.pi / 5.0))), a.stripes)
+        a.mown = np.maximum(a.mown, q)
+        # (level where the ball has to go in, and where they start)
+        for cx, cz, r in ((x, z, 8.0), (line[0][0], line[0][1], 4.5)):
+            y = float(a.at(flat, cx, cz))
+            a.H = mix(a.H, y + 0.15, smooth(r + 5, r - 1, np.hypot(X - cx, Z - cz)))
+        a.spots["hole%d" % (k + 1)] = [x, float(a.at(a.H, x, z)), z]
+        a.spots["tee%d" % (k + 1)] = [line[0][0], float(a.at(a.H, line[0][0], line[0][1])), line[0][1]]
+    for _, _, traps in HOLES:
+        for x, z, r in traps:
+            q = smooth(r + 1.0, r - 1.2, np.hypot(X - x, Z - z) + 1.3 * noise(X, Z, 7, 2, 0.5, 541))
+            a.H -= 0.75 * q
+            a.bunker = np.maximum(a.bunker, q)
+            a.mown = a.mown * (1 - q)
+    x, z, r = POND
+    e = np.hypot(X - x, (Z - z) * 1.25) - r + 3.0 * noise(X, Z, 20, 2, 0.5, 542)
+    a.H = np.where(e < 14, np.minimum(a.H, np.where(e < 0, SEA + np.maximum(e * 0.4, -2.2), SEA + 0.34 * e)), a.H)
+    a.mown *= smooth(1.5, 4.0, e)
+    a.wet = smooth(3.0, 0.5, e)
+    a.pond = e
+    a.keep = np.maximum(a.keep, np.clip(np.maximum(a.mown, a.bunker) * 1.6, 0, 1))
+
+
+def streets(a):
+    a.road([(288, 201.3), (318, 201.3), (346, 204), (376, 214), (404, 226), (440, 226), (474, 240), (500, 270), (532, 296), (566, 318), (604, 330), (644, 336), (690, 326), (736, 328), (778, 350),
+            (784, 392), (756, 428), (712, 444), (664, 452), (618, 462), (570, 452), (520, 432), (478, 424), (440, 412), (408, 386), (380, 358), (352, 338), (322, 329.3), (288, 329.3)],
+           "Upper Crust Dr", 3.8, 0.10, ends=(0.02, 0.02), soft=20)
+    a.road([(474, 240), (470, 272), (446, 288), (418, 284), (404, 304), (424, 324), (452, 326), (472, 346), (466, 378), (440, 412)], "Sourdough Ln", 3.2, 0.155, soft=12)
+    a.road([(566, 318), (590, 356), (626, 372), (664, 366), (700, 366), (724, 388), (706, 412), (676, 410), (650, 392)], "Rolling Dough Rd", 3.2, 0.14, soft=14)
+    a.road([(288, -118.7), (320, -120), (352, -134), (384, -160), (398, -200), (388, -246), (354, -272), (318, -262), (302, -226), (322, -196), (346, -212), (342, -238)], "Hitchhiker Rd", 3.6, 0.11, ends=(0.02, None), soft=18)
+    a.road([(384, -160), (412, -130), (428, -90), (420, -48), (386, -16), (346, 4), (316, 9.3), (288, 9.3)], "Hitchhiker Rd", 3.6, 0.10, ends=(None, 0.02), soft=18)
+
+
 # ---------------------------------------------------------------------------- what covers it all
 
 def cover(a, woods, cold=False, hot=False, heath=False):
@@ -509,6 +757,9 @@ def cover(a, woods, cold=False, hot=False, heath=False):
         put(k, v * 0.94)
     if hasattr(a, "lava"):
         put("snow", a.lava)             # (the fifth sort: lava on this one)
+    if hasattr(a, "mown"):
+        put("sand", a.bunker)
+        put("snow", a.mown)             # (and mown lawn on that one)
     if hasattr(a, "field"):
         put("dirt", a.field * 0.9)
     for r in a.roads:
@@ -532,7 +783,7 @@ def cover(a, woods, cold=False, hot=False, heath=False):
         put("snow", np.ones(X.shape))
     else:
         put("rock", steep * smooth(-6.0, -1.0, H))
-        wide = 15 + 9 * n1 + 3 * n2
+        wide = 15 + 9 * n1 + 3 * n2 + getattr(a, "beachy", 0.0)
         beach = np.maximum(smooth(wide + 5, wide - 3, d) * smooth(2.4, 1.2, H + 0.5 * n2), smooth(-0.35, -0.75, H))
         beach = np.maximum(beach, getattr(a, "wet", np.zeros(X.shape)) * 0.8)
         beach = np.maximum(beach, smooth(0.1, 0.3, getattr(a, "reef", np.zeros(X.shape))) * smooth(1.1, 0.5, H + 0.4 * n2))
@@ -543,7 +794,7 @@ def cover(a, woods, cold=False, hot=False, heath=False):
             put("ash", smooth(34, 62, H + 14 * n1) + smooth(16, 3, distance(a.lava > 0.4)))
             put("ash", smooth(230, 160, r + 40 * n1) * 0.55)
         put("rock", smooth(0.42, 0.62, s + 0.18 * n1) * smooth(30, 80, H) * 0.6)
-        put("litter", forest * 0.92)
+        put("litter", forest * getattr(a, "litter", 0.92))
         put("dirt", smooth(0.56, 0.85, n1 * 0.5 + 0.5 + 0.12 * n2) * (0.24 if not heath else 0.2) * (1 - a.town))
         put("grass", np.ones(X.shape))
     a.sorts = w
@@ -562,6 +813,8 @@ def finish(a):
     under = a.canopy({k: known[k]["r"] for k in trees})
     hollow = np.clip(hollow * (1 - 0.42 * under), 0, 1)
     dry = np.clip(0.5 + 0.5 * noise(a.X, a.Z, 140, 4, 0.55, a.seed + 201), 0, 1)
+    if hasattr(a, "stripes"):
+        dry = mix(dry, a.stripes, np.clip(a.mown * 2, 0, 1))         # (mown lawn: which way the mower went)
     lie = np.stack([n[..., 0] * 0.5 + 0.5, n[..., 2] * 0.5 + 0.5, hollow, dry], -1)
     s = np.stack([a.sorts[k] for k in SORTS], -1)
     s = s / np.maximum(s.sum(-1, keepdims=True), 1e-4)
@@ -573,7 +826,7 @@ def finish(a):
     q(s[..., :4]).tofile(base + "_a.bin")
     q(s[..., 4:]).tofile(base + "_b.bin")
     info = {"groves": groves, "name": a.name, "x0": a.x0, "z0": a.z0, "nx": a.nx, "nz": a.nz, "step": STEP, "sorts": SORTS, "spots": {k: [round(float(x), 2) for x in v] for k, v in a.spots.items()},
-            "roads": [{"name": r["name"], "sort": r["sort"], "wide": r["wide"], "closed": r["closed"], "line": [[round(float(x), 3) for x in p] for p in r["line"]]} for r in a.roads]}
+            "things": a.things, "roads": [{"name": r["name"], "sort": r["sort"], "wide": r["wide"], "closed": r["closed"], "line": [[round(float(x), 3) for x in p] for p in r["line"]]} for r in a.roads]}
     json.dump(info, open(base + ".json", "w"))
     if PREVIEW:
         a.picture(os.path.join(PREVIEW, a.name + ".png"), float(os.environ.get("ISLE_SCALE", "1")))
@@ -584,10 +837,9 @@ def finish(a):
 
 # ---------------------------------------------------------------------------- the sea's chart
 
-MAIN = (-226.0, -178.7, 342.0, 389.3)
+MAIN = (-226.0, -136.9, 342.0, 389.3)
 AIRPORT = (-420.0, -120.0, -226.0, 330.0)
 CRATE = (583.0, -20.0, 833.0, 230.0)
-PIER = (342.0, 86.0, 372.0, 128.0)
 
 
 def coast():
@@ -615,15 +867,10 @@ def coast():
         flat = smooth(0.30, 0.12, blur(np.hypot(gx, gz), 10))[np.clip(np.round((Z - b["z0"]) / STEP).astype(int), 0, b["nz"] - 1), np.clip(np.round((X - b["x0"]) / STEP).astype(int), 0, b["nx"] - 1)]
         H = np.where(ok, np.maximum(H, y), H)
         beach = np.where(ok, flat, beach)
-    for r in (MAIN, AIRPORT, CRATE, PIER):
+    for r in (MAIN, AIRPORT, CRATE):
         q = (X > r[0]) & (X < r[2]) & (Z > r[1]) & (Z < r[3])
         H = np.where(q, 0.0, H)
         beach = np.where((np.maximum(np.maximum(r[0] - X, X - r[2]), np.maximum(r[1] - Z, Z - r[3])) < 5) & (H <= 0.05) & (np.abs(X - r[0]) > 5), 0.0, beach) if r is not AIRPORT else beach
-    # the city's own beach, in the north
-    out = MAIN[1] - Z
-    on = (X > MAIN[0]) & (X < MAIN[2]) & (out > 0) & (out < 26)
-    H = np.where(on, np.interp(out, [0, 0.8, 7.8, 13, 18.2, 26], [0.03, 0.0, -0.42, -1.05, -1.9, -3.2]), H)
-    beach = np.where((X > MAIN[0]) & (X < MAIN[2]) & (out > -8) & (out < 40), 1.0, beach)
     dry = H > SEA
     d = np.asarray(distance(dry) - distance(~dry), float)
     d += np.where(d > 0, -1.0, 1.0)                 # (from the edge between two cells, not from the middle of one)
@@ -644,7 +891,7 @@ def coast():
     deep = np.where((b < 0.3) & (H <= FLOOR + 0.01), np.maximum(deep, 5.0 + np.maximum(d, 0) * 0.12), deep)
     # lakes and rivers: not where the swell gets to
     lake = np.zeros(X.shape)
-    for cx, cz, r, w in ((-1070, 195, 190, 1.0), (-870, 380, 120, 1.0), (-780, 480, 110, 1.0), (-700, 600, 90, 1.0)):
+    for cx, cz, r, w in ((-1070, 195, 190, 1.0), (-870, 380, 120, 1.0), (-780, 480, 110, 1.0), (-700, 600, 90, 1.0), (POND[0], POND[1], 30, 1.0)):
         lake = np.maximum(lake, smooth(r, r * 0.75, np.hypot(X - cx, Z - cz)) * w)
     img = np.stack([np.clip(d, -16, 96), b, np.clip(deep, 0, 30), lake], -1).astype(np.float16)
     img.tofile(os.path.join(RAW, "coast.bin"))
@@ -659,7 +906,7 @@ def coast():
     print("COAST %dx%d from %.0f %.0f" % (nx, nz, x0, z0))
 
 
-ISLES = {"country": country, "snow": snow, "volcano": volcano, "cove": cove, "palm": palm}
+ISLES = {"country": country, "snow": snow, "volcano": volcano, "cove": cove, "palm": palm, "home": home}
 
 if __name__ == "__main__":
     for k in (sys.argv[1].split(",") if len(sys.argv) > 1 else list(ISLES) + ["coast"]):

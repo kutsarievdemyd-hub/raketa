@@ -9,6 +9,7 @@ const Airport = preload("res://scripts/airport.gd")
 const Cars = preload("res://scripts/cars.gd")
 const City = preload("res://scripts/city.gd")
 const Isle = preload("res://scripts/isle.gd")
+const Precinct = preload("res://scripts/precinct.gd")
 const Smash = preload("res://scripts/smash.gd")
 
 const SEA_Y := -1.2
@@ -97,6 +98,95 @@ static func put(c: Dictionary, name: String, p: Vector3, yaw: float, rng: Random
 				var w: Array = THINGS[n]
 				City._prop(c, w[0], q, f, w[1], w[2])
 	return it
+
+
+## How heavy the loose things are that a model's spots ask for (city.gd's KNOCKABLE knows more).
+const WEIGHS := {
+	"armchair": 32.0, "bed": 60.0, "wardrobe": 70.0, "dresser": 40.0, "bathtub": 80.0, "basin": 14.0, "toilet": 28.0, "dining_table": 22.0, "dining_chair": 6.0, "bookshelf": 45.0,
+	"writing_desk": 40.0, "globe": 8.0, "tv_stand": 24.0, "kitchenette": 80.0, "fridge": 60.0, "laundry_basket": 3.0, "bust": 24.0, "easel": 7.0, "aquarium": 45.0, "nightstand": 14.0,
+	"treadmill": 80.0, "dumbbell_rack": 90.0, "clothes_rack": 14.0, "cafe_table": 12.0, "cafe_chair": 5.0, "armor": 30.0, "grandfather_clock": 40.0, "harp": 34.0, "suitcase": 9.0,
+	"rocking_chair": 12.0, "fireplace": 150.0, "organ": 260.0, "stove": 60.0, "sideboard": 45.0, "flamingo": 3.0, "jukebox": 90.0, "arcade": 80.0, "drinks_fridge": 70.0, "lava_lamp": 2.0,
+	"mirror": 14.0, "drum_kit": 26.0, "amp": 18.0, "step_ladder": 7.0, "tool_chest": 48.0, "mop_bucket": 5.0, "trophy": 4.0, "pool_table": 180.0, "stool": 5.0, "umbrella_stand": 5.0,
+	"display_case": 60.0, "notice_board": 14.0, "vending_machine": 160.0, "booth": 70.0, "gondola": 90.0, "lockers": 70.0, "campfire": 6.0, "oil_drum": 18.0, "rug": 6.0,
+}
+## Whoever sits on these looks the way the spot does; everything else has its back to the wall.
+const CHAIRS := ["dining_chair", "office_chair", "cafe_chair"]
+
+
+## What the names of a model's spots say (see tools/make_hills.py): "p:couch" something loose, "fix:couch"
+## something that stays, "car:kind|kind:#colour", "who:kind|kind:pose|pose", "sit:kinds:poses:seat's height", "t:plant[:size]"
+## a plant, "way:half its width" a path from there to the road. `road`: how far away that is.
+static func fill(c: Dictionary, spots: Dictionary, at: Vector3, reach: float, rng: RandomNumberGenerator, road := 4.4, way: Material = null) -> void:
+	var crowd := Airport._crowd(c, at, reach)
+	for n: String in spots:
+		var w := n.split(":")
+		for q: Array in spots[n]:
+			var p: Vector3 = q[0]
+			var yaw: float = q[1]
+			var one := Array(w[1].split("|")) if w.size() > 1 else []
+			match w[0]:
+				"p":
+					var kg: float = WEIGHS.get(w[1], City.KNOCKABLE.get(w[1], 12.0))
+					Precinct._put(c, w[1], p, yaw + (0.0 if w[1] in CHAIRS else PI), kg)
+				"fix":
+					City._prop(c, w[1], p, yaw + PI, Art.model_box(w[1]).size * 0.96, 150.0)
+				"car":
+					var kind: String = one[rng.randi() % one.size()]
+					var col := Color(w[2]) if w.size() > 2 else Cars.COLORS[rng.randi() % Cars.COLORS.size()] as Color
+					Cars.parked(c["root"], kind, col, p, yaw)
+				"who":
+					var how := w[2].split("|")
+					Airport._who(c, crowd, one[rng.randi() % one.size()], p, yaw + rng.randf_range(-0.15, 0.15), how[rng.randi() % how.size()], rng)
+				"sit":
+					var how := w[2].split("|")
+					Airport._who(c, crowd, one[rng.randi() % one.size()], p, yaw, how[rng.randi() % how.size()], rng, float(w[3]))
+				"t":
+					c["planted"].append([StringName(w[1]), p, rng.randf() * TAU, (float(w[2]) if w.size() > 2 else 1.0) * rng.randf_range(0.92, 1.08), Color(0.96, 1.0, 0.94)])
+				"way":
+					strip(c, p, p + Basis(Vector3.UP, yaw) * Vector3(0, 0, -road), float(w[1]), way if way != null else c["paving"])
+
+
+## A path over whatever the ground does between two points.
+static func strip(c: Dictionary, a: Vector3, b: Vector3, half: float, m: Material) -> void:
+	var d := Vector3(b.x - a.x, 0, b.z - a.z)
+	var long := d.length()
+	if long < 0.2:
+		return
+	d /= long
+	var side := Vector3(-d.z, 0, d.x)
+	var n := maxi(1, ceili(long / 0.5))
+	var k := maxi(1, ceili(half * 2.0 / 0.7))
+	var v := PackedVector3Array()
+	var nor := PackedVector3Array()
+	var ix := PackedInt32Array()
+	for i in n + 1:
+		for j in k + 1:
+			var p := a + d * (long * i / n) + side * (half * (2.0 * j / k - 1.0))
+			p.y = maxf(maxf(ground(p.x, p.z), ground(p.x + 0.5, p.z + 0.5)), ground(p.x - 0.5, p.z - 0.5)) + 0.05
+			v.append(p - a)
+			nor.append(Vector3.UP)
+			if i < n and j < k:
+				var q := i * (k + 1) + j
+				for o in [0, k + 1, 1, 1, k + 1, k + 2]:
+					ix.append(q + o)
+	# (clockwise from above, whichever way it runs)
+	if (v[ix[1]] - v[ix[0]]).cross(v[ix[2]] - v[ix[0]]).y > 0.0:
+		ix.reverse()
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = v
+	arrays[Mesh.ARRAY_NORMAL] = nor
+	arrays[Mesh.ARRAY_INDEX] = ix
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	Art.note_arrays(mesh, arrays)
+	preload("res://scripts/meadow.gd").lay(a, atan2(-d.x, -d.z), PackedFloat32Array([-half, -long, half, 0.0]))
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = m
+	mi.position = a
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	(c["root"] as Node3D).add_child(mi)
 
 
 ## A model in the way: `box` is what's solid about it. It may lean with the ground.

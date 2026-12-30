@@ -22,10 +22,12 @@ const BY_TAG := {"ship": "BOAT", "train": "TRAIN", "plane": "PLANE"}
 const BY_CHIP := {"ship": "By boat: sail it over", "train": "By train: all aboard", "plane": "By plane: fly it in"}
 const TWIST_TEXT := {"drill": "A neighbour is drilling", "sneeze": "Dusty: everyone sneezes", "karen": "Karen is on the stairs",
 	"rush": "Rush job: less time", "fragile": "Everything is extra fragile", "heavy": "Heavy stuff needs two movers",
-	"neighbour": "A nosy neighbour", "night": "Night shift"}
+	"neighbour": "A nosy neighbour", "night": "Night shift", "haunted": "The cargo is haunted",
+	"hot": "The police want it back", "melts": "It's melting"}
 
 var main: Node            # main.gd: hop(), start_solo(), start_host(), join(ip)
 var message := ""
+static var _land := "All"  # (which part of the world the job list shows)
 var sfx: Node
 var music: AudioStreamPlayer
 
@@ -229,10 +231,31 @@ func _open_tab(id: String, with_sound: bool = true) -> void:
 func _page_jobs() -> Control:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 20)
+	var left := VBoxContainer.new()
+	left.add_theme_constant_override("separation", 10)
+	left.custom_minimum_size = Vector2(390, 0)
+	row.add_child(left)
+	# which part of the world
+	var lands := HBoxContainer.new()
+	lands.add_theme_constant_override("separation", 0)
+	left.add_child(lands)
 	var sc := ScrollContainer.new()
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	sc.custom_minimum_size = Vector2(390, 0)
-	row.add_child(sc)
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left.add_child(sc)
+	for l in ["All", "City", "Hills", "Country", "Islands"]:
+		var seg := _button(l, "SegOn" if l == _land else "Seg")
+		seg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		seg.add_theme_font_size_override("font_size", 15)
+		seg.pressed.connect(func():
+			_land = l
+			sfx.play("ding", -14.0, 1.2)
+			for q in lands.get_children():
+				q.theme_type_variation = "SegOn" if q == seg else "Seg"
+			for i in _job_rows.size():
+				_job_rows[i].visible = l == "All" or Jobs.land(Jobs.get_job(i)) == l
+			sc.scroll_vertical = 0)
+		lands.add_child(seg)
 	var list := VBoxContainer.new()
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list.add_theme_constant_override("separation", 6)
@@ -275,6 +298,7 @@ func _page_jobs() -> Control:
 			c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var idx := i
 		b.pressed.connect(func(): _pick_job(idx))
+		b.visible = _land == "All" or Jobs.land(j) == _land
 		list.add_child(b)
 		_job_rows[i] = b
 
@@ -289,6 +313,13 @@ func _page_jobs() -> Control:
 		Net.job_id = 0
 	_fill_detail(Net.job_id)
 	_mark_rows(Net.job_id)
+	# (with this many of them the one it's at can be a long way down)
+	var at := Net.job_id
+	(func() -> void:
+		if is_instance_valid(sc) and is_instance_valid(_job_rows[at]) and _job_rows[at].visible:
+			await get_tree().process_frame
+			if is_instance_valid(sc):
+				sc.scroll_vertical = int(_job_rows[at].position.y - 120.0)).call_deferred()
 	return row
 
 
@@ -343,7 +374,8 @@ func _fill_detail(i: int) -> void:
 	flow.add_theme_constant_override("v_separation", 6)
 	_detail.add_child(flow)
 	var counts := {}
-	for key in j["items"]:
+	for said: String in j["items"]:
+		var key := Jobs.item(said)
 		counts[key] = counts.get(key, 0) + 1
 	for key in counts:
 		var nm: String = Jobs.CATALOG[key][0]
@@ -353,10 +385,13 @@ func _fill_detail(i: int) -> void:
 	info.add_theme_constant_override("v_separation", 6)
 	_detail.add_child(info)
 	info.add_child(_chip("Time %d:%02d" % [int(j["par"]) / 60, int(j["par"]) % 60], ACCENT, 15))
+	info.add_child(_chip({"City": "In town", "Hills": "Up in the hills", "Country": "Out in the country", "Islands": "On the islands"}[Jobs.land(j)], Color("#4C8C5A"), 15))
+	if j["drop"] is Array:
+		info.add_child(_chip("%d stops" % (j["drop"] as Array).size(), Color("#4C8C5A"), 15))
 	if j.has("transport"):
 		info.add_child(_chip(BY_CHIP.get(String(j["transport"]), ""), Color("#2E86AB"), 15))
 	for t in j["twists"]:
-		info.add_child(_chip(TWIST_TEXT.get(t, t), Color("#D9534F") if t in ["rush", "fragile", "heavy"] else Color("#5B6B85"), 15))
+		info.add_child(_chip(TWIST_TEXT.get(t, t), Color("#D9534F") if t in ["rush", "fragile", "heavy", "hot", "melts"] else Color("#5B6B85"), 15))
 	var fill := Control.new()
 	fill.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_detail.add_child(fill)

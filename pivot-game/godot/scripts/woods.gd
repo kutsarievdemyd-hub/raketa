@@ -25,7 +25,7 @@ const REACH := {
 	&"hedge": [30.0, 128.0, 0.5, true],
 	&"rock": [42.0, 140.0, 0.0, true], &"rock_d": [24.0, 90.0, 0.0, false], &"log": [36.0, 130.0, 0.0, true], &"stump": [24.0, 90.0, 0.0, false],
 }
-const TOWN := 5                       # (the towns' trees come after the five islands')
+const TOWN := 6                       # (the towns' trees come after those of Isle.KINDS)
 ## Bushes: how far out they're thick (m), and how heavy (kg) at their full size.
 const SOFT := {&"bush_a": [0.95, 45.0], &"bush_b": [1.35, 80.0], &"bloom_a": [0.9, 40.0], &"berry_a": [0.9, 40.0], &"jungle_c": [1.15, 55.0], &"banana_a": [0.5, 60.0]}
 const CROPS := [&"corn_a", &"sunflower_a", &"wheat_a", &"cabbage_a", &"daisy_a", &"poppy_a", &"straw_a", &"reed_a", &"fern_a"]
@@ -101,7 +101,7 @@ static func near_mat(kind: String) -> ShaderMaterial:
 	m.set_shader_parameter("stone", float(Skins.layer("basalt" if kind == "volcano" else "rock")))
 	var rock: Array = (Isle.LOOKS.get(kind, {}) as Dictionary).get(7 if kind == "volcano" else 3, Isle.SORTS[7 if kind == "volcano" else 3])
 	m.set_shader_parameter("stone_tint", rock[2])
-	m.set_shader_parameter("cap", {"snow": Color(0.90, 0.94, 1.0, 1.0), "country": Color("#5D7038", 0.7), "cove": Color("#6B7747", 0.6), "volcano": Color("#4D6A2E", 0.35)}.get(kind, Color("#5D7038", 0.0)))
+	m.set_shader_parameter("cap", {"snow": Color(0.90, 0.94, 1.0, 1.0), "country": Color("#5D7038", 0.7), "cove": Color("#6B7747", 0.6), "volcano": Color("#4D6A2E", 0.35), "home": Color("#7A7A45", 0.35)}.get(kind, Color("#5D7038", 0.0)))
 	_near_mats[kind] = m
 	return m
 
