@@ -20,18 +20,19 @@ local V3,CF=rb.Vector3.new,rb.CFrame.new
 local function f3(x) return math.round(x*1000)/1000 end
 local function ser(list) local fr={} for _,p in list do if p.cf and p.Transparency<0.985 and not p.dead then local e={p.key,p.Color and p.Color:ToHex() or 0,p.neon=="h" and 3 or p.sil and 2 or p.neon and 1 or 0,f3(p.Transparency)} for _,v in {p.cf:GetComponents()} do assert(v==v,"NaN "..p.key) table.insert(e,f3(v)) end table.insert(e,f3(p.size.X)) table.insert(e,f3(p.size.Y)) table.insert(e,f3(p.size.Z)) table.insert(fr,e) end end return fr end
 local function purge() local n={} for _,p in parts do if not p.dead then table.insert(n,p) end end parts=n end
+local MOV,MT={},0
 -- гавань
 local GAR={ 18,34,75,96,118,137,157,160,180,200,217,235,259,280,318,360 }
-local function harbor(count) for _,q in H.Parts do local p=mk(q.kit) p.cf=q.cf p.size=q.size end
+local function harbor(count) for _,q in H.Parts do local p=mk(q.kit,q.color,q.neon) p.cf=q.cf p.size=q.size if q.move then parts[#parts]=nil table.insert(MOV,{part=p,q=q}) end end
  for i=1,count do local s=H.Slots[i] local base=CF(s.pos)*rb.CFrame.Angles(0,0.5*s.side*-1,0) for _,it in env.island(I.get(GAR[i])) do it.part.cf=base*CF(it.cf.Position*H.IslandScale)*it.cf.Rotation it.part.size=it.size*H.IslandScale if it.tr then it.part.Transparency=it.tr end end
   local pad=mk("b_pad") pad.cf=CF(s.pad+V3(0,.4,0)) pad.size=native.b_pad
   local pts=H.chain(i,s.near and 9 or 17) for k=1,#pts-1 do local a,b=pts[k],pts[k+1] local p=mk("p_fxlink",rb.Color3.fromHex("8a96a8"),false) p.cf=CFW.lookAt((a+b)/2,b)*rb.CFrame.Angles(math.pi/2,(k%2)*math.pi/2,0) p.size=native.p_fxlink*V3(3,(b-a).Magnitude*.62,3) end end end
 local function camT(e,l) return CFW.lookAt(e,l) end
 local LF local out={frames={}}
 local LOFF=V3(0,0,0) local function lamps(l) local r={} for i=1,math.min(6,l and #l or 0) do local q=l[i] local p=q[1]+LOFF table.insert(r,{f3(p.X),f3(p.Y),f3(p.Z),q[2]:ToHex(),q[3],f3(q[4])}) end return r end
-local MOV,MT={},0 local add add=function(cam,fov,x) MT+=1/fps local c={cam:GetComponents()} for i,v in c do c[i]=f3(v) end local f={p=ser(parts),mv=0,cam=c,fov=f3(fov),sky=1,flash=f3(x.flash or 0),inv=f3(x.invert or 0),bloom=f3(x.bloom or .55),dark=f3(x.dark or 0),title=0,mult=0,bars=f3(x.bars or 0),tint=(x.tint or rb.Color3.new(1,1,1)):ToHex(),sk={},hud=x.hud,night=x.night,mg=x.manga and x.manga>.02 and f3(x.manga) or nil,L=lamps(x.lights),ec=x.ec} for i=1,3 do f.sk[i]="#"..x.sky[i]:ToHex() end if #MOV>0 then local l={} for _,m in MOV do local dz=cam.Position.Z-m.q.cf.Position.Z if dz>-60 and dz<900 then m.part.cf=load("Map").pose(m.q,MT) table.insert(l,m.part) end end for _,e in ser(l) do table.insert(f.p,e) end end f.mv=nil table.insert(out.frames,f) end
+local add add=function(cam,fov,x) MT+=1/fps local c={cam:GetComponents()} for i,v in c do c[i]=f3(v) end local f={p=ser(parts),mv=0,cam=c,fov=f3(fov),sky=1,flash=f3(x.flash or 0),inv=f3(x.invert or 0),bloom=f3(x.bloom or .55),dark=f3(x.dark or 0),title=0,mult=0,bars=f3(x.bars or 0),tint=(x.tint or rb.Color3.new(1,1,1)):ToHex(),sk={},hud=x.hud,night=x.night,mg=x.manga and x.manga>.02 and f3(x.manga) or nil,L=lamps(x.lights),ec=x.ec} for i=1,3 do f.sk[i]="#"..x.sky[i]:ToHex() end if #MOV>0 then local l={} for _,m in MOV do local dz=cam.Position.Z-m.q.cf.Position.Z if (dz>-60 or m.q.cf.Position.Z>-165) and dz<900 then m.part.cf=load("Map").pose(m.q,MT) table.insert(l,m.part) end end for _,e in ser(l) do table.insert(f.p,e) end end f.mv=nil table.insert(out.frames,f) end
 local hex=rb.Color3.fromHex
-local DAY={hex"1f7fe8",hex"6cc4ff",hex"d8f2ff"}
+local DAY={hex"0f62f0",hex"35a8ff",hex"bfe8ff"}
 local LOW={} local function mapStatic(a,b,keep) local M=load("Map") for i=a,b do for _,q in M.zone(i) do local p if q.floor then p=mk("BOX",q.color,q.neon) elseif q.shape then p=mk("S_"..q.shape.."_"..q.layer,q.color) else p=mk(q.kit,q.color,q.neon) end p.cf=q.cf p.size=q.size if q.move then parts[#parts]=nil table.insert(MOV,{part=p,q=q}) end if q.low and keep then parts[#parts]=nil table.insert(LOW,{part=p,cf=q.cf,size=q.size,alive=q.alive}) end end end return M end
 if mode=="map" then
  local list=string.split(process.args[3],",") local M=mapStatic(1,18) out.static=ser(parts) parts={}
@@ -39,6 +40,15 @@ if mode=="map" then
 elseif mode=="tour" then
  local M=mapStatic(1,18) out.static=ser(parts) parts={}
  for z=1,18 do local W=I.Worlds[z] local z0=M.START-(z-1)*400-3 for k=0,31 do local u=k/31 local e=V3(-14+u*22,30+u*4,z0+128-u*150-(u>.62 and (u-.62)*90 or 0)) add(camT(e,V3(2-u*4,46-u*2,e.Z-70)),74,{sky={hex(W.sky[1]),hex(W.sky[2]),hex(W.sky[3])},night=W.night}) end end
+elseif mode=="walk" then
+ harbor(16) mapStatic(1,3) out.static=ser(parts) parts={}
+ for _,q in {{0,7,-34,0,3,-90},{0,8,-20,-14,5,-62},{0,7,10,0,8,60},{-6,8,40,10,4,0},{0,9,-96,0,8,-190},{34,30,20,0,2,-40}} do add(camT(V3(q[1],q[2],q[3]),V3(q[4],q[5],q[6])),70,{sky=DAY}) end
+elseif mode=="stroll" then
+ harbor(16) mapStatic(1,2) out.static=ser(parts) parts={}
+ local W={{V3(0,9,46),V3(0,6,-20)},{V3(-7,8,22),V3(6,5,-30)},{V3(6,7,-14),V3(-14,5,-32)},{V3(-6,7,-38),V3(16,6,-34)},{V3(6,7,-52),V3(-16,7,-68)},{V3(-5,8,-62),V3(16,6,-70)},{V3(0,9,-86),V3(0,14,-170)},{V3(0,13,-118),V3(0,16,-240)}}
+ local T=tonumber(process.args[3]) or 14
+ for i=0,T*fps-1 do local u=i/(T*fps-1)*(#W-1) local a=math.min(#W-1,math.floor(u)+1) local k=u-a+1 k=k*k*(3-2*k) local e=W[a][1]:Lerp(W[a+1][1],k) local l=W[a][2]:Lerp(W[a+1][2],k)
+ LF=LF or load('Epic').life(env) purge() LF:step(1/fps,'base',e) add(camT(e,l),66,{sky=DAY}) end
 elseif mode=="base" then
 
  harbor(16) out.static=ser(parts) parts={}

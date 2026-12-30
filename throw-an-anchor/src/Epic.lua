@@ -298,6 +298,8 @@ local LIFE = {
 }
 local Life = {}
 Life.__index = Life
+-- who walks in the harbour: model, height, speed, where
+local FOLK = { { "n_blocky_a", 5, 3.4, -80, 3 }, { "n_shiba", 2.6, 5, "ring" }, { "n_mini_male_a", 4.2, 3, "ring" }, { "n_pug", 2.2, 3.8, -78, 4.6 }, { "n_mini_male_b", 4.4, 3.8, 10, 3.4 }, { "n_cat", 2.2, 4.6, 14, 4.8 }, { "n_fox", 2.6, 6, -60, 1.5 }, { "n_goblin", 4.4, 2.6, "ring" } }
 function Epic.life(env) return setmetatable({ fx = Fx.new(env), t = 0, own = {} }, Life) end
 function Life:_set(w) -- another world: other weather
 	for _, q in ipairs(self.own) do self.fx:drop(q.p) end
@@ -310,6 +312,7 @@ function Life:_set(w) -- another world: other weather
 	end
 	for i = 1, weak and 1 or L[9] do table.insert(self.own, { p = fx:mesh(L[7]), fly = i, a = fx:rnd() * 6.28, r = fx:rnd(16, 32), h = fx:rnd(26, 44), v = fx:rnd(0.5, 0.9), z = fx:rnd(-70, 30) }) end
 	if w == "base" then
+		for i, k in ipairs(FOLK) do if not weak or i <= 4 then table.insert(self.own, { p = fx:mesh(k[1]), folk = i, k = k }) end end
 		for i = 1, weak and 5 or 16 do table.insert(self.own, { p = fx:mesh("k_cloud_big", WHITE), cloud = i, a = i / 16 * 2 * pi * (weak and 3.2 or 1), r = fx:rnd(300, 620), h = fx:rnd(-130, 120), z = fx:rnd(60, 130) }) end
 		for i = 1, 3 do table.insert(self.own, { p = fx:mesh(i == 3 and "p_zeppelin" or "p_balloon"), ship = i, a = i * 2.1, r = 210 + i * 40, h = 40 + i * 22, z = i == 3 and 60 or 26 }) end
 	end
@@ -338,6 +341,20 @@ function Life:step(dt, w, eye)
 			local at = c + V3(cos(a) * r, q.h + 3 * sin(t * 2.4 + n), sin(a) * r * (base and 1 or 3.2) + (base and 0 or q.z))
 			local near = max(0.03, smooth(((at - eye).Magnitude - 14) / 14))
 			fx:set(q.p, CF(at) * ang(0, -a + (dir > 0 and 0 or pi), 0) * ang(0.12 * sin(t * 9 + n), 0, 0.3 * dir), fx:dim(L[7], L[8] * near) * V3(1 + 0.1 * sin(t * 16 + n), 1, 1))
+		elseif q.folk then -- people and pets walk along the path and round the fountain
+			local k, run = q.k, t * q.k[3] + q.folk * 37
+			local x, z, yaw
+			if k[4] == "ring" then local a = run / 9.3 x, z, yaw = cos(a) * 9.3, -6 + sin(a) * 9.3, -a
+			else
+				local u = run % 84
+				local back = u > 42
+				local d = back and 84 - u or u
+				local side = back and -1 or 1
+				x, z, yaw = side * k[5], k[4] + d, back and pi or 0
+				if x and z < 9 and z > -17 then x = side * max(k[5], 9.3) end
+			end
+			local hop = abs(sin(t * k[3] * 1.5 + n))
+			fx:set(q.p, CF(x, 0.35 + hop * k[2] * 0.13, z) * ang(0, yaw, 0) * CF(0, k[2] / 2, 0) * ang(0, 0, 0.09 * sin(t * k[3] * 1.5 + n)), fx:dim(k[1], k[2]))
 		elseif q.cloud then
 			local a = q.a + t * 0.006
 			fx:set(q.p, CF(cos(a) * q.r, q.h + 4 * sin(t * 0.3 + n), sin(a) * q.r) * ang(0, n, 0), fx:dim("k_cloud_big", q.z))

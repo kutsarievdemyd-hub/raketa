@@ -4,6 +4,7 @@
 -- ║  Script → ServerScriptService → назва: Server                 ║
 -- ║  Збереження, гроші, удача, бази, шторми, рейтинг.             ║
 -- ╚══════════════════════════════════════════════════════════════╝
+local FONT = Font.new("rbxasset://fonts/families/Montserrat.json", Enum.FontWeight.Heavy, Enum.FontStyle.Italic)
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local DataStoreService = game:GetService("DataStoreService")
@@ -62,7 +63,7 @@ local function makeBoard(parent, cf, title)
 	local function text(y, h, str, color)
 		local t = Instance.new("TextLabel")
 		t.BackgroundTransparency, t.Position, t.Size = 1, UDim2.fromScale(0.05, y), UDim2.fromScale(0.9, h)
-		t.Font, t.TextScaled, t.TextColor3, t.Text = Enum.Font.GothamBlack, true, color, str
+		t.FontFace, t.TextScaled, t.TextColor3, t.Text = FONT, true, color, str
 		t.Parent = g
 		return t
 	end
@@ -131,7 +132,7 @@ local function loadData(player)
 			end)
 		end)
 		if ok and result then return repair(result), true end
-		if not ok then warn("[Anchor] Не вдалося завантажити дані: " .. tostring(err)) end
+		if not ok then warn("[Anchor] Could not load data: " .. tostring(err)) end
 		if not player.Parent then return nil, false end
 		if not ok and RunService:IsStudio() then break end
 		task.wait(locked and 3 or 1.5 * try)
@@ -147,7 +148,7 @@ local function saveData(S, release)
 			return { data = S.data, lock = (not release) and { job = JOB, t = os.time() } or nil }
 		end)
 	end)
-	if not ok then warn("[Anchor] Збереження: " .. tostring(err)) end
+	if not ok then warn("[Anchor] Save: " .. tostring(err)) end
 	pcall(function()
 		if S.data.total > 0 then orderedRich:SetAsync(tostring(S.userId), math.floor(math.log10(S.data.total + 1) * 1e6)) end
 		local n = 0
@@ -161,7 +162,7 @@ local Sessions = {}   -- [player] = S
 local plotsUsed = {}  -- [index] = player
 local storm = nil     -- активний шторм (запис із Config.Storms)
 
-local function notify(player, en, uk, kind) Event:FireClient(player, "notify", en, uk, kind) end
+local function notify(player, en, kind) Event:FireClient(player, "notify", en, kind) end
 local function hasPass(S, name) return S.passes[name] == true end
 local function findItem(S, u)
 	for i, it in ipairs(S.data.items) do if it.u == u then return it, i end end
@@ -232,24 +233,22 @@ local function quest(S, kind, n)
 		if def.kind == kind and q.p < def.goal then
 			q.p = math.min(q.p + (n or 1), def.goal)
 			dirty(S, "core")
-			if q.p >= def.goal then notify(S.player, "Quest complete! Claim your reward", "Завдання виконано! Забери нагороду", "good") end
+			if q.p >= def.goal then notify(S.player, "Quest complete! Claim your reward", "good") end
 		end
 	end
 end
 
 ---------------------------------------------------------------- БАЗА ГРАВЦЯ
-local function localText(label, en, uk)
+local function localText(label, en)
 	label:SetAttribute("En", en)
-	label:SetAttribute("Uk", uk)
 	label.Text = en
 	label:AddTag("LocText")
 end
-local function prompt(parent, name, en, uk)
+local function prompt(parent, name, en)
 	local pr = Instance.new("ProximityPrompt")
 	pr.Name, pr.ActionText, pr.ObjectText = name, en, ""
 	pr.HoldDuration, pr.MaxActivationDistance, pr.RequiresLineOfSight = 0, 11, false
 	pr:SetAttribute("En", en)
-	pr:SetAttribute("Uk", uk)
 	pr:AddTag("LocPrompt")
 	pr.Parent = parent
 	return pr
@@ -276,7 +275,7 @@ local function refreshMoorings(S)
 		m.pad.Transparency = open and 0 or 0.45
 		local pr = m.pad:FindFirstChild("BuySlot")
 		if open and pr then pr:Destroy()
-		elseif not open and not pr then prompt(m.pad, "BuySlot", "Unlock mooring", "Відкрити місце") end
+		elseif not open and not pr then prompt(m.pad, "BuySlot", "Unlock mooring") end
 	end
 end
 
@@ -321,18 +320,20 @@ local function refreshIslands(S, born)
 	dirty(S, "core")
 end
 
-local NOCOLLIDE = { b_homeland = true, b_path = true, b_flowerbed = true, b_deck = true, b_launch = true }
+local NOCOLLIDE = { b_homeland = true, b_path = true, b_flowerbed = true, b_deck = true, b_launch = true, b_yhedge = true, b_yturf = true, b_yroad = true, b_ypicnic = true, b_ybench = true, b_yarch = true, b_yairship = true }
 local function buildPlot(S)
 	local folder = Instance.new("Folder")
 	folder.Name = "Plot_" .. S.plotIndex
 	S.folder = folder
 	local origin = CFrame.new(S.origin)
 	Kit.parent = folder
-	for _, p in ipairs(Harbor.Parts) do
-		local m = Kit.mesh(p.kit)
+	for n, p in ipairs(Harbor.Parts) do
+		if p.kit:sub(1, 3) == "b_y" and not Kit.has(p.kit) then continue end
+		local m = Kit.mesh(p.kit, p.color, p.neon)
 		m.Name = p.kit
 		Kit.set(m, origin * p.cf, p.size)
-		m.CanCollide = not NOCOLLIDE[p.kit]
+		m.CanCollide = not NOCOLLIDE[p.kit] and not p.neon and not p.move
+		if p.move then m:SetAttribute("Part", n) m:SetAttribute("Plot", S.plotIndex) m:AddTag("Mover") end
 		if p.kit == "b_lamp" then local l = Instance.new("PointLight") l.Color, l.Range, l.Brightness = Color3.fromRGB(255, 214, 140), 20, 0.8 l.Parent = m end
 	end
 	for _, f in ipairs(Harbor.Floors) do
@@ -342,10 +343,10 @@ local function buildPlot(S)
 	end
 	S.spawn = origin * Harbor.Spawn
 	local names = {
-		Anchors = { "⚓ ANCHORS", "⚓ ЯКОРІ" }, Upgrades = { "💪 UPGRADES", "💪 ПРОКАЧКА" }, Merge = { "🌀 MERGE", "🌀 ЗЛИТТЯ" },
-		Rebirth = { "🌟 REBIRTH", "🌟 ПЕРЕРОДЖЕННЯ" }, Index = { "📖 COLLECTION", "📖 КОЛЕКЦІЯ" },
+		Anchors = "⚓ ANCHORS", Upgrades = "💪 UPGRADES", Merge = "🌀 MERGE",
+		Rebirth = "🌟 REBIRTH", Index = "📖 COLLECTION",
 	}
-	local function spot(name, cf, en, uk, action, ukAction, height)
+	local function spot(name, cf, en, action, height)
 		local pad = Instance.new("Part")
 		pad.Name, pad.Anchored, pad.Transparency, pad.CanCollide, pad.CanQuery = "Station_" .. name, true, 1, false, false
 		pad.Size, pad.CFrame = Vector3.one, cf
@@ -354,26 +355,26 @@ local function buildPlot(S)
 		local g = Instance.new("BillboardGui")
 		g.Size, g.StudsOffsetWorldSpace, g.MaxDistance, g.LightInfluence = UDim2.fromScale(13, 2.6), Vector3.new(0, height, 0), 170, 0
 		local t = Instance.new("TextLabel")
-		t.Size, t.BackgroundTransparency, t.Font, t.TextScaled, t.TextColor3 = UDim2.fromScale(1, 1), 1, Enum.Font.FredokaOne, true, Color3.new(1, 1, 1)
+		t.Size, t.BackgroundTransparency, t.FontFace, t.TextScaled, t.TextColor3 = UDim2.fromScale(1, 1), 1, FONT, true, Color3.new(1, 1, 1)
 		local stroke = Instance.new("UIStroke")
 		stroke.Thickness, stroke.Color = 3, Color3.fromRGB(11, 13, 28)
 		stroke.Parent = t
-		localText(t, en, uk)
+		localText(t, en)
 		t.Parent = g
 		g.Parent = pad
-		prompt(pad, "Open_" .. name, action, ukAction)
+		prompt(pad, "Open_" .. name, action)
 		pad:AddTag("Station")
 		pad.Parent = folder
 	end
-	for name, cf in pairs(Harbor.Stations) do spot(name, origin * cf * CFrame.new(0, 3, 5), names[name][1], names[name][2], "Open", "Відкрити", name == "Rebirth" and 16 or 11) end
-	spot("Throw", origin * CFrame.new(Harbor.Launch + Vector3.new(0, 3.4, 0)), "⚓ THROW!", "⚓ КИДАЙ!", "Throw the anchor", "Кинути якір", 10)
+	for name, cf in pairs(Harbor.Stations) do spot(name, origin * cf * CFrame.new(0, 3, 5), names[name], "Open", name == "Rebirth" and 16 or 11) end
+	spot("Throw", origin * CFrame.new(Harbor.Launch + Vector3.new(0, 3.4, 0)), "⚓ THROW!", "Throw the anchor", 10)
 	local sign = Instance.new("Part")
 	sign.Name, sign.Anchored, sign.Transparency, sign.CanCollide, sign.CanQuery = "Sign", true, 1, false, false
 	sign.Size, sign.CFrame = Vector3.one, origin * CFrame.new(0, 46, 84)
 	local sg = Instance.new("BillboardGui")
 	sg.Size, sg.LightInfluence, sg.MaxDistance = UDim2.fromScale(60, 9), 0, 1500
 	local st = Instance.new("TextLabel")
-	st.Size, st.BackgroundTransparency, st.Font, st.TextScaled = UDim2.fromScale(1, 1), 1, Enum.Font.FredokaOne, true
+	st.Size, st.BackgroundTransparency, st.FontFace, st.TextScaled = UDim2.fromScale(1, 1), 1, FONT, true
 	st.TextColor3, st.TextStrokeTransparency, st.Text = Color3.fromRGB(255, 240, 190), 0.3, "⚓ " .. S.player.DisplayName
 	st.Parent = sg
 	sg.Parent = sign
@@ -455,7 +456,7 @@ local function giveItem(S, roll)
 		recount(S)
 		Event:FireClient(S.player, "indexAdd", key)
 		quest(S, "new")
-		if d.setCount > before then notify(S.player, "World set complete! +5% luck forever!", "Світ зібрано! +5% удачі назавжди!", "epic") end
+		if d.setCount > before then notify(S.player, "World set complete! +5% luck forever!", "epic") end
 	end
 	local slot
 	for i = 1, d.slots do if d.placed[i] == 0 then slot = i break end end
@@ -478,7 +479,7 @@ local function throwLuck(S) return Config.BaseLuck(S.data) * (storm and storm.lu
 function A.throw(S, q)
 	if S.throw and os.clock() - S.throw.t < 3 then return false end
 	if #S.data.items >= Config.InventoryCap + S.data.slots then
-		notify(S.player, "Storage is full! Sell or merge islands", "Склад повний! Продай або злий острови", "bad")
+		notify(S.player, "Storage is full! Sell or merge islands", "bad")
 		return false
 	end
 	local d = S.data
@@ -489,7 +490,7 @@ function A.throw(S, q)
 	elseif d.stats.throws == 0 then special = 0 elseif d.stats.throws == 2 then special = 1 end -- третій кидок завжди золотий
 	S.throw = { phase = 1, dist = dist, zone = Config.ZoneAt(dist), t = os.clock(), boost = special > 0 and Config.Specials[special].luck or 1, orbs = Config.Orbs(dist) }
 	if special > 0 then quest(S, "special") end
-	if special >= 4 then for other in pairs(Sessions) do notify(other, "🌟 " .. S.player.DisplayName .. ": " .. Config.Specials[special].en .. "!", nil, "epic") end end
+	if special >= 4 then for other in pairs(Sessions) do notify(other, "🌟 " .. S.player.DisplayName .. ": " .. Config.Specials[special].en .. "!", "epic") end end
 	d.stats.throws += 1
 	quest(S, "throw")
 	for other in pairs(Sessions) do
@@ -514,7 +515,7 @@ function A.hook(S, hits, perfect, clovers)
 	d.stats.bestLuck = math.max(d.stats.bestLuck, shown)
 	if th.zone > d.stats.bestZone then
 		d.stats.bestZone = th.zone
-		notify(S.player, "New world reached: " .. Config.Zones[th.zone].en .. "!", "Новий світ: " .. Config.Zones[th.zone].uk .. "!", "epic")
+		notify(S.player, "New world reached: " .. Config.Zones[th.zone].en .. "!", "epic")
 	end
 	if perfect > 0 then quest(S, "perfect", perfect) end
 	if hits > 0 then quest(S, "hit", hits) end
@@ -762,7 +763,7 @@ Action.OnServerInvoke = function(player, name, ...)
 	local fn = type(name) == "string" and A[name]
 	if not fn then return false end
 	local ok, a, b = pcall(fn, S, ...)
-	if not ok then warn("[Anchor] Дія " .. name .. ": " .. tostring(a)) return false end
+	if not ok then warn("[Anchor] Action " .. name .. ": " .. tostring(a)) return false end
 	return a, b
 end
 
@@ -839,7 +840,7 @@ Event.OnServerEvent:Connect(function(player, what)
 	dirty(S, "items")
 	flush(S)
 	if S.offline then Event:FireClient(player, "offline", S.offline.cash, S.offline.time) end
-	if not S.canSave then notify(player, "Saving is off (enable API access in Studio)", "Збереження вимкнено (увімкни API в налаштуваннях)", "bad") end
+	if not S.canSave then notify(player, "Saving is off (enable API access in Studio)", "bad") end
 end)
 
 local function onLeave(player)
@@ -978,4 +979,4 @@ task.spawn(function()
 		task.wait(100)
 	end
 end)
-print("⚓ Throw an Anchor! Сервер запущено. Островів у грі: " .. Config.TotalIslands)
+print("⚓ Throw an Anchor! Server is running. Islands in the game: " .. Config.TotalIslands)

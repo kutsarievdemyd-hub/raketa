@@ -124,7 +124,7 @@ local warns={}
 local ENV
 local modcache={} local SOURCES={} for _,n in {"Server","Client","Config","Islands","IslandData","Harbor","Kit","Fx","Reveal","Throw","Storm","Map","Show","Epic"} do SOURCES[n]=fs.readFile(SRC..n..".lua") end
 local function runScript(name,obj) local en=table.clone(ENV) en.script=obj return luau.load(SOURCES[name],{debugName=name,environment=en}) end
-ENV={game=game,workspace=ws,task=task,typeof=vtypeof,Vector3=rb.Vector3,Vector2=rb.Vector2,CFrame=CFW,Color3=rb.Color3,UDim=rb.UDim,UDim2=rb.UDim2,ColorSequence=rb.ColorSequence,ColorSequenceKeypoint=rb.ColorSequenceKeypoint,NumberSequence=rb.NumberSequence,NumberSequenceKeypoint=rb.NumberSequenceKeypoint,NumberRange=rb.NumberRange,Enum=rb.Enum,
+ENV={game=game,workspace=ws,task=task,typeof=vtypeof,Vector3=rb.Vector3,Vector2=rb.Vector2,CFrame=CFW,Color3=rb.Color3,Font=rb.Font,UDim=rb.UDim,UDim2=rb.UDim2,ColorSequence=rb.ColorSequence,ColorSequenceKeypoint=rb.ColorSequenceKeypoint,NumberSequence=rb.NumberSequence,NumberSequenceKeypoint=rb.NumberSequenceKeypoint,NumberRange=rb.NumberRange,Enum=rb.Enum,
  Random={new=function() return setmetatable({},Rng) end},TweenInfo={new=function(t) return {time=t} end},Instance={new=function(c,p) local o=create(c) if p then o.Parent=p end return o end},
  os=setmetatable({clock=function() return T.now end,time=function() return 1.78e9//1+math.floor(T.now) end},{__index=os}),
  warn=function(...) problem("warn "..table.concat({...}," ")) end,print=function(...) print("[гра]",...) end,

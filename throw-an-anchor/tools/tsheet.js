@@ -1,0 +1,1 @@
+require('./lib')(1500,1250,async p=>{p.on('pageerror',e=>console.log('ERR',e.message));const r=await p.evaluate(()=>build());console.log(JSON.stringify(r.bad),r.heavy.filter(x=>/^b.y/.test(x)).join(' '));const s=await p.evaluate(()=>psheet(Object.keys(kitRef).filter(k=>/^b.y/.test(k)),6,250));console.log(s.join('\n'));await p.locator('canvas').last().screenshot({path:'ts.png'})})

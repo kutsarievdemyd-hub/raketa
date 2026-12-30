@@ -45,6 +45,12 @@ local function put(name, x, y, z, rot, s)
 	table.insert(Harbor.Parts, p)
 	return p
 end
+-- own buildings of the harbour (kit8): body, lights, moving part
+local function own(id, x, y, z, rot, sc, glow, move)
+	put("b_y" .. id, x, y, z, rot, sc)
+	if size["b_y" .. id .. "_n"] then local p = put("b_y" .. id .. "_n", x, y, z, rot, sc) p.neon, p.color, p.move = true, Color3.fromHex(glow or "f0b850"), id == "airship" and move or nil end
+	if size["b_y" .. id .. "_m"] then put("b_y" .. id .. "_m", x, y, z, rot, sc).move = move end
+end
 put("b_homeland", 0, 0, 0)
 for _, z in ipairs({ -104, -120, -136 }) do
 	put("b_deck", 0, 0.4, z)
@@ -54,24 +60,31 @@ put("b_deck", 16, 0.4, -136) put("b_deck", -16, 0.4, -136)
 put("b_winch", 16, 0.4, -136, 0) put("b_crane", -17, 0.4, -135, 0.35)
 put("b_launch", 0, 0, -158)
 put("b_flag", 21, 0.4, -130) put("b_flag", -21, 0.4, -130, pi)
-for z = -90, 78, 14 do if math.abs(z + 6) > 9 then put("b_path", 0, 0, z, z) end end
+own("turf", 0, 0, 0)
+for z = -91, 91, 14 do if (z < -14 or z > 2) and (z < 42 or z > 64) then own("road", 0, 0, z) end end
 put("b_fountain", 0, 0, -6, 0, 1.1)
 for i, s in ipairs(Harbor.Slots) do put("b_bollard", s.post.X, 0, s.post.Z, s.side * pi / 2, 0.9) end
 -- місця для меню
-local function station(key, name, x, z, rot, s) put(name, x, 0, z, rot, s) Harbor.Stations[key] = CF(x, 0, z) * ang(0, rot, 0) end
-station("Anchors", "b_stall", -17, -66, pi / 2) station("Upgrades", "b_upgradeforge", 17, -66, -pi / 2)
-station("Merge", "b_forgealtar", -17, -30, pi / 2) station("Index", "b_bookstand", 17, -30, -pi / 2) station("Rebirth", "b_rebirthgate", 0, 54, pi)
+local function station(key, id, x, z, rot, s, glow, move) own(id, x, 0, z, rot, s, glow, move) Harbor.Stations[key] = CF(x, 0, z) * ang(0, rot, 0) end
+station("Anchors", "shop", -17, -66, pi / 2, 1, "ffd98a", { "turn", 1.1 }) station("Upgrades", "forge", 17, -66, -pi / 2, 1, "ff8a2a", { "spin", 0.8 })
+station("Merge", "merge", -17, -30, pi / 2, 1, "c98aff", { "turn", 0.8 }) station("Index", "index", 17, -30, -pi / 2, 1, "ffe29a", { "turn", 0.6 }) station("Rebirth", "rebirth", 0, 54, pi, 0.92, "8a5aff", { "spin", 0.5 })
+own("arch", 0, 0, -46, 0, 1) own("arch", 0, 0, 14.5, 0, 1)
+own("gazebo", -17, 0, -10.5, pi / 2, 1) own("pond", 17.5, 0, -9.5, 0, 1, nil, { "turn", 0.35 })
+own("statue", 15, 0, -89, -0.5, 1) own("sign", -13, 0, -89, 0.5, 1) own("picnic", 14, 0, 72, 0.4, 1)
+own("bench", -10, 0, -79, pi / 2, 1) own("bench", 10, 0, -79, -pi / 2, 1) own("bench", -10, 0, 40, pi / 2, 1)
+for _, q in ipairs({ { -9.8, -53.5 }, { 9.8, -53.5 }, { -9.8, 33 }, { 9.8, 33 } }) do own("hedge", q[1], 0, q[2], pi / 2, 0.8) end
+own("airship", 50, 24, -122, pi / 2, 0.85, "ffe29a", { "sway", 0.7, 0.05, 1.6 }) own("airship", -20, 40, 150, 0.4, 1.2, "ffe29a", { "sway", 0.6, 0.05, 2 })
 -- містечко позаду
 put("k_building_castle_blue", 0, 0, 84, pi, -30)
 put("p_lighthouse", -26, 0, 88, pi, -38) put("k_building_windmill_blue", 25, 0, 86, pi + 0.4, -26)
 put("k_building_home_A_red", 17, 0, 24, -pi / 2, -11) put("k_building_home_B_yellow", -17, 0, 24, pi / 2, -12)
 put("k_building_market_yellow", 18, 0, 5, -pi / 2, -8) put("k_building_tavern_blue", -18, 0, 5, pi / 2, -11)
 put("k_building_home_B_green", 19, 0, 60, -2, -11) put("k_building_blacksmith_blue", -19, 0, 60, 2, -10)
-for _, q in ipairs({ { -9, -84 }, { 9, -84 }, { -9, -48 }, { 9, -48 }, { -9, 16 }, { 9, 16 }, { -9, 40 }, { 9, 40 } }) do put("b_lamp", q[1], 0, q[2], q[1] > 0 and pi or 0, 0.95) end
-for i, q in ipairs({ { -9.5, -57, 1 }, { 9.5, -57, 1 }, { -9.5, -39, 1 }, { 9.5, -39, 1 }, { -9.5, 30, 1 }, { 9.5, 30, 1 }, { 13, -90, 0 }, { -13, -90, 0 } }) do put("b_flowerbed", q[1], 0, q[2], q[3] * pi / 2, 0.8) end
+for _, q in ipairs({ { -9, -84 }, { 9, -84 }, { -9, -21 }, { 9, -21 }, { -9, 40 }, { 9, 40 } }) do put("b_lamp", q[1], 0, q[2], q[1] > 0 and pi or 0, 0.95) end
+for i, q in ipairs({ { 4.5, -96, 0 }, { -9.5, 63, 1 }, { 9.5, 63, 1 } }) do put("b_flowerbed", q[1] * (i == 1 and 2 or 1), 0, q[2], q[3] * pi / 2, 0.8) end
 local TREES = { "n_tree_oak", "n_tree_fat", "k_tree_single_A", "k_tree_single_B", "p_sakura", "k_trees_B_small" }
-for i, q in ipairs({ { 20, -86, 13 }, { -21, -84, 14 }, { 23, -46, 11 }, { -23, -48, 12 }, { 22, -14, 12 }, { -23, -12, 11 }, { 23, 42, 14 }, { -23, 43, 13 }, { 13, 72, 10 }, { -12, 72, 11 }, { 36, 90, 12 }, { -36, 78, 10 }, { 9, 97, 9 }, { -12, 98, 11 } }) do put(TREES[i % #TREES + 1], q[1], 0, q[2], i * 1.7, -q[3]) end
-for i, q in ipairs({ { "d_barrel_large", 11, -99 }, { "d_crates_stacked", -12, -97 }, { "d_keg", 14, -97 }, { "k_wheelbarrow", 13, 36 }, { "d_chest_gold", -12, -72 }, { "d_barrel_small_stack", 23, -72 }, { "k_sack", -13, 12 }, { "k_building_well_blue", 12, 44 }, { "p_rowboat", 25, 98 } }) do put(q[1], q[2], 0, q[3], i * 1.3, -4.4) end
+for i, q in ipairs({ { -21, -84, 14 }, { 23, -46, 11 }, { -23, -48, 12 }, { 23, 42, 14 }, { -23, 43, 13 }, { -12, 72, 11 }, { 36, 90, 12 }, { -36, 78, 10 }, { 9, 97, 9 }, { -12, 98, 11 } }) do put(TREES[i % #TREES + 1], q[1], 0, q[2], i * 1.7, -q[3]) end
+for i, q in ipairs({ { "d_barrel_large", 11, -99 }, { "d_crates_stacked", -12, -97 }, { "d_keg", 14, -97 }, { "k_building_well_blue", 12, 44 }, { "p_rowboat", 25, 98 } }) do put(q[1], q[2], 0, q[3], i * 1.3, -4.4) end
 
 -- невидима підлога, щоб по гавані було рівно ходити: { центр, розмір }
 Harbor.Floors = {

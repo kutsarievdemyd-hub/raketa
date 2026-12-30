@@ -133,6 +133,8 @@ function Map.zone(i)
 		local zc = z0 - 50 - k * 100
 		for a = -1, 1, 2 do for b = -1, 1, 2 do put("b_tiles", CF(a * 30, 0, zc + b * 25), V3(0.5, 1, 0.5), f2) end end
 		put("b_curb", CF(0, 0, zc), V3(0.79, 1, 1), c2)
+		-- big round studs, like on toy bricks
+		if Harbor.size["b_ystud"] then for a = -1, 1, 2 do for b = -1, 1, 2 do put("b_ystud", CF(a * 24, 0.1, zc + b * 25), 1, f1:Lerp(Color3.new(1, 1, 1), 0.16), nil, true) list[#list].own = true end end end
 		for side = -1, 1, 2 do
 			local v = (k + (side > 0 and 1 or 0)) % 2 == 0 and "a" or "b"
 			local base = CF(side * Map.HALF, 0, zc) * ang(0, side > 0 and 0 or pi, 0)
@@ -218,6 +220,14 @@ function Map.zone(i)
 			local a = k * 2.4
 			stand(fl[3][(k * 2 + math.floor(k / 5)) % #fl[3] + 1], math.sin(a) * rnd(4, 32), z0 - 4 - k * 16.6 + rnd(-6, 6), a)
 		end
+	end
+	-- the front of the first world: cliffs with a waterfall instead of a bare cut
+	if i == 1 and Harbor.size["b_yfront"] then
+		for side = -1, 1, 2 do
+			put("b_yfront", CF(side * 91, 0, z0 + 7), 1) list[#list].own = true
+			put("b_yfront_n", CF(side * 91, 0, z0 + 7), 1, hex("4ab4f0"), true) list[#list].own = true
+		end
+		put("b_yunder", CF(0, -1.5, z0 + 3), 1) list[#list].own = true
 	end
 	-- white line between zones
 	table.insert(list, { floor = true, thin = true, cf = CF(0, 0.2, z0 - 3), size = V3(96, 0.6, 4), color = Color3.new(1, 1, 1), neon = true })

@@ -10,10 +10,8 @@ local function mod(n) return require(Mods:WaitForChild(n)) end
 local Config, Islands, Harbor, Kit, Reveal, Throw, Storm, Map, Show = mod("Config"), mod("Islands"), mod("Harbor"), mod("Kit"), mod("Reveal"), mod("Throw"), mod("Storm"), mod("Map"), mod("Show")
 local Net = RS:WaitForChild("Net")
 local Action, Event = Net:WaitForChild("Action"), Net:WaitForChild("Event")
-local uk = false -- the game is fully in English (true = українською)
-local function L(en, u) return uk and u or en end
 local function hex(h) return Color3.fromHex(h) end
-local WHITE, INK, FONT = Color3.new(1, 1, 1), hex("0b0d1c"), Enum.Font.FredokaOne
+local WHITE, INK, FONT = Color3.new(1, 1, 1), hex("0b0d1c"), Font.new("rbxasset://fonts/families/Montserrat.json", Enum.FontWeight.Heavy, Enum.FontStyle.Italic)
 local short = Config.Short
 
 local function new(c, props, parent)
@@ -79,7 +77,7 @@ local function zoneAir(zone, k) -- zone = nil: над базою
 	air.Haze += ((zone and zone > 1 and 2.4 or 1.4) - air.Haze) * k
 	worldNight = w ~= nil and w.night == true
 end
-local DAY = { hex("1f7fe8"), hex("6cc4ff"), hex("d8f2ff") }
+local DAY = { hex("0f62f0"), hex("35a8ff"), hex("bfe8ff") }
 local skyKey = ""
 local function paintSky(c)
 	local key = c[1]:ToHex() .. c[2]:ToHex() .. c[3]:ToHex()
@@ -110,7 +108,7 @@ local function mood(o) -- o: dark, tint, bloom, invert, night
 	Lighting.FogEnd, Lighting.ClockTime = 100000, o.midnight and 0 or 9.6
 	cc.TintColor = o.tint or WHITE
 	local inv = (o.invert or 0) > 0.35
-	cc.Saturation, cc.Contrast = inv and -1 or 0.12, inv and -2.6 or 0.08
+	cc.Saturation, cc.Contrast = inv and -1 or 0.34, inv and -2.6 or 0.12
 	bloom.Intensity = o.bloom or 0.4
 	rays.Enabled = not o.night
 end
@@ -131,18 +129,29 @@ end
 local function stroke(o, t, c, border) return new("UIStroke", { Thickness = t or 3, Color = c or INK, ApplyStrokeMode = border and Enum.ApplyStrokeMode.Border or Enum.ApplyStrokeMode.Contextual }, o) end
 local function round(o, r) new("UICorner", { CornerRadius = UDim.new(0, r or 14) }, o) return o end
 local function text(parent, str, x, y, w, h, color, align)
-	local t = new("TextLabel", { Position = UDim2.new(x[1], x[2], y[1], y[2]), Size = UDim2.new(w[1], w[2], h[1], h[2]), BackgroundTransparency = 1, Font = FONT, TextScaled = true, TextColor3 = color or WHITE, Text = str, TextXAlignment = align or Enum.TextXAlignment.Center }, parent)
-	stroke(t, 2.5)
+	local t = new("TextLabel", { Position = UDim2.new(x[1], x[2], y[1], y[2]), Size = UDim2.new(w[1], w[2], h[1], h[2]), BackgroundTransparency = 1, FontFace = FONT, TextScaled = true, TextColor3 = color or WHITE, Text = str, TextXAlignment = align or Enum.TextXAlignment.Center }, parent)
+	stroke(t, 3.2)
 	return t
 end
-local function shade(o, c) o.BackgroundColor3 = WHITE local g = o:FindFirstChildOfClass("UIGradient") or new("UIGradient", { Rotation = 90 }, o) g.Color = ColorSequence.new(c:Lerp(WHITE, 0.22), c:Lerp(INK, 0.12)) end
+local function shade(o, c, flat) -- a flat bright face with a dark lower edge
+	o.BackgroundColor3 = WHITE
+	local g = o:FindFirstChildOfClass("UIGradient") or new("UIGradient", { Rotation = 90 }, o)
+	local K = ColorSequenceKeypoint.new
+	if flat then g.Color = ColorSequence.new(c:Lerp(WHITE, 0.3), c) return end
+	g.Color = ColorSequence.new({ K(0, c:Lerp(WHITE, 0.32)), K(0.84, c), K(0.85, c:Lerp(INK, 0.38)), K(1, c:Lerp(INK, 0.38)) })
+end
+local function shiny(t, a, b) t.TextColor3 = WHITE new("UIGradient", { Rotation = 90, Color = ColorSequence.new(a, b) }, t) return t end
+-- round studs like on the bricks of the world
+local function studs(parent, w, h, step, k) for y = 0, h - 1 do for x = 0, w - 1 do
+	round(new("Frame", { Position = UDim2.fromOffset(step * (x + 0.22), step * (y + 0.22)), Size = UDim2.fromOffset(step * 0.56, step * 0.56), BackgroundColor3 = WHITE, BackgroundTransparency = k, BorderSizePixel = 0 }, parent), 99)
+end end end
 local function button(parent, label, pos, size, color, fn)
-	local b = round(new("TextButton", { Position = pos, Size = size, AutoButtonColor = false, Text = "", BorderSizePixel = 0 }, parent), 14)
+	local b = round(new("TextButton", { Position = pos, Size = size, AutoButtonColor = false, Text = "", BorderSizePixel = 0 }, parent), 10)
 	shade(b, color)
-	stroke(b, 3, INK, true)
-	local t = text(b, label, { 0.05, 0 }, { 0.14, 0 }, { 0.9, 0 }, { 0.72, 0 })
+	stroke(b, 3.5, INK, true)
+	local t = text(b, label, { 0.06, 0 }, { 0.1, 0 }, { 0.88, 0 }, { 0.66, 0 })
 	local s = new("UIScale", {}, b)
-	b.MouseEnter:Connect(function() Tween:Create(s, TweenInfo.new(0.12), { Scale = 1.06 }):Play() end)
+	b.MouseEnter:Connect(function() Tween:Create(s, TweenInfo.new(0.12), { Scale = 1.08 }):Play() end)
 	b.MouseLeave:Connect(function() Tween:Create(s, TweenInfo.new(0.12), { Scale = 1 }):Play() end)
 	b.Activated:Connect(function()
 		sound("click", 0.6, 1.1)
@@ -159,7 +168,7 @@ autoScale(toasts)
 new("UIListLayout", { Padding = UDim.new(0, 6), HorizontalAlignment = Enum.HorizontalAlignment.Center }, toasts)
 local TOAST = { good = "7dffb0", bad = "ff8a7a", epic = "ffd84a" }
 local function toast(str, kind)
-	local t = new("TextLabel", { Size = UDim2.new(1, 0, 0, 36), BackgroundTransparency = 1, Font = FONT, TextScaled = true, Text = str, TextColor3 = hex(TOAST[kind] or "ffffff") }, toasts)
+	local t = new("TextLabel", { Size = UDim2.new(1, 0, 0, 36), BackgroundTransparency = 1, FontFace = FONT, TextScaled = true, Text = str, TextColor3 = hex(TOAST[kind] or "ffffff") }, toasts)
 	stroke(t, 3)
 	local s = new("UIScale", { Scale = 0.3 }, t)
 	Tween:Create(s, TweenInfo.new(0.35, Enum.EasingStyle.Back), { Scale = 1 }):Play()
@@ -218,18 +227,24 @@ shadeBack.Activated:Connect(closeWindow)
 local function window(title, color, build)
 	closeWindow()
 	shadeBack.Visible, shadeBack.BackgroundTransparency = true, 0.45
-	local f = round(new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.52), Size = UDim2.fromOffset(720, 500), BackgroundColor3 = hex("232a4d"), ZIndex = 6, Active = true }, gui), 24)
-	stroke(f, 5, INK, true)
+	local f = round(new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.54), Size = UDim2.fromOffset(720, 500), ZIndex = 6, Active = true }, gui), 16)
+	shade(f, color, true)
+	stroke(f, 6, INK, true)
 	local s = autoScale(f)
 	refit()
 	local to = s.Scale
 	s.Scale = to * 0.6
 	Tween:Create(s, TweenInfo.new(0.28, Enum.EasingStyle.Back), { Scale = to }):Play()
-	local head = round(new("Frame", { Size = UDim2.new(1, 0, 0, 66), BorderSizePixel = 0 }, f), 24)
-	shade(head, color)
-	text(head, title, { 0, 20 }, { 0, 12 }, { 1, -110 }, { 0, 42 }, WHITE, Enum.TextXAlignment.Left)
-	button(f, "✕", UDim2.new(1, -62, 0, 9), UDim2.fromOffset(48, 48), hex("ff5a5a"), closeWindow)
-	local body = new("Frame", { Position = UDim2.fromOffset(16, 78), Size = UDim2.new(1, -32, 1, -92), BackgroundTransparency = 1 }, f)
+	studs(f, 15, 1, 48, 0.8)
+	local page = round(new("Frame", { Position = UDim2.fromOffset(10, 48), Size = UDim2.new(1, -20, 1, -58), BackgroundColor3 = color:Lerp(INK, 0.72), BorderSizePixel = 0 }, f), 12)
+	stroke(page, 3, INK, true)
+	studs(page, 14, 9, 49, 0.965)
+	local head = text(f, title, { 0, 18 }, { 0, -30 }, { 1, -130 }, { 0, 66 }, WHITE, Enum.TextXAlignment.Left)
+	shiny(head, WHITE, color:Lerp(WHITE, 0.55))
+	head:FindFirstChildOfClass("UIStroke").Thickness = 5
+	head.Rotation = -1.5
+	button(f, "X", UDim2.new(1, -46, 0, -20), UDim2.fromOffset(64, 60), hex("ff2f45"), closeWindow)
+	local body = new("Frame", { Position = UDim2.fromOffset(18, 60), Size = UDim2.new(1, -36, 1, -76), BackgroundTransparency = 1 }, f)
 	current = { frame = f, body = body }
 	local mine = current
 	local function draw() if current ~= mine then return end body:ClearAllChildren() build(body, draw) end
@@ -244,17 +259,21 @@ local function scroller(parent, cell, y)
 	return s
 end
 local function card(parent, order, color)
-	local c = round(new("Frame", { LayoutOrder = order, BackgroundColor3 = hex("343d6b"), BorderSizePixel = 0 }, parent), 16)
-	stroke(c, 3, color or INK, true)
+	local c = round(new("Frame", { LayoutOrder = order, BackgroundColor3 = WHITE, BorderSizePixel = 0 }, parent), 10)
+	local k = color and color ~= INK and color or hex("5a78e8")
+	new("UIGradient", { Rotation = 90, Color = ColorSequence.new(k:Lerp(INK, 0.25), k:Lerp(INK, 0.68)) }, c)
+	stroke(c, 3.5, INK, true)
+	local rim = round(new("Frame", { Name = "Rim", Position = UDim2.fromOffset(3, 3), Size = UDim2.new(1, -6, 1, -6), BackgroundTransparency = 1 }, c), 8)
+	stroke(rim, 2, k:Lerp(WHITE, 0.25), true)
 	return c
 end
-local function buy(ok, why) if ok then sound("coin", 0.8, 1.2) else sound("fail", 0.6) if why == "cash" then toast(L("Not enough money!", "Не вистачає грошей!"), "bad") end end end
+local function buy(ok, why) if ok then sound("coin", 0.8, 1.2) else sound("fail", 0.6) if why == "cash" then toast("Not enough money!", "bad") end end end
 local openMenu = {}
 local GLOW = {}
 for i, a in ipairs(Config.Anchors) do GLOW[i] = a.glow end
 
 function openMenu.Anchors()
-	window(L("⚓ ANCHORS", "⚓ ЯКОРІ"), hex("3f8cff"), function(body, draw)
+	window("⚓ ANCHORS", hex("3f8cff"), function(body, draw)
 		local s = scroller(body, UDim2.fromOffset(214, 236))
 		for i, a in ipairs(Config.Anchors) do
 			local own, on = table.find(core.anchors, i), core.anchor == i
@@ -266,51 +285,51 @@ function openMenu.Anchors()
 			local m = Kit.mesh("b_anchor" .. a.model)
 			Kit.set(m, CFrame.Angles(0, 0.45, 0), 1)
 			cam.CFrame = CFrame.new(0, 0, 25)
-			text(c, uk and a.uk or a.en, { 0, 8 }, { 0, 126 }, { 1, -16 }, { 0, 24 })
+			text(c, a.en, { 0, 8 }, { 0, 126 }, { 1, -16 }, { 0, 24 })
 			text(c, "🍀 x" .. a.luck .. "   🏹 x" .. a.range, { 0, 8 }, { 0, 152 }, { 1, -16 }, { 0, 20 }, hex("a8ffc0"))
-			button(c, on and L("EQUIPPED", "У РУЦІ") or own and L("EQUIP", "ВЗЯТИ") or "$" .. short(a.cost), UDim2.new(0, 12, 1, -54), UDim2.new(1, -24, 0, 44), on and hex("8a94b8") or own and hex("3fc66a") or hex("ffb52e"), function()
+			button(c, on and "EQUIPPED" or own and "EQUIP" or "$" .. short(a.cost), UDim2.new(0, 12, 1, -54), UDim2.new(1, -24, 0, 44), on and hex("8a94b8") or own and hex("3fc66a") or hex("ffb52e"), function()
 				if not on then buy(call("anchor", i)) end
 			end)
 		end
 	end)
 end
 function openMenu.Upgrades()
-	window(L("💪 UPGRADES", "💪 ПРОКАЧКА"), hex("ff7a3c"), function(body)
+	window("💪 UPGRADES", hex("ff7a3c"), function(body)
 		local s = scroller(body, UDim2.new(1, -4, 0, 92))
 		for i, kind in ipairs(Config.UpgradeOrder) do
 			local u, lvl = Config.Upgrades[kind], core.up[kind]
 			local c = card(s, i)
 			text(c, u.icon, { 0, 10 }, { 0, 14 }, { 0, 62 }, { 0, 62 })
-			text(c, (uk and u.uk or u.en) .. "  " .. lvl .. "/" .. u.max, { 0, 84 }, { 0, 10 }, { 0, 300 }, { 0, 32 }, u.color, Enum.TextXAlignment.Left)
-			text(c, uk and u.duk or u.den, { 0, 84 }, { 0, 44 }, { 0, 300 }, { 0, 22 }, hex("c8d0ee"), Enum.TextXAlignment.Left)
+			text(c, u.en .. "  " .. lvl .. "/" .. u.max, { 0, 84 }, { 0, 10 }, { 0, 300 }, { 0, 32 }, u.color, Enum.TextXAlignment.Left)
+			text(c, u.den, { 0, 84 }, { 0, 44 }, { 0, 300 }, { 0, 22 }, hex("c8d0ee"), Enum.TextXAlignment.Left)
 			local bar = round(new("Frame", { Position = UDim2.fromOffset(84, 72), Size = UDim2.fromOffset(300, 9), BackgroundColor3 = INK }, c), 5)
 			round(new("Frame", { Size = UDim2.fromScale(math.max(0.02, lvl / u.max), 1), BackgroundColor3 = u.color, BorderSizePixel = 0 }, bar), 5)
 			if lvl >= u.max then text(c, "MAX", { 1, -200 }, { 0, 24 }, { 0, 180 }, { 0, 44 }, hex("ffe14a"))
 			else
 				button(c, "$" .. short(Config.UpgradeCost(kind, lvl)), UDim2.new(1, -272, 0, 20), UDim2.fromOffset(160, 52), hex("3fc66a"), function() buy(call("upgrade", kind, 1)) end)
-				button(c, L("MAX", "МАКС"), UDim2.new(1, -102, 0, 20), UDim2.fromOffset(88, 52), hex("ffb52e"), function() buy(call("upgrade", kind, 100)) end)
+				button(c, "MAX", UDim2.new(1, -102, 0, 20), UDim2.fromOffset(88, 52), hex("ffb52e"), function() buy(call("upgrade", kind, 100)) end)
 			end
 		end
 	end)
 end
 local bagPage = 1
 function openMenu.Bag()
-	window(L("🎒 ISLANDS", "🎒 ОСТРОВИ"), hex("3fc66a"), function(body, draw)
+	window("🎒 ISLANDS", hex("3fc66a"), function(body, draw)
 		local list = table.clone(items)
 		table.sort(list, function(a, b) return Config.Income(a) > Config.Income(b) end)
 		local pages = math.max(1, math.ceil(#list / 9))
 		bagPage = math.clamp(bagPage, 1, pages)
-		button(body, L("⭐ BEST", "⭐ НАЙКРАЩІ"), UDim2.fromOffset(4, 0), UDim2.fromOffset(170, 42), hex("ffb52e"), function() call("best") end)
-		button(body, L("SELL ALL COMMON", "ПРОДАТИ ЗВИЧАЙНІ"), UDim2.fromOffset(184, 0), UDim2.fromOffset(230, 42), hex("ff6a5a"), function()
+		button(body, "⭐ BEST", UDim2.fromOffset(4, 0), UDim2.fromOffset(170, 42), hex("ffb52e"), function() call("best") end)
+		button(body, "SELL ALL COMMON", UDim2.fromOffset(184, 0), UDim2.fromOffset(230, 42), hex("ff6a5a"), function()
 			local sell = {}
 			for _, it in ipairs(items) do if Config.RarityOf(it.id) <= 2 and it.s == 1 and not it.x and not it.l and not table.find(placed, it.u) then table.insert(sell, it.u) end end
 			local ok, r = call("sell", sell)
-			if ok then sound("coin") toast("+$" .. short(r.cash) .. "  (" .. r.n .. ")", "good") else toast(L("Nothing to sell", "Немає чого продати")) end
+			if ok then sound("coin") toast("+$" .. short(r.cash) .. "  (" .. r.n .. ")", "good") else toast("Nothing to sell") end
 		end)
 		button(body, "◀", UDim2.new(1, -190, 0, 0), UDim2.fromOffset(46, 42), hex("5a6ab0"), function() bagPage -= 1 draw() end)
 		text(body, bagPage .. "/" .. pages, { 1, -140 }, { 0, 6 }, { 0, 84 }, { 0, 30 })
 		button(body, "▶", UDim2.new(1, -52, 0, 0), UDim2.fromOffset(46, 42), hex("5a6ab0"), function() bagPage += 1 draw() end)
-		if #list == 0 then text(body, L("Throw the anchor to catch your first island!", "Кинь якір і злови свій перший острів!"), { 0.1, 0 }, { 0.45, 0 }, { 0.8, 0 }, { 0, 40 }) return end
+		if #list == 0 then text(body, "Throw the anchor to catch your first island!", { 0.1, 0 }, { 0.45, 0 }, { 0.8, 0 }, { 0, 40 }) return end
 		local s = scroller(body, UDim2.fromOffset(214, 226), 50)
 		for i = (bagPage - 1) * 9 + 1, math.min(#list, bagPage * 9) do
 			local it = list[i]
@@ -318,14 +337,14 @@ function openMenu.Bag()
 			local on = table.find(placed, it.u)
 			local c = card(s, i, r.color)
 			islandView(c, UDim2.fromOffset(6, 6), UDim2.new(1, -12, 0, 108), it.id, true)
-			text(c, Config.IslandName(it.id, uk), { 0, 8 }, { 0, 116 }, { 1, -16 }, { 0, 24 })
+			text(c, Config.IslandName(it.id), { 0, 8 }, { 0, 116 }, { 1, -16 }, { 0, 24 })
 			local mut = it.x and Config.Mutations[it.x]
-			text(c, (mut and ((uk and mut.uk or mut.en) .. " ") or "") .. string.rep("★", it.s) .. " x" .. it.m, { 0, 8 }, { 0, 140 }, { 1, -16 }, { 0, 18 }, mut and mut.color or r.color)
-			text(c, "$" .. short(Config.Income(it) * Config.RebirthCash(core.rebirths)) .. L("/s", "/с"), { 0, 8 }, { 0, 158 }, { 1, -16 }, { 0, 20 }, hex("8affa0"))
-			button(c, on and L("REMOVE", "ЗНЯТИ") or L("PLACE", "ПОСТАВИТИ"), UDim2.new(0, 8, 1, -42), UDim2.fromOffset(112, 34), on and hex("8a94b8") or hex("3fc66a"), function() call("place", it.u) end)
+			text(c, (mut and (mut.en .. " ") or "") .. string.rep("★", it.s) .. " x" .. it.m, { 0, 8 }, { 0, 140 }, { 1, -16 }, { 0, 18 }, mut and mut.color or r.color)
+			text(c, "$" .. short(Config.Income(it) * Config.RebirthCash(core.rebirths)) .. "/s", { 0, 8 }, { 0, 158 }, { 1, -16 }, { 0, 20 }, hex("8affa0"))
+			button(c, on and "REMOVE" or "PLACE", UDim2.new(0, 8, 1, -42), UDim2.fromOffset(112, 34), on and hex("8a94b8") or hex("3fc66a"), function() call("place", it.u) end)
 			button(c, it.l and "🔒" or "🔓", UDim2.new(0, 126, 1, -42), UDim2.fromOffset(34, 34), hex("5a6ab0"), function() call("lock", it.u) end)
 			button(c, "$", UDim2.new(0, 168, 1, -42), UDim2.fromOffset(34, 34), hex("ff6a5a"), function()
-				if on or it.l then toast(L("Remove or unlock it first", "Спершу зніми або розблокуй")) return end
+				if on or it.l then toast("Remove or unlock it first") return end
 				local ok, got = call("sell", { it.u })
 				if ok then sound("coin") toast("+$" .. short(got.cash), "good") end
 			end)
@@ -335,12 +354,12 @@ end
 local indexWorld = 1
 function openMenu.Index()
 	local n = 0 for _ in pairs(index) do n += 1 end
-	window(L("📖 COLLECTION  ", "📖 КОЛЕКЦІЯ  ") .. n .. "/" .. Config.TotalIslands, hex("9a5cff"), function(body, draw)
+	window("📖 COLLECTION  " .. n .. "/" .. Config.TotalIslands, hex("9a5cff"), function(body, draw)
 		local W = Islands.Worlds[indexWorld]
 		local have = 0
 		for i = 1, 20 do if index[tostring((indexWorld - 1) * 20 + i)] then have += 1 end end
 		button(body, "◀", UDim2.fromOffset(4, 0), UDim2.fromOffset(52, 42), hex("5a6ab0"), function() indexWorld = (indexWorld - 2) % #Islands.Worlds + 1 draw() end)
-		text(body, indexWorld .. ". " .. (uk and W.uk or W.en) .. "   " .. have .. "/20" .. (have == 20 and "  +5% 🍀" or ""), { 0, 64 }, { 0, 4 }, { 1, -128 }, { 0, 34 }, hex(W.sky[2]):Lerp(WHITE, 0.4))
+		text(body, indexWorld .. ". " .. W.en .. "   " .. have .. "/20" .. (have == 20 and "  +5% 🍀" or ""), { 0, 64 }, { 0, 4 }, { 1, -128 }, { 0, 34 }, hex(W.sky[2]):Lerp(WHITE, 0.4))
 		button(body, "▶", UDim2.new(1, -56, 0, 0), UDim2.fromOffset(52, 42), hex("5a6ab0"), function() indexWorld = indexWorld % #Islands.Worlds + 1 draw() end)
 		local s = scroller(body, UDim2.fromOffset(157, 148), 50)
 		for i = 1, 20 do
@@ -349,15 +368,15 @@ function openMenu.Index()
 			local r = Islands.RarityInfo[Islands.Rarity[i]]
 			local c = card(s, i, r.color)
 			islandView(c, UDim2.fromOffset(5, 5), UDim2.new(1, -10, 0, 92), id, known)
-			text(c, known and Config.IslandName(id, uk) or "???", { 0, 6 }, { 0, 99 }, { 1, -12 }, { 0, 22 })
-			text(c, uk and r.uk or r.en, { 0, 6 }, { 0, 121 }, { 1, -12 }, { 0, 17 }, r.color)
+			text(c, known and Config.IslandName(id) or "???", { 0, 6 }, { 0, 99 }, { 1, -12 }, { 0, 22 })
+			text(c, r.en, { 0, 6 }, { 0, 121 }, { 1, -12 }, { 0, 17 }, r.color)
 		end
 	end)
 end
 local reveal -- оголошено нижче
 function openMenu.Merge()
-	window(L("🌀 MERGE", "🌀 ЗЛИТТЯ"), hex("d04aff"), function(body)
-		text(body, L("3 same islands → 1 island with a new star (income x4)", "3 однакові острови → 1 острів з новою зіркою (дохід x4)"), { 0, 6 }, { 0, 0 }, { 1, -12 }, { 0, 26 }, hex("ffd0ff"))
+	window("🌀 MERGE", hex("d04aff"), function(body)
+		text(body, "3 same islands → 1 island with a new star (income x4)", { 0, 6 }, { 0, 0 }, { 1, -12 }, { 0, 26 }, hex("ffd0ff"))
 		local groups, order = {}, {}
 		for _, it in ipairs(items) do
 			if not it.l and it.s < 5 then
@@ -373,25 +392,25 @@ function openMenu.Merge()
 			if g.n < 2 then break end
 			local c = card(s, i, Islands.RarityInfo[Config.RarityOf(g.id)].color)
 			islandView(c, UDim2.fromOffset(6, 6), UDim2.new(1, -12, 0, 104), g.id, true)
-			text(c, Config.IslandName(g.id, uk) .. " " .. string.rep("★", g.s), { 0, 8 }, { 0, 112 }, { 1, -16 }, { 0, 24 })
-			button(c, g.n >= 3 and L("MERGE", "ЗЛИТИ") or g.n .. "/3", UDim2.new(0, 12, 1, -54), UDim2.new(1, -24, 0, 44), g.n >= 3 and hex("d04aff") or hex("6a7296"), function()
+			text(c, Config.IslandName(g.id) .. " " .. string.rep("★", g.s), { 0, 8 }, { 0, 112 }, { 1, -16 }, { 0, 24 })
+			button(c, g.n >= 3 and "MERGE" or g.n .. "/3", UDim2.new(0, 12, 1, -54), UDim2.new(1, -24, 0, 44), g.n >= 3 and hex("d04aff") or hex("6a7296"), function()
 				if g.n < 3 then return end
 				local ok, r = call("merge", g.id, g.s)
-				if ok then closeWindow() reveal(r.id, r.m, { short = true }) toast(Config.IslandName(r.id, uk) .. " " .. string.rep("★", r.s) .. "  $" .. short(r.income) .. L("/s", "/с"), "epic") end
+				if ok then closeWindow() reveal(r.id, r.m, { short = true }) toast(Config.IslandName(r.id) .. " " .. string.rep("★", r.s) .. "  $" .. short(r.income) .. "/s", "epic") end
 			end)
 		end
-		if #order == 0 or order[1].n < 2 then text(body, L("Collect identical islands first", "Спершу збери однакові острови"), { 0.1, 0 }, { 0.5, 0 }, { 0.8, 0 }, { 0, 34 }) end
+		if #order == 0 or order[1].n < 2 then text(body, "Collect identical islands first", { 0.1, 0 }, { 0.5, 0 }, { 0.8, 0 }, { 0, 34 }) end
 	end)
 end
 function openMenu.Rebirth()
-	window(L("🌟 REBIRTH", "🌟 ПЕРЕРОДЖЕННЯ"), hex("ffb52e"), function(body)
+	window("🌟 REBIRTH", hex("ffb52e"), function(body)
 		local n = core.rebirths
 		local cost = Config.RebirthCost(n)
-		text(body, L("Rebirths: ", "Перероджень: ") .. n, { 0, 0 }, { 0, 10 }, { 1, 0 }, { 0, 44 }, hex("ffe14a"))
-		text(body, L("Money ", "Гроші ") .. "x" .. Config.RebirthCash(n) .. " → x" .. Config.RebirthCash(n + 1), { 0, 0 }, { 0, 74 }, { 1, 0 }, { 0, 38 }, hex("8affa0"))
-		text(body, L("Luck ", "Удача ") .. "x" .. Config.RebirthLuck(n) .. " → x" .. Config.RebirthLuck(n + 1), { 0, 0 }, { 0, 118 }, { 1, 0 }, { 0, 38 }, hex("a8d8ff"))
-		text(body, L("You keep islands and anchors. Money, Strength and Luck start over.", "Острови й якорі залишаються. Гроші, Сила та Удача починаються спочатку."), { 0.05, 0 }, { 0, 176 }, { 0.9, 0 }, { 0, 28 })
-		if n < 3 then text(body, L("3 rebirths = money collects itself!", "3 переродження = гроші збираються самі!"), { 0.05, 0 }, { 0, 212 }, { 0.9, 0 }, { 0, 28 }, hex("ffd0ff")) end
+		text(body, "Rebirths: " .. n, { 0, 0 }, { 0, 10 }, { 1, 0 }, { 0, 44 }, hex("ffe14a"))
+		text(body, "Money " .. "x" .. Config.RebirthCash(n) .. " → x" .. Config.RebirthCash(n + 1), { 0, 0 }, { 0, 74 }, { 1, 0 }, { 0, 38 }, hex("8affa0"))
+		text(body, "Luck " .. "x" .. Config.RebirthLuck(n) .. " → x" .. Config.RebirthLuck(n + 1), { 0, 0 }, { 0, 118 }, { 1, 0 }, { 0, 38 }, hex("a8d8ff"))
+		text(body, "You keep islands and anchors. Money, Strength and Luck start over.", { 0.05, 0 }, { 0, 176 }, { 0.9, 0 }, { 0, 28 })
+		if n < 3 then text(body, "3 rebirths = money collects itself!", { 0.05, 0 }, { 0, 212 }, { 0.9, 0 }, { 0, 28 }, hex("ffd0ff")) end
 		local cash = player:GetAttribute("Cash") or 0
 		local bar = round(new("Frame", { Position = UDim2.new(0.1, 0, 0, 262), Size = UDim2.new(0.8, 0, 0, 22), BackgroundColor3 = INK }, body), 11)
 		round(new("Frame", { Size = UDim2.fromScale(math.clamp(cash / cost, 0.03, 1), 1), BackgroundColor3 = hex("ffb52e"), BorderSizePixel = 0 }, bar), 11)
@@ -403,16 +422,16 @@ function openMenu.Rebirth()
 	end)
 end
 function openMenu.Quests()
-	window(L("📜 QUESTS", "📜 ЗАВДАННЯ"), hex("2ec6b0"), function(body, draw)
+	window("📜 QUESTS", hex("2ec6b0"), function(body, draw)
 		for i, q in ipairs(core.quests) do
 			local def = Config.Quests[q.i]
 			local c = card(body, i)
 			c.Position, c.Size = UDim2.fromOffset(4, (i - 1) * 84), UDim2.new(1, -8, 0, 76)
-			text(c, string.format(uk and def.uk or def.en, def.goal), { 0, 16 }, { 0, 8 }, { 0, 430 }, { 0, 30 }, WHITE, Enum.TextXAlignment.Left)
+			text(c, string.format(def.en, def.goal), { 0, 16 }, { 0, 8 }, { 0, 430 }, { 0, 30 }, WHITE, Enum.TextXAlignment.Left)
 			local bar = round(new("Frame", { Position = UDim2.fromOffset(16, 48), Size = UDim2.fromOffset(430, 16), BackgroundColor3 = INK }, c), 8)
 			round(new("Frame", { Size = UDim2.fromScale(math.clamp(q.p / def.goal, 0.03, 1), 1), BackgroundColor3 = hex("2ec6b0"), BorderSizePixel = 0 }, bar), 8)
 			local done = q.p >= def.goal
-			button(c, done and L("CLAIM!", "ЗАБРАТИ!") or q.p .. "/" .. def.goal, UDim2.new(1, -196, 0, 13), UDim2.fromOffset(180, 50), done and hex("ffb52e") or hex("6a7296"), function()
+			button(c, done and "CLAIM!" or q.p .. "/" .. def.goal, UDim2.new(1, -196, 0, 13), UDim2.fromOffset(180, 50), done and hex("ffb52e") or hex("6a7296"), function()
 				if not done then return end
 				local ok, gain = call("quest", i)
 				if ok then sound("win") toast("+$" .. short(gain), "good") end
@@ -420,15 +439,15 @@ function openMenu.Quests()
 		end
 		local today = math.floor(os.time() / 86400)
 		local can = core.daily.day < today
-		button(body, can and L("🎁 DAILY GIFT!", "🎁 ПОДАРУНОК ДНЯ!") or L("🎁 Come back tomorrow", "🎁 Повертайся завтра"), UDim2.fromOffset(4, 262), UDim2.new(1, -8, 0, 58), can and hex("ff5a9a") or hex("6a7296"), function()
+		button(body, can and "🎁 DAILY GIFT!" or "🎁 Come back tomorrow", UDim2.fromOffset(4, 262), UDim2.new(1, -8, 0, 58), can and hex("ff5a9a") or hex("6a7296"), function()
 			local ok, r = call("daily")
-			if ok then sound("win") toast(L("Day ", "День ") .. r.streak .. "  +$" .. short(r.cash), "epic") end
+			if ok then sound("win") toast("Day " .. r.streak .. "  +$" .. short(r.cash), "epic") end
 		end)
-		local box = round(new("TextBox", { Position = UDim2.fromOffset(4, 338), Size = UDim2.new(1, -210, 0, 54), BackgroundColor3 = hex("141833"), Font = FONT, TextScaled = true, TextColor3 = WHITE, PlaceholderText = L("Enter a code", "Введи код"), Text = "", ClearTextOnFocus = false }, body), 14)
+		local box = round(new("TextBox", { Position = UDim2.fromOffset(4, 338), Size = UDim2.new(1, -210, 0, 54), BackgroundColor3 = hex("141833"), FontFace = FONT, TextScaled = true, TextColor3 = WHITE, PlaceholderText = "Enter a code", Text = "", ClearTextOnFocus = false }, body), 14)
 		stroke(box, 3, INK, true)
-		button(body, L("REDEEM", "АКТИВУВАТИ"), UDim2.new(1, -196, 0, 338), UDim2.fromOffset(192, 54), hex("3f8cff"), function()
+		button(body, "REDEEM", UDim2.new(1, -196, 0, 338), UDim2.fromOffset(192, 54), hex("3f8cff"), function()
 			local ok, r = call("code", box.Text)
-			if ok then sound("win") toast("+$" .. short(r), "epic") else sound("fail") toast(r == "used" and L("Code already used", "Код уже використано") or L("Wrong code", "Невірний код"), "bad") end
+			if ok then sound("win") toast("+$" .. short(r), "epic") else sound("fail") toast(r == "used" and "Code already used" or "Wrong code", "bad") end
 		end)
 	end)
 end
@@ -437,9 +456,9 @@ local startThrow
 function openMenu.Dev() -- лише в Studio або для творця гри
 	window("🛠 TEST", hex("6a7296"), function(body)
 		local list = {
-			{ L("💰 Money", "💰 Гроші"), function() call("dev", "cash") end }, { L("🌩 Next storm", "🌩 Наступний шторм"), function() stormTest = stormTest % #Config.Storms + 1 call("dev", "storm", stormTest) closeWindow() end },
-			{ L("🏝 Random island", "🏝 Випадковий острів"), function() call("dev", "island") end }, { L("💪 Max upgrades", "💪 Уся прокачка"), function() call("dev", "max") end },
-			{ "🌟 Special throw", function() specialTest = specialTest % #Config.Specials + 1 call("dev", "special", specialTest) closeWindow() startThrow() end }, { L("🎬 Reveal: any", "🎬 Випадання: будь-яке"), function() closeWindow() reveal(math.random(1, 360), 5) end }, { L("🎬 Reveal: SECRET", "🎬 Випадання: СЕКРЕТ"), function() closeWindow() reveal(math.random(1, 18) * 20, 9.46) end },
+			{ "💰 Money", function() call("dev", "cash") end }, { "🌩 Next storm", function() stormTest = stormTest % #Config.Storms + 1 call("dev", "storm", stormTest) closeWindow() end },
+			{ "🏝 Random island", function() call("dev", "island") end }, { "💪 Max upgrades", function() call("dev", "max") end },
+			{ "🌟 Special throw", function() specialTest = specialTest % #Config.Specials + 1 call("dev", "special", specialTest) closeWindow() startThrow() end }, { "🎬 Reveal: any", function() closeWindow() reveal(math.random(1, 360), 5) end }, { "🎬 Reveal: SECRET", function() closeWindow() reveal(math.random(1, 18) * 20, 9.46) end },
 		}
 		for i, b in ipairs(list) do button(body, b[1], UDim2.new((i - 1) % 2 * 0.5, 6, 0, math.floor((i - 1) / 2) * 74), UDim2.new(0.5, -12, 0, 62), hex("5a6ab0"), b[2]) end
 	end)
@@ -449,6 +468,8 @@ end
 local top = new("Frame", { Position = UDim2.fromOffset(16, 52), Size = UDim2.fromOffset(300, 90), BackgroundTransparency = 1 }, hud)
 autoScale(top)
 local cashText = text(top, "$0", { 0, 0 }, { 0, 0 }, { 1, 0 }, { 0, 52 }, hex("8affa0"), Enum.TextXAlignment.Left)
+shiny(cashText, hex("d8ff5a"), hex("2be04a"))
+cashText:FindFirstChildOfClass("UIStroke").Thickness = 4.5
 local rateText = text(top, "", { 0, 0 }, { 0, 52 }, { 1, 0 }, { 0, 26 }, WHITE, Enum.TextXAlignment.Left)
 local stormBar = new("Frame", { Name = "StormBar", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 48), Size = UDim2.fromOffset(420, 62), BackgroundTransparency = 1 }, hud)
 autoScale(stormBar)
@@ -456,16 +477,56 @@ local stormText = text(stormBar, "", { 0, 0 }, { 0, 0 }, { 1, 0 }, { 0, 34 })
 local stormSub = text(stormBar, "", { 0, 0 }, { 0, 34 }, { 1, 0 }, { 0, 22 })
 local side = new("Frame", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 14, 0.52, 0), Size = UDim2.fromOffset(150, 330), BackgroundTransparency = 1 }, hud)
 autoScale(side)
-local MENU = { { "Bag", "🎒", "3fc66a", "Islands", "Острови" }, { "Upgrades", "💪", "ff7a3c", "Upgrade", "Прокачка" }, { "Anchors", "⚓", "3f8cff", "Anchors", "Якорі" }, { "Index", "📖", "9a5cff", "Index", "Колекція" }, { "Merge", "🌀", "d04aff", "Merge", "Злиття" }, { "Rebirth", "🌟", "ffb52e", "Rebirth", "Нове життя" }, { "Quests", "📜", "2ec6b0", "Quests", "Завдання" }, { "Dev", "🛠", "6a7296", "Test", "Тест" } }
+local MENU = { { "Bag", "🎒", "3fc66a", "Islands" }, { "Upgrades", "💪", "ff7a3c", "Upgrade" }, { "Anchors", "⚓", "3f8cff", "Anchors" }, { "Index", "📖", "9a5cff", "Index" }, { "Merge", "🌀", "d04aff", "Merge" }, { "Rebirth", "🌟", "ffb52e", "Rebirth" }, { "Quests", "📜", "2ec6b0", "Quests" }, { "Dev", "🛠", "6a7296", "Test" } }
 local devButton
+local dots = {}
 for i, m in ipairs(MENU) do
-	local b = button(side, m[2], UDim2.fromOffset((i - 1) % 2 * 76, math.floor((i - 1) / 2) * 82), UDim2.fromOffset(66, 60), hex(m[3]), function() if core and not busy then openMenu[m[1]]() end end)
-	text(b, L(m[4], m[5]), { -0.1, 0 }, { 1, 0 }, { 1.2, 0 }, { 0, 17 })
+	local b = button(side, m[2], UDim2.fromOffset((i - 1) % 2 * 80, math.floor((i - 1) / 2) * 82), UDim2.fromOffset(70, 68), hex(m[3]), function() if core and not busy then openMenu[m[1]]() end end)
+	text(b, m[4], { -0.12, 0 }, { 1, -15 }, { 1.24, 0 }, { 0, 21 })
 	if m[1] == "Dev" then devButton = b b.Visible = false end
+	local dot = round(new("Frame", { Name = "Dot", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -4, 0, 4), Size = UDim2.fromOffset(26, 26), BackgroundColor3 = hex("ff3b4e"), Visible = false, ZIndex = 3 }, b), 13)
+	stroke(dot, 2.5, INK, true)
+	text(dot, "!", { 0, 0 }, { 0.06, 0 }, { 1, 0 }, { 0.88, 0 })
+	dots[m[1]] = dot
 end
 local bottom = new("Frame", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -26), Size = UDim2.fromOffset(320, 92), BackgroundTransparency = 1 }, hud)
 autoScale(bottom)
-button(bottom, L("⚓ THROW!", "⚓ КИДАЙ!"), UDim2.fromOffset(0, 0), UDim2.fromOffset(320, 84), hex("ff9a1f"), function() startThrow() end)
+do -- the big button breathes, a goal bar above it, red marks on the menu when there is something to take
+	local go = button(bottom, "⚓ THROW!", UDim2.fromOffset(0, 0), UDim2.fromOffset(320, 84), hex("ff9a1f"), function() startThrow() end)
+	Tween:Create(go:FindFirstChildOfClass("UIScale"), TweenInfo.new(0.7, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Scale = 1.05 }):Play()
+	local kind = "Anchors"
+	local goal = round(new("TextButton", { Name = "Goal", Position = UDim2.fromOffset(10, -44), Size = UDim2.fromOffset(300, 28), BackgroundColor3 = hex("232a4d"), AutoButtonColor = false, Text = "", BorderSizePixel = 0, Visible = false }, bottom), 14)
+	stroke(goal, 3, INK, true)
+	local fill = round(new("Frame", { Size = UDim2.fromScale(0.1, 1), BorderSizePixel = 0 }, goal), 14)
+	local line = text(goal, "", { 0, 10 }, { 0.12, 0 }, { 1, -20 }, { 0.76, 0 })
+	goal.Activated:Connect(function() if core and not busy then openMenu[kind]() end end)
+	local function look()
+		local cash = player:GetAttribute("Cash") or 0
+		local own, best, cost, name = {}, nil, Config.RebirthCost(core.rebirths), "🌟 Rebirth"
+		for _, i in ipairs(core.anchors) do own[i] = true end
+		kind = "Rebirth"
+		for i, a in ipairs(Config.Anchors) do if not own[i] and a.cost < cost then best, cost = a, a.cost end end
+		if best then kind, name = "Anchors", "⚓ " .. best.en end
+		local k = math.clamp(cash / cost, 0, 1)
+		goal.Visible = true
+		line.Text = k >= 1 and name .. " — READY!" or name .. "  " .. math.floor(k * 100) .. "%"
+		shade(fill, k >= 1 and hex("3fc66a") or hex("3f8cff"))
+		Tween:Create(fill, TweenInfo.new(0.4), { Size = UDim2.fromScale(math.max(0.1, k), 1) }):Play()
+		local up, quest, same, merge = false, core.daily.day < math.floor(os.time() / 86400), {}, false
+		for _, u in ipairs(Config.UpgradeOrder) do local l = core.up[u] if l < Config.Upgrades[u].max and cash >= Config.UpgradeCost(u, l) then up = true end end
+		for _, q in ipairs(core.quests) do if q.p >= Config.Quests[q.i].goal then quest = true end end
+		for _, it in ipairs(items or {}) do if not it.l and it.s < 5 then local id = it.id .. ":" .. it.s same[id] = (same[id] or 0) + 1 if same[id] >= 3 then merge = true end end end
+		dots.Upgrades.Visible, dots.Quests.Visible, dots.Merge.Visible = up, quest, merge
+		dots.Rebirth.Visible, dots.Anchors.Visible = cash >= Config.RebirthCost(core.rebirths), best ~= nil and cash >= best.cost
+	end
+	task.spawn(function()
+		while gui.Parent do
+			if core and not busy then look() end
+			for _, d in pairs(dots) do if d.Visible then d.Rotation = 14 Tween:Create(d, TweenInfo.new(0.7, Enum.EasingStyle.Elastic), { Rotation = 0 }):Play() end end
+			task.wait(1)
+		end
+	end)
+end
 local homeButton = new("Frame", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -16, 0.45, 0), Size = UDim2.fromOffset(70, 70), BackgroundTransparency = 1 }, hud)
 autoScale(homeButton)
 button(homeButton, "🏠", UDim2.new(), UDim2.fromOffset(66, 60), hex("5a6ab0"), function() call("goto", "home") end)
@@ -473,6 +534,7 @@ button(homeButton, "🏠", UDim2.new(), UDim2.fromOffset(66, 60), hex("5a6ab0"),
 local shownCash = 0
 local function showCash()
 	local want = player:GetAttribute("Cash") or 0
+	if want > shownCash * 1.02 + 1 then cashText.Rotation = math.sin(os.clock() * 40) * 2.5 else cashText.Rotation = 0 end
 	shownCash = math.abs(want - shownCash) < 1 and want or shownCash + (want - shownCash) * 0.25
 	cashText.Text = "$" .. short(shownCash)
 end
@@ -482,7 +544,7 @@ local flash = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = WH
 local barT = new("Frame", { Size = UDim2.fromScale(1, 0), BackgroundColor3 = Color3.new(), BorderSizePixel = 0, ZIndex = 6 }, cine)
 local barB = new("Frame", { Size = UDim2.fromScale(1, 0), Position = UDim2.fromScale(0, 1), AnchorPoint = Vector2.new(0, 1), BackgroundColor3 = Color3.new(), BorderSizePixel = 0, ZIndex = 6 }, cine)
 local function big(y, h, w)
-	local l = new("TextLabel", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, y), Size = UDim2.fromScale(w or 0.9, h), BackgroundTransparency = 1, Font = FONT, TextScaled = true, TextColor3 = WHITE, Text = "", ZIndex = 7 }, cine)
+	local l = new("TextLabel", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, y), Size = UDim2.fromScale(w or 0.9, h), BackgroundTransparency = 1, FontFace = FONT, TextScaled = true, TextColor3 = WHITE, Text = "", ZIndex = 7 }, cine)
 	stroke(l, 4)
 	return { l = l, s = new("UIScale", {}, l) }
 end
@@ -680,8 +742,8 @@ function reveal(id, m, opts)
 				paintSky({ N[1]:Lerp(W[1], o.sky), N[2]:Lerp(W[2], o.sky), N[3]:Lerp(W[3], o.sky) })
 				placeSky(cam.CFrame)
 				mood({ dark = o.dark, tint = o.tint, bloom = o.bloom, invert = o.invert, night = opts.at and worldNight or info.w.night, midnight = opts.at and worldNight })
-				put(lines.rar, uk and r.uk or r.en, r.color, o.title)
-				local full = ((opts.mut and opts.mut.en .. " ") or "") .. (uk and info.uk or info.en)
+				put(lines.rar, r.en, r.color, o.title)
+				local full = ((opts.mut and opts.mut.en .. " ") or "") .. info.en
 				put(lines.name, full:sub(1, math.ceil(#full * math.clamp(o.title * 1.1, 0, 1))), opts.mut and opts.mut.color or WHITE, math.min(1, o.title * 3) * (1 + 0.02 * math.sin(os.clock() * 7)))
 				rainbowText(lines.name, rv.r >= 7 or (opts.mut ~= nil and opts.mut.income >= 8))
 				if opts.odds and o.title > 0.5 then
@@ -694,13 +756,13 @@ function reveal(id, m, opts)
 					put(lines.mult, ("x%.2f"):format(1 + (m - 1) * k), o.mult >= 1 and hex("ffe14a") or WHITE, 0.75 + 0.35 * k + 0.25 * math.sin(math.min(1, o.mult) * math.pi))
 				end
 			end)
-			if not good then warn("[Anchor] випадання: " .. tostring(e)) done = true end
+			if not good then warn("[Anchor] reveal: " .. tostring(e)) done = true end
 		end)
 		nextTap = false
 		repeat task.wait() until done or (nextTap and rv.t > rv.TS + 1.2)
 		nextTap = false
 		conn:Disconnect()
-	else warn("[Anchor] випадання: " .. tostring(rv)) end
+	else warn("[Anchor] reveal: " .. tostring(rv)) end
 	folder:Destroy()
 	if not opts.inside then cinema(false) end
 end
@@ -744,7 +806,7 @@ local function showOdds(got, at)
 	local folder = new("Folder", { Name = "Odds" }, world)
 	local e2 = envFor(new("Model", { Name = "Shape" }, folder), at)
 	local ok, od = pcall(Show.Odds, got.id, envFor(folder, at), { final = got.odds, odds = function(id) return Config.Odds(id) end })
-	if not ok then warn("[Anchor] силуети: " .. tostring(od)) folder:Destroy() return end
+	if not ok then warn("[Anchor] odds: " .. tostring(od)) folder:Destroy() return end
 	od.env = setmetatable({ island = e2.island }, { __index = od.env }) -- силует окремо, щоб обвести його білим
 	local line = new("Highlight", { Adornee = folder.Shape, FillColor = Color3.new(), FillTransparency = 0, OutlineColor = WHITE, OutlineTransparency = 0, DepthMode = Enum.HighlightDepthMode.Occluded }, folder)
 	local done = false
@@ -767,7 +829,7 @@ local function showOdds(got, at)
 				put(lines.more, "TAP TO SKIP", WHITE, 0.9)
 			else put(lines.oddsWord) put(lines.odds) put(lines.more) end
 		end)
-		if not good then warn("[Anchor] силуети: " .. tostring(e)) done = true end
+		if not good then warn("[Anchor] odds: " .. tostring(e)) done = true end
 	end)
 	repeat task.wait() until done
 	oddsShow = nil
@@ -778,7 +840,7 @@ local function showOdds(got, at)
 end
 function startThrow()
 	if busy or not core then return end
-	if #items >= Config.InventoryCap + core.slots then toast(L("Storage is full! Sell or merge islands", "Склад повний! Продай або злий острови"), "bad") return end
+	if #items >= Config.InventoryCap + core.slots then toast("Storage is full! Sell or merge islands", "bad") return end
 	call("goto", "pier")
 	cinema(true)
 	quitNow = false
@@ -789,7 +851,7 @@ function startThrow()
 	local ok, err = pcall(function()
 		T = Throw.new(envFor(folder, origin), { anchor = core.anchor, model = Config.Anchors[core.anchor].model, glow = GLOW[core.anchor], launch = Harbor.Launch, speed = Config.WinchSpeed(core.up.winch), luck = Config.BaseLuck(core) })
 	end)
-	if not ok then warn("[Anchor] кидок: " .. tostring(err)) T = nil folder:Destroy() cinema(false) return end
+	if not ok then warn("[Anchor] throw: " .. tostring(err)) T = nil folder:Destroy() cinema(false) return end
 	local me, asked, hooked, done = T, false, false, false
 	local stand = origin * CFrame.new(Harbor.Launch + Vector3.new(0, 3.4, 0))
 	if root then root.Anchored = true end
@@ -870,7 +932,7 @@ function startThrow()
 				end)
 			end
 		end)
-		if not good then warn("[Anchor] кидок: " .. tostring(e)) done = true end
+		if not good then warn("[Anchor] throw: " .. tostring(e)) done = true end
 	end)
 	repeat task.wait() until done or result
 	T = nil
@@ -893,7 +955,7 @@ function startThrow()
 	cinema(false)
 	if fine then
 		local mut = got.x and Config.Mutations[got.x]
-		toast((mut and mut.en .. " " or "") .. Config.IslandName(got.id, uk) .. "  $" .. short(got.income) .. "/s", "epic")
+		toast((mut and mut.en .. " " or "") .. Config.IslandName(got.id) .. "  $" .. short(got.income) .. "/s", "epic")
 		if r.isNew then toast("NEW island in your collection!", "good") end
 		if not r.slot then toast("No free mooring: the island is in your bag") end
 	end
@@ -928,7 +990,7 @@ task.spawn(function()
 	pcall(function() Kit.missing() end)
 	for i = 1, #Islands.Worlds do
 		local ok, z = pcall(buildZone, i)
-		if ok then zones[i] = z z.f.Parent = i <= 5 and mapFolder or nil z.on = i <= 5 else warn("[Anchor] карта: " .. tostring(z)) end
+		if ok then zones[i] = z z.f.Parent = i <= 5 and mapFolder or nil z.on = i <= 5 else warn("[Anchor] map: " .. tostring(z)) end
 		task.wait()
 	end
 end)
@@ -948,10 +1010,20 @@ end)
 task.spawn(function() -- потяги, дракони, колеса: рухомі частини карти
 	repeat task.wait(0.5) until core
 	local at, n = CFrame.new(Config.PlotOrigin(core.plot)), 0
+	local town = {} -- вивіски, шестерні, качки й дирижаблі в гавані
+	local function join(p)
+		local q, plot = Harbor.Parts[p:GetAttribute("Part") or 0], p:GetAttribute("Plot")
+		if q and q.move and plot then local o = CFrame.new(Config.PlotOrigin(plot)) town[p] = { q = q, at = o, off = (o * q.cf):Inverse() * p.CFrame } end
+	end
+	Tags:GetInstanceAddedSignal("Mover"):Connect(join)
+	Tags:GetInstanceRemovedSignal("Mover"):Connect(function(p) town[p] = nil end)
+	for _, p in ipairs(Tags:GetTagged("Mover")) do join(p) end
 	Run.RenderStepped:Connect(function()
 		n += 1
 		if weak and n % 2 == 0 then return end
 		local t = os.clock()
+		local eye = workspace.CurrentCamera.CFrame.Position
+		for p, m in pairs(town) do if (m.at.Position - eye).Magnitude < 420 then p.CFrame = m.at * Map.pose(m.q, t) * m.off end end
 		local z0 = math.floor((Map.START - origin:PointToObjectSpace(workspace.CurrentCamera.CFrame.Position).Z) / Map.LEN) + 1
 		for i = z0 - 1, z0 + 2 do
 			local z = zones[i]
@@ -965,7 +1037,7 @@ task.spawn(function()
 	repeat task.wait(0.3) until core
 	local folder = new("Folder", { Name = "Life" }, world)
 	local ok, life = pcall(function() return Epic.life(envFor(folder, origin)) end)
-	if not ok then warn("[Anchor] повітря: " .. tostring(life)) return end
+	if not ok then warn("[Anchor] air: " .. tostring(life)) return end
 	local conn conn = Run.RenderStepped:Connect(function(dt)
 		local good, e = pcall(function()
 			local eye = origin:PointToObjectSpace(workspace.CurrentCamera.CFrame.Position)
@@ -975,7 +1047,7 @@ task.spawn(function()
 			elseif z >= 1 then w = Islands.Worlds[z].id life.mid = Map.START - (z - 0.5) * Map.LEN end
 			life:step(math.min(dt, 0.05), w, eye)
 		end)
-		if not good then warn("[Anchor] повітря: " .. tostring(e)) conn:Disconnect() folder:Destroy() end
+		if not good then warn("[Anchor] air: " .. tostring(e)) conn:Disconnect() folder:Destroy() end
 	end)
 end)
 
@@ -1027,12 +1099,12 @@ local function buildIsland(e)
 	if def then e.high = new("Highlight", { Adornee = body, FillColor = def.color, FillTransparency = 0.62, OutlineColor = def.color:Lerp(WHITE, 0.4), OutlineTransparency = 0, DepthMode = Enum.HighlightDepthMode.Occluded }, f) e.rainbow = mut == "rainbow" or mut == "galaxy" end
 	local r = Islands.RarityInfo[Config.RarityOf(id)]
 	local b = billboard(f, m, UDim2.fromScale(26, 9), Vector3.new(0, e.top + 7, 0), 330)
-	text(b, uk and r.uk or r.en, { 0, 0 }, { 0, 0 }, { 1, 0 }, { 0.24, 0 }, r.color)
-	text(b, (def and ((uk and def.uk or def.en) .. " ") or "") .. (uk and info.uk or info.en), { 0, 0 }, { 0.24, 0 }, { 1, 0 }, { 0.4, 0 }, def and def.color or WHITE)
+	text(b, r.en, { 0, 0 }, { 0, 0 }, { 1, 0 }, { 0.24, 0 }, r.color)
+	text(b, (def and (def.en .. " ") or "") .. info.en, { 0, 0 }, { 0.24, 0 }, { 1, 0 }, { 0.4, 0 }, def and def.color or WHITE)
 	e.money = text(b, "", { 0, 0 }, { 0.66, 0 }, { 1, 0 }, { 0.32, 0 }, hex("8affa0"))
 	local function money()
 		local c = m:GetAttribute("Combo") or 0
-		e.money.Text = string.rep("★", star) .. " $" .. short(m:GetAttribute("Income") or 0) .. L("/s", "/с") .. (c > 0 and "  🔗+" .. math.floor(c * Config.ComboBonus * 100 + 0.5) .. "%" or "")
+		e.money.Text = string.rep("★", star) .. " $" .. short(m:GetAttribute("Income") or 0) .. "/s" .. (c > 0 and "  🔗+" .. math.floor(c * Config.ComboBonus * 100 + 0.5) .. "%" or "")
 	end
 	money()
 	m:GetAttributeChangedSignal("Income"):Connect(money)
@@ -1048,7 +1120,7 @@ task.spawn(function() -- будуємо по одному, щоб гра не с
 				local d = (mark.Position - eye).Magnitude
 				if not e.folder and d < 760 then
 					local ok, err = pcall(buildIsland, e)
-					if not ok then warn("[Anchor] острів: " .. tostring(err)) end
+					if not ok then warn("[Anchor] island: " .. tostring(err)) end
 					task.wait()
 				elseif e.folder and d > 940 then e.folder:Destroy() e.folder, e.parts, e.born, e.high, e.old = nil, nil, nil, nil, true end
 			end
@@ -1072,7 +1144,7 @@ end
 Tags:GetInstanceAddedSignal("CollectPad"):Connect(padLabel)
 for _, p in ipairs(Tags:GetTagged("CollectPad")) do padLabel(p) end
 local function localize(o)
-	local s = o:GetAttribute(uk and "Uk" or "En")
+	local s = o:GetAttribute("En")
 	if not s then return end
 	if o:IsA("ProximityPrompt") then
 		o.ActionText = s
@@ -1098,14 +1170,14 @@ local on = {}
 function on.core(c)
 	core = c
 	origin = CFrame.new(Config.PlotOrigin(c.plot))
-	rateText.Text = "+$" .. short(c.rate) .. L("/s", "/с")
+	rateText.Text = "+$" .. short(c.rate) .. "/s"
 	devButton.Visible = c.owner == true
 	refresh()
 end
 function on.items(list, where) items, placed = list, where refresh() end
 function on.index(list) index = list end
 function on.indexAdd(key) index[key] = 1 end
-function on.notify(en, u, kind) toast(L(en, u), kind) end
+function on.notify(en, kind) toast(en, kind) end
 function on.collect(slot, v)
 	sound("coin", 0.5, 1 + math.random() * 0.2)
 	local s = Harbor.Slots[slot]
@@ -1126,12 +1198,12 @@ function on.collect(slot, v)
 		end
 	end)
 end
-function on.offline(cash, time) toast(L("While you were away: ", "Поки тебе не було: ") .. "+$" .. short(cash), "epic") end
+function on.offline(cash, time) toast("While you were away: " .. "+$" .. short(cash), "epic") end
 function on.announce(who, id, x)
 	local mut = x and Config.Mutations[x]
-	toast("🌟 " .. who .. ": " .. (mut and ((uk and mut.uk or mut.en) .. " ") or "") .. Config.IslandName(id, uk) .. "!", "epic")
+	toast("🌟 " .. who .. ": " .. (mut and (mut.en .. " ") or "") .. Config.IslandName(id) .. "!", "epic")
 end
-function on.rebirth(who, n) toast("🌟 " .. who .. L(" reborn! x", " переродився! x") .. n, "epic") end
+function on.rebirth(who, n) toast("🌟 " .. who .. " reborn! x" .. n, "epic") end
 function on.otherThrow(who, dist, anchor, from) -- бачимо, як кидають сусіди
 	if busy or typeof(from) ~= "Vector3" then return end
 	local folder = new("Folder", {}, world)
@@ -1158,7 +1230,7 @@ local function stormChanged()
 		if storm then storm:destroy() stormFolder:Destroy() storm = nil end
 		stormKey = key
 		local d = stormDef(key)
-		if d then toast("🌩 " .. L(d.en, d.uk) .. " 🌩", "epic") toast(L(d.den, d.duk)) end
+		if d then toast("🌩 " .. d.en .. " 🌩", "epic") toast(d.den) end
 	elseif key == "" then stormKey = nil end
 end
 workspace:GetAttributeChangedSignal("Storm"):Connect(stormChanged)
@@ -1186,13 +1258,13 @@ Run.RenderStepped:Connect(function(dt)
 	if stormKey and not storm and core then -- шторм повертається і після кидка
 		stormFolder = new("Folder", { Name = "Storm" }, world)
 		local ok, s = pcall(Storm.new, stormKey, envFor(stormFolder, origin))
-		if ok then storm = s else warn("[Anchor] шторм: " .. tostring(s)) stormKey = nil end
+		if ok then storm = s else warn("[Anchor] storm: " .. tostring(s)) stormKey = nil end
 	end
 	local sky = DAY
 	if storm then
 		local ok, gone = pcall(storm.step, storm, dt, origin:PointToObjectSpace(cam.CFrame.Position), stormKey ~= nil)
 		if not ok or gone then
-			if not ok then warn("[Anchor] шторм: " .. tostring(gone)) stormKey = nil end
+			if not ok then warn("[Anchor] storm: " .. tostring(gone)) stormKey = nil end
 			storm:destroy() stormFolder:Destroy() storm, stormFolder = nil, nil
 		else
 			local s = storm.out
@@ -1236,11 +1308,11 @@ task.spawn(function()
 		local function clockText(s) s = math.max(0, math.floor(s)) return ("%d:%02d"):format(s // 60, s % 60) end
 		if key ~= "" then
 			local d = stormDef(key)
-			stormText.Text, stormText.TextColor3 = L(d.en, d.uk), d.color
+			stormText.Text, stormText.TextColor3 = d.en, d.color
 			stormSub.Text = "🍀 x" .. d.luck .. "   " .. clockText((workspace:GetAttribute("StormEnds") or now) - now)
 		else
 			stormText.Text = ""
-			stormSub.Text = L("Next storm in ", "Шторм через ") .. clockText((workspace:GetAttribute("NextStorm") or now) - now)
+			stormSub.Text = "Next storm in " .. clockText((workspace:GetAttribute("NextStorm") or now) - now)
 		end
 		refit()
 		task.wait(0.5)
@@ -1249,8 +1321,8 @@ end)
 refit()
 task.defer(function()
 	local ok, miss = pcall(Kit.missing)
-	if not ok then toast(L("Models are missing! See the instructions", "Немає моделей! Дивись інструкцію"), "bad") warn("[Anchor] " .. tostring(miss))
-	elseif #miss > 0 then toast(L("Missing models: ", "Бракує моделей: ") .. #miss, "bad") warn("[Anchor] бракує моделей: " .. table.concat(miss, ", ", 1, math.min(8, #miss)))
-	else print("[Anchor] усі моделі на місці ✅") end
+	if not ok then toast("Models are missing! See the instructions", "bad") warn("[Anchor] " .. tostring(miss))
+	elseif #miss > 0 then toast("Missing models: " .. #miss, "bad") warn("[Anchor] missing models: " .. table.concat(miss, ", ", 1, math.min(8, #miss)))
+	else print("[Anchor] all models are here ✅") end
 end)
 Event:FireServer("ready")

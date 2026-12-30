@@ -37,24 +37,24 @@ Config.Codes = {
 
 ---------------------------------------------------------------- РІДКІСТЬ
 Config.Rarities = {
-	{ en = "Common",    uk = "Звичайний",   color = H"b9c6d3", weight = 50,    income = 1 },
-	{ en = "Uncommon",  uk = "Незвичайний", color = H"5fe36a", weight = 26,    income = 2 },
-	{ en = "Rare",      uk = "Рідкісний",   color = H"3fa9ff", weight = 13,    income = 4 },
-	{ en = "Epic",      uk = "Епічний",     color = H"b45cff", weight = 7,     income = 8 },
-	{ en = "Legendary", uk = "Легендарний", color = H"ffb52e", weight = 2.6,   income = 18 },
-	{ en = "Mythic",    uk = "Міфічний",    color = H"ff4d6d", weight = 0.7,   income = 45 },
-	{ en = "Divine",    uk = "Божественний",color = H"ffe96b", weight = 0.12,  income = 120 },
-	{ en = "Secret",    uk = "Секретний",   color = H"ff5cf4", weight = 0.012, income = 400 },
+	{ en = "Common",   color = H"b9c6d3", weight = 50,    income = 1 },
+	{ en = "Uncommon", color = H"5fe36a", weight = 26,    income = 2 },
+	{ en = "Rare",   color = H"3fa9ff", weight = 13,    income = 4 },
+	{ en = "Epic",     color = H"b45cff", weight = 7,     income = 8 },
+	{ en = "Legendary", color = H"ffb52e", weight = 2.6,   income = 18 },
+	{ en = "Mythic",    color = H"ff4d6d", weight = 0.7,   income = 45 },
+	{ en = "Divine",color = H"ffe96b", weight = 0.12,  income = 120 },
+	{ en = "Secret",   color = H"ff5cf4", weight = 0.012, income = 400 },
 }
 
 ---------------------------------------------------------------- МУТАЦІЇ
 Config.Mutations = {
-	golden  = { en = "Golden",   uk = "Золотий",     color = H"ffd024", chance = 0.035, income = 2 },
-	frozen  = { en = "Frozen",   uk = "Заморожений", color = H"9be8ff", chance = 0.025, income = 2.5 },
-	burning = { en = "Burning",  uk = "Палаючий",    color = H"ff6a1f", chance = 0.018, income = 3 },
-	thunder = { en = "Thunder",  uk = "Грозовий",    color = H"b88cff", chance = 0.012, income = 4 },
-	rainbow = { en = "Rainbow",  uk = "Веселковий",  color = H"ff7be0", chance = 0.006, income = 8 },
-	galaxy  = { en = "Galaxy",   uk = "Галактичний", color = H"8a5cff", chance = 0.002, income = 15 },
+	golden  = { en = "Golden",     color = H"ffd024", chance = 0.035, income = 2 },
+	frozen  = { en = "Frozen", color = H"9be8ff", chance = 0.025, income = 2.5 },
+	burning = { en = "Burning",    color = H"ff6a1f", chance = 0.018, income = 3 },
+	thunder = { en = "Thunder",    color = H"b88cff", chance = 0.012, income = 4 },
+	rainbow = { en = "Rainbow",  color = H"ff7be0", chance = 0.006, income = 8 },
+	galaxy  = { en = "Galaxy", color = H"8a5cff", chance = 0.002, income = 15 },
 }
 Config.MutationOrder = { "galaxy", "rainbow", "thunder", "burning", "frozen", "golden" }
 
@@ -63,30 +63,30 @@ Config.StormEvery = 240      -- пауза між штормами (секунд
 Config.StormLength = 100     -- скільки триває шторм
 Config.Storms = {
 	{ key = "thunder", mut = "thunder", boost = 18, luck = 1.5, color = H"b88cff",
-		en = "THUNDERSTORM", uk = "ГРОЗОВИЙ ШТОРМ", den = "Thunder islands are rising!", duk = "Підіймаються грозові острови!" },
+		en = "THUNDERSTORM", den = "Thunder islands are rising!", },
 	{ key = "blizzard", mut = "frozen", boost = 12, luck = 1.5, color = H"9be8ff",
-		en = "GREAT BLIZZARD", uk = "ВЕЛИКА ХУРТОВИНА", den = "Frozen islands are rising!", duk = "Підіймаються крижані острови!" },
+		en = "GREAT BLIZZARD", den = "Frozen islands are rising!", },
 	{ key = "gold", mut = "golden", boost = 11, luck = 1.75, color = H"ffd024",
-		en = "GOLDEN HOUR", uk = "ЗОЛОТА ГОДИНА", den = "It is raining gold!", duk = "Золотий дощ! Острови стають золотими!" },
+		en = "GOLDEN HOUR", den = "It is raining gold!", },
 	{ key = "aurora", mut = "rainbow", boost = 22, luck = 2, color = H"7dffb8",
-		en = "AURORA NIGHT", uk = "НІЧ СЯЙВА", den = "Rainbow islands are rising!", duk = "Підіймаються веселкові острови!" },
+		en = "AURORA NIGHT", den = "Rainbow islands are rising!", },
 	{ key = "meteor", mut = "galaxy", boost = 35, luck = 2, color = H"8a5cff",
-		en = "METEOR SHOWER", uk = "МЕТЕОРНИЙ ДОЩ", den = "Galaxy islands are falling!", duk = "Космічні острови вже близько!" },
+		en = "METEOR SHOWER", den = "Galaxy islands are falling!", },
 	{ key = "blood", mut = "burning", boost = 18, luck = 1.75, color = H"ff3b30",
-		en = "BLOOD MOON", uk = "КРИВАВИЙ МІСЯЦЬ", den = "The clouds are on fire!", duk = "Хмари палають!" },
+		en = "BLOOD MOON", den = "The clouds are on fire!", },
 }
 
 ---------------------------------------------------------------- 18 СВІТІВ (назви й кольори лежать у Islands)
 Config.Zones = {}
 for i, w in ipairs(Islands.Worlds) do
-	Config.Zones[i] = { index = i, en = w.en, uk = w.uk, luck = math.floor(2.55 ^ (i - 1) + 0.5), income = 4 * 5.5 ^ (i - 1), color = H(w.sky[2]) }
+	Config.Zones[i] = { index = i, en = w.en, luck = math.floor(2.55 ^ (i - 1) + 0.5), income = 4 * 5.5 ^ (i - 1), color = H(w.sky[2]) }
 end
 Config.TotalIslands = Islands.Count
 function Config.WorldOf(id) return math.ceil(id / 20) end
 function Config.RarityOf(id) return Islands.Rarity[(id - 1) % 20 + 1] end
-function Config.IslandName(id, uk)
+function Config.IslandName(id)
 	local row = Islands.Worlds[Config.WorldOf(id)].rows[(id - 1) % 20 + 1]
-	return uk and row[2] or row[1]
+	return row[1]
 end
 
 ---------------------------------------------------------------- ЯКОРІ
@@ -193,14 +193,13 @@ Config.Anchors = {
 	{ en = "Void King Anchor", key = "voidking", model = 99, cost = 1.2e17, luck = 71.8, range = 1.495, a = H"3a1f6a", b = H"c25aff", glow = H"ff4aa0" },
 	{ en = "Anchor of Eternity", key = "eternity", model = 15, cost = 1.6e17, luck = 75.0, range = 1.5, a = H"ffe96b", b = H"ff5cf4", glow = H"ffffff" },
 }
-for _, a in ipairs(Config.Anchors) do a.uk = a.en end
 
 ---------------------------------------------------------------- ПРОКАЧКА
 Config.Upgrades = {
-	strength = { max = 135, base = 60,  grow = 1.42,  en = "Strength", uk = "Сила кидка",     den = "Throw farther",        duk = "Якір летить далі",          color = H"ff7a3c", icon = "💪" },
-	luck     = { max = 60,  base = 200, grow = 1.85,  en = "Luck",     uk = "Удача",          den = "Rarer islands",        duk = "Рідкісніші острови",        color = H"57e36a", icon = "🍀" },
-	chain    = { max = 40,  base = 150, grow = 2,   en = "Focus",    uk = "Влучність",      den = "Bigger green zone, more hits", duk = "Більша зелена зона", color = H"5fb4ff", icon = "🎯" },
-	winch    = { max = 20,  base = 250, grow = 2.6,   en = "Winch",    uk = "Швидка лебідка", den = "The anchor flies faster", duk = "Кидки проходять швидше",    color = H"ffd24a", icon = "⚙️" },
+	strength = { max = 135, base = 60,  grow = 1.42,  en = "Strength",     den = "Throw farther",          color = H"ff7a3c", icon = "💪" },
+	luck     = { max = 60,  base = 200, grow = 1.85,  en = "Luck",          den = "Rarer islands",        color = H"57e36a", icon = "🍀" },
+	chain    = { max = 40,  base = 150, grow = 2,   en = "Focus",      den = "Bigger green zone, more hits", color = H"5fb4ff", icon = "🎯" },
+	winch    = { max = 20,  base = 250, grow = 2.6,   en = "Winch", den = "The anchor flies faster",    color = H"ffd24a", icon = "⚙️" },
 }
 Config.UpgradeOrder = { "strength", "luck", "chain", "winch" }
 
@@ -276,16 +275,16 @@ end
 
 ---------------------------------------------------------------- ЗАВДАННЯ
 Config.Quests = {
-	{ kind = "throw",   goal = 8,  minutes = 4, en = "Throw the anchor %d times", uk = "Кинь якір %d разів" },
-	{ kind = "hit",     goal = 25, minutes = 5, en = "Hit the green zone %d times", uk = "Влуч у зелене %d разів" },
-	{ kind = "perfect", goal = 6,  minutes = 6, en = "Land %d PERFECT hits",      uk = "Зроби %d ударів PERFECT" },
-	{ kind = "rare",    goal = 3,  minutes = 6, en = "Pull %d Rare+ islands",     uk = "Витягни %d рідкісних (або кращих)" },
-	{ kind = "clover",  goal = 30, minutes = 5, en = "Catch %d lucky clovers",    uk = "Злови %d листочків удачі" },
-	{ kind = "special", goal = 1,  minutes = 8, en = "Get %d SPECIAL throw",       uk = "Отримай %d рідкісний кидок" },
-	{ kind = "merge",   goal = 2,  minutes = 8, en = "Merge islands %d times",    uk = "Злий острови %d рази" },
-	{ kind = "new",     goal = 5,  minutes = 6, en = "Discover %d new islands",   uk = "Відкрий %d нових островів" },
-	{ kind = "mutant",  goal = 1,  minutes = 8, en = "Pull %d mutated island",    uk = "Витягни %d острів з мутацією" },
-	{ kind = "upgrade", goal = 10, minutes = 4, en = "Buy %d upgrades",           uk = "Купи %d покращень" },
+	{ kind = "throw",   goal = 8,  minutes = 4, en = "Throw the anchor %d times", },
+	{ kind = "hit",     goal = 25, minutes = 5, en = "Hit the green zone %d times", },
+	{ kind = "perfect", goal = 6,  minutes = 6, en = "Land %d PERFECT hits", },
+	{ kind = "rare",    goal = 3,  minutes = 6, en = "Pull %d Rare+ islands", },
+	{ kind = "clover",  goal = 30, minutes = 5, en = "Catch %d lucky clovers", },
+	{ kind = "special", goal = 1,  minutes = 8, en = "Get %d SPECIAL throw", },
+	{ kind = "merge",   goal = 2,  minutes = 8, en = "Merge islands %d times", },
+	{ kind = "new",     goal = 5,  minutes = 6, en = "Discover %d new islands", },
+	{ kind = "mutant",  goal = 1,  minutes = 8, en = "Pull %d mutated island", },
+	{ kind = "upgrade", goal = 10, minutes = 4, en = "Buy %d upgrades", },
 }
 Config.Daily = { 5, 8, 12, 18, 25, 35, 60 } -- хвилини доходу за кожен день поспіль
 

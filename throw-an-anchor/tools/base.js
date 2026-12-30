@@ -104,4 +104,4 @@ mk('patch',k=>{const s=new T.Shape();for(let i=0;i<=26;i++){const a=i/26*2*PI,r=
 }
 }
 return P}
-export const homeEdge=null;
+const HE=(x,z)=>{const L=100;const q=Math.hypot(x,Math.max(0,Math.abs(z)-(L-40)))-40;return q-N(x*.06,3,z*.05)*7-N(x*.02+5,9,z*.03)*5};export const homeEdge=HE;
