@@ -333,7 +333,7 @@ def hv_casa(name="hv_casa", skin="#F6EFE0", roof=TERRA, title="CASA NOVA", sub="
     v.base((8.6, 12.9, -3.7, 2.7), 0.08, CONC)
     q = v.walls("P", gr, 0.08, 2.9, [("f", 9.2, 12.3, 0.0, 2.45, "a"), ("r", -1.6, -0.2, 1.0, 2.1, "w", 1, 1), ("b", 10.0, 11.4, 1.0, 2.1, "w", 1, 1)])
     v.hip("Cap", gr, 2.98, 1.3, 0.5, TIL, q, trim=F("#7A5138", 0.8), ridge=RID)
-    v.put("car:car_sport|car_limo:#C8302C", 10.75, -0.6, 0.12)
+    v.put("car:car_sport|car_muscle:#C8302C", 10.75, -0.6, 0.12)
     v.lamp(10.75, -0.6, 2.95, 0.3, ["Cap0"], reach=6.0)
     # behind the house: the pool
     v.pool((-9.5, 6.5, -12.4, -4.6), (-7.2, 2.0, -11.2, -7.2), Z, stairs=[(4.0, 6.0, -12.4, -1), (3.6, 5.2, -4.6, 1)])

@@ -23,7 +23,12 @@ const LIST := {
 	"higgins_out": ["She Finally Moved Out", "Move Mrs. Higgins out of Apt \"9\"."],
 	"star_collector": ["Star Collector", "Collect 100 stars."],
 	"small_business": ["Small Business Owner", "Have $10,000 in the bank."],
-	"career_mover": ["Career Mover", "Earn stars on every job in town."],
+	"career_mover": ["Career Mover", "Earn stars on all one hundred jobs."],
+	"post_round": ["The Knack", "Finish a job with three stops or more."],
+	"ghosts": ["Who You Gonna Call? Movers.", "Deliver haunted cargo. All of it."],
+	"swan": ["Swan Lake", "Deliver melting ice with more than 80% of it left."],
+	"hot_stuff": ["Finders, Keepers, Movers", "Deliver stolen goods. The police were busy."],
+	"world_tour": ["Seen The World", "Finish a job in town, in the hills, in the country and on the islands."],
 	"sea_legs": ["Sea Legs", "Deliver a job by boat."],
 	"all_aboard": ["All Aboard", "Deliver a job by train."],
 	"frequent_flyer": ["Frequent Flyer", "Deliver a job by plane."],
@@ -91,8 +96,18 @@ static func from_results(r: Dictionary, job: Dictionary) -> void:
 		unlock("not_a_scratch")
 	if float(r.get("time", 1e9)) < float(r.get("par", 0.0)) * 0.5:
 		unlock("speed")
-	if "night" in job.get("twists", []):
+	var twists: Array = job.get("twists", [])
+	if "night" in twists:
 		unlock("night_owl")
+	if job.get("drop") is Array and (job["drop"] as Array).size() >= 3:
+		unlock("post_round")
+	var all_there: bool = int(r.get("missing", 1)) == 0
+	if "haunted" in twists and all_there:
+		unlock("ghosts")
+	if "hot" in twists and all_there:
+		unlock("hot_stuff")
+	if "melts" in twists and all_there and (r.get("lines", []) as Array).all(func(l) -> bool: return int(l[1]) >= 80):
+		unlock("swan")
 	if str(job.get("pickup", "")) == "higgins":
 		unlock("higgins_out")
 	Career._load()
@@ -103,9 +118,13 @@ static func from_results(r: Dictionary, job: Dictionary) -> void:
 	if Career.money() >= 10000:
 		unlock("small_business")
 	var all := true
+	var seen := {}
 	for j in Jobs.count():
 		if Career.stars(j) == 0:
 			all = false
-			break
+		else:
+			seen[Jobs.land(Jobs.get_job(j))] = true
 	if all:
 		unlock("career_mover")
+	if seen.size() >= 4:
+		unlock("world_tour")

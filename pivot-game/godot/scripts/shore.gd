@@ -122,9 +122,10 @@ static func _strait(c: Dictionary, rng: RandomNumberGenerator) -> void:
 	# what's being done about it
 	var b := Basis(Vector3.UP, yaw)
 	var bow := mid + b * Vector3(0, 0, -42.0)
-	var dig := bow + b * Vector3(4.6, 0, -5.4)
+	# (at the water's edge beside it: further up it's too steep to stand on)
+	var dig := bow + b * Vector3(9.8, 0, 4.7)
 	dig.y = Sites.ground(dig.x, dig.z)
-	Cars.parked(c["root"], "excavator", Color("#E9B93C"), dig, yaw + PI + 0.22)
+	Cars.parked(c["root"], "excavator", Color("#E9B93C"), dig, yaw + PI / 2)
 	var crowd := Airport._crowd(c, bow, 18.0)
 	for e in [["ped_worker", -3.6, -8.5, "cross", 0.2], ["ped_office", 1.4, -11.0, "clipboard", -0.1], ["ped_tourist", -8.6, -12.0, "film", 0.4], ["ped_grandpa", -6.4, -13.0, "point", 0.3], ["ped_kid", 8.8, -12.0, "cheer", -0.5], ["ped_worker", 6.9, -4.0, "lean", 1.2]]:
 		var p := bow + b * Vector3(e[1], 0, e[2])

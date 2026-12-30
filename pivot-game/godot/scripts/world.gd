@@ -866,6 +866,8 @@ func _job_items(host: bool) -> void:
 		var it = ItemScript.new()
 		var frag: float = spec[4] * (1.8 if Jobs.has_twist(job, "fragile") else 1.0)
 		it.setup(self, items.size(), spec[0], spec[1], spec[2], spec[3], frag, Vector3.ONE * 0.3)
+		if spec.size() > 5:
+			it.model.scale *= float(spec[5])
 		var box := _centre_model(it)
 		it.half_extents = box.size * 0.5
 		if Jobs.has_twist(job, "heavy") and spec[2] >= 8.0:

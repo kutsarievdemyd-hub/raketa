@@ -4613,6 +4613,29 @@ func _gar_crash(T, make: Callable, sit: Callable, tell: Callable) -> void:
 	print("  (rubble before %d)" % 0)
 
 
+## PIVOT_LOOK=level: does everything that's parked stand on its four wheels? (How far the ground is from each corner.)
+func _look_level() -> void:
+	await _ticks(4)
+	var bad := 0
+	var n := 0
+	for car: Node3D in get_tree().get_nodes_in_group("parked_cars"):
+		n += 1
+		var d: Dictionary = world.Cars.spec(car.kind)
+		var hx: float = float(d.get("w", 1.8)) * 0.42
+		var hz: float = float(d.get("l", 4.2)) * 0.36
+		var off: Array = []
+		for e in [[-hx, -hz], [hx, -hz], [-hx, hz], [hx, hz]]:
+			var at := car.global_transform * Vector3(e[0], 0, e[1])
+			var q := PhysicsRayQueryParameters3D.create(at + Vector3.UP * 0.9, at + Vector3.DOWN * 3.0, 1)
+			q.exclude = [(car as CollisionObject3D).get_rid()]
+			var hit := car.get_world_3d().direct_space_state.intersect_ray(q)
+			off.append(snappedf(at.y - (hit["position"].y if not hit.is_empty() else at.y - 9.0), 0.01))
+		if off.max() - off.min() > 0.34 or absf(off.max()) > 0.4:
+			bad += 1
+			print("LEVEL %s at %s: %s" % [car.kind, car.global_position.snapped(Vector3.ONE * 0.1), str(off)])
+	print("LEVEL DONE %d, %d bad" % [n, bad])
+
+
 func _look_take() -> void:
 	var p = world.local_player()
 	var env := OS.get_environment("PIVOT_KINDS")

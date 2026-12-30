@@ -100,9 +100,12 @@ const CATALOG := {
 ## china; under that "bonk", hollow wood).
 const KNOCKS := {
 	"thud": ["couch", "armchair", "mattress", "books", "kitchen", "mystery", "box", "parcels", "basket", "cat_tree", "plant", "cactus",
-		"moose", "cake", "flamingo", "bust", "gnome"],
-	"clang": ["fridge", "washer", "microwave", "trophy", "bicycle", "armor", "treadmill", "arcade"],
-	"bonk": ["clock", "painting", "phone_table", "guitar", "harp"],
+		"moose", "cake", "flamingo", "bust", "gnome", "pizza", "hay", "hayround", "suitcase", "scarecrow", "teddy", "towels", "bed", "tepee",
+		"dino", "weights"],
+	"clang": ["fridge", "washer", "microwave", "trophy", "bicycle", "armor", "treadmill", "arcade", "bbq", "churn", "stove", "vault", "safe", "atm",
+		"gears", "dumbbells", "bathtub", "popcorn", "coffee", "drumkit"],
+	"bonk": ["clock", "painting", "phone_table", "guitar", "harp", "sideboard", "rowboat", "stool", "bench", "easel", "log", "sledge",
+		"skis", "cuckoo", "organ", "wheelbarrow", "mannequin"],
 }
 
 
@@ -115,12 +118,16 @@ static func knock_sound(kind: String, fragility: float) -> String:
 
 ## Jobs. pickup / drop: "maple" (1 Maple Ln), "higgins" (Apt 9, 9 Higgins St), a house
 ## number (an index into the city's suburban houses), a port / station / airport ("port",
-## "station", "airport", "crate", "cove", "palm") or a house on an island ("cove:2": the
-## island's third-nearest house to its harbour). "transport": "ship", "train" or "plane"
-## (the truck if not given), waiting at "dock". par: seconds before the client gets
+## "station", "airport", "crate", "cove", "palm", "snowport", "lavaport"), a house on an island
+## ("cove:2": the island's third-nearest house to its harbour) or any other place (places.gd:
+## "farm1", "summit", ...). "drop" can be a list: up to four stops, and then "vase@1" goes to
+## the second of them; who waits there is in "hosts": [[name, looks], ...], from the second stop
+## on. "transport": "ship", "train" or "plane" (the truck if not given), waiting at "dock". par: seconds before the client gets
 ## impatient. need: stars (total) to unlock. Twists: "drill", "sneeze", "karen", "rush"
 ## (half the par time), "fragile" (everything breaks twice as easily), "heavy" (no solo
-## lifting of 40kg+), "neighbour" (a nosy neighbour stands in the way), "night".
+## lifting of 40kg+), "neighbour" (a nosy neighbour stands in the way), "night", "haunted"
+## (what isn't strapped down hops about), "hot" (stolen: the police come after the truck),
+## "melts" (ice: it shrinks till it's there).
 const JOBS := [
 	{"title": "Moving Day", "client": "Mrs. Higgins", "tag": "Apt \"9\" · owns a cane · has a nephew", "look": "client",
 	 "pickup": "maple", "drop": "higgins", "par": 540.0, "need": 0,
@@ -513,7 +520,7 @@ const JOBS := [
 		"items": ["armor", "clock", "rocker", "mirror", "portrait"], "twists": ["haunted", "night"], "transport": "ship", "dock": "lavaport",
 		"blurb": "The haunted house at LAVALAND has been fired for being too scary. The furniture's coming to the Cove. By boat. At night. Of course."},
 	{"title": "Polar Express-o", "client": "Beanie", "tag": "Decaf is a crime", "look": "ped_barista",
-		"pickup": "port", "drop": "snowport", "par": 840.0, "need": 126,
+		"pickup": "port", "drop": "snowport", "par": 1080.0, "need": 126,
 		"items": ["coffee", "coffee", "piano", "stool", "stool", "jukebox"], "twists": ["rush", "heavy"], "transport": "ship", "dock": "port",
 		"blurb": "A cafe is opening on the snow island, and they haven't had a coffee since October. They're awake. They're angry. Hurry."},
 	{"title": "Snow Refunds", "client": "Ingrid Frost", "tag": "She kept the receipt", "look": "ped_woolly",
