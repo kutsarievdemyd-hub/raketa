@@ -6536,6 +6536,166 @@ func _look_at() -> void:
 		k += 1
 
 
+## PIVOT_LOOK=herds (--freeroam): the animals: is there ground under all of them and nothing on top; what they do about
+## a horn, a truck, somebody walking up. PIVOT_PART=list|do (both), pictures if it's drawn.
+func _look_herds() -> void:
+	const Isle = preload("res://scripts/isle.gd")
+	var hs = world.anchors["herds"]
+	var me = world.local_player()
+	var part := OS.get_environment("PIVOT_PART")
+	var space: PhysicsDirectSpaceState3D = world.get_world_3d().direct_space_state
+	if part != "do":
+		var bad := 0
+		var many := 0
+		for h in hs.herds:
+			var wet := 0
+			var under := 0
+			var steep := 0
+			var lo := INF
+			var hi := -INF
+			var n := 0
+			for b in h.beasts:
+				many += 1
+				for k in 8:
+					var p: Vector2 = hs._stop(h, b, k * 7 + 3)
+					var y: float = hs._ground(h, p.x, p.y)
+					if h.land == "ray":
+						y = hs._under(h, p.x, p.y, h.at.y)
+					n += 1
+					lo = minf(lo, y)
+					hi = maxf(hi, y)
+					if h.land == "sea":
+						if Isle.height(p.x, p.y) > -1.35:
+							wet += 1
+						continue
+					if y < (-1.05 if h.kind == "crab" else -0.75):
+						wet += 1
+					if absf(float(hs._ground(h, p.x + 0.7, p.y)) - float(hs._ground(h, p.x - 0.7, p.y))) > 1.1 or absf(float(hs._ground(h, p.x, p.y + 0.7)) - float(hs._ground(h, p.x, p.y - 0.7))) > 1.1:
+						steep += 1
+					var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(p.x, y + 4.0, p.y), Vector3(p.x, y + 0.35, p.y), 1))
+					if not hit.is_empty():
+						under += 1
+			var odd := wet > 0 or under > n * 0.04 or steep > n * (0.5 if h.kind == "goat" else 0.15)
+			bad += int(odd)
+			if odd or part == "list":
+				print("HERD %s %-8s %-8s at %.0f %.0f: %d of %d wet, %d under something, %d on a slope, ground %.1f to %.1f" % ["!!" if odd else "ok", h.kind, h.land, h.at.x, h.at.z, wet, n, under, steep, lo, hi])
+		_check("herds: everybody has somewhere to stand", bad == 0, "%d herds, %d animals, %d herds not" % [hs.herds.size(), many, bad])
+	if part == "list":
+		return
+	# walking up to the cows
+	var cows = hs.herds[0]
+	_fp(true)
+	_put(me, cows.at + Vector3(-6, 0.3, 26), cows.at + Vector3(0, 1.0, 0))
+	await _secs(3.0)
+	_check("herds: they're there", cows.node.visible, "")
+	await _shot("herds_0.png")
+	var t0 := Time.get_ticks_usec()
+	for i in 60:
+		hs._process(0.016)
+	print("HERDS a frame beside them costs %.3f ms" % ((Time.get_ticks_usec() - t0) / 60000.0))
+	hs.scare(cows.at, 30.0)
+	await _secs(0.8)
+	var ran := 0
+	for b in cows.beasts:
+		ran += int(b.state == 1)
+	_check("herds: a horn makes them run", ran >= cows.beasts.size() - 1, str(ran))
+	var out := 0
+	for i in 240:
+		await get_tree().physics_frame
+		for b in cows.beasts:
+			var q: Vector2 = hs._inside(cows, Vector2(b.at.x, b.at.z))
+			out = maxi(out, int(q.distance_to(Vector2(b.at.x, b.at.z)) > 0.6))
+	_check("herds: nobody gets out of the pasture", out == 0, "")
+	await _secs(9.0)
+	var back := 0
+	for b in cows.beasts:
+		back += int(b.state == 0)
+	_check("herds: and then they go back to it", back >= cows.beasts.size() - 1, "%d of %d" % [back, cows.beasts.size()])
+	# the truck, and somebody who's in the way
+	var v = world.truck
+	var b = cows.beasts[2]
+	var from: Vector3 = b.at + Vector3(0, 0.9, 22)
+	from.y = Isle.height(from.x, from.z) + 0.6
+	v.global_transform = Transform3D(Basis(), from)
+	v.linear_velocity = Vector3.ZERO
+	v.angular_velocity = Vector3.ZERO
+	await _ticks(20)
+	_put(me, v.door_position(0) + Vector3(0, 0.1, 0), null)
+	await _secs(0.4)
+	me.test_interact = true
+	await _secs(0.6)
+	var fast := 0.0
+	var flew = null
+	var slow := 99.0
+	var up := 0.0
+	for i in 200:
+		b = cows.beasts[2]
+		if flew != null:
+			up = maxf(up, flew.at.y - flew.y)
+		var was: float = v.linear_velocity.length()
+		if flew == null:
+			v.global_transform.basis = v.global_transform.basis.slerp(Basis.looking_at((b.at - v.global_position) * Vector3(1, 0, 1), Vector3.UP), 0.2).orthonormalized()
+			v.linear_velocity = -v.global_basis.z * minf(11.0, 3.0 + i * 0.15) + Vector3(0, minf(v.linear_velocity.y, 0.3), 0)
+		await get_tree().physics_frame
+		if flew == null:
+			fast = was
+			for o in cows.beasts:
+				if o.state == 2:
+					flew = o
+					slow = v.linear_velocity.length()
+		elif i % 10 == 0:
+			await _shot("herds_hit_%d.png" % i)
+	_check("herds: one that's hit flies", flew != null, "")
+	_check("herds: and it costs the truck some speed", slow < fast - 0.3, "%.1f -> %.1f m/s, dents %d" % [fast, slow, v.crashes])
+	if flew != null:
+		for i in 900:
+			await get_tree().physics_frame
+			up = maxf(up, flew.at.y - flew.y)
+			if flew.state in [0, 5, 1]:
+				break
+		_check("herds: it gets up again, cross", flew.state in [0, 1, 5], "%d, %.1f m up" % [flew.state, up])
+	# the gulls
+	if me.seat >= 0:
+		me.test_interact = true
+		await _secs(0.8)
+	var gulls = null
+	for h in hs.herds:
+		if h.kind == "gull" and h.land == "home":
+			gulls = h
+	_put(me, gulls.at + Vector3(0, 0.4, 24), gulls.at)
+	await _secs(3.0)
+	await _shot("herds_1.png")
+	var g = gulls.beasts[0]
+	_put(me, g.at + Vector3(1.0, 0.4, 1.0), g.at)
+	await _secs(1.5)
+	var air := 0
+	for o in gulls.beasts:
+		air += int(o.at.y - o.y > 1.0)
+	_check("herds: gulls take off", air > 0, "%d of %d" % [air, gulls.beasts.size()])
+	await _shot("herds_2.png")
+	await _secs(20.0)
+	air = 0
+	for o in gulls.beasts:
+		air += int(o.state != 0)
+	_put(me, gulls.at + Vector3(0, 0.4, 40), gulls.at)
+	await _secs(14.0)
+	air = 0
+	for o in gulls.beasts:
+		air += int(o.state != 0)
+	_check("herds: and come down again", air <= 1, "%d still up" % air)
+	# penguins
+	for h in hs.herds:
+		if h.kind == "penguin":
+			_put(me, h.at + Vector3(-4, 0.4, 11), h.at)
+			me.global_position.y = Isle.height(me.global_position.x, me.global_position.z) + 0.3
+			await _secs(2.5)
+			await _shot("herds_3.png")
+			hs.scare(h.at, 60.0)
+			await _secs(0.9)
+			await _shot("herds_4.png")
+			break
+
+
 ## PIVOT_LOOK=map (--freeroam): the map on M: opened with the key, zoomed, a mark put somewhere and the way there.
 func _look_map() -> void:
 	var hud = world.hud

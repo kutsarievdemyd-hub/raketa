@@ -393,12 +393,25 @@ def volcano():
     a.keep = np.maximum(a.keep, smooth(6.5, 4.0, dd) * smooth(14.0, 10.0, np.interp(ss, np.arange(len(way)) * 0.5, way[:, 1]) - a.H))
     a.lay(np.array([(1060, 742), (1078, 730)], float), np.array([a.at(a.H, 1070, 736)] * 2), 12, 10, 0.0)
     a.spots.update({"park": [752, 0, 694], "crater": [vx, 78, vz], "temple": [1070, float(a.at(a.H, 1070, 736)), 736]})
-    cover(a, woods=lambda: np.clip(smooth(74, 40, a.H) * smooth(20, 70, d), 0, 1) * (1 - a.lava), hot=True)
+
+    def farms():
+        t = np.maximum(fields.taken(a), a.off((612, 640, 896, 800)) < 1)
+        for r in ((722, 606, 804, 646), (588, 660, 616, 712), (1040, 712, 1100, 760)):
+            t = np.maximum(t, a.off(r) < 3)
+        for r in a.roads:
+            dd, _, _ = a.near(r["line"][:, [0, 2]], 16)
+            t = np.maximum(t, dd < r["wide"] + 4.2)
+        dd, _, _ = a.near(rail("volcano")[:, [0, 2]], 40)
+        ok = (a.forest < 0.25) & (t < 0.5) & (dd > 10) & (d > 20) & (a.steep < 0.34) & (a.H > -0.3) & (r_hot > 30) & (np.hypot(X - vx, Z - vz) > 190)
+        fields.fields(a, ok.astype(float), 62.0, {"pines": 1.6, "bananas": 1.5, "corn": 0.9, "pasture": 1.4, "palms": 0.8, "wild": 0.8}, 95, 0.18, 0.6, least=900.0)
+    r_hot = np.asarray(distance(a.lava > 0.3), float)
+    cover(a, woods=lambda: np.clip(smooth(74, 40, a.H) * smooth(20, 70, d), 0, 1) * (1 - a.lava), hot=True, farms=farms)
     H, s, F = a.H, a.steep, a.forest
     dd, _, _ = a.near(rail("volcano")[:, [0, 2]], 40)
     a.keep = np.maximum(a.keep, smooth(9, 6, dd))
     hot = smooth(20, 7, distance(a.lava > 0.3))
-    free = (1 - a.keep) * (1 - a.town) * (1 - hot) * smooth(SEA + 1.7, SEA + 2.7, H) * smooth(1.2, 0.85, s)
+    free = (1 - a.keep) * (1 - a.town) * (1 - 0.97 * a.tame) * (1 - hot) * smooth(SEA + 1.7, SEA + 2.7, H) * smooth(1.2, 0.85, s)
+    fields.sow(a)
     ash = a.sorts["ash"]
     a.plant({"jungle_a": 1.0, "jungle_b": 1.1, "palm_a": 0.35, "palm_c": 0.35}, free * F * np.clip(1 - ash * 1.4, 0, 1) * 0.92, 5.2, (0.75, 1.2), sink=0.05)
     sandy = smooth(34, 14, d)
@@ -443,11 +456,24 @@ def cove():
     a.road([(88, 920), (90, 960), (60, 1000), (76, 1040), (130, 1052)], "Foghorn Path", 2.4, 0.15, "dirt", ends=(0.02, None), soft=12)
     a.lawn(town, [(-46, 780, 158, 920), (-60, 770, 200, 781)], "n", [(180, 770, 200, 796), (196, 862, 210, 902)])
     a.spots.update({"light": [321, float(a.at(a.H, 321, 721)), 721], "bench": [130, 0, 1052]})
-    cover(a, woods=lambda: np.clip(smooth(3, 9, a.H) * smooth(10, 40, d), 0, 1) * 0.8, heath=True)
+
+    def farms():
+        t = np.maximum(fields.taken(a), a.off((-46, 780, 158, 920)) < 9)
+        for r in ((-62, 768, 206, 786), (190, 852, 262, 884), (300, 700, 342, 742), (156, 860, 200, 880)):
+            t = np.maximum(t, a.off(r) < 3)
+        for r in a.roads:
+            dd, _, _ = a.near(r["line"][:, [0, 2]], 16)
+            t = np.maximum(t, dd < r["wide"] + (4.2 if r["sort"] == "road" else 2.8))
+        dd, _, _ = a.near(rail("cove")[:, [0, 2]], 40)
+        ok = (a.forest < 0.3) & (t < 0.5) & (dd > 10) & (d > 11) & (a.steep < 0.46) & (a.H > -0.3)
+        fields.fields(a, ok.astype(float), 58.0, {"pasture": 3.0, "hay": 1.0, "cabbage": 0.7, "barley": 0.9, "mown": 0.4}, 91, 0.12, 0.92, squeeze=0.8, least=700.0, fence="wall_a")
+    cover(a, woods=lambda: np.clip(smooth(3, 9, a.H) * smooth(10, 40, d), 0, 1) * 0.8, heath=True, farms=farms)
     H, s, F = a.H, a.steep, a.forest
+    a.garden = a.garden * (1 - a.tame)
     dd, _, _ = a.near(rail("cove")[:, [0, 2]], 40)
     a.keep = np.maximum(a.keep, smooth(9, 6, dd))
-    free = (1 - a.keep) * (1 - a.town) * smooth(SEA + 2.2, SEA + 3.4, H) * smooth(1.15, 0.85, s)
+    free = (1 - a.keep) * (1 - a.town) * (1 - 0.97 * a.tame) * smooth(SEA + 2.2, SEA + 3.4, H) * smooth(1.15, 0.85, s)
+    fields.sow(a)
     wind = smooth(8, 30, d)
     a.plant({"pine_a": 0.4 + 0.8 * wind, "pine_b": 1.2, "fir_b": 0.9 * wind, "fir_a": 0.6 * wind, "birch_b": 0.4 * wind}, free * F * 0.85, 5.2, (0.72, 1.12), sink=0.05)
     a.plant({"pine_b": 1.0, "birch_b": 0.3}, free * (1 - F) * (smooth(0.25, 0.5, noise(X, Z, 50, 3, 0.5, 331)) * 0.5 + 0.03), 7.0, (0.65, 1.05))
@@ -495,11 +521,24 @@ def palm():
             (-262, -920), (-268, -872)], "Sunburn Blvd", 3.4, 0.10, ends=(0.02, 0.02), soft=16)
     a.lawn(town, [(-274, -866, -134, -598)], "", [(-352, -900, -276, -520), (-134, -740, -110, -560)])
     a.spots.update({"lagoon": [10, 0, -700], "hill": [-535, 0, -700]})
-    cover(a, woods=lambda: np.clip(smooth(14, 40, d), 0, 1) * 0.8, hot=True)
+
+    def farms():
+        t = np.maximum(fields.taken(a), a.off((-274, -866, -134, -598)) < 10)
+        for r in ((-352, -900, -308, -520), (-320, -710, -262, -650), (-134, -716, -84, -672)):
+            t = np.maximum(t, a.off(r) < 5)
+        for r in a.roads:
+            dd, _, _ = a.near(r["line"][:, [0, 2]], 16)
+            t = np.maximum(t, dd < r["wide"] + 4.2)
+        dd, _, _ = a.near(rail("palm")[:, [0, 2]], 40)
+        ok = (a.forest < 0.25) & (t < 0.5) & (dd > 10) & (d > 24) & (a.steep < 0.34) & (a.H > -0.3)
+        fields.fields(a, ok.astype(float), 74.0, {"pines": 1.6, "bananas": 1.3, "palms": 2.0, "corn": 0.9, "pasture": 1.0, "wild": 1.6}, 93, -0.22, 0.45, least=1200.0, low=(np.abs(X + 330) < 52).astype(float))
+    cover(a, woods=lambda: np.clip(smooth(14, 40, d), 0, 1) * 0.8, hot=True, farms=farms)
     H, s, F = a.H, a.steep, a.forest
+    a.garden = a.garden * (1 - a.tame)
     dd, _, _ = a.near(rail("palm")[:, [0, 2]], 40)
     a.keep = np.maximum(a.keep, smooth(9, 6, dd))
-    free = (1 - a.keep) * (1 - a.town) * smooth(SEA + 1.6, SEA + 2.4, H) * smooth(1.15, 0.85, s) * (a.off((-360, -1100, -300, -890)) > 6)
+    free = (1 - a.keep) * (1 - a.town) * (1 - 0.97 * a.tame) * smooth(SEA + 1.6, SEA + 2.4, H) * smooth(1.15, 0.85, s) * (a.off((-360, -1100, -300, -890)) > 6)
+    fields.sow(a)
     hill = smooth(4, 10, H)
     a.plant({"jungle_a": 0.2 + hill, "jungle_b": 0.5 + hill, "palm_a": 1.0, "palm_c": 0.9, "palm_b": 0.5}, free * F * (0.45 + 0.45 * hill), 5.4, (0.78, 1.2))
     a.plant({"palm_a": 1.0, "palm_b": 1.1, "palm_c": 0.7}, free * smooth(46, 12, d) * (smooth(-0.15, 0.3, noise(X, Z, 50, 3, 0.5, 341)) * 0.75 + 0.06), 6.0, (0.8, 1.2))
@@ -584,10 +623,27 @@ def home():
     a.litter = 0.55
     thumb = smooth(-60, -150, Z) * smooth(200, 250, X)
     crate = smooth(700, 760, X) * smooth(250, 200, Z) + smooth(560, 600, X) * smooth(20, -10, Z)
-    cover(a, woods=lambda: np.clip(smooth(2.4, 9, a.H) * smooth(10, 32, d) * (0.92 + 0.35 * thumb) - 0.2 * (1 - thumb) * smooth(1.0, 0.0, np.abs(noise(X, Z, 90, 2, 0.5, 96)) * 4), 0, 1))
+
+    def farms():
+        # (Crate Island's green side, and vineyards on the slopes over the harbour)
+        t = fields.taken(a)
+        for r in (TOWN, CRATE):
+            t = np.maximum(t, a.off(r) < 5)
+        for r in a.roads:
+            dd, _, _ = a.near(r["line"][:, [0, 2]], 16)
+            t = np.maximum(t, dd < r["wide"] + 4.2)
+        for r in ("palm", "snow", "crate", "volcano", "cove"):
+            dd, _, _ = a.near(rail(r)[:, [0, 2]], 40)
+            t = np.maximum(t, dd < 10)
+        for q in a.things["villas"]:
+            t = np.maximum(t, np.hypot(X - q[0], Z - q[2]) < 24)
+        ok = (a.forest < 0.2) & (t < 0.5) & (a.keep < 0.4) & (d > 16) & (a.steep < 0.40) & (a.H > -0.2) & ((X > 590) & (Z < 262) | (X > 344) & (X < 460) & (Z > -140) & (Z < 10))
+        fields.fields(a, ok.astype(float), 64.0, {"vines": 2.0, "pasture": 1.5, "olives": 0.9, "hay": 0.8, "sunflower": 0.7, "wheat": 0.8, "wild": 0.3}, 97, 0.2, 0.8, least=900.0)
+    cover(a, woods=lambda: np.clip(smooth(2.4, 9, a.H) * smooth(10, 32, d) * (0.92 + 0.35 * thumb) - 0.2 * (1 - thumb) * smooth(1.0, 0.0, np.abs(noise(X, Z, 90, 2, 0.5, 96)) * 4), 0, 1), farms=farms)
     # ---- what grows there
     F, H, s = a.forest, a.H, a.steep
-    free = (1 - a.keep) * (1 - a.town) * smooth(SEA + 1.6, SEA + 2.6, H) * smooth(1.15, 0.85, s)
+    fields.sow(a)
+    free = (1 - a.keep) * (1 - a.town) * (1 - 0.97 * a.tame) * smooth(SEA + 1.6, SEA + 2.6, H) * smooth(1.15, 0.85, s)
     sand = a.sorts["sand"] / np.maximum(sum(a.sorts.values()), 1e-4)
     green = free * (1 - sand)
     hills = smooth(330, 350, X) * smooth(150, 190, Z) * smooth(600, 560, Z)

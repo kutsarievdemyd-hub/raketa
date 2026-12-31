@@ -726,6 +726,51 @@ def rock(seed, s, flat, crease=11, parts=1):
     return out, dict(h=s * flat * 1.4, r=s * 1.1, stone=1)
 
 
+def drywall(seed, L, H, W):
+    """A length of field wall, along x: stones laid on one another without any mortar, and a row of them on edge on top."""
+    out = []
+    for lod in (0, 1):
+        g = Mesh()
+        r = np.random.default_rng(seed)
+        if lod == 1:
+            w = W * 0.5
+            p = np.array([[x * L / 2, y * (H + 0.09), z * w * (1.0 - 0.22 * y)] for x in (-1, 1) for y in (-0.15, 1) for z in (-1, 1)])
+            for n, q in (((0, 0.15, 1), (1, 5, 7, 3)), ((0, 0.15, -1), (0, 2, 6, 4)), ((0, 1, 0), (2, 3, 7, 6)), ((1, 0, 0), (4, 6, 7, 5)), ((-1, 0, 0), (0, 1, 3, 2))):
+                t = p[list(q)]
+                m = np.cross(t[1] - t[0], t[2] - t[0]) @ np.array(n, float)
+                g.add(t, unit(np.array(n, float)), np.zeros((4, 2)), (0, 0, 0.78, STONE), [(0, 2, 1), (0, 3, 2)] if m > 0 else [(0, 1, 2), (0, 2, 3)])
+        else:
+            rows = 5
+            for sg in (-1, 1):
+                for j in range(rows):
+                    y0, y1 = (j - 0.4) / rows * H, (j + 0.6) / rows * H
+                    cuts = [0.0]
+                    while cuts[-1] < 1:
+                        cuts.append(cuts[-1] + r.uniform(0.10, 0.21))
+                    cuts = np.array(cuts) / cuts[-1] * L - L / 2
+                    for x0, x1 in zip(cuts[:-1], cuts[1:]):
+                        z = sg * W * 0.5 * (1.0 - 0.22 * (y0 + y1) / 2 / H)
+                        b = r.uniform(0.018, 0.045)
+                        e = r.uniform(0.02, 0.05)
+                        rim = np.array([[x0, y0, z - sg * 0.03], [x1, y0, z - sg * 0.03], [x1, y1, z - sg * 0.03], [x0, y1, z - sg * 0.03]])
+                        top = np.array([[x0 + e, y0 + b, z], [x1 - e, y0 + b, z], [x1 - e, y1 - b, z], [x0 + e, y1 - b, z]]) + np.column_stack([r.uniform(-0.012, 0.012, (4, 2)), sg * r.uniform(0.0, 0.035, 4)])
+                        shade = r.uniform(0.66, 1.0)
+                        for q in [top] + [np.array([rim[k], rim[(k + 1) % 4], top[(k + 1) % 4], top[k]]) for k in range(4)]:
+                            n = np.cross(q[1] - q[0], q[2] - q[0])
+                            flip = n[2] * sg < 0
+                            n = unit(n * (-1 if flip else 1))
+                            g.add(q, unit(n * 0.8 + np.array([0, 0, sg * 0.3])), np.zeros((4, 2)), (0, 0, shade * (1.0 if q is top else 0.72), STONE), [(0, 1, 2), (0, 2, 3)] if flip else [(0, 2, 1), (0, 3, 2)])
+            x = -L / 2 + 0.09
+            k = 0
+            while x < L / 2 - 0.05:
+                t = r.uniform(0.07, 0.12)
+                lump(g, np.array([x, H * 0.97 + r.uniform(0.0, 0.05), 0]), np.array([t, r.uniform(0.14, 0.19), W * r.uniform(0.40, 0.50)]), STONE, r.uniform(0.75, 1.0), 0, seed * 7 + k, 0.35, 1.0, 5)
+                x += t * 1.75
+                k += 1
+        out.append(g)
+    return out, dict(h=H + 0.2, r=L / 2)
+
+
 def log(seed, L, r0):
     out = []
     for lod in (0, 1):
@@ -792,6 +837,7 @@ KINDS = {
     "rock_b": lambda: rock(142, 1.7, 0.52, 13),
     "rock_c": lambda: rock(143, 1.1, 1.35, 12),
     "rock_d": lambda: rock(144, 0.34, 0.7, 8, 5),
+    "wall_a": lambda: drywall(171, 2.0, 0.86, 0.52),
     "cypress_a": lambda: cypress(161, 10.5, 1.05, 0.17),
     "stonepine_a": lambda: stonepine(162, 11.5, 4.9, 0.30, 7.4),
     "ball_a": lambda: topiary(163, 1.95, 0.56, "ball"),

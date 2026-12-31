@@ -11,6 +11,7 @@ const PlantBook = preload("res://scripts/plant_book.gd")
 const Skins = preload("res://scripts/skins.gd")
 const Meadow = preload("res://scripts/meadow.gd")
 const Fx = preload("res://scripts/fx.gd")
+const Burst = preload("res://scripts/burst.gd")
 const TILE := 64.0
 const PER := 16                       # numbers to a plant
 const LOOK := [0.6, 0.8, 1.0, 1.35]   # how far it all goes on being real (Low … Ultra)
@@ -22,12 +23,12 @@ const REACH := {
 	&"bush": [30.0, 125.0, 2.5, true], &"bloom": [30.0, 125.0, 2.5, true], &"berry": [30.0, 125.0, 2.5, true], &"jungle_c": [30.0, 125.0, 2.5, true], &"banana": [34.0, 130.0, 1.5, true],
 	&"fern": [20.0, 58.0, 6.0, false], &"daisy": [24.0, 60.0, 9.0, false], &"poppy": [24.0, 60.0, 9.0, false], &"straw": [24.0, 72.0, 7.0, false], &"reed": [30.0, 120.0, 6.0, false],
 	&"corn": [28.0, 118.0, 6.0, true], &"sunflower": [28.0, 118.0, 6.0, true], &"wheat": [24.0, 92.0, 9.0, false], &"cabbage": [22.0, 80.0, 0.0, false],
-	&"hedge": [30.0, 128.0, 0.5, true],
+	&"hedge": [30.0, 128.0, 0.5, true], &"wall": [30.0, 150.0, 0.0, true],
 	&"rock": [42.0, 140.0, 0.0, true], &"rock_d": [24.0, 90.0, 0.0, false], &"log": [36.0, 130.0, 0.0, true], &"stump": [24.0, 90.0, 0.0, false],
 }
 const TOWN := 6                       # (the towns' trees come after those of Isle.KINDS)
 ## Bushes: how far out they're thick (m), and how heavy (kg) at their full size.
-const SOFT := {&"bush_a": [0.95, 45.0], &"bush_b": [1.35, 80.0], &"bloom_a": [0.9, 40.0], &"berry_a": [0.9, 40.0], &"jungle_c": [1.15, 55.0], &"banana_a": [0.5, 60.0], &"hedge_a": [0.8, 26.0]}
+const SOFT := {&"bush_a": [0.95, 45.0], &"bush_b": [1.35, 80.0], &"bloom_a": [0.9, 40.0], &"berry_a": [0.9, 40.0], &"jungle_c": [1.15, 55.0], &"banana_a": [0.5, 60.0], &"hedge_a": [0.8, 26.0], &"wall_a": [0.9, 420.0]}
 const CROPS := [&"corn_a", &"sunflower_a", &"wheat_a", &"cabbage_a", &"daisy_a", &"poppy_a", &"straw_a", &"reed_a", &"fern_a"]
 
 class Grove:                    # 256 metres of it
@@ -443,7 +444,13 @@ func _physics_process(delta: float) -> void:
 			if v != null and is_instance_valid(v) and v.linear_velocity.length_squared() > 1.5 and v.kind != "ship":
 				var push := _trample(v)
 				if push > 0.0 and v.is_host:
-					v.linear_velocity *= float(v.mass) / (float(v.mass) + minf(push, 600.0))
+					var fast: float = v.linear_velocity.length()
+					v.linear_velocity *= float(v.mass) / (float(v.mass) + minf(push, 1200.0))
+					if push > 390.0 and fast > 3.0:
+						# (stones: that leaves a mark)
+						var dv: float = maxf(fast - v.linear_velocity.length(), 0.8)
+						var ahead: Vector3 = v.linear_velocity.normalized()
+						world.on_ploughed(v, dv + 1.0, -ahead * (dv + 1.0), v.global_transform * (v.hull_c + Vector3(0, -v.hull_e.y * 0.3, signf(v.global_basis.z.dot(ahead)) * v.hull_e.z)), 0.7)
 	Net.slow(t0, "woods tick", 5.0)
 
 
@@ -522,7 +529,7 @@ func _make_solid(t: Tile) -> void:
 				var s := xf.basis.get_scale().y
 				if xf.basis.y.y > s * 0.6:           # (still upright)
 					t.soft.append([i, row, xf.origin, float(SOFT[q[0]][0]) * s, float(SOFT[q[0]][1]) * s * s * s, -1])
-					if q[0] == &"hedge_a" and g.isle != TOWN:
+					if q[0] in [&"hedge_a", &"wall_a"] and g.isle != TOWN:
 						# (nobody walks through one of those: there's a gate somewhere. In town they've got a body already)
 						if t.hedge == null:
 							t.hedge = StaticBody3D.new()
@@ -530,7 +537,7 @@ func _make_solid(t: Tile) -> void:
 							t.hedge.collision_mask = 0
 						var own: int = t.hedge.create_shape_owner(t.hedge)
 						var sh := BoxShape3D.new()
-						sh.size = Vector3(1.76, 1.5, 0.5) * s
+						sh.size = Vector3(1.76 if q[0] == &"hedge_a" else 2.0, 1.5, 0.5) * s
 						t.hedge.shape_owner_add_shape(own, sh)
 						t.hedge.shape_owner_set_transform(own, Transform3D(xf.basis.orthonormalized(), xf.origin + Vector3(0, 0.4 * s, 0)))
 						t.soft[-1][5] = own
@@ -799,6 +806,7 @@ func _trample(v) -> float:
 				some[c[0]] = true
 			c[1] = left
 	var heavy := 0.0
+	var heaps := PackedInt32Array()
 	for k in range(t.soft.size() - 1, -1, -1):
 		var b: Array = t.soft[k]      # [group, row, where, how far round, how heavy]
 		var q := inv * (b[2] as Vector3)
@@ -808,19 +816,43 @@ func _trample(v) -> float:
 		t.soft.remove_at(k)
 		if int(b[5]) >= 0 and t.hedge != null:
 			t.hedge.shape_owner_clear_shapes(b[5])
-		down.append(b[1])
 		some[b[0]] = true
 		heavy += b[4]
+		if t.groups[b[0]][0] == &"wall_a":
+			_topple_wall(t, b, v)
+			heaps.append(b[1])
+			continue
+		down.append(b[1])
 		if heavy < 400.0:
 			Fx.leaves(self, (b[2] as Vector3) + Vector3(0, 0.6, 0), 22 + int(14.0 * float(b[3])), Color("#6B9A3E"), Vector3(1.0, 0.6, 1.0) * float(b[3]) * 0.6, v.linear_velocity)
 			world.sfx.play_at("rustle", b[2], 4.0, randf_range(0.8, 1.05))
-	if down.is_empty():
+	if not heaps.is_empty():
+		_lay(t.grove.isle, heaps, flat, true)
+	if not down.is_empty():
+		_lay(t.grove.isle, down, flat)
+	elif heaps.is_empty():
 		return 0.0
-	_lay(t.grove.isle, down, flat)
 	if not t.live.is_empty():
 		for i in some:
 			t.dirty[i] = true
 	return heavy
+
+
+## A length of field wall comes down: stones fly, a heap is left (that's _lay's doing).
+func _topple_wall(t: Tile, b: Array, v) -> void:
+	var xf := _xf(t.grove.isle, b[1], t.grove.mid)
+	var push: Vector3 = v.linear_velocity
+	var hard := push.length()
+	var bits: Array = []
+	for i in 16:
+		var at := xf * Vector3(randf_range(-0.95, 0.95), randf_range(0.1, 0.95), randf_range(-0.2, 0.2))
+		var s := randf_range(0.09, 0.2)
+		var own := Basis.from_euler(Vector3(randf() * TAU, randf() * TAU, 0)).scaled_local(Vector3(s * 1.4, s * 0.7, s))
+		bits.append([at, own, push * randf_range(0.35, 0.95) + Vector3(randf_range(-1.6, 1.6), randf_range(0.8, 2.0 + hard * 0.22), randf_range(-1.6, 1.6)), randf_range(2.0, 9.0),
+			Color("#8F867A").lightened(randf_range(0.0, 0.2)).darkened(randf_range(0.0, 0.3)), s])
+	Burst.throw(world.level_root, "chunk", bits, xf.origin.y + 0.05)
+	Fx.dust(world.level_root, xf * Vector3(0, 0.4, 0), 1.2, Color("#A79C8C"))
+	world.sfx.play_at("crunch", xf.origin, clampf(-6.0 + hard * 0.5, -4.0, 4.0), randf_range(0.8, 1.0))
 
 
 ## Which crops stand where in square `t`, once somebody's going through it.
@@ -844,7 +876,7 @@ func _read(t: Tile) -> void:
 
 
 ## Plants `rows` lie down the way `flat` points, each a bit differently.
-func _lay(isle: int, rows: PackedInt32Array, flat: Vector3) -> void:
+func _lay(isle: int, rows: PackedInt32Array, flat: Vector3, walls := false) -> void:
 	var data: PackedFloat32Array = _isles[isle][1]
 	_isles[isle][1] = null           # (or every one of them would cost a copy of the whole island)
 	var over := flat.cross(Vector3.UP).normalized() * -1.0
@@ -852,6 +884,8 @@ func _lay(isle: int, rows: PackedInt32Array, flat: Vector3) -> void:
 		var o := row * PER
 		var own := Basis(Vector3(data[o], data[o + 4], data[o + 8]), Vector3(data[o + 1], data[o + 5], data[o + 9]), Vector3(data[o + 2], data[o + 6], data[o + 10]))
 		var b := Basis(over, 1.42 - 0.12 * float(row % 3)) * Basis(Vector3.UP, 0.25 * float(row % 5 - 2)) * own
+		if walls:
+			b = Basis(Vector3.UP, 0.16 * float(row % 5 - 2)) * own * Basis.from_scale(Vector3(0.92, 0.24, 1.9))
 		for k in 3:
 			data[o + k] = b[k].x
 			data[o + 4 + k] = b[k].y
