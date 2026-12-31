@@ -798,6 +798,109 @@ def quack(r):
     return finish(x, -8.0)
 
 
+def baa(r):
+    """A sheep: lower than a goat, and through the nose."""
+    sec = r.uniform(0.95, 1.25)
+    t = times(sec)
+    p = r.uniform(0.92, 1.10)
+    wob = np.sin(2 * np.pi * r.uniform(6.6, 8.0) * t + 0.5 * np.sin(2 * np.pi * 1.7 * t))
+    f = np.interp(t, [0.0, 0.1, sec * 0.7, sec], [205.0 * p, 246.0 * p, 232.0 * p, 182.0 * p]) * (1.0 + 0.03 * wob)
+    x = reed(sec, f, [(620.0, 170.0, 1.0), (1320.0, 260.0, 0.75), (2450.0, 420.0, 0.35)], -1.5, 5200.0, r, 0.10)
+    return finish(x * (0.6 + 0.4 * wob) * np.interp(t, [0.0, 0.05, sec * 0.75, sec], [0.0, 1.0, 0.75, 0.0]), -9.0)
+
+
+def oink(r):
+    """Two or three grunts, breathed in."""
+    x = np.zeros(int(0.95 * SR))
+    at = 0.0
+    for i in range(int(r.integers(2, 4))):
+        sec = r.uniform(0.13, 0.24)
+        t = times(sec)
+        f = np.interp(t, [0.0, sec * 0.4, sec], [88.0, 118.0, 76.0]) * r.uniform(0.9, 1.15)
+        rough = 0.55 + 0.45 * np.sign(np.sin(2 * np.pi * r.uniform(34.0, 44.0) * t))
+        y = reed(sec, f, [(420.0, 160.0, 1.0), (980.0, 260.0, 0.8), (2100.0, 500.0, 0.35)], 0.0, 4600.0, r, 0.5) * rough
+        y += noise(r, sec, 400.0, 2600.0)[:len(t)] * 0.35 * rough
+        add(x, y * np.interp(t, [0.0, 0.02, sec * 0.6, sec], [0.0, 1.0, 0.8, 0.0]), at, r.uniform(0.7, 1.0))
+        at += sec + r.uniform(0.03, 0.09)
+    return finish(x[:int((at + 0.03) * SR)], -9.0, 1.4)
+
+
+def neigh(r):
+    """Starts at the top and shakes its way down."""
+    sec = 1.55
+    t = times(sec)
+    shake = np.sin(2 * np.pi * np.cumsum(np.interp(t, [0.0, 0.5, sec], [13.0, 11.0, 7.5])) / SR)
+    f = np.interp(t, [0.0, 0.12, 0.45, 1.1, sec], [640.0, 1010.0, 900.0, 520.0, 330.0]) * (1.0 + shake * np.interp(t, [0.0, 0.2, 0.6, sec], [0.0, 0.04, 0.11, 0.14]))
+    x = reed(sec, f, [(1100.0, 340.0, 1.0), (2100.0, 520.0, 0.7), (3300.0, 700.0, 0.3)], -1.2, 7200.0, r, 0.16)
+    x = x * (0.7 + 0.3 * shake) * np.interp(t, [0.0, 0.05, 0.9, sec], [0.0, 1.0, 0.8, 0.0])
+    # and the lips after it
+    y = np.zeros(int(2.1 * SR))
+    add(y, x, 0.0)
+    q = times(0.45)
+    add(y, noise(r, 0.45, 150.0, 1500.0, -3.0)[:len(q)] * (0.5 + 0.5 * np.sign(np.sin(2 * np.pi * 23.0 * q))) * np.interp(q, [0.0, 0.05, 0.45], [0.0, 1.0, 0.0]), 1.6, 0.6)
+    return finish(y, -9.0)
+
+
+def cluck(r):
+    """Bok. Bok bok. Bu-KAWK, now and then."""
+    x = np.zeros(int(1.5 * SR))
+    at = 0.0
+    n = int(r.integers(3, 6))
+    big = r.random() < 0.5
+    for i in range(n + (1 if big else 0)):
+        last = big and i == n
+        sec = 0.34 if last else r.uniform(0.05, 0.09)
+        t = times(sec)
+        top = 980.0 if last else r.uniform(430.0, 560.0)
+        f = np.interp(t, [0.0, sec * 0.35, sec], [top * 0.62, top, top * (0.72 if last else 0.55)])
+        y = reed(sec, f, [(900.0, 280.0, 1.0), (1900.0, 420.0, 0.8), (3100.0, 600.0, 0.4)], -0.8, 6500.0, r, 0.18)
+        add(x, y * np.interp(t, [0.0, 0.008, sec * 0.5, sec], [0.0, 1.0, 0.7, 0.0]), at, 1.0 if last else r.uniform(0.5, 0.8))
+        at += sec + r.uniform(0.06, 0.16)
+    return finish(x[:int((at + 0.02) * SR)], -10.0)
+
+
+def goose(r):
+    """HONK. (It is a lovely morning.)"""
+    x = np.zeros(int(0.75 * SR))
+    at = 0.0
+    for i in range(int(r.integers(1, 3))):
+        sec = r.uniform(0.20, 0.30)
+        t = times(sec)
+        k = r.uniform(0.94, 1.06)
+        f = np.where(t < sec * 0.42, 392.0 * k, 520.0 * k) * (1.0 - 0.10 * t / sec)
+        f = np.convolve(np.concatenate((np.full(200, f[0]), f, np.full(200, f[-1]))), np.ones(401) / 401, "valid")[:len(t)]
+        y = reed(sec, f, [(1150.0, 260.0, 1.0), (1900.0, 340.0, 0.8), (3000.0, 520.0, 0.35)], -0.4, 6500.0, r, 0.16)
+        add(x, np.tanh(y * 1.6) * np.interp(t, [0.0, 0.015, sec * 0.7, sec], [0.0, 1.0, 0.85, 0.0]), at)
+        at += sec + 0.07
+    return finish(x[:int((at + 0.02) * SR)], -8.0)
+
+
+def gull(r):
+    """Whose chips are those?"""
+    x = np.zeros(int(2.0 * SR))
+    at = 0.0
+    n = int(r.integers(2, 6))
+    for i in range(n):
+        sec = 0.42 if i == 0 else r.uniform(0.17, 0.25)
+        t = times(sec)
+        top = r.uniform(1350.0, 1500.0) * (1.0 - 0.05 * i)
+        f = np.interp(t, [0.0, sec * 0.22, sec * 0.6, sec], [top * 0.66, top, top * 0.86, top * 0.60])
+        y = reed(sec, f, [(1500.0, 420.0, 1.0), (2900.0, 600.0, 0.9), (4300.0, 800.0, 0.4)], -1.0, 9000.0, r, 0.10)
+        add(x, y * np.interp(t, [0.0, 0.03, sec * 0.6, sec], [0.0, 1.0, 0.8, 0.0]), at, 1.0 - 0.1 * i)
+        at += sec + r.uniform(0.03, 0.07)
+    return finish(x[:int(min(2.0, at + 0.02) * SR)], -11.0)
+
+
+def penguin(r):
+    """A rusty hinge with feelings."""
+    sec = r.uniform(0.55, 0.8)
+    t = times(sec)
+    beat = 0.5 + 0.5 * np.sign(np.sin(2 * np.pi * np.interp(t, [0.0, sec], [11.0, 16.0]) * t))
+    f = np.interp(t, [0.0, 0.2, sec], [330.0, 420.0, 300.0]) * r.uniform(0.92, 1.1)
+    x = reed(sec, f, [(900.0, 240.0, 1.0), (1700.0, 360.0, 0.9), (2700.0, 500.0, 0.4)], -0.6, 5600.0, r, 0.22)
+    return finish(x * (0.35 + 0.65 * beat) * np.interp(t, [0.0, 0.03, sec * 0.8, sec], [0.0, 1.0, 0.8, 0.0]), -10.0)
+
+
 def doorbell(r):
     x = np.zeros(int(1.9 * SR))
     for at, f, sec in ((0.0, 659.3, 1.0), (0.48, 523.3, 1.4)):
@@ -821,6 +924,7 @@ def trombone(r):
 
 SOUNDS = {   # name -> [maker, how many takes]
     "ahooga": [ahooga, 1], "cucaracha": [cucaracha, 1], "haircut": [haircut, 1], "moo": [moo, 1], "goat": [goat, 1], "ghost": [ghost, 1], "quack": [quack, 1], "doorbell": [doorbell, 1], "trombone": [trombone, 1],
+    "baa": [baa, 3], "oink": [oink, 3], "neigh": [neigh, 2], "cluck": [cluck, 4], "goose": [goose, 3], "gull": [gull, 3], "penguin": [penguin, 3],
     "screech": [screech, 3],
     "beeper": [beeper, 1], "whistle": [whistle, 3],
     "hydraulic": [hydraulic, 1],

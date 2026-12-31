@@ -427,6 +427,9 @@ func go(key: String, at: Vector3, size: float, seed: int, late := false) -> void
 	if ppl != null:
 		ppl.blast(at, r, seed)
 	get_tree().call_group("flocks", "scare_from", at)
+	var herds = world.anchors.get("herds")
+	if herds != null:
+		herds.blast(at, r)
 	var me = world.local_player()
 	var ear: Vector3 = me.global_position if me != null else at
 	var away := ear.distance_to(at)

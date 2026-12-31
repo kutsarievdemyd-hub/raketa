@@ -15,6 +15,7 @@ import numpy as np
 import coaster
 import park_plan
 from isle_kit import *
+import fields
 
 PREVIEW = os.environ.get("ISLE_PREVIEW")
 
@@ -183,22 +184,30 @@ def country():
     a.H = np.where(e < 40, np.minimum(a.H, bed), a.H)
     a.wet = np.maximum(smooth(10, 0, ld), smooth(8, 0, e))
     a.shore = np.minimum(ld, e)
-    # fields: rounded off, ploughed
-    a.field = np.zeros(X.shape)
-    flat = blur(a.H, 26)
-    for r, what, turn in FIELDS:
-        q = a.off(r)
-        a.H = mix(a.H, np.maximum(flat, 0.4), smooth(7, 0, q))
-        a.field = np.maximum(a.field, smooth(2.0, 0.0, q))
+    # (where there'll be fields it's smoother)
+    open_ = smooth(-1010, -960, X) * smooth(-320, -290, Z) * smooth(780, 740, Z)
+    a.H = mix(a.H, np.maximum(blur(a.H, 14), 0.4), open_ * smooth(14, 26, a.shore) * smooth(3, 14, a.off((-676, 0, -508, 232))) * smooth(0.05, 0.0, a.keep))
     a.slab((airport[0], airport[1], -224.0, airport[3]))
     a.streets((-662, 14, -522, 218))
     a.spots.update({"observatory": [-1290, 0, -400], "village": [-592, 0, 116]})
     # (nothing tall where the aeroplanes come in)
     a.low = np.maximum(smooth(70, 45, np.abs(X + 330)) * smooth(-620, -420, Z), 0) * (np.minimum(Z + 100, 400 - Z) < 90)
-    cover(a, woods=lambda: np.clip(smooth(-820, -1000, X) * 0.9 + smooth(-150, -300, Z) * 0.8 + smooth(20, 45, a.H) * 0.5 - a.blob(-780, 300, 420, 0.6) * 1.4, 0, 1))
+
+    def farms():
+        t = fields.taken(a)
+        for r in ((-836, -76, -800, -18), (-714, -68, -662, -16), (-902, 388, -836, 448), (-766, -16, -748, 74), ORCHARD):
+            t = np.maximum(t, a.off(r) < 4)
+        for r in (FARM1, FARM2, FARM3, DINER, YARD, COUCH, SAWMILL, CAMP):
+            t = np.maximum(t, a.off(r) < 2)
+        for r in a.roads:
+            dd, _, _ = a.near(r["line"][:, [0, 2]], 16)
+            t = np.maximum(t, dd < r["wide"] + (4.2 if r["sort"] == "road" else 2.6))
+        ok = (a.forest < 0.2) & (t < 0.5) & (a.keep < 0.5) & (a.town < 0.05) & (a.shore > 16) & (a.steep < 0.34) & (a.H > 0.35) & (X < -446 + 14 * noise(X, Z, 60, 2, 0.5, 311)) & (a.off((-676, 0, -508, 232)) > 11 + 7 * noise(X, Z, 50, 2, 0.5, 312))
+        fields.fields(a, ok.astype(float), 92.0, {"pasture": 2.6, "mown": 1.2, "hay": 1.6, "wheat": 1.9, "barley": 1.0, "corn": 1.0, "sunflower": 0.8, "cabbage": 0.5, "ploughed": 0.6, "wild": 1.0}, 77, 0.31, 0.86, trees=True)
+    cover(a, woods=lambda: np.clip(smooth(-820, -1000, X) * 0.9 + smooth(-150, -300, Z) * 0.8 + smooth(20, 45, a.H) * 0.5 - a.blob(-780, 300, 420, 0.6) * 1.4, 0, 1), farms=farms)
     # ---- what grows there
     F, H, s = a.forest, a.H, a.steep
-    free = (1 - a.keep) * (1 - a.town) * (1 - a.field) * smooth(SEA + 1.6, SEA + 2.6, H) * smooth(1.1, 0.8, s)
+    free = (1 - a.keep) * (1 - a.town) * (1 - a.field) * (1 - 0.96 * a.tame) * smooth(SEA + 1.6, SEA + 2.6, H) * smooth(1.1, 0.8, s)
     tall = free * (1 - np.clip(a.low, 0, 1))
     up = smooth(14, 44, H + 12 * noise(X, Z, 120, 3, 0.5, 301))
     a.plant({"oak_a": 1.0 * (1 - up), "oak_b": 0.7 * (1 - up), "lime_a": 0.9 * (1 - up), "birch_a": 0.7, "birch_b": 0.5, "maple_a": 0.25 * (1 - up), "fir_a": 0.25 + 2.0 * up, "fir_b": 0.2 + 1.0 * up, "spruce_a": 0.2 + 1.6 * up, "pine_a": 0.5 + 0.4 * up},
@@ -226,25 +235,12 @@ def country():
     # stones
     stony = smooth(0.5, 0.9, s) * 0.5 + smooth(40, 90, H) * 0.3 + a.rocky * smooth(16, 5, a.d) * smooth(-14, -4, a.d) * 0.8 + 0.012
     a.plant({"rock_a": 1.0, "rock_b": 0.9, "rock_c": 0.45, "rock_d": 1.2}, (1 - a.keep) * (1 - a.town) * (1 - a.field) * smooth(-3.6, -2.0, H) * stony * (a.shore > 3), 6.0, (0.6, 1.7), sink=0.18, tilt=0.12, tint=0.05)
-    # the crops
-    for r, what, turn in FIELDS:
-        if what == "corn":
-            a.plant({"corn_a": 1.0}, None, 1, (0.86, 1.12), spots=a.rows(r, 1.1, 0.72, turn), tint=0.06)
-        elif what == "wheat":
-            a.plant({"wheat_a": 1.0}, None, 1, (0.9, 1.15), spots=a.rows(r, 0.8, 0.66, turn), tint=0.05)
-        elif what == "sunflower":
-            a.plant({"sunflower_a": 1.0}, None, 1, (0.85, 1.12), spots=a.rows(r, 1.3, 0.9, turn), tint=0.05, yaw=0.0)
-        else:
-            a.plant({"cabbage_a": 1.0}, None, 1, (0.8, 1.2), spots=a.rows(r, 1.3, 0.9, turn, 0.05), tint=0.07)
+    # the crops, the hedges and what's grown out of them
+    fields.sow(a, {"oak_a": 1.0, "oak_b": 1.0, "lime_a": 0.5, "lime_b": 0.6, "birch_a": 0.5, "maple_a": 0.3, "apple_a": 0.4}, a.low)
     return a
 
 
 # [x0, z0, x1, z1], what's on it, do its rows run from west to east
-FIELDS = [
-    ((-734, -8, -684, 64), "corn", False), ((-844, -8, -768, 42), "wheat", True), ((-802, -152, -716, -84), "sunflower", False), ((-842, 112, -724, 192), "wheat", False),
-    ((-804, 206, -720, 262), "cabbage", True), ((-702, 288, -622, 356), "corn", True), ((-706, 434, -632, 490), "sunflower", True), ((-992, 440, -908, 520), "wheat", False),
-    ((-944, 540, -864, 610), "corn", False), ((-832, 532, -764, 598), "sunflower", False),
-]
 ORCHARD = (-890, 362, -814, 440)
 
 
@@ -775,7 +771,7 @@ def streets(a):
 
 # ---------------------------------------------------------------------------- what covers it all
 
-def cover(a, woods, cold=False, hot=False, heath=False):
+def cover(a, woods, cold=False, hot=False, heath=False, farms=None):
     """The ground's sorts, out of its height, its slope and what was said about it."""
     X, Z, d, H = a.X, a.Z, a.d, a.H
     s = a.slopes(blur(H, 5, 1))
@@ -788,6 +784,10 @@ def cover(a, woods, cold=False, hot=False, heath=False):
     forest = np.clip(woods() * 1.5 - 0.42 + n3 * 0.85 + n1 * 0.45 - clearing * 1.1, 0, 1)
     forest = smooth(0.12, 0.6, forest) * (1 - a.town) * smooth(1.3, 3.0, H) * (1 - np.clip(paved * 1.2, 0, 1)) * (1 - getattr(a, "field", np.zeros(X.shape)))
     a.forest = forest
+    a.steep = s
+    if farms:
+        farms()
+        forest = a.forest = forest * (1 - np.clip(a.tame * 1.2, 0, 1))
     left = np.ones(X.shape)
 
     def put(name, k):
@@ -869,6 +869,10 @@ def finish(a):
     q(lie).tofile(base + "_lie.bin")
     q(s[..., :4]).tofile(base + "_a.bin")
     q(s[..., 4:]).tofile(base + "_b.bin")
+    if hasattr(a, "parcel"):
+        a.parcel.astype(np.uint8).tofile(base + "_f.bin")
+    elif os.path.exists(base + "_f.bin"):
+        os.remove(base + "_f.bin")
     info = {"groves": groves, "name": a.name, "x0": a.x0, "z0": a.z0, "nx": a.nx, "nz": a.nz, "step": STEP, "sorts": SORTS, "spots": {k: [round(float(x), 2) for x in v] for k, v in a.spots.items()},
             "things": a.things, "roads": [{"name": r["name"], "sort": r["sort"], "wide": r["wide"], "closed": r["closed"], "line": [[round(float(x), 3) for x in p] for p in r["line"]]} for r in a.roads]}
     json.dump(info, open(base + ".json", "w"))

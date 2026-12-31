@@ -565,6 +565,53 @@ static func route(a: int, b: int) -> PackedInt32Array:
 	return out
 
 
+## The way by road from `from` to `to`, as points (nothing: there's none, or no road near enough). `heading`: which
+## way they're facing already.
+static func path(from: Vector3, to: Vector3, heading := Vector3.ZERO, reach := 140.0) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	if not ready():
+		return out
+	from.y = maxf(from.y, Isle.height(from.x, from.z))
+	to.y = maxf(to.y, Isle.height(to.x, to.z))
+	var b := nearest(to, reach)
+	if b.is_empty():
+		return out
+	# (either way along the road one's on: whichever gets there sooner)
+	var best := INF
+	for side: Vector3 in ([heading] if heading != Vector3.ZERO else [Vector3.RIGHT, Vector3.LEFT, Vector3.FORWARD, Vector3.BACK]):
+		var a := nearest(from, reach, side)
+		if a.is_empty():
+			continue
+		for turn in 2:
+			var end: Way = b[0] if turn == 0 else (ways[b[0].twin] if b[0].twin >= 0 else null)
+			if end == null:
+				continue
+			var upto: float = b[1] if turn == 0 else end.long - float(b[1])
+			var bits: Array = []         # [way, from, to]
+			if a[0] == end and upto >= float(a[1]):
+				bits = [[end, a[1], upto]]
+			else:
+				var r := route(a[0].no, end.no)
+				if r.size() < 2:
+					continue
+				bits.append([a[0], a[1], a[0].long])
+				for i in range(1, r.size()):
+					var l := link(r[i - 1], r[i])
+					if l >= 0:
+						bits.append([ways[l], 0.0, ways[l].long])
+					bits.append([ways[r[i]], 0.0, ways[r[i]].long if i < r.size() - 1 else upto])
+			var long := 0.0
+			for e: Array in bits:
+				long += float(e[2]) - float(e[1])
+			if long >= best:
+				continue
+			best = long
+			out = PackedVector3Array()
+			for e: Array in bits:
+				out.append_array(_cut(e[0].line, e[1], maxf(0.0, e[0].long - float(e[2]))))
+	return out
+
+
 static func link(a: int, b: int) -> int:
 	for l in ways[a].links:
 		if ways[l].to == b:

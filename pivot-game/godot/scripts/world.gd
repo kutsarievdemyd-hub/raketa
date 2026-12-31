@@ -378,7 +378,7 @@ func _build_level() -> void:
 	carriers.clear()
 	riding.clear()
 	Digger.forget()
-	for k in ["traffic", "air", "woods", "lift", "skiers", "park", "trains"]:
+	for k in ["traffic", "air", "woods", "lift", "skiers", "park", "trains", "herds"]:
 		if anchors.has(k):
 			anchors[k].world = self
 			if (anchors[k] as Node).has_method("carry"):
@@ -580,6 +580,8 @@ func _build_level() -> void:
 	street.town_built()
 	boom.clear()
 	garage.open_up(anchors.get("garage", {}))
+	if hud != null:
+		hud.unmark()
 	if not Net.automated():
 		boom.warm()
 
@@ -1967,6 +1969,53 @@ func _c_person_hit(at: Vector3, no: int, speed: float, kind: String) -> void:
 	on_person_hit(at, v, clampf(speed, 0.0, 40.0), kind)
 
 
+var _beast_hits: Array = []       # host: which animals have been hit just now: [when, where]
+
+
+## An animal (`kg`) got in the way of `v`, doing `speed`. A hen's nothing; a cow is most of a wall. It's fine, by
+## the way. (Everybody sees to the ones near themselves; whoever's at the wheel tells the host.)
+func on_beast_hit(at: Vector3, v: Node3D, speed: float, kg: float, kind: String) -> void:
+	var me = local_player()
+	var no := vehicles.find(v)
+	if no < 0:
+		return
+	if me != null and me.seat >= 0 and me.global_position.distance_squared_to(v.global_position) < 90.0:
+		_shake = maxf(_shake, clampf(speed * 0.035 * kg / (kg + 90.0), 0.02, 0.7))
+	if not multiplayer.is_server():
+		if me != null and v.driver() == me.peer_id:
+			_c_beast_hit.rpc_id(1, at, no, speed, kg, kind)
+		return
+	_beast_hits = _beast_hits.filter(func(e: Array) -> bool: return time - float(e[0]) < 2.5)
+	_beast_hits.append([time, at])
+	if v.driver() > 0 and speed > 3.0:
+		stats["beasts"] = int(stats.get("beasts", 0)) + 1
+	v.linear_velocity *= 1.0 - minf(0.38, kg / (v.mass + kg))
+	v._prev_vel = v.linear_velocity
+	if v.kind in ["car", "truck"] and speed > 5.0 and kg > 30.0:
+		var l: Vector3 = v.to_local(at)
+		var from: Vector3 = v.global_transform * Vector3(clampf(l.x, -v.hull_e.x * 0.8, v.hull_e.x * 0.8), clampf(l.y, v.hull_c.y - v.hull_e.y * 0.4, v.hull_c.y + v.hull_e.y * 0.6), l.z)
+		var dv := clampf(speed * kg / (v.mass + kg) * 1.6 + 1.5, 2.4, 9.0)
+		var wide := clampf(kg * 0.0014, 0.3, 0.8)
+		_truck_dent(dv, -(v.linear_velocity as Vector3).normalized() * dv, from, v, 0.4 + wide * 0.5, clampf(speed * kg * 0.000022, 0.02, 0.26), wide)
+	if kg > 100.0 and time - _moo_t > 40.0 and v.driver() > 0:
+		_moo_t = time
+		dispatch("beast")
+
+
+var _moo_t := -99.0
+
+
+@rpc("any_peer", "reliable")
+func _c_beast_hit(at: Vector3, no: int, speed: float, kg: float, kind: String) -> void:
+	var v = _vehicle_at(no) if no >= 0 and no < vehicles.size() else null
+	if v == null or not at.is_finite() or v.driver() != multiplayer.get_remote_sender_id() or v.global_position.distance_to(at) > 25.0:
+		return
+	for e: Array in _beast_hits:
+		if (e[1] as Vector3).distance_to(at) < 3.0:
+			return
+	on_beast_hit(at, v, clampf(speed, 0.0, 40.0), clampf(kg, 0.5, 600.0), kind)
+
+
 ## Host: vehicle `v` went through a wall, or a lamp post, and it cost it something.
 func on_ploughed(v, dv: float, dvec: Vector3, at: Vector3, radius := 0.0) -> void:
 	v.crashes += 1
@@ -2326,6 +2375,8 @@ func _s_event(ev: String, args: Array) -> void:
 			sfx.play_at(args[0], args[1], args[2], args[3])
 			if args[0] in ["honk", "airhorn"] and anchors.has("people") and anchors["people"] != null:
 				anchors["people"].on_honk(args[1])
+			if anchors.get("herds") != null:
+				anchors["herds"].scare(args[1], 17.0)
 				get_tree().call_group("flocks", "scare_from", args[1])
 			elif args[0] == "whistle":
 				get_tree().call_group("flocks", "scare_from", args[1])

@@ -103,6 +103,15 @@ static func _mat(kind: String) -> ShaderMaterial:
 	m.set_shader_parameter("heights", ImageTexture.create_from_image(Image.create_from_data(b.nx, b.nz, false, Image.FORMAT_RF, b.heights.to_byte_array())))
 	if _bare.has(kind):
 		m.set_shader_parameter("bare", ImageTexture.create_from_image(Image.create_from_data(_bare[kind][1], _bare[kind][2], false, Image.FORMAT_R8, _bare[kind][0])))
+	if b.parcels != null:
+		var tall := PackedFloat32Array()
+		tall.resize(128)
+		tall.fill(1.0)
+		for e: Array in b.things["fields"]:
+			tall[int(e[1])] = {"mown": 0.5, "hay": 0.55, "pasture": 0.8, "hedge": 1.3}.get(e[0], 1.0)
+		for k in ["farmed", "parcels", "crops"]:
+			m.set_shader_parameter(k, g.get_shader_parameter(k))
+		m.set_shader_parameter("tufts", tall)
 	m.set_shader_parameter("sheet", load("res://scripts/woods.gd")._sheet())
 	var its: Array = (Isle.LOOKS[kind] as Dictionary).get(0, Isle.SORTS[0])
 	m.set_shader_parameter("green", its[2])

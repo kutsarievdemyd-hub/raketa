@@ -98,6 +98,8 @@ func _bake(base: String) -> void:
 		b.groves.append([Vector3(g[0][0], g[0][1], g[0][2]), int(g[1]), int(g[2]), tiles])
 	if info.has("things"):
 		b.things = info["things"]
+	if FileAccess.file_exists(base + "_f.bin"):
+		b.parcels = Image.create_from_data(b.nx, b.nz, false, Image.FORMAT_R8, FileAccess.get_file_as_bytes(base + "_f.bin"))
 	var path := "res://assets/isles/%s.res" % b.kind
 	var err := ResourceSaver.save(b, path, ResourceSaver.FLAG_COMPRESS)
 	print("BAKED %s: %d chunks, %d triangles, from afar %d with %d, %d bits of road, %d spans, %.1f MB, %d ms, %s" % [b.kind, b.chunks.size(), tris, gs.size(), few, b.roads.size(), b.spans.size(),

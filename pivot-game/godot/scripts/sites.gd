@@ -261,18 +261,26 @@ static func _farms(c: Dictionary, rng: RandomNumberGenerator) -> void:
 	fence(c, "rail_fence", [Vector2(-900, 390), Vector2(-896, 446), Vector2(-838, 446), Vector2(-846, 392)], 1.15, 170.0, [[Vector2(-866, 446), 3.0]], true)
 	fence(c, "rail_fence", [Vector2(-762, -14), Vector2(-764, 24), Vector2(-752, 72)], 1.15, 170.0)
 	# hay: round ones out where they were made, square ones by the barns
-	for r in [Rect2(-850, -170, 40, 70), Rect2(-980, 540, 30, 50), Rect2(-790, 400, 50, 40), Rect2(-700, 206, 44, 60)]:
-		for i in 9:
-			_loose(c, "hay_round", rng.randf_range(r.position.x, r.end.x), rng.randf_range(r.position.y, r.end.y), rng.randf() * TAU, Vector3(1.25, 1.5, 1.5), 220.0)
+	var hrng := RandomNumberGenerator.new()
+	hrng.seed = 4412
+	for f: Array in Isle.book("country").things["fields"]:
+		var on := Vector2.from_angle(float(f[4]))
+		var spot := func(u: float, v: float) -> Vector2:
+			return Vector2(f[2], f[3]) + on * u * float(f[5]) + on.orthogonal() * v * float(f[6])
+		if f[0] == "hay":
+			for i in 5:
+				var p: Vector2 = spot.call(-0.8 + 0.4 * i + hrng.randf_range(-0.12, 0.12), hrng.randf_range(-0.85, 0.85))
+				_loose(c, "hay_round", p.x, p.y, PI / 2 - float(f[4]) + hrng.randf_range(-0.2, 0.2), Vector3(1.25, 1.5, 1.5), 220.0)
+		elif f[0] in ["wheat", "corn", "cabbage"] and hrng.randf() < 0.45:
+			# he's outstanding in his field
+			var p: Vector2 = spot.call(hrng.randf_range(-0.6, 0.6), hrng.randf_range(-0.6, 0.6))
+			piece(c, "scarecrow", Transform3D(Basis(Vector3.UP, hrng.randf() * TAU), at(p.x, p.y)), Vector3(0.4, 2.0, 0.3), 170.0)
 	for e in [[-767.0, -37.4], [-838.0, 465.0], [-686.0, 402.0]]:
 		for i in 5:
 			_loose(c, "hay_bale", e[0] + (i % 3) * 1.1, e[1] + (i / 3) * 0.62, rng.randf_range(-0.1, 0.1), Vector3(1.05, 0.42, 0.5))
 		for i in 3:
 			_loose(c, "milk_churn", e[0] + 0.3 + i * 0.5, e[1] - 1.6 + rng.randf_range(-0.1, 0.1), rng.randf() * TAU, Vector3(0.42, 0.76, 0.42), 90.0)
 		_loose(c, "wheelbarrow", e[0] + 4.2, e[1] + 1.0, rng.randf() * TAU, Vector3(0.7, 0.7, 1.7), 100.0)
-	# he's outstanding in his field
-	for e in [[-709.0, 28.0], [-804.0, 14.0], [-780.0, 150.0], [-660.0, 320.0], [-950.0, 480.0], [-904.0, 576.0], [-760.0, 236.0]]:
-		piece(c, "scarecrow", Transform3D(Basis(Vector3.UP, rng.randf() * TAU), at(e[0], e[1])), Vector3(0.4, 2.0, 0.3), 170.0)
 	for e in [[-738.6, 77.6, NORTH], [-826.2, 716.0, SOUTH], [-590.6, 393.4, WEST]]:
 		_loose(c, "mailbox_farm", e[0], e[1], e[2], Vector3(0.24, 1.4, 0.5), 90.0)
 	# turbines on Windy Ridge

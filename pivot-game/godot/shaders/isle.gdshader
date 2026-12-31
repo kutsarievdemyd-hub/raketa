@@ -20,6 +20,11 @@ uniform float roughs[8];
 uniform bool molten = false;                                          // the fifth sort is lava
 uniform float cold = 0.0;                                             // snow lies on whatever's flat enough
 
+uniform bool farmed = false;                                          // fields with hedges between them (tools/fields.py)
+uniform sampler2D parcels : filter_nearest, repeat_disable, hint_default_black;     // the number of the field each spot belongs to
+uniform vec4 crops[128];                                              // what colour that is; 0: the grass's is multiplied with it, 1: it's a crop, seen from afar
+uniform vec4 furrows[128];                                            // across its rows (x, z), how wide those are, how much they show
+
 varying vec3 at;
 
 void vertex() {
@@ -92,6 +97,28 @@ void fragment() {
 	vec3 plain = n;
 	n = normalize(n + (t * bump.x + b * bump.y) * 0.9);
 	float rough = bump.z;
+	if (farmed) {
+		ivec2 q = ivec2(floor((at.xz - box.xy + (near_g.rb - 0.5) * 2.6) * box.zw * vec2(textureSize(parcels, 0))));
+		int no = int(texelFetch(parcels, clamp(q, ivec2(0), textureSize(parcels, 0) - 1), 0).r * 255.0 + 0.5);
+		if (no > 0) {
+			vec4 c = crops[no];
+			vec4 f = furrows[no];
+			float u = dot(at.xz, f.xy) / f.z;
+			float fine = clamp(1.5 - max(px, py) / f.z * 2.4, 0.0, 1.0);
+			if (c.a < 0.5) {
+				// (up and down with the mower)
+				float s = smoothstep(-0.3, 0.3, sin(u * PI)) - 0.5;
+				col *= c.rgb * (1.0 + s * f.w * fine);
+			} else {
+				// (where the tractor goes: two lines, side by side)
+				float tram = smoothstep(0.5, 0.2, abs(abs(fract(u) - 0.5) * f.z - 0.9)) * fine * f.w;
+				vec3 grown = c.rgb * (1.0 + (near_g.r - 0.5) * 0.35 + (far_g.a - 0.5) * 0.30 + (mid_g - 0.5) * 0.25) * (1.0 - 0.4 * tram);
+				float there = smoothstep(42.0, 88.0, dist);
+				col = mix(col, grown, there);
+				rough = mix(rough, 0.9, there);
+			}
+		}
+	}
 	col *= 1.0 + (near_g.r - 0.5) * 0.26 + (far_g.a - 0.5) * 0.34 + (mid_g - 0.5) * 0.2;
 	float spec = 0.2;
 	if (cold > 0.0) {

@@ -6536,6 +6536,71 @@ func _look_at() -> void:
 		k += 1
 
 
+## PIVOT_LOOK=map (--freeroam): the map on M: opened with the key, zoomed, a mark put somewhere and the way there.
+func _look_map() -> void:
+	var hud = world.hud
+	var me = world.local_player()
+	var press := func(what: String) -> void:
+		for down in [true, false]:
+			var e := InputEventAction.new()
+			e.action = what
+			e.pressed = down
+			Input.parse_input_event(e)
+			await _frames(3)
+	await press.call("map")
+	_check("map: M opens it", hud.tuner != null and hud.tuner.get_script() == load("res://scripts/chart.gd"), "")
+	if hud.tuner == null:
+		return
+	var ui = hud.tuner
+	await _frames(20)
+	await _shot("map_0.png")
+	ui._k = 0.0
+	await _frames(60)
+	await _shot("map_1.png")
+	# somewhere on the mainland: by road
+	ui.mid = Vector2(-900, -240)
+	ui.k = 0.7
+	ui._k = 0.7
+	await _frames(3)
+	ui.put_mark(ui._to(-917, -249))
+	_check("map: a mark goes onto the place it's next to", hud.mark_name == "The Giant Couch" and hud.mark.distance_to(Vector3(-920, hud.mark.y, -251)) < 1.0, "%s %s" % [hud.mark_name, hud.mark])
+	await _frames(70)
+	var long := 0.0
+	for i in range(1, ui._way.size()):
+		long += ui._way[i].distance_to(ui._way[i - 1])
+	var line: float = me.global_position.distance_to(hud.mark)
+	_check("map: there's a way there by road", ui._way.size() > 20 and long > line * 0.8 and long < line * 2.6, "%d m, %d m as the crow flies" % [long, line])
+	var gap := 0.0
+	for i in range(1, ui._way.size()):
+		gap = maxf(gap, ui._way[i].distance_to(ui._way[i - 1]))
+	_check("map: ...in one piece", gap < 70.0 and ui._way[-1].distance_to(hud.mark) < 160.0, "the longest step %.1f m, the last bit %.0f m" % [gap, ui._way[-1].distance_to(hud.mark) if ui._way.size() > 0 else -1.0])
+	await _shot("map_2.png")
+	ui._k = ui._least()
+	await _frames(60)
+	await _shot("map_3.png")
+	ui.put_mark(ui._to(-330, -640))
+	await _frames(70)
+	_check("map: none across the water", ui._way.size() < 2, str(ui._way.size()))
+	await press.call("map")
+	_check("map: M shuts it", hud.tuner == null, "")
+	var o: Array = hud._objective(me)
+	_check("map: the sticker says where the mark is", o.size() >= 2 and o[0] == "Palm Isle airstrip", str(o))
+	hud.set_mark(me.global_position + Vector3(9, 0, 0), "There")
+	await _frames(4)
+	_check("map: it's gone once they're there", hud.mark == Vector3.INF, "")
+	# the arrow, at the wheel
+	hud.set_mark(Vector3(-920, 0, -251), "The Giant Couch")
+	_put(me, world.truck.door_position(0) + Vector3(0, 0.1, 0), null)
+	await _secs(0.4)
+	me.test_interact = true
+	await _secs(0.8)
+	var l: Array = hud._lead(me, hud.mark)
+	_check("map: at the wheel it points along the road", me.seat == 0 and float(l[1]) > 500.0 and me.global_position.distance_to(l[0]) < 90.0, "seat %d, %s" % [me.seat, l])
+	hud.visible = true
+	await _frames(20)
+	await _shot("map_4.png")
+
+
 ## PIVOT_LOOK=chart: the whole map from straight above, for the map on M (tools/make_chart.py puts it together).
 ## PIVOT_CHART="x0,z0,x1,z1" (the world), PIVOT_TILE=240 (metres a picture, square window), PIVOT_PART=0/1 (every n-th);
 ## chart_<x>_<z>.png, and with PIVOT_PART=ground only chart_ground.bin: what's highest there, every 2 m (float32).
@@ -6578,6 +6643,8 @@ func _look_chart() -> void:
 	for n in ["people", "birds"]:
 		if n in world and world.get(n) is Node3D:
 			world.get(n).visible = false
+	for l in world.find_children("*", "DirectionalLight3D", true, false):
+		l.shadow_opacity = 0.5        # (streets in black shadows are hard to read on a map)
 	var side := float(OS.get_environment("PIVOT_TILE")) if OS.has_environment("PIVOT_TILE") else 240.0
 	_scam.projection = Camera3D.PROJECTION_ORTHOGONAL
 	_scam.size = side

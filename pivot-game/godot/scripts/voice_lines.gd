@@ -496,6 +496,12 @@ const LINES := {
 		"AGAIN! AGAIN!",
 		"My scooter's faster than that!"
 	],
+	"beast": [
+		"That was a COW. It was standing in a field. That's its whole job.",
+		"I've got a farmer on line two. The livestock is fine. You're not.",
+		"Did I just hear MOOING through the windscreen?",
+		"We move furniture. We do not move livestock. Not like THAT."
+	],
 	"ran_over": [
 		"That bump was a PERSON, sweetheart. We move furniture. Not pedestrians.",
 		"Did you just... Please tell me that was a mannequin.",

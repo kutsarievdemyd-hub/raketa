@@ -6,9 +6,9 @@ extends RefCounted
 
 const LIST := {
 	# the country
-	"farm1": ["Udder Chaos Farm", Vector3(-764.0, 5.91, -28.0), 1.16, Vector3(-756.1, 5.90, -24.5), -3.07],
-	"farm2": ["Hay There Farm", Vector3(-852.0, 5.83, 480.0), 0.00, Vector3(-852.0, 5.83, 492.0), -3.14],
-	"farm3": ["Pasture Bedtime Farm", Vector3(-676.0, 4.10, 388.0), 0.70, Vector3(-669.5, 4.10, 395.7), -1.45],
+	"farm1": ["Backache Farm", Vector3(-764.0, 5.91, -28.0), 1.16, Vector3(-756.1, 5.90, -24.5), -3.07],
+	"farm2": ["Stiff Neck Dairy", Vector3(-852.0, 5.83, 480.0), 0.00, Vector3(-852.0, 5.83, 492.0), -3.14],
+	"farm3": ["Sore Thumb Orchard", Vector3(-676.0, 4.10, 388.0), 0.70, Vector3(-669.5, 4.10, 395.7), -1.45],
 	"diner": ["the roadside diner", Vector3(-448.0, 0.60, 329.0), -1.18, Vector3(-456.3, 0.98, 332.4), 1.57],
 	"sawmill": ["the sawmill", Vector3(-1015.0, 9.06, -157.0), 0.01, Vector3(-1014.8, 8.72, -139.2), -1.49],
 	"camp": ["the camp site", Vector3(-1046.0, 3.67, 66.0), 1.96, Vector3(-1036.8, 3.67, 62.2), 0.00],

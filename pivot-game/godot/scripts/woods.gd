@@ -27,7 +27,7 @@ const REACH := {
 }
 const TOWN := 6                       # (the towns' trees come after those of Isle.KINDS)
 ## Bushes: how far out they're thick (m), and how heavy (kg) at their full size.
-const SOFT := {&"bush_a": [0.95, 45.0], &"bush_b": [1.35, 80.0], &"bloom_a": [0.9, 40.0], &"berry_a": [0.9, 40.0], &"jungle_c": [1.15, 55.0], &"banana_a": [0.5, 60.0]}
+const SOFT := {&"bush_a": [0.95, 45.0], &"bush_b": [1.35, 80.0], &"bloom_a": [0.9, 40.0], &"berry_a": [0.9, 40.0], &"jungle_c": [1.15, 55.0], &"banana_a": [0.5, 60.0], &"hedge_a": [0.8, 26.0]}
 const CROPS := [&"corn_a", &"sunflower_a", &"wheat_a", &"cabbage_a", &"daisy_a", &"poppy_a", &"straw_a", &"reed_a", &"fern_a"]
 
 class Grove:                    # 256 metres of it
@@ -45,6 +45,7 @@ class Tile:                     # 64 metres
 	var groups: Array = []      # [kind, first row, how many]
 	var live: Array = []        # what's drawn: [the two multimeshes, the two instances] for each of them
 	var body: StaticBody3D = null
+	var hedge: StaticBody3D = null    # (only in the way of people)
 	var stems: Array = []       # [row, foot, radius, height, shape owner]: what's solid and can fall
 	var cells := {}             # Vector2i (2 m) -> rows of the crops there
 	var soft: Array = []        # the bushes: [group, row, where, how far round, how heavy]
@@ -470,6 +471,9 @@ func _harden() -> void:
 			if t.body != null:
 				t.body.queue_free()
 				t.body = null
+			if t.hedge != null:
+				t.hedge.queue_free()
+				t.hedge = null
 			t.stems.clear()
 			t.cells.clear()
 			t.soft.clear()
@@ -517,7 +521,19 @@ func _make_solid(t: Tile) -> void:
 				var xf := _xf(g.isle, row, g.mid)
 				var s := xf.basis.get_scale().y
 				if xf.basis.y.y > s * 0.6:           # (still upright)
-					t.soft.append([i, row, xf.origin, float(SOFT[q[0]][0]) * s, float(SOFT[q[0]][1]) * s * s * s])
+					t.soft.append([i, row, xf.origin, float(SOFT[q[0]][0]) * s, float(SOFT[q[0]][1]) * s * s * s, -1])
+					if q[0] == &"hedge_a" and g.isle != TOWN:
+						# (nobody walks through one of those: there's a gate somewhere. In town they've got a body already)
+						if t.hedge == null:
+							t.hedge = StaticBody3D.new()
+							t.hedge.collision_layer = 8
+							t.hedge.collision_mask = 0
+						var own: int = t.hedge.create_shape_owner(t.hedge)
+						var sh := BoxShape3D.new()
+						sh.size = Vector3(1.76, 1.5, 0.5) * s
+						t.hedge.shape_owner_add_shape(own, sh)
+						t.hedge.shape_owner_set_transform(own, Transform3D(xf.basis.orthonormalized(), xf.origin + Vector3(0, 0.4 * s, 0)))
+						t.soft[-1][5] = own
 			continue
 		var its: Dictionary = b.info[q[0]]
 		var rock: bool = its.has("stone") and q[0] != &"rock_d"
@@ -556,6 +572,8 @@ func _make_solid(t: Tile) -> void:
 	if body != null:
 		t.body = body
 		add_child(body)
+	if t.hedge != null:
+		add_child(t.hedge)
 
 
 static var _hulls := {}
@@ -788,6 +806,8 @@ func _trample(v) -> float:
 		if q.x < lo.x - r or q.x > hi.x + r or q.z < lo.z - r or q.z > hi.z + r or q.y > hi.y or q.y < lo.y - 1.6:
 			continue
 		t.soft.remove_at(k)
+		if int(b[5]) >= 0 and t.hedge != null:
+			t.hedge.shape_owner_clear_shapes(b[5])
 		down.append(b[1])
 		some[b[0]] = true
 		heavy += b[4]

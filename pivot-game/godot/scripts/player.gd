@@ -294,7 +294,7 @@ func _good(what: String) -> float:
 
 ## Watching the vehicle you're in from behind, rather than from the seat?
 func chasing() -> bool:
-	if is_local and seat >= 0 and vehicle != null and world.hud.tuner != null:
+	if is_local and seat >= 0 and vehicle != null and world.hud.tuner != null and world.hud.tuner.get("garage") != null:
 		return true          # (standing on BODGE & DODGE's turntable, looked at from outside)
 	return is_local and seat >= 0 and vehicle != null and vehicle.kind != "ride" \
 		and bool(vehicle.chase_cam) != bool(_other_view.get(vehicle.chase_cam, false))

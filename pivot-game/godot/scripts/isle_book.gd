@@ -23,6 +23,7 @@ extends Resource
 @export var rows: PackedFloat32Array           # every plant, as a MultiMesh wants it (16 numbers each)
 @export var groves: Array = []                # what's where in those rows (isle_kit.py write_plants)
 @export var things := {}
+@export var parcels: Image                    # the number of the field every spot belongs to (things["fields"]; 0: none)
 
 
 ## How high the ground is there (the sea floor outside).

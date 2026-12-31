@@ -11,13 +11,18 @@ const SettingsUI = preload("res://scripts/settings_ui.gd")
 const Career = preload("res://scripts/career.gd")
 const Skills = preload("res://scripts/skills.gd")
 const AirTraffic = preload("res://scripts/air_traffic.gd")
+const Chart = preload("res://scripts/chart.gd")
+const Roads = preload("res://scripts/roads.gd")
 const INK := UI.INK
 const CREAM := UI.CREAM
 
 var world: Node
 var paused: bool = false
 
-var tuner: Control = null       # BODGE & DODGE's counter, while one's standing at it (tune_ui.gd)
+var tuner: Control = null       # BODGE & DODGE's counter, while one's standing at it (tune_ui.gd), or the map (chart.gd)
+var mark := Vector3.INF         # where they've put a mark on the map (nowhere),
+var mark_name := ""             # what's there,
+var _mark_beam: Array = []      # and the light over it
 var tuner_gone := 0             # (till which tick what one does with the keys isn't for the game yet)
 var _menu: PanelContainer
 var _pause_root: Control
@@ -159,7 +164,7 @@ func _show_pause_main() -> void:
 	col.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	col.add_theme_constant_override("separation", 10)
 	_menu_body.add_child(col)
-	var specs := [["Back to work", _resume, "Primary"], ["What you're good at", _show_pause_skills, "Seg"], ["Settings", _show_pause_settings, "Seg"]]
+	var specs := [["Back to work", _resume, "Primary"], ["The map", _open_chart, "Seg"], ["What you're good at", _show_pause_skills, "Seg"], ["Settings", _show_pause_settings, "Seg"]]
 	if multiplayer.is_server():
 		specs.append(["Restart job", _restart, "Seg"])
 	specs.append(["Leave to menu", _leave, "Seg"])
@@ -274,8 +279,43 @@ func _leave() -> void:
 	world.leave_requested.emit()
 
 
+## The map, over everything (M; chart.gd).
+func _open_chart() -> void:
+	if world == null or tuner != null or world.local_player() == null or not world.results.is_empty():
+		return
+	if paused:
+		_resume()
+	var ui := Chart.new()
+	ui.world = world
+	tuner = ui
+	add_child(ui)
+
+
+## A mark somewhere on the map: the way there is shown till they've come to it.
+func set_mark(p: Vector3, what: String) -> void:
+	unmark()
+	var q := PhysicsRayQueryParameters3D.create(Vector3(p.x, 400.0, p.z), Vector3(p.x, -3.0, p.z), 1)
+	var hit: Dictionary = world.get_world_3d().direct_space_state.intersect_ray(q)
+	p.y = maxf(hit["position"].y, -1.2) if not hit.is_empty() else -1.2
+	mark = p
+	mark_name = what
+	_mark_beam = load("res://scripts/city.gd").make_marker(world.level_root, p, UI.BLUE)
+	world.sfx.play("pop", -10.0, 1.2)
+
+
+func unmark() -> void:
+	mark = Vector3.INF
+	for b in _mark_beam:
+		if is_instance_valid(b):
+			b.queue_free()
+	_mark_beam = []
+
+
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("pause") and tuner != null:
+	if event.is_action_pressed("map") and not paused and tuner == null and not Net.covered():
+		get_viewport().set_input_as_handled()
+		_open_chart()
+	elif event.is_action_pressed("pause") and tuner != null:
 		get_viewport().set_input_as_handled()
 		tuner.close()
 	elif event.is_action_pressed("pause"):
@@ -331,6 +371,11 @@ func _process(delta: float) -> void:
 		_voice_triggers()
 		# the PICKUP / DROP-OFF light columns hide when you're right there
 		var cam := get_viewport().get_camera_3d()
+		if mark != Vector3.INF and tuner == null:
+			var p = world.local_player()
+			if p != null and Vector2(p.global_position.x - mark.x, p.global_position.z - mark.z).length() < (11.0 if p.seat < 0 else 17.0):
+				unmark()
+				world.sfx.play("ding", -8.0, 1.25)
 		if cam != null and world.anchors.has("markers"):
 			for l in world.anchors["markers"]:
 				if is_instance_valid(l):
@@ -1422,6 +1467,8 @@ func _objective(me) -> Array:
 	var truck = world.truck
 	if truck == null or not world.anchors.has("dropoff"):
 		return []
+	if world.free_roam and mark != Vector3.INF:
+		return [mark_name, mark, UI.BLUE]
 	if world.free_roam:
 		# no job: the sticker just says so, and points back at the company truck
 		if me != null and me.seat >= 0:
@@ -1504,6 +1551,43 @@ func _objective_by(truck, me, real: Array, loaded: int, drop: Vector3) -> Array:
 	return ["Carry it all to %s  %d/%d   ·  G hand over" % [world.drop_name, inside, real.size()], drop, UI.ACCENT]
 
 
+var _road := PackedVector3Array()      # the way to `_road_to`, as it was at `_road_at`
+var _road_to := Vector3.INF
+var _road_at := -10.0
+
+
+## At the wheel of something that keeps to the roads: [a spot a little further along the way there, how far it is by
+## road]. Anybody else: [straight there, -1].
+func _lead(me, target: Vector3) -> Array:
+	if me == null or me.seat < 0 or me.vehicle == null or not me.vehicle.kind in ["truck", "car", "bike"]:
+		return [target, -1.0]
+	var here: Vector3 = me.vehicle.global_position
+	if here.distance_to(target) < 45.0:
+		return [target, -1.0]
+	if Net.now() - _road_at > 0.8 or _road_to.distance_to(target) > 1.0:
+		_road_at = Net.now()
+		_road_to = target
+		_road = Roads.path(here, target, -me.vehicle.global_basis.z)
+	if _road.size() < 2:
+		return [target, -1.0]
+	# (where on it they've got to since)
+	var at := 0
+	var best := INF
+	for i in mini(_road.size(), 40):
+		var d := _road[i].distance_squared_to(here)
+		if d < best:
+			best = d
+			at = i
+	var ahead := Vector3.INF
+	var far := 0.0
+	for i in range(at + 1, _road.size()):
+		far += _road[i].distance_to(_road[i - 1])
+		if ahead == Vector3.INF and far > 32.0:
+			ahead = _road[i]
+	far += _road[_road.size() - 1].distance_to(target)
+	return [ahead if ahead != Vector3.INF else target, far]
+
+
 func _draw_objective(me) -> void:
 	var o := _objective(me)
 	if o.is_empty() or not world.results.is_empty():
@@ -1513,8 +1597,9 @@ func _draw_objective(me) -> void:
 	var dist := 0.0
 	var ang := 0.0
 	if cam != null:
-		dist = cam.global_position.distance_to(target)
-		var lp: Vector3 = cam.global_transform.affine_inverse() * target
+		var way := _lead(me, target)
+		dist = way[1] if way[1] >= 0.0 else cam.global_position.distance_to(target)
+		var lp: Vector3 = cam.global_transform.affine_inverse() * (way[0] as Vector3)
 		ang = atan2(lp.x, -lp.z)
 	var bold := UI.bold()
 	var title := UI.title()
@@ -1594,6 +1679,7 @@ func _draw_truck(sz: Vector2, c: Vector2, me, _now: float) -> void:
 			if truck.seats.size() > 1:
 				keys.append(["C", "other seat"])
 			keys.append(["V", "camera"])
+			keys.append(["M", "map"])
 		_key_row(Vector2(c.x, sz.y - 30), keys, _cards_right + 18.0)
 
 

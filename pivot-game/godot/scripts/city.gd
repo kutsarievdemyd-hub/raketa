@@ -29,6 +29,7 @@ const Skins = preload("res://scripts/skins.gd")
 const Tarmac = preload("res://scripts/tarmac.gd")
 const Tiles = preload("res://scripts/tiles.gd")
 const Letters = preload("res://scripts/letters.gd")
+const Herds = preload("res://scripts/herds.gd")
 
 const ROAD_X := [-166.0, -102.0, -38.0, 26.0, 90.0, 154.0, 218.0, 282.0]  # centres of the roads that run along z
 const ROAD_Z := [-118.7, -54.7, 9.3, 73.3, 137.3, 201.3, 265.3, 329.3]  # centres of the roads that run along x
@@ -246,6 +247,9 @@ static func build(root: Node3D) -> Dictionary:
 	var trains := RailTraffic.new()
 	root.add_child(trains)
 	trains.setup()
+	var herds := Herds.new()
+	root.add_child(herds)
+	herds.setup()
 	Net.step(0.849, "rides")
 	# newspapers blowing down the sidewalks
 	var lit := Litter.new()
@@ -316,7 +320,7 @@ static func build(root: Node3D) -> Dictionary:
 	for w in c["walks"]:
 		ppl.add_way(w, 9, prng3, "lava")
 	Net.step(0.86, "people")
-	return {"markers": c["markers"], "houses": c["houses"], "traffic": tr, "air": air, "woods": woods, "lift": lift, "skiers": skiers, "park": park, "trains": trains, "people": ppl, "shops": c["shop_windows"],
+	return {"markers": c["markers"], "houses": c["houses"], "traffic": tr, "air": air, "woods": woods, "lift": lift, "skiers": skiers, "park": park, "trains": trains, "herds": herds, "people": ppl, "shops": c["shop_windows"],
 		"buildings": c["buildings"], "landmarks": c["landmark_spots"], "transport": c["transport"], "isle_houses": c["isle_houses"], "main_houses": c["main_houses"],
 		"cell": c.get("cell", []), "garage": c.get("garage", {})}
 

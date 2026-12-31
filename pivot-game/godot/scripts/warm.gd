@@ -88,6 +88,9 @@ func gather() -> void:
 	_todo.append(Police.icing)
 	_todo.append(Police.throwable)
 	_todo.append(Tuning.book)
+	for f in ResourceLoader.list_directory("res://assets/beasts"):
+		if f.ends_with(".res"):
+			_ask("res://assets/beasts/" + f)
 	for k: String in Engine_.LOOPS:
 		for r: int in Engine_.LOOPS[k]:
 			_ask("res://assets/audio/engine/%s_%d.wav" % [k, r])

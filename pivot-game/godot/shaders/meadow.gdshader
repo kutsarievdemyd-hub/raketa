@@ -12,6 +12,10 @@ uniform sampler2D sorts_b : filter_linear_mipmap, repeat_disable;
 uniform sampler2D heights : filter_linear, repeat_disable;
 uniform sampler2D bare : filter_linear, repeat_disable, hint_default_black;   // where something's been laid
 uniform vec4 box;
+uniform bool farmed = false;
+uniform sampler2D parcels : filter_nearest, repeat_disable, hint_default_black;      // (as in isle.gdshader)
+uniform vec4 crops[128];
+uniform float tufts[128];                                                // how high the grass is in each field
 uniform vec3 green : source_color = vec3(1.0);
 uniform vec3 yellow : source_color = vec3(1.0);
 uniform vec4 bent[8];
@@ -38,6 +42,15 @@ void vertex() {
 	float here = smoothstep(0.30, 0.75, wa.r + (rough_ - 0.5) * 0.4) + wa.g * step(CUSTOM0.w, 0.10) * 0.8;
 	float thin = mix(1.0, 0.45, smoothstep(12.0, 24.0, dist));
 	float tall = here * step(own, thin) * (0.55 + 0.9 * rough_) * (0.75 + 0.5 * own) * (1.0 - smoothstep(42.0, 54.0, dist));
+	vec3 tint = vec3(1.0);
+	if (farmed) {
+		vec2 much = vec2(textureSize(parcels, 0));
+		int no = int(texelFetch(parcels, ivec2(clamp(spot * much, vec2(0.0), much - 1.0)), 0).r * 255.0 + 0.5);
+		if (no > 0) {
+			tall *= tufts[no];
+			tint = crops[no].a < 0.5 ? crops[no].rgb : tint;
+		}
+	}
 	if (tall < 0.12 || textureLod(bare, spot, 0.0).r > 0.25 || spot.x < 0.0 || spot.y < 0.0 || spot.x > 1.0 || spot.y > 1.0) {
 		VERTEX = vec3(0.0);
 	} else {
@@ -61,7 +74,7 @@ void vertex() {
 		}
 		float far_ = texture(grunge, root.xz * 0.0083 + vec2(0.31, 0.77)).a;
 		tone = SAME * mix(green, yellow, dry) * (1.0 + (rough_ - 0.5) * 0.26 + (far_ - 0.5) * 0.34 + (wide_ - 0.5) * 0.2) * clamp(0.62 + ly.b * 0.76, 0.0, 1.2);
-		tone *= 0.9 + 0.3 * own;
+		tone *= (0.9 + 0.3 * own) * tint;
 		VERTEX = (inverse(MODEL_MATRIX) * vec4(at, 1.0)).xyz;
 		vec4 c = dry > 0.72 && own > 0.5 ? STRAW : GRASS;
 		UV = c.xy + UV * c.zw;

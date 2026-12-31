@@ -34,6 +34,15 @@ const LOOKS := {
 		4: ["grass", 3.0, Color(0.76, 0.72, 0.72), Color(0.95, 0.88, 0.88), 1.0]},
 }
 
+## What a field looks like: its colour, is that a crop's (seen from afar; or the grass's times that), how wide its
+## rows are (m), how much they show.
+const FIELDS := {
+	"hedge": [Color("#33481F"), 1.0, 2.0, 0.0], "pasture": [Color(0.94, 1.06, 0.92), 0.0, 9.0, 0.0], "mown": [Color(1.10, 1.12, 0.86), 0.0, 5.0, 0.34],
+	"hay": [Color(1.75, 1.18, 0.95), 0.0, 3.4, 0.26], "ploughed": [Color(0.86, 0.80, 0.78), 0.0, 0.8, 0.42], "wheat": [Color("#C9A04C"), 1.0, 12.0, 1.0], "barley": [Color("#A9A552"), 1.0, 12.0, 1.0],
+	"corn": [Color("#55702B"), 1.0, 12.0, 1.0], "sunflower": [Color("#B89A2A"), 1.0, 12.0, 1.0], "cabbage": [Color("#6F8F58"), 1.0, 12.0, 1.0],
+	"vines": [Color("#6A7A3C"), 1.0, 2.6, 0.9], "olives": [Color(1.05, 0.92, 0.95), 0.0, 6.5, 0.1], "bananas": [Color("#5F8433"), 1.0, 3.4, 0.6], "pines": [Color("#7C8F4A"), 1.0, 12.0, 1.0],
+}
+
 static var _books := {}
 static var _looks := {}
 
@@ -136,8 +145,33 @@ static func ground(kind: String) -> ShaderMaterial:
 	m.set_shader_parameter("roughs", ro)
 	m.set_shader_parameter("molten", its.has("molten"))
 	m.set_shader_parameter("cold", its.get("cold", 0.0))
+	farm(b, m)
 	_looks[kind] = m
 	return m
+
+
+## The fields: what colour each is from afar, which way its rows run (also asked by meadow.gd).
+static func farm(b: Book, m: ShaderMaterial) -> void:
+	if b.parcels == null:
+		return
+	var col := PackedVector4Array()
+	var row := PackedVector4Array()
+	col.resize(128)
+	row.resize(128)
+	for e: Array in b.things["fields"]:
+		var i := int(e[1])
+		var how: Array = FIELDS.get(e[0], FIELDS["pasture"])
+		# (no two of a kind quite alike)
+		var v := fposmod(sin(i * 12.99) * 437.58, 1.0) - 0.5
+		var c: Color = (how[0] as Color)
+		if how[1] > 0.5:
+			c = c.srgb_to_linear()
+		col[i] = Vector4(c.r * (1.0 + v * 0.16), c.g * (1.0 + v * 0.10), c.b * (1.0 - v * 0.14), how[1])
+		row[i] = Vector4(-sin(float(e[4])), cos(float(e[4])), how[2], how[3])
+	m.set_shader_parameter("farmed", true)
+	m.set_shader_parameter("parcels", ImageTexture.create_from_image(b.parcels))
+	m.set_shader_parameter("crops", col)
+	m.set_shader_parameter("furrows", row)
 
 
 ## What you walk and drive on: all the heights in one shape, and the roads on top of them.
