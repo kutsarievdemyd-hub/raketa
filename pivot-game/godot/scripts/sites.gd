@@ -238,21 +238,21 @@ static func _car(c: Dictionary, kind: String, col: String, x: float, z: float, y
 
 static func _farms(c: Dictionary, rng: RandomNumberGenerator) -> void:
 	# Backache Farm: a red barn, two silos, the house looking down the lane
-	put(c, "cf_barn", at(-779.0, -45.0), EAST, rng)
+	_tractor(c, put(c, "cf_barn", at(-779.0, -45.0), EAST, rng), "#C23B2E")
 	put(c, "cf_silo", at(-776.0, -58.5), EAST, rng)
 	put(c, "cf_silo", at(-782.6, -59.5), EAST, rng)
 	put(c, "cf_house", at(-733.0, -47.0), SOUTH, rng)
 	put(c, "cf_pump", at(-721.5, -25.0), 0.5, rng)
 	_car(c, "car_pickup", "#3E6B8E", -746.0, -34.0, 0.3)
 	# the dairy over the river, blue barn
-	put(c, "cf_barn2", at(-826.0, 474.0), WEST, rng)
+	_tractor(c, put(c, "cf_barn2", at(-826.0, 474.0), WEST, rng), "#2F6DB5")
 	put(c, "cf_silo", at(-822.0, 488.5), WEST, rng)
 	put(c, "cf_house2", at(-876.0, 470.0), SOUTH, rng)
 	put(c, "cf_pump", at(-884.0, 501.0), 0.9, rng)
 	_car(c, "car_pickup", "#C8322E", -858.0, 488.0, -0.3)
 	_car(c, "truck_box", "#F1EDE2", -842.0, 486.0, 2.9)
 	# the orchard
-	put(c, "cf_barn3", at(-697.0, 392.0), EAST, rng)
+	_tractor(c, put(c, "cf_barn3", at(-697.0, 392.0), EAST, rng), "#2E8B4A")
 	put(c, "cf_house3", at(-663.0, 380.0), SOUTH, rng)
 	_car(c, "car_wagon", "#6B8E5A", -668.0, 403.0, 1.2)
 	# pastures
@@ -286,9 +286,18 @@ static func _farms(c: Dictionary, rng: RandomNumberGenerator) -> void:
 		_loose(c, "wheelbarrow", e[0] + 4.2, e[1] + 1.0, rng.randf() * TAU, Vector3(0.7, 0.7, 1.7), 100.0)
 	for e in [[-738.6, 77.6, NORTH], [-826.2, 716.0, SOUTH], [-590.6, 393.4, WEST]]:
 		_loose(c, "mailbox_farm", e[0], e[1], e[2], Vector3(0.24, 1.4, 0.5), 90.0)
+	# and where the work's been left for today
+	for e in [[-742.0, 178.0, 0.6, "#2E8B4A"], [-470.0, 176.0, 2.2, "#C23B2E"], [206.0, 802.0, 1.1, "#2F6DB5"], [-376.0, -556.0, -0.8, "#2E8B4A"], [842.0, 606.0, 2.6, "#C23B2E"], [729.0, -40.0, 0.3, "#2F6DB5"]]:
+		_car(c, "tractor", e[3], e[0], e[1], e[2])
 	# turbines on Windy Ridge
 	for e in [[-944.0, 796.0], [-902.0, 812.0], [-858.0, 810.0], [-814.0, 806.0], [-770.0, 792.0], [-1010.0, 800.0], [-1062.0, 772.0]]:
 		put(c, "cf_turbine", at(e[0], e[1], -0.15), PI - 0.55, rng)
+
+
+## In the barn, nose to the door, the key in it.
+static func _tractor(c: Dictionary, barn: Dictionary, col: String) -> void:
+	for s: Array in barn["spots"].get("tractor", []):
+		Cars.parked(c["root"], "tractor", Color(col), s[0], s[1])
 
 
 # ------------------------------------------------------------------ along the highway

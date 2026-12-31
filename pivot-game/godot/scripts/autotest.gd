@@ -10818,7 +10818,8 @@ func _look_drivers() -> void:
 		p.set_physics_process(false)
 		var n := 0
 		for car in tr.cars:
-			if not load("res://scripts/cars.gd").KINDS[car["kind"]].has("big"):
+			var kd := OS.get_environment("PIVOT_KIND")
+			if car["kind"] != kd if kd != "" else not load("res://scripts/cars.gd").KINDS[car["kind"]].has("big"):
 				continue
 			var body: Node3D = car["body"]
 			var half: float = car["reach"]
@@ -10832,7 +10833,7 @@ func _look_drivers() -> void:
 					await _frames(1)
 				await _shot("big_%02d_%s_%d.png" % [n, car["kind"], view])
 			n += 1
-			if n >= 8:
+			if n >= (3 if kd != "" else 8):
 				break
 		p.set_physics_process(true)
 	if only == "" or "jack" in only:

@@ -35,11 +35,14 @@ const KINDS := {
 	"excavator": {"w": 2.72, "body": 1.0, "l": 3.9, "cab": Vector4(2.48, 2.8, 3.1, 0.35), "mass": 12000.0, "wr": 0.40, "wb": 2.8, "paint": "#F2B21C", "fast": 0.4, "big": true, "digs": true},
 	"forklift": {"w": 1.24, "body": 1.06, "l": 2.4, "cab": Vector4(1.0, 2.15, 1.16, 0.12), "mass": 3200.0, "wr": 0.32, "wb": 1.27, "fast": 0.3, "big": true, "digs": true},
 	"ice_cream": {"w": 1.98, "body": 1.15, "l": 5.0, "cab": Vector4(1.9, 2.40, 3.9, -0.5), "mass": 2100.0, "wr": 0.34, "wb": 3.12, "own": true, "fast": 0.8, "big": true},
+	# what the farms and the golf course get about on (tools/make_tractors.py). top: they're only that fast (m/s)
+	"tractor": {"w": 1.90, "body": 0.72, "l": 3.36, "cab": Vector4(1.2, 2.48, 1.44, 0.48), "mass": 2600.0, "wr": 0.42, "wb": 1.94, "fast": 0.9, "big": true, "digs": true, "top": 12.5},
+	"golf_cart": {"w": 1.24, "body": 0.62, "l": 2.56, "cab": Vector4(1.22, 1.87, 1.62, 0.05), "mass": 420.0, "wr": 0.225, "wb": 1.54, "fast": 0.7, "digs": true, "top": 11.0},
 }
 ## What you take when it isn't just a car.
 const CALLED := {"bus": "bus", "bus_school": "school bus", "truck_fire": "fire engine", "truck_garbage": "garbage truck", "truck_box": "box truck",
 	"ambulance": "ambulance", "ice_cream": "ice cream van", "excavator": "excavator", "forklift": "forklift", "car_taxi": "taxi",
-	"car_police": "police car", "car_limo": "limo", "car_pickup": "pickup", "car_van": "van"}
+	"car_police": "police car", "car_limo": "limo", "car_pickup": "pickup", "car_van": "van", "tractor": "tractor", "golf_cart": "golf cart"}
 ## Who has a siren.
 const SIRENS := ["car_police", "ambulance", "truck_fire"]
 const WEIGHTED := ["car", "car", "car", "car", "car_sedan", "car_sedan", "car_sedan", "car_sedan", "car_wagon", "car_wagon", "car_van", "car_van",

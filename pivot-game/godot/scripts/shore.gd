@@ -79,6 +79,10 @@ static func _golf(c: Dictionary, rng: RandomNumberGenerator) -> void:
 		_put(c, "hc_flag", h, yaw + 0.6, 6.0, rng)
 		# (beside the tee, so that nobody has to play over it)
 		_put(c, "hc_tee", t + Basis(Vector3.UP, yaw) * Vector3(2.6, 0, 1.0), yaw, 8.0, rng)
+		# (how one gets there: on foot is for the caddy)
+		var by := t + Basis(Vector3.UP, yaw) * Vector3(-4.6, 0, 2.4)
+		by.y = Sites.ground(by.x, by.z)
+		Cars.parked(c["root"], "golf_cart", Color(["#2F6DB5", "#C23B2E", "#F1EEE6"][k]), by, yaw + 0.25)
 
 
 static func _harbour(c: Dictionary, rng: RandomNumberGenerator) -> void:

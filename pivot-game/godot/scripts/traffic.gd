@@ -7,6 +7,7 @@ extends Node3D
 
 const Art = preload("res://scripts/art.gd")
 const Cars = preload("res://scripts/cars.gd")
+const Isle = preload("res://scripts/isle.gd")
 const CarBody = preload("res://scripts/car_body.gd")
 const Fx = preload("res://scripts/fx.gd")
 const Folk = preload("res://scripts/folk.gd")
@@ -21,6 +22,11 @@ const Crash = preload("res://scripts/crash.gd")
 const BIG := ["bus", "truck_box", "ambulance", "truck_garbage", "bus", "ice_cream", "bus_school", "truck_fire"]
 ## Who drives where: [town, how many, how many crossings before they think of going home].
 const HOMES := [["city", 66, 16], ["country", 7, 9], ["ring", 9, 3], ["crate", 4, 8], ["cove", 5, 8], ["palm", 7, 10], ["snow", 4, 7], ["volcano", 4, 2], ["hills", 8, 6]]
+## Who's on the road there besides, in no hurry: [the how manyeth of them, what in].
+const SLOW := {"country": [[3, "tractor"], [6, "tractor"]], "cove": [[4, "tractor"]], "hills": [[2, "golf_cart"], [5, "golf_cart"]]}
+const FARM_PAINT := ["#2E8B4A", "#C23B2E", "#2F6DB5"]
+## And who's at work off it: round and round on [island, x, z] of a field, till it's done or he is.
+const FIELD_WORK := [["country", -710.0, 272.0], ["country", -846.0, -182.0], ["country", -806.0, 634.0]]
 const NAMED := {"ring": "Route 66 and a half", "volcano": "Hot Foot Rd"}          # (no streets there, but a road)
 ## How fast they'd like to go, against what's allowed.
 const TEMPER := {"ped_granny": 0.7, "ped_grandpa": 0.74, "ped_nun": 0.84, "ped_farmer": 0.86, "ped_mime": 0.82, "ped_beach": 0.9, "ped_teacher": 0.93, "ped_mayor": 0.95,
@@ -182,11 +188,15 @@ func build(loop: Rect2, lamps: Array, stops: Array) -> void:
 			var kind := Cars.pick(rng)
 			if _next_id % 6 == 2:
 				kind = BIG[(_next_id / 6) % BIG.size()]
+			for s: Array in SLOW.get(e[0], []):
+				if s[0] == k:
+					kind = s[1]
 			var start: int = from[(k * 7 + rng.randi() % 5) % from.size()]
 			var tour := Roads.tour(start, int(e[2]) + rng.randi() % 7, rng, Cars.KINDS[kind].has("big"))
 			if tour.is_empty():
 				continue
-			_add(kind, Color(Cars.COLORS[rng.randi() % Cars.COLORS.size()]), tour, rng.randf(), rng)
+			var col: String = Cars.COLORS[rng.randi() % Cars.COLORS.size()]
+			_add(kind, Color(col if kind != "tractor" else FARM_PAINT[(k / 3) % 3]), tour, rng.randf(), rng)
 	# and three who go round and round before the airport, looking for somebody
 	var pts := PackedVector3Array()
 	for p in _rounded_rect(loop, 3.4):
@@ -197,7 +207,39 @@ func build(loop: Rect2, lamps: Array, stops: Array) -> void:
 	for k in 3:
 		var kind: String = ["car_taxi", "bus", "car_taxi"][k]
 		_add(kind, Color(Cars.COLORS[rng.randi() % Cars.COLORS.size()]), PackedInt32Array([ring]), (k + rng.randf_range(0.1, 0.6)) / 3.0, rng)
+	for i in FIELD_WORK.size():
+		var e: Array = FIELD_WORK[i]
+		var line := _furrow(e[0], Vector2(e[1], e[2]))
+		if line.is_empty():
+			continue
+		var way := Roads.ring(line, 2.6)
+		while _on.size() < Roads.ways.size():
+			_on.append([])
+		_add("tractor", Color(FARM_PAINT[i % 3]), PackedInt32Array([way]), rng.randf(), rng)
 	_apart()
+
+
+## Round a field, a few metres inside its edge.
+func _furrow(land: String, near: Vector2) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	for f: Array in Isle.book(land).things.get("fields", []):
+		if Vector2(f[2], f[3]).distance_to(near) > 6.0:
+			continue
+		var on := Vector2.from_angle(float(f[4]))
+		var half := Vector2(maxf(float(f[5]) * 0.78, 6.5), maxf(float(f[6]) * 0.78, 6.5))
+		for p: Vector3 in _rounded_rect(Rect2(-half + Vector2.ONE * 5.5, (half - Vector2.ONE * 5.5) * 2.0), 5.5):
+			var q := Vector2(f[2], f[3]) + on * p.x + on.orthogonal() * p.z
+			out.append(Vector3(q.x, Isle.height(q.x, q.y), q.y))
+		# (the ground isn't flat: a point every few metres on the straight bits too)
+		var fine := PackedVector3Array()
+		for i in out.size() - 1:
+			var n := maxi(1, int(out[i].distance_to(out[i + 1]) / 4.0))
+			for k in n:
+				var q := out[i].lerp(out[i + 1], float(k) / n)
+				fine.append(Vector3(q.x, Isle.height(q.x, q.z), q.z))
+		fine.append(fine[0])
+		return fine
+	return out
 
 
 ## The loop: a rectangle `lane` metres outside the block's curb, corners rounded, clockwise
@@ -250,7 +292,7 @@ func _add(kind: String, col: Color, tour: PackedInt32Array, where: float, rng: R
 	car.mood = clampf(float(TEMPER.get(who, 1.0)) * rng.randf_range(0.93, 1.07) * lerpf(1.0, fast, 0.35), 0.62, 1.5)
 	car.push = PUSH * clampf(fast, 0.6, 1.5) * lerpf(0.8, 1.25, clampf(car.mood - 0.5, 0.0, 1.0)) * (0.7 if car.big else 1.0)
 	car.patience = clampf(3.6 - car.mood * 1.7, 0.8, 3.0) * rng.randf_range(0.8, 1.2)
-	car.top = 34.0 * fast
+	car.top = minf(34.0 * fast, float(spec.get("top", 99.0)) * 0.72)
 	car.tour = tour
 	for w in tour:
 		car.at.append(car.long)
@@ -303,7 +345,8 @@ const DRIVERS := {"ped_driver": 2.0, "ped_hair": 2.0, "ped_teacher": 2.0, "ped_d
 const RIDERS := {"ped_girl": 2.0, "ped_kid": 1.0, "ped_granny": 1.0, "ped_grandpa": 1.0, "ped_lady": 1.0, "ped_student": 1.5, "ped_hair": 1.0, "ped_skater": 1.0}
 const PUPILS := {"ped_girl": 3.0, "ped_kid": 3.0, "ped_student": 1.0}
 const AT_WORK := {"car_taxi": ["ped_driver"], "car_police": ["ped_police"], "bus": ["ped_driver"], "bus_school": ["ped_driver"], "ambulance": ["ped_doctor", "ped_doctor"],
-	"truck_fire": ["ped_fire", "ped_fire", "ped_fire", "ped_fire"], "truck_garbage": ["ped_worker", "ped_worker"], "truck_box": ["ped_worker", "ped_courier"], "ice_cream": ["ped_waiter"]}
+	"truck_fire": ["ped_fire", "ped_fire", "ped_fire", "ped_fire"], "truck_garbage": ["ped_worker", "ped_worker"], "truck_box": ["ped_worker", "ped_courier"], "ice_cream": ["ped_waiter"],
+	"tractor": ["ped_farmer"], "golf_cart": ["ped_grandpa", "ped_business"]}
 
 ## Everybody in car `id`: [kind, looks] of the driver and perhaps of a passenger; the same everywhere.
 static func crew_of(id: int, car_kind: String) -> Array:

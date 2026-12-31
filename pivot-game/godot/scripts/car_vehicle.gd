@@ -106,7 +106,7 @@ func _build_car() -> void:
 	c_mu = 1.2
 	c_engine = mass * 5.6 * fast
 	c_brake = mass * 9.0
-	top_speed = lerpf(32.0, 25.0, clampf((mass - 950.0) / 950.0, 0.0, 1.0)) * (0.6 + 0.4 * fast)
+	top_speed = spec.get("top", lerpf(32.0, 25.0, clampf((mass - 950.0) / 950.0, 0.0, 1.0)) * (0.6 + 0.4 * fast))
 	c_reverse = 8.0
 	gear_top = [top_speed * 0.22, top_speed * 0.4, top_speed * 0.58, top_speed * 0.78, 99.0]
 	# bodywork, a bit off the ground (the wheels hold it up, not the box)
