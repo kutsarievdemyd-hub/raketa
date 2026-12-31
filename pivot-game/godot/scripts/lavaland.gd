@@ -9,6 +9,8 @@ const Arch = preload("res://scripts/arch.gd")
 const Cars = preload("res://scripts/cars.gd")
 const City = preload("res://scripts/city.gd")
 const Dodgems = preload("res://scripts/dodgems.gd")
+const Strikers = preload("res://scripts/strikers.gd")
+const Fireworks = preload("res://scripts/fireworks.gd")
 const Isle = preload("res://scripts/isle.gd")
 const Sites = preload("res://scripts/sites.gd")
 const Smash = preload("res://scripts/smash.gd")
@@ -54,7 +56,9 @@ static func build(c: Dictionary) -> void:
 		var yaw: float = spots[n][0][1]
 		p["at"][n] = Transform3D(Basis(Vector3.UP, yaw), at)
 		var from := Smash.items.size()
-		if n in ["dodgem", "haunt", "stage", "smash", "wc", "fountain", "striker"]:
+		if n == "striker":
+			p["spots"][n] = Strikers.add(c, at, yaw)["spots"]
+		elif n in ["dodgem", "haunt", "stage", "smash", "wc", "fountain"]:
 			p["spots"][n] = Arch.put(c, name, at, yaw)["spots"]
 		else:
 			Sites.put(c, name, at, yaw, rng, {"who": WHO, "sits": SITS})
@@ -69,6 +73,12 @@ static func build(c: Dictionary) -> void:
 	for n in ["dodgem", "fountain", "striker"]:
 		_folk(c, p["spots"][n], p["at"][n].origin, rng)
 	Dodgems.build(c, p["spots"]["dodgem"], p["at"]["dodgem"])
+	var fun := Fireworks.new()
+	fun.name = "Fireworks"
+	fun.position = p["at"]["dodgem"].origin + Vector3(40.0, 0, 40.0)
+	(c["root"] as Node).add_child(fun)
+	c["fireworks"] = fun
+	c["strikers"].fun = fun
 	_stage(c, p["spots"]["stage"], p["at"]["stage"].origin, rng)
 	_smash(c, p["spots"]["smash"], p["at"]["smash"].origin, rng)
 	_haunt(c, p["spots"]["haunt"], p["at"]["haunt"].origin, rng)

@@ -1062,6 +1062,14 @@ func _near(pos: Vector3, r: float) -> Array:
 	return out
 
 
+## Something to clap for at `pos`.
+func applaud(pos: Vector3, r: float, secs := 5.0) -> void:
+	for p: Person in _near(pos, r):
+		if p.state != DOWN and p.leap_t <= 0.0 and p.mood_t <= 0.0 and p.panic <= 0.0:
+			p.mood = "cheer" if not p.kind in CANES else "fist"
+			p.mood_t = secs * randf_range(0.5, 1.0)
+
+
 ## Something terrible at `pos`: those near it run, those who sit there duck.
 func scare(pos: Vector3, r: float, secs := 6.0) -> void:
 	for p: Person in _near(pos, r):

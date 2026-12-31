@@ -258,9 +258,19 @@ def vp_striker():
     a.spot("bell", 0, -0.42, 7.2)
     a.spot("pad", 0, 0.34, 0.3)
     a.spot("keeper", -1.5, 0.3, 0.0, face=(0.6, 0.6))
-    a.spot("striker", 0.0, 1.15, 0.0, face=(0, -1))
+    a.spot("striker", 1.45, 0.55, 0.0, face=(-1, -0.25))
     for x, y in ((-1.7, 2.4), (1.5, 2.2), (0.3, 3.1)):
         a.spot("watcher", x, y, 0.0, face=(-x, -y))
+    a.save()
+
+
+def vp_mallet():
+    """The same rolled-up carpet, in somebody's hands: the handle goes up from 0, the head's on top."""
+    a = Arch("vp_mallet")
+    a.part("Mallet", [cyl(0.021, 0.98, (0, 0, 0.45), PLANK, verts=8), cyl(0.028, 0.10, (0, 0, 0.0), BLACK, verts=8),
+                      place(cyl(0.125, 0.46, (0, 0, 0), T("carpet", 0.8, "#C2473B"), verts=16), Matrix.Translation((0, 0, 1.0)) @ Matrix.Rotation(R90, 4, "X")),
+                      place(cyl(0.129, 0.035, (0, 0, 0), YEL, verts=16), Matrix.Translation((0, 0.15, 1.0)) @ Matrix.Rotation(R90, 4, "X")),
+                      place(cyl(0.129, 0.035, (0, 0, 0), YEL, verts=16), Matrix.Translation((0, -0.15, 1.0)) @ Matrix.Rotation(R90, 4, "X"))], ghost=True, made="wood")
     a.save()
 
 
@@ -562,7 +572,7 @@ def vp_sheet():
     a.save()
 
 
-ALL = {f.__name__: f for f in (vp_stall1, vp_stall2, vp_stall3, vp_stall4, vp_stall5, vp_stall6, vp_smash, vp_hook, vp_striker, vp_puck, vp_dodgem, vp_haunt, vp_bones1, vp_bones2, vp_ghost, vp_sheet)}
+ALL = {f.__name__: f for f in (vp_stall1, vp_stall2, vp_stall3, vp_stall4, vp_stall5, vp_stall6, vp_smash, vp_hook, vp_striker, vp_mallet, vp_puck, vp_dodgem, vp_haunt, vp_bones1, vp_bones2, vp_ghost, vp_sheet)}
 
 if __name__ == "__main__":
     main(ALL)

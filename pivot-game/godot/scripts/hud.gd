@@ -1653,6 +1653,9 @@ func _draw_truck(sz: Vector2, c: Vector2, me, _now: float) -> void:
 		labels["steal"] = "take the " + String(Planes.KINDS[me._steal["kind"]]["name"])
 	elif pr == "steal":
 		labels["steal"] = "take the " + String(Cars.CALLED.get(me._steal.get("kind", ""), "car"))
+	var fair = world.anchors.get("strikers")
+	if fair != null and fair.near >= 0 and not labels.has(pr):
+		_key_row(Vector2(c.x, c.y + 52), [["RMB", "lift the carpet" if fair.lift < 0.0 else "let go when the puck's up"]])
 	if labels.has(pr) and me.hover_item() == null:
 		_key_row(Vector2(c.x, c.y + 52), [["E", labels[pr]]])
 	if me.seat < 0:

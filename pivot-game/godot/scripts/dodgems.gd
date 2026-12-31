@@ -78,6 +78,13 @@ func bounced(p: Vector3, hard: float) -> void:
 			if hard > 3.0:
 				f.open_wide(0.8)
 			_glee[n] = 0.9
+		if multiplayer.is_server() and nos.has(n) and _mind.has(n):
+			var v = _car(n)
+			if v != null and v.global_position.distance_squared_to(p) < 3.0 and world.time > float(_mind[n][2]) + 0.5:
+				# that was fun: back off, and look for somebody else
+				_mind[n][2] = world.time + randf_range(0.5, 1.3)
+				_mind[n][3] = randf_range(-1.0, 1.0)
+				_mind[n][1] = 0.0
 
 
 func _physics_process(delta: float) -> void:
@@ -204,7 +211,10 @@ func _drive(n: int, delta: float) -> void:
 		for o in world.vehicles:
 			if o == null or o == v or o.get("rubber") != true or not inside(o.global_position):
 				continue
-			var w: float = randf_range(0.2, 1.0) * (2.2 if o.driver() > 0 else 1.0) / (1.0 + 0.06 * here.distance_to(o.global_position))
+			var after := 0          # (there's a queue: two after the same one is plenty)
+			for e: Array in _mind.values():
+				after += 1 if e != m and is_same(e[0], o) else 0
+			var w: float = randf_range(0.2, 1.0) * (2.4 if o.driver() > 0 else 1.0) / (1.0 + 0.06 * here.distance_to(o.global_position)) / (1.0 + 2.0 * after * after)
 			if w > most:
 				most = w
 				best = o
@@ -214,6 +224,12 @@ func _drive(n: int, delta: float) -> void:
 	var q: Vector3 = v.global_transform.affine_inverse() * to
 	var off := atan2(q.x, -q.z)
 	v.handbrake = false
+	if not inside(here, -0.9) and m[0] != null:
+		# (not out of the gate: back into the middle)
+		q = v.global_transform.affine_inverse() * (at * Vector3(0, 0, 0))
+		off = atan2(q.x, -q.z)
+		if now < m[2] and q.z < 0.0:
+			m[2] = 0.0
 	if now < m[2]:
 		v.throttle = -1.0
 		v.steer_input = m[3]

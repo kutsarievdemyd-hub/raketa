@@ -94,6 +94,8 @@ var _nameplate: Label3D
 var _gone := 0.0             # metres walked (backwards counts back)
 var _aside := 0.0            # how far the legs are turned into the way they go
 var _off := Vector3.ZERO     # they got up a bit away from where they are: made up for on the way
+var beating := false         # it's the carpet they swing (strikers.gd), not a fist
+var test_hold := false
 var _swing := -1.0           # seconds since a punch began
 var _air := 0.0              # seconds off the ground
 var _tilt := 0.0
@@ -505,7 +507,10 @@ func _local_physics(delta: float) -> void:
 	_hover_item = null
 	if can_act and not stunned:
 		if throw_down and grab_item < 0 and _swing < 0.0:
-			_punch()
+			var fair = world.anchors.get("strikers")
+			if fair == null or not fair.grab():
+				beating = false
+				_punch()
 		if grab_item < 0:
 			var hit := _raycast()
 			if not hit.is_empty() and hit["collider"].is_in_group("items"):
@@ -655,6 +660,25 @@ func _on_the_belt(delta: float) -> void:
 	move_and_collide((_mill.get_meta("belt") as Vector3) * _belt * delta)
 	if _belt > 3.0 and velocity.length() < 1.0 and randf() < delta * 2.0:
 		shake = maxf(shake, 0.1)
+
+
+## Is that button still down? (strikers.gd: the longer you lift...)
+func holding_throw() -> bool:
+	return test_hold if world.test_mode else Input.is_action_pressed("throw")
+
+
+## Where the rolled-up carpet is that they've got in their hands: over the shoulder, or on its way down.
+func mallet() -> Transform3D:
+	var fair = world.anchors.get("strikers")
+	var up := 0.0
+	if _swing >= 0.0:
+		up = 1.0 - smoothstep(0.0, 0.14, _swing)
+	elif is_local and fair != null:
+		up = 0.35 + 0.65 * fair.power()
+	var here := Art.shown(self)
+	var face := Transform3D(Basis(Vector3.UP, yaw if is_local else _face_yaw), here.origin + Vector3(0, EYE, 0))
+	var lean := lerpf(-2.0, 0.42, up)           # rad: 0 straight up, less: forwards
+	return face * Transform3D(Basis(Vector3.RIGHT, lean), Vector3(0.10, lerpf(-0.52, -0.30, up), lerpf(-0.55, -0.34, up)))
 
 
 func _on_ice() -> bool:
@@ -1119,6 +1143,10 @@ func _reach(f: Node3D, here: Transform3D, seated: bool, mine: bool) -> void:
 		if g.size() == 2:
 			l = g[0]
 			r = g[1]
+	elif beating and _swing >= 0.0 or is_local and world.anchors.get("strikers") != null and world.anchors["strikers"].lift >= 0.0:
+		var m := mallet()
+		l = m * Vector3(-0.02, 0.03, 0)
+		r = m * Vector3(0.02, 0.26, 0)
 	elif _swing >= 0.0:
 		var out := sin(PI * pow(_swing / 0.36, 0.55))
 		r = eyes * Vector3(0.21, -0.30, -0.30).lerp(Vector3(0.03, -0.12, -0.86), out)

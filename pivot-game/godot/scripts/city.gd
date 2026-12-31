@@ -322,7 +322,7 @@ static func build(root: Node3D) -> Dictionary:
 	for w in c["walks"]:
 		ppl.add_way(w, 9, prng3, "lava")
 	Net.step(0.86, "people")
-	return {"markers": c["markers"], "houses": c["houses"], "traffic": tr, "air": air, "woods": woods, "lift": lift, "skiers": skiers, "park": park, "trains": trains, "herds": herds, "laps": c.get("laps"), "film": c.get("film"), "lido": c.get("lido"), "dodgems": c.get("dodgems"), "people": ppl, "shops": c["shop_windows"],
+	return {"markers": c["markers"], "houses": c["houses"], "traffic": tr, "air": air, "woods": woods, "lift": lift, "skiers": skiers, "park": park, "trains": trains, "herds": herds, "laps": c.get("laps"), "film": c.get("film"), "lido": c.get("lido"), "dodgems": c.get("dodgems"), "strikers": c.get("strikers"), "fireworks": c.get("fireworks"), "people": ppl, "shops": c["shop_windows"],
 		"buildings": c["buildings"], "landmarks": c["landmark_spots"], "transport": c["transport"], "isle_houses": c["isle_houses"], "main_houses": c["main_houses"],
 		"cell": c.get("cell", []), "garage": c.get("garage", {})}
 
@@ -5634,13 +5634,9 @@ static func _fair(c: Dictionary, r: Rect2) -> void:
 		l.rotation.y = -PI / 2
 		l.outline_size = 0
 		_fade(l, 50.0)
-	# --- the high striker: hit the pad, ring the bell (nobody ever does)
+	# --- the high striker: hit the pad, ring the bell (strikers.gd)
 	var hs := Vector3(ctr.x + 4.5, 0.0, ctr.y + 16.0)
-	Art.solid(root, hs + Vector3(0, 2.6, 0), Vector3(0.3, 5.2, 0.3), Art.flat(Color("#FFF6E5"), 0.6))
-	Art.mesh_box(root, hs + Vector3(0, 5.35, 0), Vector3(0.6, 0.35, 0.6), gold)
-	Art.solid(root, hs + Vector3(0, 0.2, 0.55), Vector3(0.8, 0.4, 0.6), Art.flat(Color("#E63946"), 0.5))
-	for k in 5:
-		Art.mesh_box(root, hs + Vector3(0, 1.0 + k * 0.85, 0.16), Vector3(0.34, 0.08, 0.02), Art.flat(Color(["#2DA44E", "#9BD13A", "#FFC93C", "#FF7A1A", "#E63946"][k]), 0.5))
+	preload("res://scripts/strikers.gd").add(c, hs, PI)
 	# --- the gate on the street side
 	var gz := inner.end.y - 0.4
 	c["no_props"].append(Rect2(ctr.x - 3.5, r.end.y - 4.0, 7.0, 6.0))

@@ -385,7 +385,7 @@ func _build_level() -> void:
 				carriers.append(anchors[k])
 	if anchors.has("people"):
 		anchors["people"].world = self
-	for k in ["laps", "film", "lido", "dodgems"]:
+	for k in ["laps", "film", "lido", "dodgems", "strikers", "fireworks"]:
 		if anchors.get(k) != null:
 			anchors[k].world = self
 	police.cell = anchors.get("cell", [])
@@ -1776,6 +1776,25 @@ func on_splash(pos: Vector3, strength: float) -> void:
 	_event_all("splash", [pos, strength])
 
 
+## Somebody's hit the pad of high striker `k`, or jumped on it.
+func request_strike(k: int, f: float, how: String) -> void:
+	if multiplayer.is_server():
+		strike(k, f, multiplayer.get_unique_id(), how)
+	else:
+		_c_strike.rpc_id(1, k, f, how)
+
+
+@rpc("any_peer", "reliable")
+func _c_strike(k: int, f: float, how: String) -> void:
+	strike(k, f, multiplayer.get_remote_sender_id(), how)
+
+
+## Host: how high the puck goes (1: up to the bell).
+func strike(k: int, f: float, who: int, how: String) -> void:
+	if anchors.get("strikers") != null and is_finite(f):
+		_event_all("strike", [k, clampf(f, 0.0, 1.35), who, how])
+
+
 ## A mover's landed in the lido, from high up: that's for the jury.
 func request_dive(pos: Vector3, fast: float, turns: float, with_something: bool) -> void:
 	if multiplayer.is_server():
@@ -2613,6 +2632,9 @@ func _s_event(ev: String, args: Array) -> void:
 		"splash":
 			Fx.splash(level_root, args[0], args[1])
 			sfx.play_at("splash", args[0], -4.0 + 4.0 * float(args[1]), randf_range(0.85, 1.1))
+		"strike":
+			if anchors.get("strikers") != null:
+				anchors["strikers"].struck(int(args[0]), float(args[1]), int(args[2]), String(args[3]))
 		"dive":
 			if anchors.get("lido") != null:
 				anchors["lido"].judged(args[0], args[1], args[2], args[3], int(args[4]))

@@ -227,6 +227,7 @@ Co-op · Physics · Funny · Party Game · Local Co-Op · Online Co-Op · Casual
 - [x] Everything on the streets breaks into real pieces of itself (trees, lamp posts, bus stops, fences, fountains, awnings, goals); buses, the forklift and the excavator get shoved and dented; the junk outside the storage units smashes
 - [x] An archipelago: the port, the beach, the station and bridge, the airport, three island towns
 - [x] Deliveries by boat (self-docking), train (stops at the platform) and plane (take off, land gently)
+- [x] LAVALAND: bumper cars that are after you, a high striker you hit with a rolled-up carpet (or a piano), fireworks at night
 - [x] Two more islands (snow, volcano with LAVALAND), the countryside, the hills of Upper Crust, 100 jobs all over the map
 - [x] Free roam, depot, garage, tuning, skills, police
 - [x] A railway line and a train of its own for every island; jobs by rail to all of them

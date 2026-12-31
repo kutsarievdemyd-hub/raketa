@@ -4319,6 +4319,70 @@ func _look_lido() -> void:
 		_check("the lorry takes the ramp and gets three tens", card.call() == "10 10 10" and v.global_position.y < 1.2, "%s, %.1f m/s at the most, cards %s" % [str(v.global_position), most, card.call()])
 
 
+## PIVOT_LOOK=striker (--freeroam): hit it badly, hit it well, jump on it, drop things on it. Rendered: pictures of it.
+func _look_striker() -> void:
+	var p = world.local_player()
+	var S = world.anchors["strikers"]
+	var pics := DisplayServer.get_name() != "headless"
+	_blind(true)
+	_check("there are two", S.all.size() == 2 and S.fun != null, "%d" % S.all.size())
+	var k := 1
+	var s: Dictionary = S.all[k]
+	var xf: Transform3D = s["xf"]
+	var got := []
+	for hold: float in [0.25, 0.85]:
+		_put(p, xf * Vector3(0, 0.2, -1.5), s["pad"])
+		await _secs(0.6)
+		if S.near != k:
+			_check("near enough", false, "%d" % S.near)
+		p.test_hold = true
+		p.test_throw = true
+		await _ticks(int(hold * 60.0) + 1)
+		if pics and hold > 0.5:
+			_fp(true)
+			await _snap("striker_up.png")
+		p.test_hold = false
+		await _ticks(3)
+		if pics and hold > 0.5:
+			await _snap("striker_down.png")
+			_fp(false)
+		got.append(s["f"])
+		var top := 0.0
+		for i in 200:
+			await get_tree().physics_frame
+			top = maxf(top, s["puck"].position.y - s["home"].y)
+		got.append(top)
+	_check("too soon: next to nothing", got[0] < 0.35 and got[1] < 2.5, "%.2f, %.1f m" % [got[0], got[1]])
+	_check("right on the beat: much higher", got[2] > 0.75 and got[3] > 4.5, "%.2f, %.1f m" % [got[2], got[3]])
+	# from up on something
+	p.global_position = s["pad"] + Vector3(0, 3.4, 0)
+	p.velocity = Vector3.ZERO
+	await _secs(2.0)
+	_check("jumped on it", s["f"] > 0.5 and world.time - s["since"] < 2.1, "%.2f" % s["f"])
+	await _secs(3.0)
+	_put(p, xf * Vector3(2.0, 0.2, 2.5), s["pad"])
+	# something heavy
+	var it = null
+	for x in world.items:
+		if x != null and is_instance_valid(x) and (it == null or x.mass > it.mass):
+			it = x
+	s["f"] = 0.0
+	it.freeze = false
+	it.sleeping = false
+	it.global_transform = Transform3D(Basis(), s["pad"] + Vector3(0, it.half_extents.y + 3.0, 0))
+	it.linear_velocity = Vector3.ZERO
+	await _secs(2.5)
+	_check("the %s (%d kg) dropped on it" % [it.item_name, int(it.mass)], s["f"] > 0.2, "%.2f" % s["f"])
+	world.strike(k, 1.1, p.peer_id, "")
+	await _secs(2.5)
+	_check("the bell", s["rang"], "%d of the fireworks to come" % S.fun._show.size())
+	if pics:
+		await _shoot_cam(s["pad"] + xf.basis * Vector3(14, 1.6, -30), s["pad"] + Vector3(0, 32, 0), 80.0)
+		for i in 4:
+			await _secs(0.55)
+			await _snap("fire_%d.png" % i)
+
+
 ## PIVOT_LOOK=dodgems (--freeroam): get into a bumper car, and the others are after you. Rendered: pictures of it.
 func _look_dodgems() -> void:
 	var p = world.local_player()
@@ -4343,6 +4407,8 @@ func _look_dodgems() -> void:
 	for it in preload("res://scripts/smash.gd").items:
 		rims += 1 if it["broken"] else 0
 	var bounces := 0
+	var went := 0.0
+	var theirs := 0.0
 	var t := 0.0
 	var fast := 0.0
 	var tilt := 1.0
@@ -4356,6 +4422,10 @@ func _look_dodgems() -> void:
 		var q: Vector3 = v.global_transform.affine_inverse() * (D.at * Vector3(sin(t * 0.6) * 9.0, 0, cos(t * 0.45) * 5.0))
 		p.test_drive = Vector3(1.0 if fmod(t, 5.0) < 4.2 else -1.0, clampf(atan2(q.x, -q.z) * 1.5, -1, 1), 0)
 		fast = maxf(fast, v.linear_velocity.length())
+		went += v.linear_velocity.length() / 60.0
+		for n: int in D.nos:
+			if D.who[n] != "" and D._car(n) != null:
+				theirs += D._car(n).linear_velocity.length() / 300.0
 		if v.global_basis.y.y < tilt - 0.03:
 			tilt = v.global_basis.y.y
 			print("TILT %.2f at %.2f s, y %.2f, spin %s, hit %s" % [tilt, t, v.global_position.y, v.angular_velocity, v._hit_obj.name if is_instance_valid(v._hit_obj) and v._hit_obj is Node else ""])
@@ -4384,7 +4454,7 @@ func _look_dodgems() -> void:
 		says.append("%.1f" % o.linear_velocity.length())
 	_check("the others woke up", on == 6, "%d of them on the move: %s m/s" % [on, " ".join(says)])
 	_check("nobody's fallen over or got out", least > 0.9 and out == 0 and tilt > 0.85, "%.2f, %d out, mine %.2f" % [least, out, tilt])
-	_check("they bounce", bounces >= 3 and dents < 0.05, "%d times, %.1f m/s at the most, dents %.2f" % [bounces, fast, dents])
+	_check("they bounce", bounces >= 3 and dents < 0.05, "%d times, %.1f m/s at the most, %.0f m in all (the others %.0f each), dents %.2f" % [bounces, fast, went, theirs, dents])
 	var gone := -rims
 	for it in preload("res://scripts/smash.gd").items:
 		gone += 1 if it["broken"] else 0
