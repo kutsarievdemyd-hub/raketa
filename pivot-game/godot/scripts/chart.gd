@@ -56,6 +56,7 @@ var _drag := false
 var _pic: Texture2D
 var _way := PackedVector3Array()
 var _way_t := 0.0
+var _all: Array = []           # (_places)
 var _keys := false             # (moved with the stick: the middle's the pointer)
 
 
@@ -181,7 +182,7 @@ func put_mark(at: Vector2) -> void:
 func _nearby(at: Vector2) -> Array:
 	var best: Array = []
 	var d := 18.0
-	for e: Array in PLACES:
+	for e: Array in _places():
 		var q := _to(e[2], e[3]).distance_to(at)
 		if q < d and _badged(e):
 			d = q
@@ -190,7 +191,21 @@ func _nearby(at: Vector2) -> Array:
 
 
 func _badged(e: Array) -> bool:
-	return e[0] != "star" or k > float(e[4]) * 0.6
+	return not e[0] in ["star", "race"] or k > float(e[4]) * 0.6
+
+
+## All there is on it: the places, and on a day off where the races start (races.gd).
+func _places() -> Array:
+	var r = world.anchors.get("races") if world.get("anchors") != null else null
+	if r == null or not world.free_roam:
+		return PLACES
+	if _all.is_empty():
+		_all = PLACES.duplicate()
+		for i in r.COURSES.size():
+			var at: Vector3 = r.start(i)[0]
+			var b: Array = r.book(i)
+			_all.append(["race", r.COURSES[i][1], at.x, at.z, 0.5, i, b[1]])
+	return _all
 
 
 func _process(delta: float) -> void:
@@ -339,16 +354,38 @@ func _draw_crosses() -> void:
 func _draw_places() -> void:
 	var b := UI.bold()
 	var over := _nearby(get_local_mouse_position() if not _keys else size * 0.5)
-	for e: Array in PLACES:
+	for e: Array in _places():
 		if not _badged(e):
 			continue
 		var p := _to(e[2], e[3])
 		if p.x < -80.0 or p.y < -40.0 or p.x > size.x + 80.0 or p.y > size.y + 40.0:
 			continue
 		var on := not over.is_empty() and over == e
-		_badge(p, e[0], PAINT[e[0]], 14.0 if on else 11.0)
+		if e[0] == "race":
+			if on:
+				_draw_course(int(e[5]))
+			_badge(p, "race", world.anchors["races"].PAINT[e[6]], 14.0 if on else 10.0)
+		else:
+			_badge(p, e[0], PAINT[e[0]], 14.0 if on else 11.0)
 		if on or k > maxf(float(e[4]), 0.45):
 			_word(b, p + Vector2(0, 28), e[1], 15, UI.CREAM, 6)
+
+
+## The way of a race, while the pointer's on where it starts.
+func _draw_course(i: int) -> void:
+	var w: Dictionary = world.anchors["races"].way(i)
+	if w.is_empty():
+		return
+	var line: PackedVector3Array = w["line"]
+	var out := PackedVector2Array()
+	for j in range(0, line.size(), 3):
+		out.append(_to(line[j].x, line[j].z))
+	out.append(_to(line[line.size() - 1].x, line[line.size() - 1].z))
+	draw_polyline(out, UI.INK, clampf(k * 7.0, 6.0, 12.0), true)
+	draw_polyline(out, UI.YELLOW, clampf(k * 7.0, 6.0, 12.0) - 3.0, true)
+	var e := out[out.size() - 1]
+	draw_circle(e, 8.0, UI.INK, true, -1.0, true)
+	draw_circle(e, 5.0, UI.CREAM, true, -1.0, true)
 
 
 func _draw_job() -> void:
@@ -454,6 +491,11 @@ func _badge(at: Vector2, sort: String, col: Color, r: float) -> void:
 			for i in 4:
 				var d := Vector2.from_angle(i * PI / 4 + 0.2) * 6.5 * s
 				draw_line(at - d, at + d, ink, 1.4 * s, true)
+		"race":
+			_box(m, -5.5, -7, 1.6, 13.5, ink)
+			for i in 12:
+				if (i % 4 + i / 4) % 2 == 0:
+					_box(m, -3.9 + 2.5 * (i % 4), -7 + 2.5 * (i / 4), 2.5, 2.5, ink)
 		"flag":
 			_box(m, -3.5, -7, 1.6, 13.5, ink)
 			draw_colored_polygon(m * PackedVector2Array([Vector2(-2, -7), Vector2(6, -4), Vector2(-2, -1)]), ink)
@@ -513,6 +555,10 @@ func _draw_frame() -> void:
 func _what(at: Vector2, w: Vector2) -> String:
 	var p := _nearby(at)
 	if not p.is_empty():
+		if p[0] == "race":
+			var r = world.anchors["races"]
+			var b: Array = r.book(p[5])
+			return "%s  (%s, %.1f km%s)" % [p[1], {"road": "a race", "sea": "a race for boats", "air": "a race for planes"}[r.COURSES[p[5]][2]], float(r.way(p[5]).get("long", 0.0)) / 1000.0, ", best %s" % r.clock(b[0]) if b[0] > 0.0 else ""]
 		return p[1]
 	if Rect2(-172.0, -124.7, 460.0, 460.0).has_point(w):
 		for i in City.ROAD_Z.size():

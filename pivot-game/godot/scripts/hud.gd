@@ -793,6 +793,81 @@ func _draw_lap(k, y: float) -> void:
 	_untilt()
 
 
+const MEDAL := [Color("#8B93A7"), Color("#C98A55"), Color("#CBD5E1"), Color("#FFC93C")]
+
+
+## A race (races.gd): the clock and how far behind Dash; three, two, one; and at the end how it went.
+func _draw_race(r, sz: Vector2) -> void:
+	var title := UI.title()
+	var bold := UI.bold()
+	var c := sz * 0.5
+	if r.on >= 0:
+		var n: String = r.COURSES[r.on][1]
+		_tilt(Vector2(24, 200), 1.0)
+		_card(Rect2(0, 0, 306, 78), CREAM)
+		_t(bold, Vector2(16, 23), n.to_upper(), 14, Color(INK, 0.65))
+		_clock(Vector2(28, 52), 13, maxf(0.0, r.time))
+		_t(title, Vector2(52, 64), r.clock(maxf(0.0, r.time)), 32, INK)
+		var m := 0
+		for k: int in [1, 2, 3]:
+			if r.time <= r.par(r.on, k):
+				m = k
+		draw_circle(Vector2(186, 52), 11, INK)
+		draw_circle(Vector2(186, 52), 8, MEDAL[m])
+		_t(bold, Vector2(204, 58), r.clock(r.par(r.on, maxi(m, 1))), 17, INK)
+		_untilt()
+		if r.phase == "count":
+			var t: float = -r.time
+			var k := 1.0 - fmod(t, 1.0)
+			var px := int(150.0 * (1.0 + 0.5 * maxf(0.0, 1.0 - k * 5.0)))
+			var s := str(ceili(t))
+			_t(title, Vector2(c.x - 200, c.y - 40), s, px, UI.YELLOW, HORIZONTAL_ALIGNMENT_CENTER, 400, 26)
+			if r.late > 0.0:
+				_t(title, Vector2(c.x - 300, c.y + 24), "TOO EARLY!  +3 s", 36, UI.RED, HORIZONTAL_ALIGNMENT_CENTER, 600, 10)
+		elif r.time - r.late < 0.9 and r.time >= r.late and r.gate == 0 and r.COURSES[r.on][2] != "air":
+			var a: float = 1.0 - maxf(0.0, (r.time - r.late - 0.5) / 0.4)
+			_t(title, Vector2(c.x - 300, c.y - 40), "GO!", 170, Color(UI.GREEN, a), HORIZONTAL_ALIGNMENT_CENTER, 600, 26 if a >= 1.0 else 0)
+		elif r.time - r.split_t < 1.8:
+			var a: float = clampf((1.8 - (r.time - r.split_t)) / 0.4, 0.0, 1.0)
+			var s := "%+.1f" % r.split
+			_t(title, Vector2(c.x - 200, 118), s, 46, Color(UI.GREEN if r.split <= 0.0 else UI.RED, a), HORIZONTAL_ALIGNMENT_CENTER, 400, 12 if a >= 1.0 else 0)
+			_t(bold, Vector2(c.x - 200, 142), "ahead of Dash" if r.split <= 0.0 else "behind Dash", 17, Color(CREAM, a), HORIZONTAL_ALIGNMENT_CENTER, 400, 6 if a >= 1.0 else 0)
+		return
+	var age: float = r._age - r.result_t
+	if not r.result.is_empty() and age < 8.0:
+		var e: Dictionary = r.result
+		var m: int = e["medal"]
+		var slide := 1.0 - pow(1.0 - clampf(age / 0.35, 0.0, 1.0), 3.0)
+		if age > 7.6:
+			slide = (8.0 - age) / 0.4
+		_tilt(Vector2(c.x - 215, lerpf(-240.0, 84.0, slide)), -1.2)
+		_card(Rect2(0, 0, 430, 204), CREAM)
+		draw_style_box(UI.card(UI.SLATE, 18, 4, 0), Rect2(0, 0, 430, 48))
+		_t(title, Vector2(18, 36), r.COURSES[e["k"]][1], 26, CREAM, HORIZONTAL_ALIGNMENT_LEFT, -1, 7)
+		draw_circle(Vector2(76, 126), 50, INK)
+		draw_circle(Vector2(76, 126), 45, MEDAL[m])
+		draw_circle(Vector2(76, 126), 36, Color(MEDAL[m].lightened(0.35)))
+		_t(title, Vector2(26, 144), str(4 - m) if m > 0 else ":(", 50, INK, HORIZONTAL_ALIGNMENT_CENTER, 100)
+		_t(title, Vector2(148, 104), r.clock(e["secs"]), 44, INK)
+		_t(bold, Vector2(150, 128), ["NOT TODAY", "BRONZE  ·  SORRY WE MISSED YOU", "SILVER  ·  NEXT-DAY DELIVERY", "GOLD  ·  SAME-DAY DELIVERY"][m], 15, INK)
+		var small: String = "Dash: %s" % r.clock(r.par(e["k"], 3))
+		if e["best"] and e["was"] > 0.0:
+			small += "     your best, by %.1f s" % (e["was"] - e["secs"])
+		elif not e["best"]:
+			small += "     your best: %s" % r.clock(e["was"])
+		_t(bold, Vector2(150, 152), small, 15, Color(INK, 0.65))
+		if e["pay"] > 0:
+			_t(title, Vector2(150, 187), "+$%d" % e["pay"], 28, UI.GREEN, HORIZONTAL_ALIGNMENT_LEFT, -1, 7)
+		else:
+			_t(bold, Vector2(150, 182), "The next one's %s" % r.clock(r.par(e["k"], mini(3, m + 1))) if m < 3 else "There's nothing left to win here. Again?", 15, Color(INK, 0.65))
+		_untilt()
+	elif r.box >= 0:
+		var k: int = r.box
+		_key_row(Vector2(c.x, c.y + 52), [["H", "race Dash"]])
+		_t(title, Vector2(c.x - 300, c.y + 104), r.COURSES[k][1], 28, CREAM, HORIZONTAL_ALIGNMENT_CENTER, 600, 8)
+		_t(bold, Vector2(c.x - 300, c.y + 128), "%.1f km   ·   gold %s   silver %s   bronze %s" % [float(r.way(k)["long"]) / 1000.0, r.clock(r.par(k, 3)), r.clock(r.par(k, 2)), r.clock(r.par(k, 1))], 16, CREAM, HORIZONTAL_ALIGNMENT_CENTER, 600, 6)
+
+
 func _draw() -> void:
 	if world == null or world.items.is_empty():
 		return
@@ -877,6 +952,8 @@ func _draw() -> void:
 	if world.anchors.get("laps") != null:
 		_draw_lap(world.anchors["laps"], 144.0 if free else 182.0)
 	_draw_objective(me)
+	if world.anchors.get("races") != null:
+		_draw_race(world.anchors["races"], sz)
 	_draw_truck(sz, c, me, now)
 	if not free:
 		_draw_client(sz, now)
@@ -1521,6 +1598,11 @@ func _objective(me) -> Array:
 	var truck = world.truck
 	if truck == null or not world.anchors.has("dropoff"):
 		return []
+	var races = world.anchors.get("races")
+	if races != null and races.on >= 0:
+		var gates: Array = races.way(races.on)["gates"]
+		var last: bool = races.gate >= gates.size() - 1
+		return ["The finish!" if last else "Gate %d of %d" % [races.gate + 1, gates.size()], (gates[races.gate][0] as Vector3) + Vector3(0, 2.0, 0), UI.GREEN if last else UI.YELLOW]
 	if world.free_roam and mark != Vector3.INF:
 		return [mark_name, mark, UI.BLUE]
 	if world.free_roam:

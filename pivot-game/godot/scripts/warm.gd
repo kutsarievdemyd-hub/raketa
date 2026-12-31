@@ -7,6 +7,8 @@
 ## loaded when it's first used, as before.
 extends Node
 
+const Races = preload("res://scripts/races.gd")
+const Wake = preload("res://scripts/wake.gd")
 const Art = preload("res://scripts/art.gd")
 const Folk = preload("res://scripts/folk.gd")
 const Cars = preload("res://scripts/cars.gd")
@@ -246,3 +248,16 @@ func _parade(root: Node3D, at: Vector3) -> void:
 	deep.extra_cull_margin = 16000.0
 	root.add_child(deep)
 	deep.global_position = at
+	var foam := Wake.make(1.0, 0.5)                    # (what a boat draws behind it; a race's hoops and the rival's ghost)
+	root.add_child(foam)
+	foam.global_position = at
+	foam.visible = true
+	var i := 0
+	for sort: String in ["road", "sea", "air"]:
+		var ghost := Races.ghost(sort)
+		root.add_child(ghost)
+		ghost.global_position = at + Vector3(-3.0 + 2.0 * i, -1.4, -4.0)
+		var hoop := Races.light(Races.hoop(sort), 0.0, Color.WHITE)
+		root.add_child(hoop)
+		hoop.global_position = at + Vector3(0, 0, -5.0)
+		i += 1

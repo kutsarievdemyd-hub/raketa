@@ -68,6 +68,11 @@ func _ready() -> void:
 				await _fish_host()
 			else:
 				await _fish_guest()
+		elif OS.get_environment("PIVOT_NET") == "race":
+			if multiplayer.is_server():
+				await _race_host()
+			else:
+				await _race_guest()
 		elif OS.get_environment("PIVOT_NET") == "boat":
 			if multiplayer.is_server():
 				await _boat_host()
@@ -1804,6 +1809,100 @@ func _spade_guest() -> void:
 	_done()
 
 
+## Online: the guest stops in a race's box and honks, the host's sitting beside them; both are counted in, both have a
+## clock, both go through the gates (they're put there), both get their medal, and only the host's told of a solo run.
+func _race_host() -> void:
+	var R = world.anchors["races"]
+	var me = world.local_player()
+	_check("race: the guest joins", await _wait_players(2, 90.0), "%d players" % world.players.size())
+	await _rsecs(2.0)
+	while R._todo < R.COURSES.size():
+		await _rsecs(0.1)
+	var a: int = _guests()[0]
+	var s: Array = R.start(10)
+	_check("race: nothing's on yet", R.on < 0, "%d" % R.on)
+	_t_phase.rpc_id(a, "in")
+	var t := 0.0
+	while t < 20.0 and world.players[a].vehicle == null:
+		await _rsecs(0.1)
+		t += 0.1
+	var v = world.players[a].vehicle
+	_check("race: the guest is at the wheel of something", v != null, str(v))
+	if v == null:
+		_done()
+		return
+	await _rsecs(1.0)
+	_put(me, v.global_transform * Vector3(2.2, 0.3, -2.6), v.global_transform * Vector3(0, 1.2, -2.6))
+	await _rsecs(0.6)
+	world.request_interact()
+	await _rsecs(0.8)
+	_check("race: the host sits beside them", me.vehicle == v and me.seat > 0, "seat %d" % me.seat)
+	v.place(s[0] + Vector3(0, 0.3, 0), atan2(-s[1].x, -s[1].z))
+	await _rsecs(1.5)
+	_check("race: the box knows the host too", R.box == 10, "%d" % R.box)
+	_reports.erase(a)
+	_t_phase.rpc_id(a, "honk")
+	t = 0.0
+	while t < 6.0 and R.on < 0:
+		await _rsecs(0.05)
+		t += 0.05
+	_check("race: the guest honks, and both are counted in", R.on == 10 and R.phase == "count", "%d %s" % [R.on, R.phase])
+	while R.phase == "count":
+		await _rsecs(0.05)
+	var gates: Array = R.way(10)["gates"]
+	for g: Array in gates:
+		v.place(g[0] - g[1] * 4.0 + Vector3(0, 0.6, 0), atan2(-g[1].x, -g[1].z))
+		v.linear_velocity = g[1] * 14.0
+		await _rsecs(1.0)
+	_check("race: the host's through all the gates", R.result.get("k", -1) == 10, "gate %d, %s" % [R.gate, str(R.result)])
+	t = 0.0
+	while t < 20.0 and not _reports.has(a):
+		await _rsecs(0.1)
+		t += 0.1
+	var r: Dictionary = _reports.get(a, {})
+	_check("race: so is the guest", r.get("k", -1) == 10 and absf(float(r.get("secs", 0.0)) - float(R.result.get("secs", 99.0))) < 1.0, str(r))
+	_check("race: and the guest was counted in", r.get("count", false), str(r))
+	_t_phase.rpc_id(a, "done")
+	await _rsecs(1.5)
+	_done()
+
+
+func _race_guest() -> void:
+	var R = world.anchors["races"]
+	var t := 0.0
+	while is_instance_valid(world) and _phase != "done" and t < 160.0:
+		await _rsecs(0.05)
+		t += 0.05
+		if not is_instance_valid(world):
+			break
+		var p = world.local_player()
+		if not _phase in ["in", "honk"] or p == null:
+			continue
+		var now := _phase
+		_phase = ""
+		match now:
+			"in":
+				var at: Vector3 = world.truck.global_transform * Vector3(-2.2, 0.3, -2.6)
+				_put(p, at, world.truck.global_position)
+				await _rsecs(1.0)
+				world.request_interact()
+			"honk":
+				world.anchors["races"].honked()
+				var said := {}
+				var w := 0.0
+				while w < 60.0 and (R.result.is_empty() or R.on >= 0):
+					await _rsecs(0.05)
+					w += 0.05
+					if R.phase == "count":
+						said["count"] = true
+				said["k"] = R.result.get("k", -1)
+				said["secs"] = R.result.get("secs", 0.0)
+				said["medal"] = R.result.get("medal", -1)
+				_t_report.rpc_id(1, said)
+	_check("guest: stayed till the end", _phase == "done", "%.0f s" % t)
+	_done()
+
+
 ## Online: one boat has been wrecked before the guest comes; then the guest takes another, the host gets in beside them,
 ## and off they go, till it's had enough.
 func _boat_host() -> void:
@@ -3395,6 +3494,9 @@ func _look_tris() -> void:
 		for e: Array in [["fields", -592.0, 330.0, -640.0, 250.0], ["corn", -700.0, 250.0, -780.0, 330.0], ["groves", -120.0, -540.0, -190.0, -580.0], ["walls", -66.0, 925.0, -110.0, 935.0]]:
 			var a := Vector3(e[1], Land.height(e[1], e[2]) + 2.3, e[2])
 			spots[e[0]] = [a, Vector3(e[3], a.y - 1.0, e[4]), 75.0]
+	if OS.has_environment("PIVOT_AT"):
+		var n := OS.get_environment("PIVOT_AT").split_floats(",")
+		spots["at"] = [Vector3(n[0], n[1], n[2]), Vector3(n[3], n[4], n[5]), 75.0]
 	var groups := {}
 	var full := {}
 	var stack: Array = [world]
@@ -15911,3 +16013,290 @@ func _look_board() -> void:
 		await _secs(0.3)
 		_check(n, ok and p.global_position.y > float(leg[2]) - 0.3, "at %s" % p.global_position)
 	print("BOARD DONE")
+
+
+## PIVOT_LOOK=races (--freeroam). PIVOT_PART=ways: every course's way, whether anything's in it, whether its stand is on something;
+## drive: goes round them (PIVOT_K=0,3,…; PIVOT_CAR=car_sport), honking first; pics: pictures of one.
+func _look_races() -> void:
+	var R = world.anchors["races"]
+	var part := OS.get_environment("PIVOT_PART")
+	while R._todo < R.COURSES.size():
+		await get_tree().physics_frame
+	var ks: Array = range(R.COURSES.size())
+	if OS.has_environment("PIVOT_K"):
+		ks = Array(OS.get_environment("PIVOT_K").split(",")).map(func(s: String) -> int: return int(s))
+	if part in ["", "ways"]:
+		var t0 := Time.get_ticks_usec()
+		for k in ks:
+			R._way[k] = {}
+			R.way(k)
+		print("RACES worked out in %.1f ms" % ((Time.get_ticks_usec() - t0) / 1000.0))
+		for k: int in ks:
+			_race_way(R, k)
+	if part in ["", "drive"]:
+		for k: int in ks:
+			await _race_drive(R, k)
+	if part == "pics":
+		await _race_pics(R, ks)
+	print("RACES done")
+
+
+func _race_way(R, k: int) -> void:
+	const Land = preload("res://scripts/isle.gd")
+	var e: Array = R.COURSES[k]
+	var sort: String = e[2]
+	var w: Dictionary = R.way(k)
+	if w.is_empty():
+		_check("%s: there's a way" % e[1], false, "none")
+		return
+	var line: PackedVector3Array = w["line"]
+	var space: PhysicsDirectSpaceState3D = world.get_world_3d().direct_space_state
+	var bad := ""
+	var ball := SphereShape3D.new()
+	ball.radius = {"road": 0.9, "sea": 1.6, "air": 9.0}[sort]
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = ball
+	q.collision_mask = 1
+	var hits := {}
+	var turned := 0.0
+	for i in line.size():
+		if i > 1:
+			var a := line[i - 1] - line[i - 2]
+			var b := line[i] - line[i - 1]
+			turned = maxf(turned, absf(wrapf(atan2(-b.x, -b.z) - atan2(-a.x, -a.z), -PI, PI)))
+		if i % 2 == 0:
+			q.transform = Transform3D(Basis(), line[i] + Vector3(0, {"road": 1.35, "sea": 1.15, "air": 0.0}[sort], 0))
+			for h in space.intersect_shape(q, 4):
+				var c: Node = h["collider"]
+				if c is AnimatableBody3D and c.get_parent().name == "Traffic":
+					continue
+				var id: String = String(c.name) + " " + str(c.get_meta("kind") if c.has_meta("kind") else c.get_parent().name if c.get_parent() != null else "")
+				if not hits.has(id):
+					hits[id] = line[i].snapped(Vector3.ONE)
+		if sort != "road" and (line[i].y - Land.height(line[i].x, line[i].z) < (0.65 if sort == "sea" else 12.0)) and Land.height(line[i].x, line[i].z) > -8.5:
+			if not hits.has("the ground"):
+				hits["the ground"] = [line[i].snapped(Vector3.ONE), snappedf(line[i].y - Land.height(line[i].x, line[i].z), 0.1)]
+	if sort == "road":
+		var under := 0.0
+		for q2 in line:
+			under = maxf(under, Land.height(q2.x, q2.z) - q2.y)
+		print("  (at most %.2f m under the ground; starts %.1f m from its box)" % [under, line[0].distance_to(R.start(k)[0])])
+	print("WAY %2d %-22s %-4s %5.0f m  %2d gates  gold %s silver %s bronze %s  avg %4.1f m/s, sharpest %.0f deg %s" % [k, e[1], sort, w["long"], (w["gates"] as Array).size(), R.clock(R.par(k, 3)), R.clock(R.par(k, 2)), R.clock(R.par(k, 1)),
+		float(w["long"]) / float(w["gold"]), rad_to_deg(turned), "" if hits.is_empty() else "IN THE WAY: " + str(hits).left(400)])
+	# what the stand stands on, and in
+	var st: Dictionary = R._stand[k]
+	var at: Vector3 = st["at"]
+	var box := BoxShape3D.new()
+	box.size = Vector3(4.6, 1.8, 1.0)
+	q.shape = box
+	var man: Node3D = st["man"]
+	q.transform = Transform3D(man.global_basis, at + man.global_basis * Vector3(0.6, 0, 0) + Vector3(0, 1.35 if sort != "sea" else 1.9, 0))
+	var own: Array = Smash.items[st["fan"]]["cols"] + Smash.items[st["board"]]["cols"]
+	var near := []
+	for h in space.intersect_shape(q, 16):
+		var c: Node = h["collider"]
+		if c in own or String(c.name).begins_with("Sack") or String(c.name).begins_with("Flag") or c is CharacterBody3D:
+			continue
+		near.append(String(c.name) + "/" + String(c.get_parent().name))
+	var ys := []
+	for d: Vector3 in [Vector3(-1.4, 0, 0), Vector3(2.8, 0, 0), Vector3(0.6, 0, 1.2), Vector3(0.6, 0, -1.2)]:
+		var g := at + man.global_basis * d
+		var ray := PhysicsRayQueryParameters3D.create(g + Vector3(0, 1.5 if sort != "sea" else 0.4, 0), g + Vector3(0, -4.0, 0), 1)
+		ray.exclude = own.map(func(b: CollisionObject3D) -> RID: return b.get_rid())
+		var h := space.intersect_ray(ray)
+		ys.append(snappedf(h["position"].y - at.y, 0.01) if not h.is_empty() else NAN)
+	if not near.is_empty():
+		var free := []
+		for along in range(-14, 15, 1):
+			q.transform.origin = at + (R.start(k)[1] as Vector3) * along + man.global_basis * Vector3(0.6, 0, 0) + Vector3(0, 1.35, 0)
+			if space.intersect_shape(q, 1).is_empty():
+				free.append(along)
+		print("  (free along the road: %s)" % str(free))
+	print("  STAND at %v, ground %s%s" % [at.snapped(Vector3.ONE * 0.1), ys, "" if near.is_empty() else ", IN: " + str(near).left(200)])
+
+
+## Something that goes for it: put into the box, honked in, driven along the line.
+func _race_drive(R, k: int, shots := "") -> void:
+	var e: Array = R.COURSES[k]
+	var sort: String = e[2]
+	var w: Dictionary = R.way(k)
+	var p = world.local_player()
+	var s: Array = R.start(k)
+	var yaw := atan2(-s[1].x, -s[1].z)
+	var v = null
+	if p.vehicle != null:
+		await _hop_out(p.vehicle)
+	if shots != "":
+		_blind(true)
+	match sort:
+		"road":
+			var car: RigidBody3D = Cars.parked(world.level_root, OS.get_environment("PIVOT_CAR") if OS.has_environment("PIVOT_CAR") else "car_muscle", Color("#D3222A"), s[0] + Vector3(0, 0.25, 0), yaw)
+			await _secs(0.4)
+			_put(p, car.global_transform * Vector3(-1.9, 0.3, -0.2), car.global_position)
+			await _secs(0.3)
+		"sea":
+			var B = world.anchors["boats"]
+			for no in B.size():
+				if B.kind_of(no) == "bt_speed" and B._all[no]["state"] == 0:
+					_put(p, B.at(no) * Vector3(0, 1.6, 0), null)
+					break
+			await _secs(0.5)
+		"air":
+			v = world.PlaneScript.new()
+			v.configure("air_biplane")
+			v.setup(world, true)
+			world.level_root.add_child(v)
+			world.vehicles.append(v)
+			world._event_all("seat", [p.peer_id, 0, world.vehicles.size() - 1])
+			v.seats[0] = p.peer_id
+			v.place(s[0] - s[1] * 130.0 + Vector3(0, 2, 0), yaw)
+			v.launch(-v.global_basis.z * v.v_cruise * 0.95)
+	if sort != "air":
+		world.request_interact()
+		await _secs(0.6)
+		v = p.vehicle
+		if v == null:
+			_check("%s: in at the wheel" % e[1], false, "no")
+			return
+		v.place(s[0] + Vector3(0, 0.3 if sort == "road" else 0.0, 0), yaw)
+		await _secs(1.2)
+		_check("%s: the box knows them" % e[1], R.box == k, "%d" % R.box)
+		R.honked()
+		await _ticks(5)
+		_check("%s: three, two, one" % e[1], R.on == k and R.phase == "count", "%d %s" % [R.on, R.phase])
+		if shots != "":
+			await _secs(1.2)
+			_shoot_cam(v.global_transform * Vector3(1.0, 2.7, 8.0), v.global_transform * Vector3(0, 0.6, -14.0), 75.0)
+			await _snap(shots + "_count.png")
+		while R.phase == "count":
+			await _ticks(1)
+	var line: PackedVector3Array = w["line"]
+	var when: PackedFloat32Array = w["when"]
+	var at := 0
+	var t := 0.0
+	var still := 0.0
+	var helped := 0
+	var limit: float = R.par(k, 1) * 1.6 + 25.0
+	var nexts := [0.12, 0.35, 0.6, 0.93]
+	while (R.on == k or sort == "air" and at < 3) and t < limit:
+		var here: Vector3 = v.global_position
+		var best := INF
+		for i in range(at, mini(at + 30, line.size())):
+			var d := line[i].distance_squared_to(here)
+			if d < best:
+				best = d
+				at = i
+		var ahead := mini(line.size() - 1, at + int(clampf(v.speed * {"road": 0.42, "sea": 0.75, "air": 0.9}[sort] / 3.0, 2.0, 16.0)))
+		var goal := line[ahead]
+		if ahead == line.size() - 1:
+			goal += (line[line.size() - 1] - line[line.size() - 3]).normalized() * 14.0
+		if sort == "air":
+			var f: Vector3 = -v.global_basis.z
+			var to: Vector3 = goal - here
+			var off := wrapf(atan2(-to.x, -to.z) - atan2(-f.x, -f.z), -PI, PI)
+			var up := asin(clampf(to.normalized().y, -1, 1)) - asin(clampf(f.y, -1, 1))
+			p.test_drive = Vector3(0.3, 0.0, 0.0)
+			p.test_yaw = clampf(-off * 3.0, -1.0, 1.0)
+			p.test_lift = clampf(up * 3.5, -1.0, 1.0)
+		else:
+			var j := mini(line.size() - 1, at + 2)
+			var his := line[mini(j + 1, line.size() - 1)].distance_to(line[j]) / maxf(0.01, when[mini(j + 1, line.size() - 1)] - when[j]) if j < line.size() - 1 else 99.0
+			for g in range(at, mini(at + int(v.speed * v.speed / (2.0 * 7.0) / 3.0) + 2, line.size() - 1)):
+				var there := line[g + 1].distance_to(line[g]) / maxf(0.01, when[g + 1] - when[g])
+				his = minf(his, sqrt(there * there + 2.0 * 6.0 * 3.0 * (g - at)))
+			p.test_drive = Vector3(clampf((his * (float(OS.get_environment("PIVOT_PACE")) if OS.has_environment("PIVOT_PACE") else 1.0) - v.speed) * 0.8, -1.0, 1.0), _steer_to(v, goal, 2.4), 0)
+			if sort == "road" and fmod(t, 0.4) < 0.017:
+				world.anchors["traffic"].clear(here - v.global_basis.z * 16.0, 34.0)
+		if shots != "" and not nexts.is_empty() and float(at) / line.size() > nexts[0]:
+			nexts.pop_front()
+			_shoot_cam(v.global_transform * Vector3(0.6, 2.7, 8.0) if sort != "air" else v.global_transform * Vector3(0, 3.6, 13.0), v.global_transform * Vector3(0, 0.6, -14.0), 75.0)
+			await _snap("%s_%d.png" % [shots, 3 - nexts.size()])
+		await get_tree().physics_frame
+		t += 1.0 / 60.0
+		still = still + 1.0 / 60.0 if absf(v.speed) < 0.8 and sort != "air" else 0.0
+		if OS.has_environment("PIVOT_TELL") and fmod(t, 0.5) < 0.0167:
+			print("  t %.1f at %v, %.1f m/s, line %.1f m off, crashes %d, line's end %v" % [t, v.global_position.snapped(Vector3.ONE * 0.1), v.speed, sqrt(best), v.crashes, goal.snapped(Vector3.ONE)])
+		if still > 2.0:
+			helped += 1
+			var a := mini(at + 2, line.size() - 2)
+			var d := line[a + 1] - line[a]
+			var ball := SphereShape3D.new()
+			ball.radius = 3.4
+			var q := PhysicsShapeQueryParameters3D.new()
+			q.shape = ball
+			q.transform.origin = here + Vector3(0, 0.8, 0)
+			q.exclude = [v.get_rid()]
+			var round_ := []
+			for h in world.get_world_3d().direct_space_state.intersect_shape(q, 8):
+				round_.append("%s/%s" % [h["collider"].name, h["collider"].get_parent().name])
+			print("  stuck at %v: %s, upright %.2f, throttle %.1f, wrecked %s" % [here.snapped(Vector3.ONE * 0.1), str(round_), v.global_basis.y.y, p.test_drive.x, str(v.get("dead"))])
+			v.place(line[a] + Vector3(0, 0.4, 0), atan2(-d.x, -d.z))
+			still = 0.0
+	var r: Dictionary = R.result
+	_check("%s: done" % e[1], r.get("k", -1) == k, "%s of Dash's %s, medal %d, +$%d, helped %d, at gate %d after %.0f s, at %v" % [R.clock(r.get("secs", 0.0)), R.clock(R.par(k, 3)), r.get("medal", -1), r.get("pay", 0), helped, R.gate, t, v.global_position.snapped(Vector3.ONE)])
+	if shots != "":
+		await _secs(0.8)
+		await _snap(shots + "_done.png")
+	R.stop()
+	_hands_off(p)
+	if sort == "air":
+		v.place(Vector3(-330, 0.5, 100), 0.0)
+	await _hop_out(v)
+
+
+func _race_pics(R, ks: Array) -> void:
+	world.hud.visible = true
+	_fp(true)
+	for k: int in ks:
+		var st: Dictionary = R._stand[k]
+		await _race_drive(R, k, "r%02d" % k)
+		var man: Node3D = st["man"]
+		_shoot_cam(st["at"] + man.global_basis * Vector3(-2.5, 0, -7.0) + Vector3(0, 2.0, 0), st["at"] + Vector3(0, 2.4, 0), 70.0)
+		await _secs(0.5)
+		_blind(false)
+		await _shot("r%02d_stand.png" % k)
+		await _shot("r%02d_stand.png" % k)
+		_fp(true)
+
+
+## PIVOT_LOOK=lanes (--freeroam): a low car goes along every lane there is, on paper: what would it break on the way?
+## Also whether the ground's where the lane is.
+func _look_lanes() -> void:
+	const Roads = preload("res://scripts/roads.gd")
+	const Land = preload("res://scripts/isle.gd")
+	await _secs(1.0)
+	var bad := 0
+	for w in Roads.ways:
+		var hits := {}
+		var under := 0.0
+		var line: PackedVector3Array = w.line
+		var cum := 0.0
+		var s := 0.0
+		for i in line.size() - 1:
+			var l := line[i].distance_to(line[i + 1])
+			while s < cum + l:
+				var p := line[i].lerp(line[i + 1], (s - cum) / l)
+				s += 1.5
+				var fwd := (line[i + 1] - line[i]).normalized()
+				under = maxf(under, Land.height(p.x, p.z) - p.y)
+				var xf := Transform3D(Basis.looking_at(fwd, Vector3.UP), p)
+				for idx in Smash.within(p, 4.5):
+					var e: Dictionary = Smash.items[idx]
+					if hits.has(idx) or e["broken"] or float(e["y0"]) > p.y + 1.35 or float(e["y1"]) < p.y + 0.3:
+						continue
+					for q: Vector3 in e["pts"]:
+						var d := xf.affine_inverse() * q
+						if absf(d.x) < 0.95 + float(e["r"]) and absf(d.z) < 2.3 + float(e["r"]):
+							hits[idx] = p
+							break
+			cum += l
+		if under > 0.7:
+			bad += 1
+			print("LANE %d %s: %.1f m under the ground" % [w.no, w.name, under])
+		for idx: int in hits:
+			var e: Dictionary = Smash.items[idx]
+			if Smash.spec_of(e)[0] == "leaf":
+				continue
+			bad += 1
+			print("LANE %d %s at %v: %s, %s, %v high %.1f..%.1f %s" % [w.no, w.name if w.name != "" else w.town if w.get("town") != null else "", (hits[idx] as Vector3).snapped(Vector3.ONE), e.get("kind", ""), str(e.get("made", "")), (e["pos"] as Vector3).snapped(Vector3.ONE * 0.1) if e.has("pos") else Vector3.ZERO, e["y0"], e["y1"], str(Smash.spec_of(e)).left(50)])
+	print("LANES done %d, %d bad" % [Roads.ways.size(), bad])

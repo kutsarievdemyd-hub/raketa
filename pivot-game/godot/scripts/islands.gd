@@ -35,6 +35,7 @@ const Fishing = preload("res://scripts/fishing.gd")
 const Headland = preload("res://scripts/headland.gd")
 const Treasure = preload("res://scripts/treasure.gd")
 const Boats = preload("res://scripts/boats.gd")
+const Races = preload("res://scripts/races.gd")
 const Lido = preload("res://scripts/lido.gd")
 
 const SEA_Y := -1.2        # the water's surface (quays and streets are at 0)
@@ -143,6 +144,7 @@ static func build(c: Dictionary) -> void:
 	Headland.build(c)
 	Treasure.build(c)
 	Boats.build(c)
+	Races.build(c)
 	for k in keep:
 		if keep[k] == null:
 			c.erase(k)

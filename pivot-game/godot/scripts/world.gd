@@ -394,7 +394,7 @@ func _build_level() -> void:
 				carriers.append(anchors[k])
 	if anchors.has("people"):
 		anchors["people"].world = self
-	for k in ["laps", "film", "lido", "market", "crates", "resort", "fishing", "headland", "treasure", "boats", "dodgems", "strikers", "fireworks"]:
+	for k in ["laps", "film", "lido", "market", "crates", "resort", "fishing", "headland", "treasure", "boats", "races", "dodgems", "strikers", "fireworks"]:
 		if anchors.get(k) != null:
 			anchors[k].world = self
 	if get_node_or_null("Deep") == null:
@@ -1941,6 +1941,24 @@ func _do_spade(k: int, id: int) -> void:
 		anchors["treasure"].asked(id, k)
 
 
+## A race's start box: somebody honked in it, or has got to the end (races.gd).
+func request_race(what: String, k: int, secs: float) -> void:
+	if multiplayer.is_server():
+		_do_race(what, k, secs, multiplayer.get_unique_id())
+	else:
+		_c_race.rpc_id(1, what, k, secs)
+
+
+@rpc("any_peer", "reliable")
+func _c_race(what: String, k: int, secs: float) -> void:
+	_do_race(what, k, secs, multiplayer.get_remote_sender_id())
+
+
+func _do_race(what: String, k: int, secs: float, id: int) -> void:
+	if anchors.get("races") != null:
+		anchors["races"].asked(id, what, k, secs)
+
+
 ## The bell at the resort's reception (resort.gd).
 func request_bell() -> void:
 	if multiplayer.is_server():
@@ -2819,6 +2837,9 @@ func _s_event(ev: String, args: Array) -> void:
 		"spade":
 			if anchors.get("treasure") != null:
 				anchors["treasure"].told(int(args[0]), int(args[1]), int(args[2]), args[3])
+		"race":
+			if anchors.get("races") != null:
+				anchors["races"].told(String(args[0]), int(args[1]), int(args[2]), float(args[3]))
 		"bell":
 			if anchors.get("resort") != null:
 				anchors["resort"].rang(int(args[0]))

@@ -1083,6 +1083,35 @@ const LINES := {
 		"If water comes in, that's the wrong side of the boat. Tell it.",
 		"Life jackets are under the seat. The seat is under the water. Usually."
 	],
+	"race_gold": [
+		"First! Dash is telling everybody the sun was in his eyes.",
+		"Gold! And nothing in the back got broken. Because there was nothing in the back.",
+		"You beat Dash! He's asked for the wheels to be measured.",
+		"A new champion! Please don't ever drive like that with a piano."
+	],
+	"race_silver": [
+		"Silver. That's gold with somebody in front of it.",
+		"Not bad at all! Dash could hear you coming, at least.",
+		"Second to a man whose van has two doors missing. Still, second!"
+	],
+	"race_bronze": [
+		"Bronze. The post office is about as quick, and they take a lunch break.",
+		"You arrived! That's most of this job, really.",
+		"Third out of two. That takes some doing."
+	],
+	"race_none": [
+		"Dash has gone home. He left the light on for you.",
+		"Well, everybody else would've been faster, but they weren't there.",
+		"That was a lovely drive. It was meant to be a race."
+	],
+	"race_early": [
+		"That's a false start! Three seconds on the clock.",
+		"Go comes after one. Three seconds for that."
+	],
+	"race_over": [
+		"I'll take that as a no, then. Race over.",
+		"Dash says you owe him a race. And a sandwich."
+	],
 	"boat_down": [
 		"It was a boat. Now it's more of a collection.",
 		"Man overboard! And seat. And motor. And boat.",

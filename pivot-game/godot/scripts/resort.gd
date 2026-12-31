@@ -188,7 +188,7 @@ func _derby(c: Dictionary, rng: RandomNumberGenerator) -> void:
 
 ## Where the planes come in, right over their heads: that's what they're here for.
 static func _runway(c: Dictionary, rng: RandomNumberGenerator) -> void:
-	_put(c, "rs_low", -345.0, -937.0, 0.0, rng)
+	_put(c, "rs_low", -349.0, -943.4, PI, rng)
 	var crowd: Dictionary = Airport._crowd(c, Sites.at(-330.0, -944.0), 30.0)
 	for w: Array in [["ped_tourist", -334.0, -945.0, "film", 0.2], ["ped_beach", -327.0, -946.4, "cheer", -0.2], ["ped_punk", -324.4, -944.6, "wave", 0.1], ["ped_grandpa", -338.6, -943.2, "reach", 0.3], ["ped_lady", -319.0, -945.8, "scared", -0.3], ["ped_parent", -341.8, -946.6, "akimbo", 0.0]]:
 		Airport._who(c, crowd, w[0], Sites.at(w[1], w[2]), w[4], w[3], rng)

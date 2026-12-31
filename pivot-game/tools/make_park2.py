@@ -231,12 +231,14 @@ def vp_fence():
             place(o, Matrix.Translation(u) @ m)
             c = (u + w) / 2
             a.part("F%d" % len(a.parts), o, col=[(c.x, c.y, 1.0, max(abs(t.x) * L_, 0.12), max(abs(t.y) * L_, 0.12), 2.0)], made="metal", at=tuple(u))
-    run((x0, z0), (gates[0][0], z0))
+    # (its north-west corner is cut off: the road goes round there)
+    run((x0 + 4.4, z0), (gates[0][0], z0))
     run((gates[0][1], z0), (gates[1][0], z0))
     run((gates[1][1], z0), (x1, z0))
     run((x1, z0), (x1, z1))
     run((x1, z1), (x0, z1))
-    run((x0, z1), (x0, z0))
+    run((x0, z1), (x0, z0 + 5.2))
+    run((x0, z0 + 5.2), (x0 + 4.4, z0))
     a.save()
 
 

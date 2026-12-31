@@ -416,6 +416,28 @@ class Isle:
         self.keep = np.maximum(self.keep, 1 - smooth(wide + grow * 0.6, wide + grow + 0.8, d))
         self.paved = np.maximum(getattr(self, "paved", np.zeros(self.X.shape)), 1 - smooth(wide - 0.5, wide + 2.6, d))
 
+    def mend(self):
+        """Where something laid later (a plot, a path) has put its hill on a road, the road's dug out again; the ones
+        laid first win. Says what it's had to do."""
+        for r in reversed(self.roads):
+            if r["sort"] == "piste" or r.get("off") is not None:
+                continue
+            p, y, wide = r["line"][:, [0, 2]], r["line"][:, 1], r["wide"]
+            s = lengths(p)
+            d, t, _ = self.near(p, wide + 5.0)
+            at = np.interp(t, s, y)
+            on = d < wide
+            wrong = np.zeros(len(s))
+            np.maximum.at(wrong, np.clip(np.searchsorted(s, t[on]), 0, len(s) - 1), np.abs(self.H[on] + 0.28 - at[on]))
+            if wrong.max() < 0.5:
+                continue
+            print("  mended: %s %s, %.1f m off near (%.0f, %.0f)" % (self.name, r["name"], wrong.max(), *p[int(np.argmax(wrong))]))
+            for _ in range(3):
+                wrong = np.maximum(wrong, np.maximum(np.append(wrong[1:], 0), np.append(0, wrong[:-1])))
+            how = np.interp(t, s, smooth(0.3, 0.6, wrong)) * (d < wide + 5.0)
+            self.H = mix(self.H, at, how * (1 - smooth(wide + 0.8, wide + 3.6, d)))
+            self.H = np.where((d < wide + 0.3) & (how > 0.5), at - 0.28, self.H)
+
     # ------------------------------------------------ what it's like
 
     def slopes(self, a=None):

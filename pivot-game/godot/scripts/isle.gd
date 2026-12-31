@@ -266,7 +266,8 @@ static func _bridge(c: Dictionary, line: Dictionary, from: int, to: int, b: Book
 		var along := e - a
 		var basis := Basis.looking_at(along.normalized(), Vector3.UP)      # (its -z goes along)
 		var mid := (a + e) * 0.5
-		Art.solid(root, mid + basis.y * -0.42, Vector3(wide * 2.0 + 1.5, 0.72, along.length() + 0.06), stone, basis, true, 0.0)
+		# (what carries the road can't be broken: a low car would take the slab in front of it for a wall, wherever it goes up)
+		Art.solid(root, mid + basis.y * -0.42, Vector3(wide * 2.0 + 1.5, 0.72, along.length() + 0.06), stone, basis, true, 0.0).set_meta("fixed", true)
 		for s in [-1.0, 1.0]:
 			var side: Vector3 = basis.x * s * (wide + 0.55)
 			var wall := Art.solid(root, mid + side + basis.y * 0.26, Vector3(0.32, 0.64, along.length() + 0.04), stone, basis, true, 0.0)
@@ -279,5 +280,5 @@ static func _bridge(c: Dictionary, line: Dictionary, from: int, to: int, b: Book
 			if high > 1.6:
 				var flat := Basis(Vector3.UP, atan2(basis.z.x, basis.z.z))
 				for s in [-1.0, 1.0]:
-					Art.solid(root, Vector3(a.x, foot + high * 0.5, a.z) + flat.x * s * (wide * 0.62), Vector3(1.0, high, 1.0), stone, flat)
-				Art.solid(root, Vector3(a.x, a.y - 1.05, a.z), Vector3(wide * 2.0 + 0.6, 0.6, 1.3), stone, flat)
+					Art.solid(root, Vector3(a.x, foot + high * 0.5, a.z) + flat.x * s * (wide * 0.62), Vector3(1.0, high, 1.0), stone, flat).set_meta("fixed", true)
+				Art.solid(root, Vector3(a.x, a.y - 1.05, a.z), Vector3(wide * 2.0 + 0.6, 0.6, 1.3), stone, flat).set_meta("fixed", true)

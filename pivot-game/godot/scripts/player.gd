@@ -421,6 +421,8 @@ func _local_physics(delta: float) -> void:
 				world.send_dig(Vector3.ZERO, Vector3.UP, _levers(can_act))
 		if can_act and Input.is_action_just_pressed("honk"):
 			world.request_honk()
+			if world.anchors.get("races") != null:
+				world.anchors["races"].honked()
 		if can_act and Input.is_action_just_pressed("seat"):
 			world.request_seat()
 		if can_act and Input.is_action_just_pressed("tune"):
