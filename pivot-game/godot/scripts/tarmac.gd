@@ -348,7 +348,7 @@ static func _ironwork(c: Dictionary, from: float, to: float) -> void:
 		var p := _at(spots[i], _rng.randf_range(-2.4, 2.4))
 		_iron(c, "manhole" if _rng.randf() < 0.7 else "manhole_round", p, _rng.randf() * TAU)
 		if i == 0 and _rng.randf() < 0.3:
-			load("res://scripts/fx.gd").steam(c["root"], Vector3(p.x, _y + 0.06, p.y))
+			load("res://scripts/fx.gd").vent(c["root"], Vector3(p.x, _y + 0.06, p.y))
 	if _rng.randf() < 0.7:
 		_iron(c, "valve_lid", _at(_rng.randf_range(from + 6.0, to - 6.0), (HW - 1.0) * (1.0 if _rng.randf() < 0.5 else -1.0)), _rng.randf() * TAU)
 

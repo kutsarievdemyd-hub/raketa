@@ -40,6 +40,8 @@ func _setup(k: String, looks: int) -> void:
 	name = k
 	var b := Folk.book(k)
 	sk = Skeleton3D.new()
+	# (it asks about its modifiers every frame otherwise: there are fifteen hundred of these, and none has any)
+	sk.modifier_callback_mode_process = Skeleton3D.MODIFIER_CALLBACK_MODE_PROCESS_MANUAL
 	sk.name = "Bones"
 	var at: Array = b["at"]
 	_at = at

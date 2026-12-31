@@ -525,7 +525,48 @@ static func jet(parent: Node, pos: Vector3, dir: Vector3, speed: float = 3.0, am
 	return p
 
 
-## A lazy plume of steam from a manhole (always on, only drawn up close).
+static var _vent_mesh: ArrayMesh = null
+static var _vent_mat: ShaderMaterial = null
+
+
+## A lazy plume of steam from a manhole: always there, seen up close, and it costs nobody anything while it isn't
+## (shaders/steam.gdshader moves it).
+static func vent(parent: Node, pos: Vector3) -> void:
+	if _vent_mesh == null:
+		var at := PackedVector3Array()
+		var uv := PackedVector2Array()
+		var uv2 := PackedVector2Array()
+		var ix := PackedInt32Array()
+		for i in 12:
+			for q in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+				at.append(Vector3(q.x, q.y + 1.0, 0) * 0.3)
+				uv.append(q)
+				uv2.append(Vector2(i / 12.0, fposmod(i * 0.618034, 1.0)))
+			for k in [0, 1, 2, 0, 2, 3]:
+				ix.append(i * 4 + k)
+		var ar := []
+		ar.resize(Mesh.ARRAY_MAX)
+		ar[Mesh.ARRAY_VERTEX] = at
+		ar[Mesh.ARRAY_TEX_UV] = uv
+		ar[Mesh.ARRAY_TEX_UV2] = uv2
+		ar[Mesh.ARRAY_INDEX] = ix
+		_vent_mesh = ArrayMesh.new()
+		_vent_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, ar)
+		_vent_mesh.custom_aabb = AABB(Vector3(-1.4, 0, -1.4), Vector3(3.6, 4.6, 3.2))
+		_vent_mat = ShaderMaterial.new()
+		_vent_mat.shader = load("res://shaders/steam.gdshader")
+	var m := MeshInstance3D.new()
+	m.mesh = _vent_mesh
+	m.material_override = _vent_mat
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	m.visibility_range_end = 80.0
+	for k in ["own_range", "keep", "landmark"]:
+		m.set_meta(k, true)
+	parent.add_child(m)
+	m.position = pos
+
+
+## The same from something that drives about: it stays behind in the air.
 static func steam(parent: Node, pos: Vector3) -> void:
 	var p := CPUParticles3D.new()
 	p.amount = 14

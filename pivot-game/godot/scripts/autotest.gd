@@ -6544,6 +6544,144 @@ func _look_at() -> void:
 		k += 1
 
 
+## PIVOT_LOOK=cost (--freeroam, headless, --fixed-fps 60): what a frame with one tick costs all in all, and what's left of
+## it without this or that. The engine's own share is what no profiler of scripts shows.
+func _look_cost() -> void:
+	await _secs(3.0)
+	var time := func(tag: String) -> float:
+		await _frames(20)
+		var t0 := Time.get_ticks_usec()
+		var n := 240
+		for i in n:
+			await get_tree().process_frame
+		var ms := (Time.get_ticks_usec() - t0) / 1000.0 / n
+		print("COST %-34s %6.2f ms   active bodies %d, pairs %d, islands %d" % [tag, ms, Performance.get_monitor(Performance.PHYSICS_3D_ACTIVE_OBJECTS), Performance.get_monitor(Performance.PHYSICS_3D_COLLISION_PAIRS), Performance.get_monitor(Performance.PHYSICS_3D_ISLAND_COUNT)])
+		return ms
+	await time.call("everything")
+	await time.call("everything, again")
+	PhysicsServer3D.set_active(false)
+	await time.call("without the physics' steps")
+	PhysicsServer3D.set_active(true)
+	if OS.get_environment("PIVOT_PART") == "ours":
+		# (each script file by itself: everything that runs it stands still)
+		var by := {}
+		for n: Node in world.find_children("*", "", true, false):
+			if (n.is_processing() or n.is_physics_processing()) and n.get_script() != null:
+				var f: String = n.get_script().resource_path.get_file()
+				by[f] = by.get(f, []) + [[n, n.is_processing(), n.is_physics_processing()]]
+		var base: float = await time.call("everything")
+		var gain: Array = []
+		for f: String in by:
+			for q in by[f]:
+				q[0].set_process(false)
+				q[0].set_physics_process(false)
+			var ms: float = await time.call("without %d × %s" % [by[f].size(), f])
+			gain.append([base - ms, f])
+			for q in by[f]:
+				if is_instance_valid(q[0]):
+					q[0].set_process(q[1])
+					q[0].set_physics_process(q[2])
+		gain.sort_custom(func(a, b): return a[0] > b[0])
+		for q in gain:
+			print("GAIN %6.2f ms  %s" % q)
+		return
+	# who's in the physics, and what it costs without them
+	var heaps := {}
+	for n: Node in get_tree().root.find_children("*", "CollisionObject3D", true, false):
+		var key := n.get_class()
+		if n is RigidBody3D:
+			key += " asleep" if n.sleeping else (" frozen %d" % n.freeze_mode if n.freeze else " awake")
+		elif n is Area3D:
+			key += " watching" if n.monitoring else ""
+		key += " (%s)" % (n.get_script().resource_path.get_file() if n.get_script() != null else String(n.get_parent().get_script().resource_path.get_file()) + "/" if n.get_parent() != null and n.get_parent().get_script() != null else "")
+		if not heaps.has(key):
+			heaps[key] = []
+		heaps[key].append(n)
+	var keys: Array = heaps.keys()
+	keys.sort_custom(func(a, b): return heaps[a].size() > heaps[b].size())
+	for key: String in keys:
+		var shapes := 0
+		for n: CollisionObject3D in heaps[key]:
+			for o in n.get_shape_owners():
+				shapes += n.shape_owner_get_shape_count(o)
+		print("BODIES %-60s %6d, shapes %7d" % [key, heaps[key].size(), shapes])
+	# (all scripts quiet: what's left is the engine's)
+	var quiet: Array = []
+	for n: Node in world.find_children("*", "", true, false) + [world]:
+		if n.is_processing() or n.is_physics_processing():
+			quiet.append([n, n.is_processing(), n.is_physics_processing()])
+			n.set_process(false)
+			n.set_physics_process(false)
+	print("COST quiet: %d nodes" % quiet.size())
+	await time.call("no scripts")
+	PhysicsServer3D.set_active(false)
+	await time.call("no scripts, no physics")
+	PhysicsServer3D.set_active(true)
+	await time.call("no scripts")
+	# (the engine's own nodes that are at work every frame)
+	var inner := {}
+	for n: Node in world.find_children("*", "", true, false):
+		if n.is_processing_internal() or n.is_physics_processing_internal():
+			var up := n.get_parent()
+			while up != null and up.get_script() == null:
+				up = up.get_parent()
+			var key := "%s%s%s in %s" % [n.get_class(), " p" if n.is_processing_internal() else "", " t" if n.is_physics_processing_internal() else "", String(up.get_script().resource_path.get_file()) if up != null else "?"]
+			if not inner.has(key):
+				inner[key] = []
+			inner[key].append(n)
+	for key: String in inner:
+		print("INNER %-60s %5d" % [key, inner[key].size()])
+	var classes := {}
+	for key: String in inner:
+		var c := key.get_slice(" ", 0)
+		classes[c] = classes.get(c, []) + inner[key]
+	for c: String in classes:
+		for n: Node in classes[c]:
+			n.set_meta("was", [n.is_processing_internal(), n.is_physics_processing_internal()])
+			n.set_process_internal(false)
+			n.set_physics_process_internal(false)
+		await time.call("quiet: " + c)
+	for c: String in classes:
+		for n: Node in classes[c]:
+			n.set_process_internal(n.get_meta("was")[0])
+			n.set_physics_process_internal(n.get_meta("was")[1])
+	await time.call("no scripts")
+	for key: String in keys:
+		if key.begins_with("Static") and heaps[key].size() < 200 or OS.get_environment("PIVOT_PART") == "inner":
+			continue
+		var were := {}
+		for n: CollisionObject3D in heaps[key]:
+			were[n] = [n.collision_layer, n.collision_mask, n.process_mode, n.disable_mode]
+			n.disable_mode = CollisionObject3D.DISABLE_MODE_REMOVE
+			n.process_mode = Node.PROCESS_MODE_DISABLED
+		await time.call("no " + key)
+		for n in were:
+			if is_instance_valid(n):
+				n.process_mode = were[n][2]
+				n.disable_mode = were[n][3]
+	await time.call("no scripts")
+	for q in quiet:
+		if is_instance_valid(q[0]):
+			q[0].set_process(q[1])
+			q[0].set_physics_process(q[2])
+	for n: Node in world.get_children() + (world.get_node("Level").get_children() if world.has_node("Level") else []):
+		if n is RigidBody3D or n.name == "Level" or n.process_mode == Node.PROCESS_MODE_DISABLED or n is Camera3D:
+			continue
+		if OS.get_environment("PIVOT_KEYS") != "" and not String(n.name) in OS.get_environment("PIVOT_KEYS").split(","):
+			continue
+		if OS.get_environment("PIVOT_KEYS") == "" and n.get_script() == null:
+			continue
+		var was := n.process_mode
+		n.process_mode = Node.PROCESS_MODE_DISABLED
+		await time.call("without %s %s" % [n.name, String(n.get_script().resource_path.get_file()) if n.get_script() != null else ""])
+		n.process_mode = was
+	world.process_mode = Node.PROCESS_MODE_DISABLED
+	await time.call("nothing of ours")
+	PhysicsServer3D.set_active(false)
+	await time.call("nothing of ours, no physics")
+	PhysicsServer3D.set_active(true)
+
+
 ## PIVOT_LOOK=herds (--freeroam): the animals: is there ground under all of them and nothing on top; what they do about
 ## a horn, a truck, somebody walking up. PIVOT_PART=list|do (both), pictures if it's drawn.
 func _look_herds() -> void:
