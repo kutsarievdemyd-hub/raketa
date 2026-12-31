@@ -151,16 +151,22 @@ static func plain(mesh: ArrayMesh) -> Array:
 			looks.append_array((a[Mesh.ARRAY_CUSTOM0] as PackedByteArray).to_int32_array())
 		else:
 			var c := Color(0.6, 0.6, 0.6, 0.6)
+			var look: int = Skins._pack(Skins.PLAIN, 1.0, bm.metallic if bm != null else 0.0, bm.metallic_specular if bm != null else 0.5, 0.0, false)
+			var code: Array = Skins.code(m) if bm == null else []
 			if bm != null:
 				c = bm.albedo_color
 				c.a = bm.roughness
+			elif not code.is_empty():
+				# (one of the town's own surfaces: the same tin from afar as from close by)
+				c = code[0]
+				look = int(code[1])
 			var pc := PackedColorArray()
 			pc.resize(pv.size())
 			pc.fill(c)
 			cols.append_array(pc)
 			var pl := PackedInt32Array()
 			pl.resize(pv.size())
-			pl.fill(Skins._pack(Skins.PLAIN, 1.0, bm.metallic if bm != null else 0.0, bm.metallic_specular if bm != null else 0.5, 0.0, false))
+			pl.fill(look)
 			looks.append_array(pl)
 		var at := idx.size()
 		var ix: PackedInt32Array = a[Mesh.ARRAY_INDEX]

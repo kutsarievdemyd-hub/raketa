@@ -25,6 +25,7 @@ var c_roll := 0.0
 var c_engine := 0.0
 var c_brake := 0.0
 var c_reverse := 8.0
+var c_lies := false                # you lie in it more than you sit
 var c_alat := Vector2(6.0, 12.0)   # how hard it may corner: slow, fast (m/s²)
 var _wheel_vis: Array = []         # (the bicycle's) [node, base transform, front?]
 var c_drop := 0.0                  # how much lower the wheels sit on it than they came (raised springs, other wheels)
@@ -106,6 +107,14 @@ func _build_car() -> void:
 	c_mu = 1.2
 	c_engine = mass * 5.6 * fast
 	c_brake = mass * 9.0
+	c_lies = spec.has("lies")
+	if c_lies:
+		# (a kart: all of it's a hand above the road, and it goes where it's told)
+		center_of_mass = Vector3(0, 0.22, 0.05)
+		c_mu = 1.9
+		c_lat = mass * 3.6
+		c_alat = Vector2(15.0, 13.0)
+		c_engine = mass * 7.0
 	top_speed = spec.get("top", lerpf(32.0, 25.0, clampf((mass - 950.0) / 950.0, 0.0, 1.0)) * (0.6 + 0.4 * fast))
 	c_reverse = 8.0
 	gear_top = [top_speed * 0.22, top_speed * 0.4, top_speed * 0.58, top_speed * 0.78, 99.0]
@@ -483,6 +492,8 @@ func dent(p: Vector3, push: Vector3, radius: float, dv: float, seed: int, wide :
 		model.rotation.x = clampf(model.rotation.x + randf_range(-0.04, 0.04), -0.08, 0.08)
 		dents += push.length()
 		return
+	if c_lies:
+		dv *= 0.45      # (a kart is a bumper with a seat on it)
 	var parent := get_parent()
 	var at := global_transform * p
 	var did: Dictionary = model.knock(self, p, push * 1.3, dv, seed, linear_velocity if is_host else seen_velocity, wide)

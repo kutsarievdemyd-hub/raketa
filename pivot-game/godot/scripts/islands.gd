@@ -24,6 +24,7 @@ const Depot = preload("res://scripts/depot.gd")
 const Sites = preload("res://scripts/sites.gd")
 const Isle = preload("res://scripts/isle.gd")
 const Rails = preload("res://scripts/rails.gd")
+const Karting = preload("res://scripts/karting.gd")
 
 const SEA_Y := -1.2        # the water's surface (quays and streets are at 0)
 const FLOOR_Y := -9.0      # the sea floor (whatever sinks ends up here)
@@ -120,6 +121,7 @@ static func build(c: Dictionary) -> void:
 	Hills.build(c)
 	Shore.build(c)
 	Rails.build(c)
+	Karting.build(c)
 	for k in keep:
 		if keep[k] == null:
 			c.erase(k)

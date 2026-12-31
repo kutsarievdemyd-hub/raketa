@@ -17,7 +17,7 @@ dest_files=["res://.godot/imported/chart.webp-152f65aef1c83be2cfba3d03e4d4dbe4.b
 [params]
 
 compress/mode=2
-compress/high_quality=true
+compress/high_quality=false
 compress/high_quality_mode=0
 compress/lossy_quality=0.7
 compress/uastc_level=0

@@ -1889,7 +1889,7 @@ func _show_crews() -> void:
 			if v.seats[seat] != ABOARD or all.has(seat):
 				continue
 			var f: Node3D = Folk.make("ped_police", looks_of(no, seat))
-			f.seat_at(Cars.seat(v.car_kind, seat), "drive" if seat == 0 else "along", Cars.rider(v.car_kind))
+			f.seat_at(Cars.seat(v.car_kind, seat), Cars.pose(v.car_kind, seat), Cars.rider(v.car_kind))
 			f.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 			v.add_child(f)
 			all[seat] = f

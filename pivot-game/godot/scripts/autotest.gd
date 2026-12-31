@@ -4165,6 +4165,117 @@ func _look_dig() -> void:
 	print("DIG DONE")
 
 
+## PIVOT_LOOK=karts (--freeroam): a kart is taken and driven: on the flat, then PIVOT_LAPS (2) times round the track;
+## and how long those who live there need for it.
+func _look_karts() -> void:
+	var p = world.local_player()
+	var clock = world.anchors["laps"]
+	_blind(true)
+	var got: Node3D = null
+	var n := 0
+	for b: Node3D in get_tree().get_nodes_in_group("parked_cars"):
+		if b.name.begins_with("Parked_go_kart") or String(b.get("kind")) == "go_kart":
+			n += 1
+			if got == null or b.global_position.x > got.global_position.x:
+				got = b
+	_check("there are karts to take", n == 6, "%d" % n)
+	var v = load("res://scripts/car_vehicle.gd").new()
+	v.configure("go_kart", Color("#D3222A"))
+	v.setup(world, true)
+	world.level_root.add_child(v)
+	world.vehicles.append(v)
+	v.place(Vector3(-202, 0.1, 287), 0.0)
+	await _frames(10)
+	world._event_all("seat", [p.peer_id, 0, world.vehicles.find(v)])
+	v.seats[0] = p.peer_id
+	await _ticks(60)
+	_check("it stands on its wheels", v.global_basis.y.y > 0.995 and v.linear_velocity.length() < 0.1, "%.3f m/s, %.2f up" % [v.linear_velocity.length(), v.global_position.y])
+	var from: Vector3 = v.global_position
+	p.test_drive = Vector3(1, 0, 0)
+	await _ticks(150)
+	var went: Vector3 = v.global_position - from
+	_check("goes straight", went.z < -10.0 and absf(went.x) < 0.8, "%.1f m/s after 2.5 s, %s" % [v.speed, went])
+	p.test_drive = Vector3(1, 1, 0)
+	var least := 1.0
+	for i in 150:
+		await get_tree().physics_frame
+		least = minf(least, v.global_basis.y.y)
+	_check("turns without falling over", absf(v.rotation.y) > 0.8 and least > 0.9, "%.2f rad, leans %.3f, %.1f m/s" % [v.rotation.y, least, v.speed])
+	p.test_drive = Vector3(-1, 0, 0)
+	await _ticks(200)
+	_check("stops and backs up", v.speed < -1.5, "%.1f m/s" % v.speed)
+	# a race
+	var way: PackedVector2Array = clock.line
+	var m := way.size()
+	var s := posmod(clock.start - 10, m)
+	var d := (way[(s + 1) % m] - way[s]).normalized()
+	v.place(Vector3(way[s].x, 0.1, way[s].y), atan2(-d.x, -d.y))
+	var others: Array = []
+	for car in world.anchors["traffic"].cars:
+		if car.kind == "go_kart":
+			others.append([car, car.u, 0.0, 0.0, 0])
+	print("KARTS %d race" % others.size())
+	var laps := 0
+	var seen := 100.0
+	var at := s
+	var t := 0.0
+	var fast := 0.0
+	var off := 0.0
+	var want_laps := int(OS.get_environment("PIVOT_LAPS")) if OS.get_environment("PIVOT_LAPS") != "" else 2
+	var pics := DisplayServer.get_name() != "headless"
+	if pics:
+		_fp(true)
+	while laps < want_laps and t < 160.0:
+		await get_tree().physics_frame
+		t += 1.0 / 60.0
+		if pics and int(t * 60.0) in [150, 420, 1320, 1500]:
+			await _snap("kart_%04d.png" % int(t * 60.0))
+			for o in others:
+				if o[0].body.global_position.distance_to(v.global_position) < 60.0:
+					var x: Transform3D = o[0].body.global_transform
+					_shoot_cam(x * Vector3(-1.6, 1.3, -3.4), x * Vector3(0, 0.6, 0), 45.0)
+					await _snap("kart_%04d_granny.png" % int(t * 60.0))
+					_shoot_cam(v.global_transform * Vector3(2.0, 1.5, -3.2), v.global_transform * Vector3(0, 0.5, 0), 50.0)
+					await _snap("kart_%04d_me.png" % int(t * 60.0))
+					p.camera.make_current()
+					break
+		var here := Vector2(v.global_position.x, v.global_position.z)
+		for k in 30:
+			if way[(at + 1) % m].distance_squared_to(here) <= way[at].distance_squared_to(here):
+				at = (at + 1) % m
+			else:
+				break
+		off = maxf(off, way[at].distance_to(here))
+		fast = maxf(fast, v.speed)
+		if OS.get_environment("PIVOT_TRACE") != "" and int(t * 60.0) % 60 == 0:
+			print("KARTS t=%.0f at %d (start %d) %s off %.1f, %.1f m/s, drive %s, clock on=%s rel=%d gate=%d, limp %.2f %s rough %.2f, cars near %d" % [t, at, clock.start, here, way[at].distance_to(here), v.speed, p.test_drive, clock.on, clock._rel, clock._gate, v.limp, v.wheel_off, v._rough, others.filter(func(o): return o[0].body.global_position.distance_to(v.global_position) < 4.0).size()])
+		var ahead := 3 + int(v.speed * 0.28)
+		var aim := way[(at + ahead) % m]
+		var bend := absf((way[(at + ahead) % m] - way[at]).angle_to(way[(at + ahead + 7) % m] - way[(at + ahead) % m]))
+		var to: Vector3 = v.global_basis.inverse() * (Vector3(aim.x, v.global_position.y, aim.y) - v.global_position)
+		var want := lerpf(17.0, float(OS.get_environment("PIVOT_BEND")) if OS.get_environment("PIVOT_BEND") != "" else 8.5, clampf(bend * 1.5, 0.0, 1.0))
+		p.test_drive = Vector3(1.0 if v.speed < want else -0.6 if v.speed > want + 1.5 else 0.0, clampf(atan2(to.x, -to.z) * 2.6, -1.0, 1.0), 0)
+		if clock.ago < seen:
+			laps += 1 if clock.ago < 0.1 else 0
+			if clock.ago < 0.1:
+				print("KARTS lap %d: %.1f s, up to %.1f m/s, up to %.1f m off the middle" % [laps, clock.last, fast, off])
+				fast = 0.0
+				off = 0.0
+		seen = clock.ago
+		if OS.get_environment("PIVOT_TRACE") != "" and int(t * 60.0) % 60 == 0:
+			print("KARTS   they: ", " | ".join(others.map(func(o): return "u %.0f v %.1f a %.1f cause %d wait %.1f off %.1f stands %s" % [o[0].u, o[0].v, o[0].a, o[0].cause, o[0].wait, o[0].off, o[0].stands])))
+		for o in others:
+			if o[0].u < o[1] - 100.0:
+				if o[4] > 0:
+					print("KARTS granny: %.1f s" % o[2])
+				o[4] += 1
+				o[2] = 0.0
+			o[1] = o[0].u
+			o[2] += 1.0 / 60.0
+	_check("round it goes, and the clock says so", laps >= want_laps, "%d laps in %.0f s, best %.1f" % [laps, t, clock.best()])
+	print("KARTS DONE")
+
+
 ## The tractor and the golf cart: how they go, turn, stop and back up; then through a hedge and a field wall, and
 ## the removal truck after them. PIVOT_LOOK=farm PIVOT_WOODS=1 [PIVOT_KINDS=tractor]
 func _look_farm() -> void:

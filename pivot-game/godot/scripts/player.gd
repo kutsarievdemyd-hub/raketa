@@ -4,6 +4,7 @@
 extends CharacterBody3D
 
 const Art = preload("res://scripts/art.gd")
+const Cars = preload("res://scripts/cars.gd")
 const Folk = preload("res://scripts/folk.gd")
 const Ragdoll = preload("res://scripts/ragdoll.gd")
 const Skills = preload("res://scripts/skills.gd")
@@ -1039,7 +1040,7 @@ func _update_model(delta: float) -> void:
 	if seated:
 		# in a seat the body goes with the vehicle (it leans with a bicycle), wherever the eyes look
 		k = vehicle.rider_scale
-		var p: String = "ride" if vehicle.kind == "bike" else ("drive" if seat == 0 else "along")
+		var p: String = "ride" if vehicle.kind == "bike" else Cars.pose(vehicle.car_kind, seat) if vehicle.kind == "car" else ("drive" if seat == 0 else "along")
 		if vehicle.kind == "ride":
 			p = "drive" if seat == 0 else "whee" if vehicle.speed > 11.0 and vehicle.ride != "train" else "sit"
 		model.act(p)

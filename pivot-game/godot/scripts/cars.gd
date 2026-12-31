@@ -38,11 +38,13 @@ const KINDS := {
 	# what the farms and the golf course get about on (tools/make_tractors.py). top: they're only that fast (m/s)
 	"tractor": {"w": 1.90, "body": 0.72, "l": 3.36, "cab": Vector4(1.2, 2.48, 1.44, 0.48), "mass": 2600.0, "wr": 0.42, "wb": 1.94, "fast": 0.9, "big": true, "digs": true, "top": 12.5},
 	"golf_cart": {"w": 1.24, "body": 0.62, "l": 2.56, "cab": Vector4(1.22, 1.87, 1.62, 0.05), "mass": 420.0, "wr": 0.225, "wb": 1.54, "fast": 0.7, "digs": true, "top": 11.0},
+	# (and what TURN! TURN! TURN! made out of lawnmowers. lies: whoever drives it has their legs out in front)
+	"go_kart": {"w": 1.30, "body": 0.32, "l": 1.96, "cab": Vector4(0.62, 0.60, 0.60, 0.12), "mass": 240.0, "wr": 0.155, "wb": 1.16, "fast": 1.0, "digs": true, "top": 17.0, "lies": true},
 }
 ## What you take when it isn't just a car.
 const CALLED := {"bus": "bus", "bus_school": "school bus", "truck_fire": "fire engine", "truck_garbage": "garbage truck", "truck_box": "box truck",
 	"ambulance": "ambulance", "ice_cream": "ice cream van", "excavator": "excavator", "forklift": "forklift", "car_taxi": "taxi",
-	"car_police": "police car", "car_limo": "limo", "car_pickup": "pickup", "car_van": "van", "tractor": "tractor", "golf_cart": "golf cart"}
+	"car_police": "police car", "car_limo": "limo", "car_pickup": "pickup", "car_van": "van", "tractor": "tractor", "golf_cart": "golf cart", "go_kart": "go-kart"}
 ## Who has a siren.
 const SIRENS := ["car_police", "ambulance", "truck_fire"]
 const WEIGHTED := ["car", "car", "car", "car", "car_sedan", "car_sedan", "car_sedan", "car_sedan", "car_wagon", "car_wagon", "car_van", "car_van",
@@ -196,6 +198,10 @@ const RIDER := 0.86
 
 static func rider(kind: String) -> float:
 	return 0.94 if spec(kind).has("big") else RIDER
+
+## How whoever's in seat `i` sits there.
+static func pose(kind: String, i := 0) -> String:
+	return ("kart" if spec(kind).has("lies") else "drive") if i == 0 else "along"
 
 static func seats(kind: String) -> int:
 	return (CarModel.book_of(kind if KINDS.has(kind) else "car").notes["seats"] as Array).size()

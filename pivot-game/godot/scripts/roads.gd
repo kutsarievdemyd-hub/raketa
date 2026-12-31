@@ -357,7 +357,7 @@ static func _cut(line: PackedVector3Array, a: float, b: float) -> PackedVector3A
 
 
 ## How fast each bend of a road can be taken, and that one brakes before it.
-static func _wind(w: Way) -> void:
+static func _wind(w: Way, grip := GRIP, ease_ := EASE) -> void:
 	var n := w.line.size()
 	w.pace.resize(n)
 	for k in n:
@@ -366,9 +366,9 @@ static func _wind(w: Way) -> void:
 		var e := w.line[mini(n - 1, k + 2)]
 		var bend := absf((b - a).signed_angle_to(e - b, Vector3.UP)) if a != b and b != e else 0.0
 		var r := (a.distance_to(b) + b.distance_to(e)) * 0.5 / maxf(bend, 0.0005)
-		w.pace[k] = minf(w.fast, sqrt(GRIP * r))
+		w.pace[k] = minf(w.fast, sqrt(grip * r))
 	for k in range(n - 2, -1, -1):
-		w.pace[k] = minf(w.pace[k], sqrt(w.pace[k + 1] * w.pace[k + 1] + 2.0 * EASE * w.line[k].distance_to(w.line[k + 1])))
+		w.pace[k] = minf(w.pace[k], sqrt(w.pace[k + 1] * w.pace[k + 1] + 2.0 * ease_ * w.line[k].distance_to(w.line[k + 1])))
 
 
 # ------------------------------------------------------------------ across the crossings
@@ -632,7 +632,7 @@ static func lanes_of(town: String, named := "") -> Array:
 
 
 ## A lane of its own that goes round and round (`pts`: closed), with no crossing on it.
-static func ring(pts: PackedVector3Array, fast: float) -> int:
+static func ring(pts: PackedVector3Array, fast: float, grip := 0.0) -> int:
 	for i in range(ways.size() - 1, -1, -1):
 		if ways[i].from >= 0 or ways[i].to >= 0:
 			break
@@ -644,6 +644,8 @@ static func ring(pts: PackedVector3Array, fast: float) -> int:
 	w.fast = fast
 	w.half = 2.0                 # (one lane, and somebody parked beside it)
 	w.measure()
+	if grip > 0.0:
+		_wind(w, grip, 3.0)
 	ways.append(w)
 	return w.no
 

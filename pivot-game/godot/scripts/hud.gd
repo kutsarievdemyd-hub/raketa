@@ -776,6 +776,22 @@ func _mood(rage: float) -> String:
 
 # ---------------------------------------------------------------- the HUD
 
+## The clock at the kart track, under the ticket: how long this lap's been going on; for a moment, how long the last one was.
+func _draw_lap(k, y: float) -> void:
+	if not k.on:
+		return
+	var shows: bool = k.ago < 3.0
+	var secs: float = k.last if shows else k.time
+	_tilt(Vector2(24, y), 1.0)
+	_card(Rect2(0, 0, 214, 46), CREAM if not shows else UI.YELLOW)
+	_clock(Vector2(24, 23), 12, secs)
+	_t(UI.title(), Vector2(46, 34), "%d:%04.1f" % [int(secs) / 60, fmod(secs, 60.0)], 27, INK)
+	var b: float = k.best()
+	_t(UI.bold(), Vector2(152, 20), "BEST", 11, Color(INK, 0.6))
+	_t(UI.bold(), Vector2(152, 36), "%.1f" % b if b > 0.0 else "--", 15, INK)
+	_untilt()
+
+
 func _draw() -> void:
 	if world == null or world.items.is_empty():
 		return
@@ -857,6 +873,8 @@ func _draw() -> void:
 		_t(title, Vector2(376, 108 - age * 34.0 - 24.0 * (_bill_pops.size() - 1 - k)), "-$%d" % _bill_pops[k][0], int(24 * pop), Color(UI.RED, fade),
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 7 if fade >= 1.0 else 0)
 
+	if world.anchors.get("laps") != null:
+		_draw_lap(world.anchors["laps"], 144.0 if free else 182.0)
 	_draw_objective(me)
 	_draw_truck(sz, c, me, now)
 	if not free:

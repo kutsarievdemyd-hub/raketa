@@ -7,6 +7,7 @@ extends Node3D
 
 const Art = preload("res://scripts/art.gd")
 const Cars = preload("res://scripts/cars.gd")
+const Karting = preload("res://scripts/karting.gd")
 const Isle = preload("res://scripts/isle.gd")
 const CarBody = preload("res://scripts/car_body.gd")
 const Fx = preload("res://scripts/fx.gd")
@@ -216,6 +217,15 @@ func build(loop: Rect2, lamps: Array, stops: Array) -> void:
 		while _on.size() < Roads.ways.size():
 			_on.append([])
 		_add("tractor", Color(FARM_PAINT[i % 3]), PackedInt32Array([way]), rng.randf(), rng)
+	# and three who've been told it's a race
+	var laps := Karting.route()
+	if not laps.is_empty():
+		laps.append(laps[0])
+		var way := Roads.ring(laps, 13.0, 9.0)
+		while _on.size() < Roads.ways.size():
+			_on.append([])
+		for k in 3:
+			_add("go_kart", Color(["#D3222A", "#2E6FD8", "#FFC93C"][k]), PackedInt32Array([way]), 0.1 + 0.3 * k, rng)
 	_apart()
 
 
@@ -291,6 +301,9 @@ func _add(kind: String, col: Color, tour: PackedInt32Array, where: float, rng: R
 	var who: String = crew_of(car.id, kind)[0][0]
 	car.mood = clampf(float(TEMPER.get(who, 1.0)) * rng.randf_range(0.93, 1.07) * lerpf(1.0, fast, 0.35), 0.62, 1.5)
 	car.push = PUSH * clampf(fast, 0.6, 1.5) * lerpf(0.8, 1.25, clampf(car.mood - 0.5, 0.0, 1.0)) * (0.7 if car.big else 1.0)
+	if kind == "go_kart":
+		car.mood = rng.randf_range(0.88, 0.99)      # (whatever Granny's like at home)
+		car.push = 5.0
 	car.patience = clampf(3.6 - car.mood * 1.7, 0.8, 3.0) * rng.randf_range(0.8, 1.2)
 	car.top = minf(34.0 * fast, float(spec.get("top", 99.0)) * 0.72)
 	car.tour = tour
@@ -346,7 +359,7 @@ const RIDERS := {"ped_girl": 2.0, "ped_kid": 1.0, "ped_granny": 1.0, "ped_grandp
 const PUPILS := {"ped_girl": 3.0, "ped_kid": 3.0, "ped_student": 1.0}
 const AT_WORK := {"car_taxi": ["ped_driver"], "car_police": ["ped_police"], "bus": ["ped_driver"], "bus_school": ["ped_driver"], "ambulance": ["ped_doctor", "ped_doctor"],
 	"truck_fire": ["ped_fire", "ped_fire", "ped_fire", "ped_fire"], "truck_garbage": ["ped_worker", "ped_worker"], "truck_box": ["ped_worker", "ped_courier"], "ice_cream": ["ped_waiter"],
-	"tractor": ["ped_farmer"], "golf_cart": ["ped_grandpa", "ped_business"]}
+	"tractor": ["ped_farmer"], "golf_cart": ["ped_grandpa", "ped_business"], "go_kart": ["ped_granny"]}
 
 ## Everybody in car `id`: [kind, looks] of the driver and perhaps of a passenger; the same everywhere.
 static func crew_of(id: int, car_kind: String) -> Array:
@@ -385,7 +398,7 @@ func _crew(car: Car, near: bool) -> void:
 	var crew := crew_of(car.id, car.kind)
 	for i in crew.size():
 		var f: Node3D = Folk.make(crew[i][0], crew[i][1])
-		f.seat_at(Cars.seat(car.kind, seat_of(crew, i)), "drive" if i == 0 else "sit" if crew[i].size() > 2 else "along", Cars.rider(car.kind))
+		f.seat_at(Cars.seat(car.kind, seat_of(crew, i)), Cars.pose(car.kind) if i == 0 else "sit" if crew[i].size() > 2 else "along", Cars.rider(car.kind))
 		f.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 		f.visible = not car.out.has(i)
 		car.body.add_child(f)
@@ -787,6 +800,9 @@ func _look(car: Car, off: float, from: float, to: float) -> float:
 		seen[q] = true
 		for k: int in _ob_in[q]:
 			if _ob_own[k] == car.id:
+				continue
+			# (in a race nobody brakes for the others: that's what the bumpers are for)
+			if car.kind == "go_kart" and _ob_kind[k] == VEHICLE and _ob_vel[k].length_squared() > 2.0:
 				continue
 			var d := _ob_pos[k] - at
 			var l := Vector2(d.x, d.z).length()
@@ -1362,7 +1378,8 @@ func nudge(car: Car, dv: Vector3) -> void:
 	car.off_to = clampf(car.off + dv.dot(car.body.basis.x) * 0.12, -4.0, 1.2)
 	car.off = car.off_to
 	car.stands = true
-	car.till = maxf(car.till, world.time + 7.0)
+	# (a bit of pushing is what karts are for)
+	car.till = maxf(car.till, world.time + (0.7 if car.kind == "go_kart" else 7.0))
 	car.a = 0.0
 
 
@@ -1374,6 +1391,11 @@ func bump(id: int, p: Vector3, n: Vector3, dv: float, seed: int, quietly := fals
 		return
 	var body := car.body
 	car.model.lean(0.0, 0.0)
+	if car.kind == "go_kart":
+		quietly = true
+		dv *= 0.4
+		if randf() < 0.35:
+			_driver_yells(body)
 	car.model.knock(body, p, n * clampf(0.03 + (dv - 1.4) * 0.05, 0.04, 0.2), dv + 0.8, seed, Vector3.ZERO)
 	if not quietly:
 		car.alarm = 4.0

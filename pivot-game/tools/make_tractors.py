@@ -1,4 +1,4 @@
-"""What the farms and the golf course get about on: JOHN DENT the tractor, and a golf cart.
+"""What the farms and the golf course get about on: JOHN DENT the tractor, and a golf cart. And a kart, for TURN! TURN! TURN!
 
 Run (Blender 4.x):
     ONLY=tractor blender -b --python pivot-game/tools/make_tractors.py
@@ -249,7 +249,95 @@ def golf_cart(s):
                  ((1.22, 1.62, 0.07), (0, -0.05, 1.83), SAIL), ((1.215, 1.615, 0.05), (0, -0.05, 1.77), paint)]
 
 
+# ------------------------------------------------------------------ a kart that was a lawnmower
+
+K_R = 0.155
+
+
+def go_kart(s):
+    B, paint = "Body", s.paint
+    yf, yr = s.yf, s.yr
+    TUBE = ROD
+    # a frame of bent tube with a tin tray in it
+    for sx in (-1, 1):
+        s.add(B, tube([(sx * 0.24, 0.86, 0.13), (sx * 0.30, 0.50, 0.10), (sx * 0.31, -0.30, 0.10), (sx * 0.34, -0.80, 0.14)], 0.018, TUBE, n=10),
+              tube([(sx * 0.30, 0.44, 0.11), (sx * 0.52, 0.34, 0.17), (sx * 0.52, -0.22, 0.17), (sx * 0.31, -0.32, 0.11)], 0.014, TUBE, n=8))
+    for y in (0.60, 0.05, -0.36, -0.72):
+        s.add(B, tube([(-0.32, y, 0.105), (0.32, y, 0.105)], 0.016, TUBE, n=8))
+    s.add(B, box((0.58, 0.98, 0.012), (0, 0.22, 0.096), WORN, bevel=0.0))
+    for i in range(6):
+        s.add(B, box((0.46, 0.014, 0.006), (0, 0.20 + i * 0.07, 0.106), DARK, bevel=0.0))
+    # the axles: one that turns, one that's driven
+    s.add(B, cyl(0.022, 1.0, (0, yr, K_R), CHROME, rot=(0, R90, 0), verts=14), cyl(0.10, 0.010, (-0.16, yr, K_R), WORN, rot=(0, R90, 0), verts=26), cyl(0.085, 0.014, (0.20, yr, K_R), BRASS_, rot=(0, R90, 0), verts=22),
+          box((0.05, 0.10, 0.08), (-0.16, yr + 0.09, K_R + 0.03), BRAKE, bevel=0.012, segments=2))
+    for sx in (-1, 1):
+        s.add(B, box((0.05, 0.08, 0.10), (sx * 0.30, yr, K_R), DARK, bevel=0.012, segments=1), tube([(sx * 0.29, yf, 0.12), (sx * 0.44, yf, K_R)], 0.016, DARK, n=8), box((0.03, 0.06, 0.11), (sx * 0.43, yf, K_R), DARK, bevel=0.008, segments=1),
+              tube([(0.0, yf - 0.10, 0.20), (sx * 0.40, yf - 0.07, K_R)], 0.008, CHROME, n=6))
+    # a nose, and a sorry on it
+    nose = finish(prism(rounded([(1.00, 0.09), (1.00, 0.245), (0.90, 0.30), (0.72, 0.335), (0.66, 0.30), (0.66, 0.09)], 0.03, 3), "x", -0.50, 0.50, paint, "Nose"), None, bevel=0.045, segments=3, smooth=True)
+    s.add(B, nose)
+    s.words_at(B, "SORRY!", (0, 1.0025, 0.165), 0.12, WHITEM, "y", 1)
+    # the shield before the wheel, with a number nobody else wanted
+    s.add(B, finish(prism(rounded([(0.44, 0.24), (0.47, 0.26), (0.36, 0.62), (0.31, 0.60)], 0.012, 2), "x", -0.15, 0.15, paint, "Shield"), None, bevel=0.014, segments=2, smooth=True))
+    no = text("13", (0, 0, 0), 0.17, INK, rot=(0, 0, 0), extrude=0.002)
+    no = face_of(no, Vector((0, 0, 1)))
+    slope = math.atan2(0.11, 0.36)
+    M = Matrix.Translation((0, 0.424, 0.44)) @ Matrix.Rotation(slope, 4, "X") @ Matrix.Rotation(math.pi, 4, "Z") @ Matrix.Rotation(R90, 4, "X")
+    disc = cyl(0.115, 0.006, (0, 0, 0), WHITEM, verts=30)
+    for o, z in ((disc, -0.002), (no, 0.003)):
+        o.data.transform(M @ Matrix.Translation((0, 0, z)) @ o.matrix_world)
+        o.matrix_world = Matrix.Identity(4)
+        s.add(B, o)
+    # the pods either side: what you fend each other off with
+    for sx in (-1, 1):
+        lo, hi = sorted((sx * 0.40, sx * 0.64))
+        s.add(B, finish(prism(rounded([(0.40, 0.09), (0.36, 0.24), (0.26, 0.29), (-0.24, 0.27), (-0.31, 0.20), (-0.31, 0.08)], 0.035, 3), "x", lo, hi, paint, "Pod"), None, bevel=0.035, segments=3, smooth=True))
+        s.words_at(B, "LEFT (I THINK)" if sx < 0 else "THE OTHER LEFT", (sx * 0.6415, 0.02, 0.18), 0.068, WHITEM, "x", sx)
+    # and a bar at the back, for those who didn't
+    s.add(B, tube([(-0.60, -0.80, 0.18), (-0.54, -0.90, 0.18), (0.54, -0.90, 0.18), (0.60, -0.80, 0.18)], 0.035, paint, n=12), box((0.86, 0.012, 0.13), (0, -0.925, 0.24), WHITEM, bevel=0.004, segments=1))
+    s.words_at(B, "BRAKES: ASK AGAIN LATER", (0, -0.932, 0.24), 0.06, INK, "y", -1)
+    for sx in (-1, 1):
+        s.add(B, tube([(sx * 0.33, -0.78, 0.14), (sx * 0.36, -0.88, 0.18)], 0.014, TUBE, n=8), box((0.07, 0.014, 0.05), (sx * 0.40, -0.930, 0.335), TAIL, bevel=0.0))
+        s.add(B, tube([(sx * 0.40, -0.905, 0.20), (sx * 0.40, -0.915, 0.335)], 0.008, DARK, n=6))
+    # a tin bucket to sit in
+    shell = [(-0.40, 0.60), (-0.36, 0.44), (-0.33, 0.24), (-0.27, 0.13), (-0.12, 0.115), (0.04, 0.16), (0.045, 0.175), (-0.11, 0.135), (-0.255, 0.15), (-0.31, 0.25), (-0.34, 0.44), (-0.38, 0.60)]
+    s.add(B, finish(prism(shell, "x", -0.19, 0.19, REDM, "Bucket"), None, bevel=0.006, segments=1, smooth=True))
+    for sx in (-1, 1):
+        lo, hi = sorted((sx * 0.185, sx * 0.20))
+        s.add(B, finish(prism(rounded([(-0.40, 0.58), (-0.33, 0.24), (-0.26, 0.12), (-0.11, 0.115), (0.04, 0.16), (0.02, 0.24), (-0.14, 0.29), (-0.25, 0.42), (-0.34, 0.60)], 0.02, 2), "x", lo, hi, REDM, "Wing"), None, bevel=0.005, segments=1, smooth=True))
+    s.add(B, box((0.32, 0.018, 0.30), (0, -0.328, 0.40), BLACK, bevel=0.006, segments=1, rot=(math.atan2(0.05, 0.3), 0, 0)))
+    # between the knees: the tank, the pedals, the wheel on its bent stick
+    s.add(B, finish(cyl(0.085, 0.16, (0, 0.24, 0.20), WHITEM, verts=22, bevel=0.02)), cyl(0.03, 0.02, (0, 0.24, 0.29), REDM, verts=14), tube([(0, 0.50, 0.12), (0, 0.22, 0.42), (0, 0.13, 0.50)], 0.013, CHROME, n=8))
+    for sx, m in ((-1, REDM), (1, WORN)):
+        s.add(B, box((0.09, 0.016, 0.13), (sx * 0.17, 0.52, 0.20), m, bevel=0.006, segments=1, rot=(-0.35, 0, 0)), tube([(sx * 0.17, 0.54, 0.11), (sx * 0.17, 0.53, 0.20)], 0.008, CHROME, n=6))
+    s.add("SteeringWheel", steering(0, 0.115, 0.515, 0.145, 48.0))
+    s.hinge["SteeringWheel"] = None
+    s.seats = [(0.0, -0.20, 0.10)]
+    s.dash = [0.30, 0.55]
+    # what drives it: it used to do lawns
+    E = "Engine"
+    s.add(E, box((0.22, 0.26, 0.12), (0.36, -0.44, 0.22), IRON, bevel=0.02, segments=2), cyl(0.115, 0.10, (0.36, -0.44, 0.36), REDM, verts=26), cyl(0.09, 0.02, (0.36, -0.44, 0.42), DARK, verts=22), box((0.05, 0.05, 0.03), (0.36, -0.44, 0.44), WHITEM, bevel=0.006, segments=1))
+    for i in range(6):
+        s.add(E, box((0.15, 0.11, 0.008), (0.36, -0.615, 0.17 + i * 0.022), WORN, bevel=0.0))
+    s.add(E, tube([(0.36, -0.66, 0.20), (0.36, -0.78, 0.20), (0.30, -0.84, 0.30), (0.10, -0.84, 0.33)], 0.022, WORN, n=10), cyl(0.045, 0.20, (0.02, -0.84, 0.335), CHROME, rot=(0, R90, 0), verts=18, bevel=0.01), box((0.012, 0.25, 0.03), (0.215, -0.50, 0.185), BRASS_, bevel=0.0))
+    s.words_at(E, "EX-LAWNMOWER", (0.4725, -0.44, 0.215), 0.030, WHITEM, "x", 1)
+    # a stick with a flag, so that the buses see it
+    s.add(B, tube([(-0.30, -0.78, 0.15), (-0.31, -0.86, 1.28)], 0.007, WHITEM, n=6), prism([(-0.86, 1.28), (-0.86, 1.08), (-1.14, 1.19)], "x", -0.314, -0.306, REDM, "Flag"))
+    for t, sx, sd in WHEELS4:
+        x, y = sx * (0.545 if t == "F" else 0.535), yf if t == "F" else yr
+        w = 0.15 if t == "F" else 0.20
+        s.add("Wheel" + t + sd, wheel(K_R, x, y, "W", "steel", w, tyre=0.50, colour=BRASS_))
+        s.hinge["Wheel" + t + sd] = None
+        s.blocks.append(("obj", lambda x=x, y=y, sx=sx, w=w: spin([(0.0, -w / 2), (K_R, -w / 2), (K_R, w / 2), (K_R * 0.5, w / 2), (0.0, w * 0.3)], RUBBER, at=(x, y, K_R), sx=sx, steps=12)))
+    s.blocks += [((0.98, 0.34, 0.22), (0, 0.84, 0.21), paint), ((0.24, 0.70, 0.18), (0.52, 0.04, 0.18), paint), ((0.24, 0.70, 0.18), (-0.52, 0.04, 0.18), paint), ((0.60, 1.5, 0.03), (0, 0.0, 0.10), DARK), ((1.18, 0.07, 0.09), (0, -0.90, 0.19), paint),
+                 ((0.38, 0.06, 0.46), (0, -0.34, 0.37), REDM, (0.16, 0, 0)), ((0.30, 0.05, 0.36), (0, 0.39, 0.43), paint, (0.3, 0, 0)), ((0.24, 0.30, 0.28), (0.36, -0.46, 0.29), IRON), ((0.012, 0.24, 0.16), (-0.31, -0.98, 1.18), REDM)]
+
+
 KIND = {
+    "go_kart": dict(make=go_kart, L=1.96, W=1.30, H=0.62, wr=K_R, yf=0.60, yr=-0.56, belt=0.30, paint=PAINT, cab=[0.62, 0.60, 0.60, 0.12], pipes=[(-0.08, -0.86, 0.34)],
+                    notes=dict(finish=[0.02, 0.30, 0.4, 0.0], inside=[], door=[-1.05, 0.05], doors=[],
+                               boxes=[[0, 0.21, -0.84, 0.98, 0.22, 0.32, 0], [0, 0.37, 0.36, 0.40, 0.42, 0.10, 0], [0, 0.19, 0.90, 1.18, 0.12, 0.08, 0]],
+                               loose={"WheelRL": [11.0, 5.0], "WheelRR": [11.0, 5.0], "WheelFL": [11.0, 4.0], "WheelFR": [11.0, 4.0], "Engine": [12.0, 14.0]})),
     "tractor": dict(make=tractor, L=3.36, W=1.90, H=2.5, wr=T_F, yf=1.12, yr=-0.82, belt=1.0, paint=PAINT, cab=[1.2, 2.48, 1.44, 0.48], pipes=[(0.17, 0.95, 2.44)],
                     notes=dict(radii=[T_F, T_F, T_R, T_R], wheel_names=["WheelFL", "WheelFR", "WheelRL", "WheelRR"], finish=[0.02, 0.44, 0.35, 0.0], inside=["MoverDash", "RadioLcd", "Straw"], door=[0.0, 0.9], doors=[],
                                boxes=[[0, 1.20, -0.88, 0.62, 0.52, 1.30, 0], [0.71, 1.02, 0.82, 0.46, 1.30, 1.50, 0], [-0.71, 1.02, 0.82, 0.46, 1.30, 1.50, 0], [0, 2.45, 0.48, 1.20, 0.08, 1.44, 0], [0, 1.72, 1.03, 1.0, 1.44, 0.08, 0], [0.17, 1.90, -1.02, 0.12, 1.0, 0.12, 0]],
