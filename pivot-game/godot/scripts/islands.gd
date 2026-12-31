@@ -722,6 +722,7 @@ static func _station(c: Dictionary) -> void:
 	# the rail gate: trucks stay off the bridge (trains and people go through it)
 	var gate := _fence(c, Vector3(x1 - 1.5, 0, RAIL_Z - 2.7), Vector3(x1 - 1.5, 0, RAIL_Z + 1.7), 2.0, "rail_gate")
 	gate.collision_layer = 32
+	gate.collision_mask = 0          # (it doesn't look for anybody itself: what's in the boxcar passes)
 	for k in 5:
 		Art.mesh_box(c["root"], Vector3(x1 - 1.5, 1.1, RAIL_Z - 2.2 + k * 0.85), Vector3(0.12, 0.25, 0.42),
 			Art.flat(Color("#C0392B") if k % 2 == 0 else Color("#FFFFFF"), 0.5))

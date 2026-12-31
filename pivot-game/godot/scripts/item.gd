@@ -192,8 +192,17 @@ func apply_hold(holder_vel: Vector3, local_point: Vector3, target: Vector3, play
 	return err.length()
 
 
+## How fast what it lies in is going (nothing: it isn't in anything that moves).
+func _taken_along() -> Vector3:
+	var t: RigidBody3D = world.truck if world != null and is_instance_valid(world.truck) else null
+	if t == null or t.linear_velocity.length_squared() < 1.0 or not t.local_cargo_point(global_position):
+		return Vector3.ZERO
+	return t.linear_velocity + t.angular_velocity.cross(global_position - t.global_transform * t.center_of_mass)
+
+
 var _last_bonk: float = -10.0
 const SEA_Y := -1.2
+const AIR := 0.1        # the damping that every body has, on top of its own (Godot's default)
 var _wet := false
 
 
@@ -211,13 +220,17 @@ func _physics_process(_delta: float) -> void:
 		apply_force(thrust, -global_basis.y * 0.15)
 		apply_torque(Vector3(1.5 * sin(_rocket_t * 5.0), 5.0 * sin(_rocket_t * 9.0), 1.5 * cos(_rocket_t * 4.0)))
 	var v := linear_velocity
+	# in the back of something that moves: the air in there comes along (it doesn't blow the load backwards)
+	var ride := _taken_along()
+	if ride != Vector3.ZERO:
+		apply_central_force(ride * (linear_damp + AIR) * mass)
 	# safety: depenetration glitches (item squeezed by a player) must not launch it into orbit
-	if v.length() > 18.0:
-		v = v.limit_length(18.0)
+	if (v - ride).length() > 18.0:
+		v = ride + (v - ride).limit_length(18.0)
 		linear_velocity = v
 	# damage comes from losing speed in an impact, not from being shoved from rest
 	var dv := minf((v - _prev_vel).length(), _prev_vel.length() * 1.6)
-	var pre_speed := maxf(_prev_vel.length(), v.length())
+	var pre_speed := maxf((_prev_vel - ride).length(), (v - ride).length())
 	var was := _prev_vel
 	_prev_vel = v
 	if world == null or not world.is_playing() or world.time < 1.5:

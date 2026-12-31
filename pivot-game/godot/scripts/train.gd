@@ -75,6 +75,8 @@ func _build() -> void:
 	axis_lock_angular_y = true
 	axis_lock_angular_z = true
 	axis_lock_linear_y = true
+	linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE      # (or the world's own damping comes on top: the load crept back)
+	angular_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
 	linear_damp = 0.0
 	angular_damp = 0.0
 	top_speed = goes[3]
@@ -98,7 +100,17 @@ func _build() -> void:
 		for s: Array in CarModel.book_of(c[3]).notes["shapes"]:
 			var p := at * Vector3(s[0], s[1], s[2])
 			var size := Vector3(s[3], s[4], s[5])
-			_parts.append([Art.shape_box(self, p, size), Art.shape_box(_proxy, p, size), p, k, Vector3(s[0], s[1], s[2])])
+			# (the boxcar's walls are thicker outwards than they look: a whole row of things leans on them)
+			var o := Vector3(s[0], s[1], s[2])
+			var q := size
+			if c[3] == "rail_boxcar" and size.y > 2.0:
+				if size.x < 0.2:
+					o.x += 0.08 * signf(o.x)
+					q.x += 0.16
+				elif size.z < 0.2:
+					o.z += 0.2 * signf(o.z)
+					q.z += 0.4
+			_parts.append([Art.shape_box(self, at * o, q), Art.shape_box(_proxy, at * o, q), at * o, k, o])
 			var box := AABB(p - size * 0.5, size)
 			hulls.append(box)
 			all = box if all.size == Vector3.ZERO else all.merge(box)
@@ -395,10 +407,12 @@ func _along(state: PhysicsDirectBodyState3D, v: float) -> void:
 	var now := _stands(at_s)
 	var next := _stands(at_s + v * way * dt)
 	state.transform = now
-	state.linear_velocity = (next.origin - now.origin) / dt
+	# (the turn is far too small for get_axis(), which gives up below a degree or so: the load slid about on every
+	# bend. And how fast a body goes is how fast its centre of mass does)
 	var turn := (next.basis * now.basis.inverse()).orthonormalized().get_rotation_quaternion()
-	var a := turn.get_angle()
-	state.angular_velocity = turn.get_axis() * a / dt if a > 0.00001 and a < 0.5 else Vector3.ZERO
+	var spin := Vector3(turn.x, turn.y, turn.z) * (2.0 if turn.w > 0.0 else -2.0) / dt
+	state.angular_velocity = spin
+	state.linear_velocity = (next.origin - now.origin) / dt + spin.cross(now.basis * center_of_mass)
 	steer = 0.0
 	_grounded = 4
 	if was != at_s:

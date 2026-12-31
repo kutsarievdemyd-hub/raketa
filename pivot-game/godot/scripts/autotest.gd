@@ -8395,6 +8395,26 @@ func _look_freight() -> void:
 		_check("%s: it stands at the platform" % name, v.global_position.distance_to(from["pos"]) < 0.6, "at %.1f m, side %d" % [v.at_s, int(v.side)])
 		var room := _door_room(v)
 		_check("%s: there's room at the door" % name, room.is_empty(), str(room))
+		# some of it goes in loose, down the middle of the boxcar
+		var freight: Array = []
+		var z := -4.3
+		for it in world.items:
+			var h: Vector3 = it.half_extents
+			var deep := maxf(h.z, h.x)
+			if z + deep * 2.0 > 4.3:
+				continue
+			var xf: Transform3D = v.global_transform * Transform3D(Basis(), Vector3(0.0, v.CAR_FLOOR + 0.05 + h.y, z + deep))
+			it.global_transform = xf
+			PhysicsServer3D.body_set_state(it.get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, xf)
+			it.linear_velocity = Vector3.ZERO
+			it.angular_velocity = Vector3.ZERO
+			it._prev_vel = Vector3.ZERO
+			z += deep * 2.0 + 0.12
+			freight.append([it, it.condition, Vector3.ZERO])
+		await _secs(1.0)
+		for e in freight:
+			e[1] = e[0].condition
+			e[2] = v.global_transform.affine_inverse() * e[0].global_position
 		var t := 0.0
 		var t0: float = world.time
 		var top := 0.0
@@ -8402,7 +8422,7 @@ func _look_freight() -> void:
 		var rel := Vector3.INF
 		while t < 200.0:
 			var Rails = load("res://scripts/rails.gd")
-			var togo: float = (Rails.near(v.line, dest) - v.at_s) * v.way
+			var togo: float = (Rails.near(v.line, dest) - v.at_s) * v.way if v.line != "" else (dest - v.global_position).dot(-v.global_basis.z)
 			if togo < 0.5 and absf(v.speed) < 0.3:
 				break
 			var want := clampf(sqrt(maxf(0.0, 2.0 * 2.0 * togo)), 0.0, 18.0)
@@ -8417,6 +8437,17 @@ func _look_freight() -> void:
 				rel = eye
 			worst = maxf(worst, eye.distance_to(rel))
 		var secs: float = world.time - t0
+		var lost := 0
+		var hurt := 0.0
+		var slid := 0.0
+		for e in freight:
+			var l: Vector3 = v.global_transform.affine_inverse() * e[0].global_position
+			if not v.local_cargo_point(e[0].global_position):
+				lost += 1
+				print("FREIGHT %s is at %s" % [e[0].kind, l.snapped(Vector3.ONE * 0.01)])
+			hurt = maxf(hurt, e[1] - e[0].condition)
+			slid = maxf(slid, l.distance_to(e[2]))
+		_check("%s: the freight's still in it" % name, lost == 0 and hurt < 6.0, "%d things, %d lost, slid %.2f m at most, %.0f%% off the worst" % [freight.size(), lost, slid, hurt])
 		await _hop_out(v)
 		var off: float = v.global_position.distance_to(dest)
 		var tip: Vector3 = v.global_transform * (v.ramp_frame * Transform3D(Basis(Vector3.RIGHT, v.ramp_angle), Vector3.ZERO) * Vector3(0, 0, v.ramp_size.y))
