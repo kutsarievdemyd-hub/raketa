@@ -190,10 +190,11 @@ class Isle:
 
     # ------------------------------------------------ the coast
 
-    def coast(self, points, rough=14.0, size=120.0, calm=(), bold=2.2, firm=()):
+    def coast(self, points, rough=14.0, size=120.0, calm=(), bold=2.2, firm=(), rocky=None):
         """`points`: round the island, clockwise (or a list of such lines: several of them). `rough`: how far the coast
         wanders off the line; `calm`: rectangles near which it doesn't (a harbour's edge); `firm`: rectangles that are
-        land whatever happens. Leaves self.d: metres inland."""
+        land whatever happens; `rocky`: where it's cliffs (0..1), which are ragged: the sea draws sand out into long
+        curves. Leaves self.d: metres inland."""
         from PIL import Image, ImageDraw
         im = Image.new("L", (self.nx, self.nz), 0)
         for line in (points if isinstance(points[0], list) else [points]):
@@ -210,6 +211,8 @@ class Isle:
         nz = noise(self.X + 999, self.Z, size, 5, 0.55, self.seed + 2) * rough * 1.9 + noise(self.X, self.Z + 777, size * 2.6, 2, 0.5, self.seed + 7) * rough * bold
         d = self.at(d, self.X + nx * w, self.Z + nz * w)
         d = d + noise(self.X, self.Z, size * 0.28, 4, 0.5, self.seed + 3) * rough * 0.45 * w
+        if rocky is not None:
+            d = mix(blur(d, 38.0), d, np.clip(np.clip(rocky * 1.6, 0, 1) * w + (1 - w), 0, 1))
         m = d > 0
         for r in firm:
             m |= (self.X > r[0]) & (self.X < r[2]) & (self.Z > r[1]) & (self.Z < r[3])
@@ -250,6 +253,8 @@ class Isle:
         cliff = np.where(d > -4.0, SEA - 2.6 + (top + 3.8) * steps, SEA - 2.6 + np.maximum((out + 4.0) * 0.34, -6.4))
         self.H = mix(beach, cliff, rocky)
         self.rocky = rocky
+        # (the rain cuts no gullies into the sand)
+        self.soft = np.minimum(self.soft, np.clip(rocky * 1.5 + smooth(14, 40, d), 0, 1)).astype(np.float32)
         return self.H
 
     # ------------------------------------------------ shaping

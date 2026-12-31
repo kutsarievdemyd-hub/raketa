@@ -1269,8 +1269,8 @@ static func _church(root: Node3D, w: float, d: float, H: float, rng: RandomNumbe
 			on_wall(root, "stained_window", 0.0, 0.0, minf(H - 2.75, 1.5), w, d)
 			for sx in [-1.0, 1.0]:
 				if w > 6.4:
-					on_wall(root, "stained_window", 0.0, sx * 2.4, minf(H - 2.75, 1.5), w, d)
-				on_wall(root, "stained_window", sx, -d * 0.35, minf(H - 2.75, 1.3), w, d)
+					on_wall(root, "stained_piano" if sx < 0.0 else "stained_fridge", 0.0, sx * 2.4, minf(H - 2.75, 1.5), w, d)
+				on_wall(root, "stained_fridge" if sx < 0.0 else "stained_piano", sx, -d * 0.35, minf(H - 2.75, 1.3), w, d)
 		on_wall(root, "hymn_board", 0.0, w * 0.5 - 0.8, 1.9, w, d)
 		if d > 5.0:
 			put(root, "pulpit", -minf(w * 0.5 - 0.9, 2.5), -d + 1.5, PI, 160.0, true)

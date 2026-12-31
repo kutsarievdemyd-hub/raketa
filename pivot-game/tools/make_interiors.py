@@ -996,8 +996,8 @@ def pane(pts, y, material, lead=0.016, thick=0.012):
     slab(pts, y + thick * 0.4, material)
 
 
-def stained_window():
-    """St. Bernard of the Bent Back, patron of movers, carrying a couch to heaven (second floor, no lift).
+def stained_window(load="couch", words="LIFT WITH THY LEGS", name="stained_window", seed=9):
+    """St. Bernard of the Bent Back, patron of movers, carrying a couch (or worse) to heaven (second floor, no lift).
     Hangs on the wall: its back at y = 0, its bottom at z = 0."""
     reset()
     W, H = 1.24, 2.5
@@ -1009,7 +1009,7 @@ def stained_window():
     BLUES = [glow("Blue%d" % i, c) for i, c in enumerate(("#2456A6", "#2F74C9", "#4A9BDB", "#1E3F86"))]
     GREENS = [glow("Green%d" % i, c) for i, c in enumerate(("#2E8B57", "#4DAF6A"))]
     GOLD, RED, DEEP, SKIN, OVERALL, CREAM = glow("Gold", "#FFC93C", 1.0), glow("Red", "#D3222A"), glow("Deep", "#8E1420"), glow("Skin", "#E9B58C"), glow("Teal", "#1FA79B"), glow("Cream", "#FFF1CF", 0.9)
-    rng = random.Random(9)
+    rng = random.Random(seed)
     spring = H - W * 0.86
 
     def half(z):                       # how wide the pointed arch is up there
@@ -1056,14 +1056,47 @@ def stained_window():
     pane([(-0.03, 1.135), (0.03, 1.135), (0.045, 1.15), (-0.045, 1.15)], 0.090, DEEP, lead=0.0)
     pane([(-0.18, 0.58), (0.18, 0.58), (0.19, 1.03), (-0.19, 1.03)], 0.078, OVERALL, lead=0.014)
     pane([(-0.09, 0.72), (0.09, 0.72), (0.09, 0.90), (-0.09, 0.90)], 0.088, GOLD, lead=0.010)
-    # the couch
-    pane([(-0.40, 1.62), (0.40, 1.62), (0.40, 1.86), (0.34, 1.90), (-0.34, 1.90), (-0.40, 1.86)], 0.070, DEEP)
-    for sx in (-1, 1):
-        pane([(sx * 0.02, 1.50), (sx * 0.36, 1.50), (sx * 0.36, 1.66), (sx * 0.02, 1.66)], 0.080, RED, lead=0.012)
-        pane([(sx * 0.36, 1.48), (sx * 0.47, 1.48), (sx * 0.47, 1.76), (sx * 0.36, 1.76)], 0.084, RED, lead=0.012)
+    if load == "couch":
+        pane([(-0.40, 1.62), (0.40, 1.62), (0.40, 1.86), (0.34, 1.90), (-0.34, 1.90), (-0.40, 1.86)], 0.070, DEEP)
+        for sx in (-1, 1):
+            pane([(sx * 0.02, 1.50), (sx * 0.36, 1.50), (sx * 0.36, 1.66), (sx * 0.02, 1.66)], 0.080, RED, lead=0.012)
+            pane([(sx * 0.36, 1.48), (sx * 0.47, 1.48), (sx * 0.47, 1.76), (sx * 0.36, 1.76)], 0.084, RED, lead=0.012)
+    elif load == "piano":
+        WOOD, IVORY = glow("Walnut", "#7A3F1D"), glow("Ivory", "#FFF6DC")
+        for sx in (-1, 1):
+            pane([(sx * 0.34, 1.46), (sx * 0.43, 1.46), (sx * 0.43, 1.66), (sx * 0.34, 1.66)], 0.070, WOOD, lead=0.012)
+        pane([(-0.43, 1.70), (0.43, 1.70), (0.43, 1.98), (0.10, 2.06), (-0.43, 1.98)], 0.070, WOOD)
+        pane([(-0.47, 1.58), (0.47, 1.58), (0.47, 1.71), (-0.47, 1.71)], 0.082, IVORY)
+        for i in range(-6, 7):
+            if i % 7 not in (2, 6):
+                pane([(i * 0.066 + 0.012, 1.63), (i * 0.066 + 0.046, 1.63), (i * 0.066 + 0.046, 1.71), (i * 0.066 + 0.012, 1.71)], 0.092, INK, lead=0.0)
+        # it plays on by itself
+        for x, z in ((-0.30, 2.10), (0.27, 2.12)):
+            pane(ring(x, z, 0.035, 12), 0.078, GOLD, lead=0.008)
+            pane([(x + 0.022, z), (x + 0.040, z), (x + 0.040, z + 0.13), (x + 0.022, z + 0.13)], 0.078, GOLD, lead=0.006)
+    elif load == "fridge":
+        ICE, SILVER = glow("Ice", "#CFEFFB"), glow("Silver", "#9FB7C4")
+        pane([(-0.26, 1.46), (0.26, 1.46), (0.26, 1.84), (-0.26, 1.84)], 0.072, ICE)
+        pane([(-0.26, 1.86), (0.26, 1.86), (0.26, 2.12), (-0.26, 2.12)], 0.072, ICE)
+        for z0, z1 in ((1.62, 1.80), (1.90, 2.02)):
+            pane([(0.16, z0), (0.20, z0), (0.20, z1), (0.16, z1)], 0.084, SILVER, lead=0.008)
+        # (a note is stuck to it, and the milk is on its way out)
+        pane([(-0.18, 1.94), (-0.04, 1.93), (-0.03, 2.06), (-0.17, 2.07)], 0.084, GOLD, lead=0.008)
+        pane([(-0.44, 1.60), (-0.34, 1.62), (-0.36, 1.78), (-0.46, 1.76)], 0.080, CREAM, lead=0.012)
+        pane([(-0.46, 1.76), (-0.36, 1.78), (-0.42, 1.84)], 0.080, RED, lead=0.012)
     pane([(-0.52, 0.24), (0.52, 0.24), (0.56, 0.36), (-0.56, 0.36)], 0.098, CREAM, lead=0.012)
-    ftext("LIFT WITH THY LEGS", (0, 0.104, 0.300), 0.085, INK, extrude=0.001)
-    done("stained_window.glb")
+    ftext(words, (0, 0.104, 0.300), 0.085, INK, extrude=0.001)
+    done(name + ".glb")
+
+
+def stained_piano():
+    """The Ascension of the Upright Piano."""
+    stained_window("piano", "PIVOT AND BE SAVED", "stained_piano", 21)
+
+
+def stained_fridge():
+    """The Miracle of the Fridge (it was still full)."""
+    stained_window("fridge", "IT WAS STILL FULL", "stained_fridge", 33)
 
 
 def hymn_board():
@@ -1169,6 +1202,8 @@ if __name__ == "__main__":
     makers = {
         "shop_counter": shop_counter,
         "stained_window": stained_window,
+        "stained_piano": stained_piano,
+        "stained_fridge": stained_fridge,
         "hymn_board": hymn_board,
         "pulpit": pulpit,
         "candle_stand": candle_stand,
