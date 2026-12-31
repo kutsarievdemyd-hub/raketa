@@ -10,6 +10,7 @@ const Arch = preload("res://scripts/arch.gd")
 const Career = preload("res://scripts/career.gd")
 const Fx = preload("res://scripts/fx.gd")
 const Isle = preload("res://scripts/isle.gd")
+const Meadow = preload("res://scripts/meadow.gd")
 const Picks = preload("res://scripts/picks.gd")
 
 ## [what it's buried in, x, z, the board beside it, what's in there, kg, what's said about it]
@@ -21,7 +22,7 @@ const SPOTS := [
 	["dirt", 648.0, -50.0, "tr_sign_c", "atm", 120.0, "A cash machine. We won't ask if you don't."],
 	["dirt", -1100.0, 64.0, "tr_sign_f", "old_boot", 1.0, "One left boot. Its owner's still about here somewhere, going in circles."],
 	["dirt", -1340.0, 52.0, "tr_sign_a", "dino", 250.0, "A dinosaur. To be fair, it was here first."],
-	["dirt", -932.0, -258.0, "tr_sign_d", "crt_tv", 24.0, "Deep behind the couch: a telly. They all end up there."],
+	["dirt", -917.0, -227.0, "tr_sign_d", "crt_tv", 24.0, "Deep behind the couch: a telly. They all end up there."],
 	["sand", -344.0, -947.0, "tr_sign_b", "treasure_chest", 60.0, "A chest! The hotel says it's all inclusive, so it's probably yours."],
 	["sand", -560.0, -850.0, "", "flamingo", 3.0, "A flamingo. It was only resting."],
 	["snow", 960.0, -630.0, "tr_sign_c", "drinks_fridge", 110.0, "Somebody buried a fridge. In the snow. To keep it cold."],
@@ -84,7 +85,8 @@ func _bury(c: Dictionary, e: Array, yaw: float, side: float) -> void:
 		var q := p + d * 2.0
 		q.y = Isle.height(q.x, q.z)
 		Arch.put(c, e[3], q, atan2(d.x, d.z))
-	c["no_grass"].append(Rect2(p.x - 1.9, p.z - 1.9, 3.8, 3.8))
+	c["no_grass"].append(Rect2(p.x - 1.6, p.z - 1.6, 3.2, 3.2))
+	Meadow.lay(p, 0.4, PackedFloat32Array([-1.35, -0.8, 1.35, 0.8, -0.8, -1.35, 0.8, 1.35]))
 
 
 func _piece(name: String, xf: Transform3D, reach: float) -> MeshInstance3D:

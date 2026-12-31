@@ -24,7 +24,7 @@ SNOW = T("snow", 2.0, "#FFFFFF", grime=0.0)
 SNOW2 = T("snow", 2.0, "#D3E2F0", grime=0.1)
 REDS = T("planks", 1.6, "#E0453A", grime=0.45)
 REDS2 = T("planks", 1.6, "#C93A31", grime=0.5)
-OLD = T("planks", 2.2, "#C0A98D", grime=0.6)
+OLD = T("siding", 2.2, "#DDC79C", grime=0.35)
 STICK = T("wood", 1.4, "#B08E62", grime=0.4)
 PIT = F("#17110C", 1.0)
 SOILS = {"sand": (SAND, WET), "dirt": (DIRT, DIRT2), "snow": (SNOW, SNOW2)}

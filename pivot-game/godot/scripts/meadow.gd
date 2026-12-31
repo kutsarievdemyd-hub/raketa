@@ -69,6 +69,7 @@ static func lay(at: Vector3, yaw: float, rects: PackedFloat32Array) -> void:
 		none.resize(w * d)
 		_bare[kind] = [none, w, d]
 	var bytes: PackedByteArray = _bare[kind][0]
+	_bare[kind][0] = null            # (or every one of them would cost a copy of the whole island)
 	var wide: int = _bare[kind][1]
 	var deep: int = _bare[kind][2]
 	var ex := Vector2(cos(yaw), -sin(yaw))
