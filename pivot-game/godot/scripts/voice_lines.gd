@@ -1076,6 +1076,19 @@ const LINES := {
 		"I found the manual. It's four hundred pages. Page one says 'don't'.",
 		"If you see a goose, it has right of way."
 	],
+	"fr_boat": [
+		"That's not one of ours. It isn't really anyone's. Mind the seagulls.",
+		"Port is left, starboard is right, and forward is where the rocks are.",
+		"A boat! The good news: no traffic lights. The bad news: no brakes.",
+		"If water comes in, that's the wrong side of the boat. Tell it.",
+		"Life jackets are under the seat. The seat is under the water. Usually."
+	],
+	"boat_down": [
+		"It was a boat. Now it's more of a collection.",
+		"Man overboard! And seat. And motor. And boat.",
+		"I've told the harbour master it's 'modular'.",
+		"You hit the only solid thing in four square miles of water."
+	],
 	"fr_bike": [
 		"A bicycle. Good for the planet, bad for the cargo.",
 		"Helmet? No? Okay. Bold.",

@@ -1687,6 +1687,8 @@ func _draw_truck(sz: Vector2, c: Vector2, me, _now: float) -> void:
 		"steal": "take the car", "steal_bike": "ride the bike", "evict": "drag the officer out"}
 	if pr == "steal" and Planes.has(me._steal.get("kind", "")):
 		labels["steal"] = "take the " + String(Planes.KINDS[me._steal["kind"]]["name"])
+	elif pr == "steal" and me._steal["type"] == "boat":
+		labels["steal"] = "take the " + String(world.BoatScript.KINDS[me._steal["kind"]]["called"])
 	elif pr == "steal":
 		labels["steal"] = "take the " + String(Cars.CALLED.get(me._steal.get("kind", ""), "car"))
 	var fair = world.anchors.get("strikers")

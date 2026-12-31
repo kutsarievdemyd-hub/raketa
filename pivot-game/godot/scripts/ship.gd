@@ -5,6 +5,7 @@
 ## with the throttle off, she noses herself in alongside the quay.
 extends "res://scripts/truck.gd"
 
+const Wake = preload("res://scripts/wake.gd")
 const SHIP_W := 6.0
 const SHIP_BOW := -6.5        # where the pointed bow starts (local z)...
 const SHIP_TIP := -9.5        # ...and its tip
@@ -30,7 +31,8 @@ const FLOATS := [
 var docked := false             # held alongside a quay by the docking assist
 var _berths: Array = []         # [position, yaw] of every quay she can tie up at
 var _t := 0.0
-var _wake: CPUParticles3D
+var _wake: MeshInstance3D = null      # wake.gd
+var _stern := Vector3.ZERO
 var _spray: CPUParticles3D
 var _radar: Node3D
 var _inertia := Vector3.ONE
@@ -409,6 +411,10 @@ func _shapes() -> void:
 
 ## A white wake behind the stern and spray at the bow when she's going.
 func _add_wake() -> void:
+	_wake = Wake.make(5.2, 0.9, 7.0)
+	_stern = Vector3(0, 0.0, SHIP_STERN - 0.4)
+	add_child(_wake)
+	# what flies up at the bow
 	var m := StandardMaterial3D.new()
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -416,64 +422,28 @@ func _add_wake() -> void:
 	var g := Gradient.new()
 	g.set_color(0, Color(1, 1, 1, 0.8))
 	g.set_color(1, Color(0.85, 0.95, 1.0, 0.0))
-	# the wake's foam: soft round blobs, not squares
-	var foam: StandardMaterial3D = m.duplicate()
-	var soft := GradientTexture2D.new()
-	soft.fill = GradientTexture2D.FILL_RADIAL
-	soft.fill_from = Vector2(0.5, 0.5)
-	soft.fill_to = Vector2(1.0, 0.5)
-	soft.width = 64
-	soft.height = 64
-	var sg := Gradient.new()
-	sg.set_color(0, Color(1, 1, 1, 0.95))
-	sg.set_color(1, Color(1, 1, 1, 0.0))
-	sg.add_point(0.45, Color(1, 1, 1, 0.75))
-	soft.gradient = sg
-	foam.albedo_texture = soft
-	for which in 2:
-		var p := CPUParticles3D.new()
-		p.amount = 70 if which == 0 else 30
-		p.lifetime = 3.2 if which == 0 else 0.8
-		p.local_coords = false
-		var qm := QuadMesh.new()
-		qm.size = Vector2(1.3, 1.3) if which == 0 else Vector2(0.5, 0.5)
-		qm.orientation = PlaneMesh.FACE_Y if which == 0 else PlaneMesh.FACE_Z
-		p.mesh = qm
-		p.material_override = foam if which == 0 else m
-		p.color_ramp = g
-		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		p.emitting = false
-		if which == 0:
-			p.position = Vector3(0, 0.05, SHIP_STERN + 0.4)
-			p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-			p.emission_box_extents = Vector3(1.6, 0.0, 0.3)
-			p.direction = Vector3(0, 0, 1)
-			p.spread = 12.0
-			p.initial_velocity_min = 0.5
-			p.initial_velocity_max = 1.2
-			p.gravity = Vector3.ZERO
-			p.scale_amount_min = 0.8
-			p.scale_amount_max = 1.8
-			var curve := Curve.new()
-			curve.add_point(Vector2(0, 0.6))
-			curve.add_point(Vector2(1, 2.2))
-			p.scale_amount_curve = curve
-			_wake = p
-		else:
-			var sm := SphereMesh.new()
-			sm.radius = 0.13
-			sm.height = 0.26
-			sm.radial_segments = 8
-			sm.rings = 4
-			p.mesh = sm
-			p.position = Vector3(0, 0.1, SHIP_TIP + 0.3)
-			p.direction = Vector3(0, 1.2, -0.4)
-			p.spread = 50.0
-			p.initial_velocity_min = 1.5
-			p.initial_velocity_max = 3.0
-			p.gravity = Vector3(0, -9.8, 0)
-			_spray = p
-		add_child(p)
+	var p := CPUParticles3D.new()
+	p.amount = 30
+	p.lifetime = 0.8
+	p.local_coords = false
+	p.material_override = m
+	p.color_ramp = g
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	p.emitting = false
+	var sm := SphereMesh.new()
+	sm.radius = 0.13
+	sm.height = 0.26
+	sm.radial_segments = 8
+	sm.rings = 4
+	p.mesh = sm
+	p.position = Vector3(0, 0.1, SHIP_TIP + 0.3)
+	p.direction = Vector3(0, 1.2, -0.4)
+	p.spread = 50.0
+	p.initial_velocity_min = 1.5
+	p.initial_velocity_max = 3.0
+	p.gravity = Vector3(0, -9.8, 0)
+	_spray = p
+	add_child(p)
 
 
 # ---------------------------------------------------------------- physics (host)
@@ -577,14 +547,17 @@ func _berth_assist(state: PhysicsDirectBodyState3D, xf: Transform3D, v: Vector3,
 
 func _process(delta: float) -> void:
 	super(delta)
-	var moving := absf(speed) > 1.2
 	if _wake != null:
-		_wake.emitting = moving
-		_wake.speed_scale = clampf(absf(speed) / 6.0, 0.6, 1.6)
+		_wake.follow(global_transform * _stern, _churn(), delta)
 	if _spray != null:
 		_spray.emitting = speed > 4.0
 	if _radar != null:
 		_radar.rotation.y += delta * 2.2
+
+
+## How hard the water behind it is churned up (0..1).
+func _churn() -> float:
+	return clampf((absf(speed) - 0.8) / 5.0, 0.0, 1.0)
 
 
 ## (clients need this for the HUD too)

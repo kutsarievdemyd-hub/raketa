@@ -473,6 +473,11 @@ func grips() -> Array:
 	return out
 
 
+## How far somebody at `pos` is from getting in at door `i`.
+func door_distance(i: int, pos: Vector3) -> float:
+	return pos.distance_to(door_position(i))
+
+
 func door_position(i: int) -> Vector3:
 	return global_transform * (door_spots[i] as Vector3)
 
@@ -1051,7 +1056,7 @@ func _push_on(delta: float) -> void:
 
 
 func _sweep_up() -> void:
-	if kind != "ship":
+	if kind != "ship" and kind != "boat":
 		Crash.sweep(world, self, get_physics_process_delta_time())
 	var v := linear_velocity
 	if rubber and v.length() < 8.0:
@@ -1179,7 +1184,8 @@ func _sound_engine(delta: float, driving: bool) -> void:
 ## their rpm follows the throttle (ENGINE_RPM: idle, flat out, how quickly it gets there).
 const GEAR_TOP := [3.4, 6.8, 10.6, 14.8, 99.0]
 const ENGINE_RPM := {"truck": [650.0, 1950.0, 4.0], "car": [850.0, 5200.0, 6.0], "train": [400.0, 900.0, 0.7], "ship": [320.0, 800.0, 0.9], "plane": [1100.0, 2600.0, 1.4],
-	"jet": [25.0, 100.0, 1.2], "heli": [150.0, 400.0, 1.6], "hum": [42.0, 230.0, 5.0]}
+	"jet": [25.0, 100.0, 1.2], "heli": [150.0, 400.0, 1.6], "hum": [42.0, 230.0, 5.0],
+	"putt": [700.0, 3500.0, 2.2]}
 var _rpm := 650.0
 var _box_gear := 0
 var _shift_t := 0.0

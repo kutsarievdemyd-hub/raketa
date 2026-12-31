@@ -7,6 +7,7 @@ const COAST := "res://assets/textures/coast.res"
 const FAR := 15000.0
 
 static var _sheet: ArrayMesh = null
+static var last: ShaderMaterial = null      # (wake.gd lies on the same waves)
 
 
 static func material(chart: Image) -> ShaderMaterial:
@@ -20,6 +21,7 @@ static func material(chart: Image) -> ShaderMaterial:
 	m.set_shader_parameter("foam", load("res://assets/textures/foam.png"))
 	m.set_shader_parameter("coast", ImageTexture.create_from_image(chart))
 	m.set_shader_parameter("coast_box", Vector4(box.position.x, box.position.y, box.size.x, box.size.y))
+	last = m
 	return m
 
 

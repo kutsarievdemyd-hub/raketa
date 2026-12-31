@@ -105,6 +105,8 @@ var _tilt := 0.0
 var _was_stunned := false
 var _face_yaw := 0.0         # which way you look, on the screen this frame
 var _shake_t := 0.0
+var _small = null        # the small boat one was in last,
+var _small_t := -1.0    # and when that was
 var _carried := 0.0      # how far the vehicle we're standing in turned us in the last step
 var _jumped := false     # got in or out: the next place isn't on the way from the last one
 
@@ -364,6 +366,9 @@ func _local_physics(delta: float) -> void:
 	var truck = vehicle
 
 	# sitting in the truck: steer it instead of walking
+	if seat >= 0 and vehicle != null and vehicle.kind == "boat":
+		_small = vehicle
+		_small_t = world.time
 	if seat >= 0 and truck != null:
 		# (you keep looking the same way out of it, whichever way it turns: also right over the top of a loop)
 		var off := wrapf(yaw - _ref, -PI, PI)
@@ -577,6 +582,10 @@ var _boat_t := -100.0
 ## end up in the sea, you splash, drop what you had and climb out there (or, fresh off the
 ## boat, back onto its deck).
 func _mind_the_sea(truck) -> void:
+	for v in world.vehicles:
+		if v != null and v.kind == "boat" and v.carries(global_position + Vector3(0, 0.3, 0)):
+			_small = v
+			_small_t = world.time
 	if is_on_floor() and global_position.y > -0.6:
 		var aboard: bool = truck != null and truck.local_cargo_point(global_position + Vector3(0, 0.3, 0))
 		if aboard and truck.kind == "ship":
@@ -585,7 +594,7 @@ func _mind_the_sea(truck) -> void:
 			var solid := true
 			for k in get_slide_collision_count():
 				var col := get_slide_collision(k)
-				if col.get_normal().y > 0.6 and not (col.get_collider() is StaticBody3D and not col.get_collider() is AnimatableBody3D):
+				if col.get_normal().y > 0.6 and (not (col.get_collider() is StaticBody3D and not col.get_collider() is AnimatableBody3D) or col.get_collider().has_meta("afloat")):
 					solid = false
 			if solid:
 				_last_ground = global_position
@@ -597,13 +606,39 @@ func _mind_the_sea(truck) -> void:
 	var to := _last_ground
 	if truck != null and truck.kind == "ship" and world.time - _boat_t < 20.0:
 		to = truck.door_position(0) + Vector3(0, 0.5, 0)
-	elif to == Vector3.INF:
+	elif _small != null and is_instance_valid(_small) and not _small.burnt and _small.is_upright() and world.time - _small_t < 25.0 \
+			and _small.global_position.distance_to(global_position) < 70.0:
+		to = _small.global_transform * (_small.spec["deck"] as Vector3) + Vector3(0, 0.4, 0)     # (back over the side)
+	elif _small_t > 0.0 and world.time - _small_t < 40.0:
+		to = _shore(to)         # (it's gone: they swim for it)
+	if to == Vector3.INF:
 		to = world.anchors["spawns"][0]
 	global_position = to + Vector3(0, 0.2, 0)
 	reset_physics_interpolation()
 	velocity = Vector3.ZERO
 	_flung = -1.0
 	shake = maxf(shake, 0.35)
+
+
+## The nearest beach, quay or jetty from here; `else_to`: if there's none.
+func _shore(else_to: Vector3) -> Vector3:
+	const Isle = preload("res://scripts/isle.gd")
+	var space := get_world_3d().direct_space_state
+	for r: float in [3.0, 6.0, 10.0, 16.0, 24.0, 34.0, 48.0, 66.0, 90.0, 120.0, 160.0, 210.0, 280.0, 380.0, 520.0, 700.0]:
+		for i in 32:
+			var a := TAU * i / 32.0
+			var p := Vector3(global_position.x + sin(a) * r, 0.0, global_position.z + cos(a) * r)
+			var h := Isle.height(p.x, p.z)
+			if r > 34.0 and (h < -0.75 or h > 4.0):
+				continue
+			var q := PhysicsRayQueryParameters3D.create(Vector3(p.x, 12.0, p.z), Vector3(p.x, -0.8, p.z), 1)
+			var hit := space.intersect_ray(q)
+			if hit.is_empty() or hit["position"].y > 4.0 or (hit["normal"] as Vector3).y < 0.8 or not hit["collider"] is StaticBody3D or hit["collider"].has_meta("afloat"):
+				continue
+			q = PhysicsRayQueryParameters3D.create(hit["position"] + Vector3(0, 0.9, 0), hit["position"] + Vector3(0.45, 0.9, 0.45), 1)
+			if space.intersect_ray(q).is_empty():
+				return hit["position"]
+	return else_to
 
 
 static func _yaw_of(b: Basis) -> float:
@@ -632,7 +667,7 @@ func near_truck_prompt() -> String:
 		for i in v.seats.size():
 			if int(v.seats[i]) != (-1 if law else 0):
 				continue
-			var d: float = global_position.distance_to(v.door_position(i))
+			var d: float = v.door_distance(i, global_position)
 			if d < best_d:
 				best_d = d
 				prompt_vehicle = v
@@ -1116,7 +1151,7 @@ func _update_model(delta: float) -> void:
 	if seated:
 		# in a seat the body goes with the vehicle (it leans with a bicycle), wherever the eyes look
 		k = vehicle.rider_scale
-		var p: String = "ride" if vehicle.kind == "bike" else Cars.pose(vehicle.car_kind, seat) if vehicle.kind == "car" else ("drive" if seat == 0 else "along")
+		var p: String = "ride" if vehicle.kind == "bike" else Cars.pose(vehicle.car_kind, seat) if vehicle.kind == "car" else String(vehicle.poses[seat]) if vehicle.kind == "boat" else ("drive" if seat == 0 else "along")
 		if vehicle.kind == "ride":
 			p = "drive" if seat == 0 else "whee" if vehicle.speed > 11.0 and vehicle.ride != "train" else "sit"
 		model.act(p)

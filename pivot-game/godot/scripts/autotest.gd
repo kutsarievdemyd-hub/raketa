@@ -68,6 +68,11 @@ func _ready() -> void:
 				await _fish_host()
 			else:
 				await _fish_guest()
+		elif OS.get_environment("PIVOT_NET") == "boat":
+			if multiplayer.is_server():
+				await _boat_host()
+			else:
+				await _boat_guest()
 		elif OS.get_environment("PIVOT_NET") == "spade":
 			if multiplayer.is_server():
 				await _spade_host()
@@ -1794,6 +1799,112 @@ func _spade_guest() -> void:
 		said["chests"] = world.items.filter(func(x): return x.kind == "treasure_chest" and not x.sold).size()
 		said["crosses"] = T._x.filter(func(x): return x.visible).size()
 		said["holes"] = T._holes.filter(func(x): return x != null and x.visible).size()
+		_t_report.rpc_id(1, said)
+	_check("guest: stayed till the end", _phase == "done", "%.0f s" % t)
+	_done()
+
+
+## Online: one boat has been wrecked before the guest comes; then the guest takes another, the host gets in beside them,
+## and off they go, till it's had enough.
+func _boat_host() -> void:
+	var B = world.anchors["boats"]
+	var me = world.local_player()
+	_put(me, B.at(2) * Vector3(0, 1.2, 0), null)
+	await _rsecs(1.0)
+	world.request_interact()
+	await _rsecs(0.6)
+	if me.vehicle != null and me.vehicle.kind == "boat":
+		B.break_up(me.vehicle, Vector3.ZERO, Vector3.INF, 0.0)
+	_check("boat: one's been wrecked", int(B._all[2]["state"]) == B.GONE and Smash.items[B._all[2]["idx"]]["broken"], str(B._all[2]["state"]))
+	_check("boat: the guest joins", await _wait_players(2, 90.0), "%d players" % world.players.size())
+	await _rsecs(2.0)
+	var a: int = _guests()[0]
+	_reports.erase(a)
+	_t_phase.rpc_id(a, "take")
+	var t := 0.0
+	while t < 20.0 and not _reports.has(a):
+		await _rsecs(0.1)
+		t += 0.1
+	var r: Dictionary = _reports.get(a, {})
+	_check("boat: the guest sees that one gone", r.get("gone", false) and not r.get("offered", true), str(r))
+	_check("boat: the guest takes one", r.get("kind", "") == "boat" and r.get("hidden", false), str(r))
+	var v = world.players[a].vehicle
+	_check("boat: ...and the host sees them in it", v != null and v.kind == "boat" and v.no == 0 and int(B._all[0]["state"]) == B.OUT, str(v))
+	if v == null:
+		_t_phase.rpc_id(a, "done")
+		await _rsecs(1.0)
+		_done()
+		return
+	_put(me, v.global_transform * Vector3(0.3, 0.9, 1.0), null)
+	await _rsecs(0.6)
+	world.request_interact()
+	await _rsecs(0.6)
+	_check("boat: the host gets in beside them", me.vehicle == v and me.seat == 1, "seat %d" % me.seat)
+	var from: Vector3 = v.global_position
+	_reports.erase(a)
+	_t_phase.rpc_id(a, "go")
+	t = 0.0
+	while t < 20.0 and not _reports.has(a):
+		await _rsecs(0.1)
+		t += 0.1
+	r = _reports.get(a, {})
+	_check("boat: off they go", v.global_position.distance_to(from) > 12.0 and (r.get("at", Vector3.INF) as Vector3).distance_to(v.global_position) < 6.0, "%.0f m; the guest thinks it's %.1f m from there" % [v.global_position.distance_to(from), (r.get("at", Vector3.INF) as Vector3).distance_to(v.global_position)])
+	_reports.erase(a)
+	_t_phase.rpc_id(a, "wreck")
+	await _rsecs(0.5)
+	B.break_up(v, Vector3.ZERO, Vector3.INF, 0.0)
+	t = 0.0
+	while t < 20.0 and not _reports.has(a):
+		await _rsecs(0.1)
+		t += 0.1
+	r = _reports.get(a, {})
+	_check("boat: both swim ashore", me.vehicle == null and me.global_position.y > -1.0 and float(r.get("y", -9.0)) > -1.0 and r.get("out", false), "%.1f, %s" % [me.global_position.y, str(r)])
+	_check("boat: the guest sees it in pieces", r.get("gone", false) and r.get("boats", 9) == world.vehicles.filter(func(x): return x != null and x.kind == "boat").size(), str(r))
+	_t_phase.rpc_id(a, "done")
+	await _rsecs(1.5)
+	_done()
+
+
+func _boat_guest() -> void:
+	var t := 0.0
+	while is_instance_valid(world) and _phase != "done" and t < 160.0:
+		await _rsecs(0.05)
+		t += 0.05
+		if not is_instance_valid(world):
+			break
+		var p = world.local_player()
+		if not _phase in ["take", "go", "wreck"] or p == null:
+			continue
+		var B = world.anchors["boats"]
+		var now := _phase
+		_phase = ""
+		var said := {}
+		match now:
+			"take":
+				said["gone"] = Smash.items[B._all[2]["idx"]]["broken"]
+				said["offered"] = int(B.near(B.at(2).origin + Vector3(0, 1, 0), 3.0)[0]) == 2
+				_put(p, B.at(0) * Vector3(0, 1.2, 0), null)
+				await _rsecs(0.8)
+				world.request_interact()
+				await _rsecs(1.2)
+				said["kind"] = p.vehicle.kind if p.vehicle != null else ""
+				said["hidden"] = not (B._all[0]["stand"].whole as Node3D).visible
+			"go":
+				p.test_drive = Vector3(1, 0, 0)
+				await _rsecs(6.0)
+				p.test_drive = Vector3.ZERO
+				await _rsecs(1.5)
+				said["at"] = p.vehicle.global_position if p.vehicle != null else Vector3.INF
+			"wreck":
+				var w := 0.0
+				while w < 8.0 and p.vehicle != null:
+					await _rsecs(0.1)
+					w += 0.1
+				said["out"] = p.vehicle == null
+				await _rsecs(4.0)
+				said["y"] = p.global_position.y
+				said["gone"] = Smash.items[B._all[0]["idx"]]["broken"] and int(B._all[0]["state"]) == B.GONE
+				said["boats"] = world.vehicles.filter(func(x): return x != null and x.kind == "boat").size()
 		_t_report.rpc_id(1, said)
 	_check("guest: stayed till the end", _phase == "done", "%.0f s" % t)
 	_done()
@@ -5076,6 +5187,322 @@ func _look_blown() -> void:
 
 
 ## PIVOT_LOOK=treasure: every X there is (treasure.gd): is it lying on the ground where one can stand, and what comes up?
+## Small boats (boats.gd, boat.gd): does every one lie free where it's tied up, can one get in and out, how do they go,
+## and what happens when one meets a quay? PIVOT_PART=ties|sea|both
+func _look_boats() -> void:
+	var B = world.anchors.get("boats")
+	_check("boats are tied up", B != null and B.size() == B.list().size(), "%d" % (B.size() if B != null else 0))
+	var part := OS.get_environment("PIVOT_PART")
+	var p = world.local_player()
+	var space: PhysicsDirectSpaceState3D = p.get_world_3d().direct_space_state
+	var bad := 0
+	for no in B.size() if part != "sea" else 0:
+		var kind: String = B.kind_of(no)
+		var spec: Dictionary = world.BoatScript.KINDS[kind]
+		var xf: Transform3D = B.at(no)
+		var said := ""
+		if Smash.items[B._all[no]["idx"]]["broken"]:
+			bad += 1
+			print("BOAT %d %s: SOMEBODY'S BROKEN IT ALREADY" % [no, kind])
+			continue
+		_put(p, xf * Vector3(0, float(spec["rim"]) + 0.5, 0), null)
+		await _secs(0.5)
+		var box := BoxShape3D.new()
+		box.size = Vector3(float(spec["w"]) + 0.3, 1.4, float(spec["l"]) + 0.4)
+		var q := PhysicsShapeQueryParameters3D.new()
+		q.shape = box
+		q.transform = xf * Transform3D(Basis(), Vector3(0, 0.2, 0))
+		q.collision_mask = 1 | 2 | 16
+		q.exclude = [(B._all[no]["body"] as CollisionObject3D).get_rid()]
+		for h in space.intersect_shape(q, 8):
+			said += " IN ITS WAY: %s/%s" % [(h["collider"] as Node).get_parent().name, (h["collider"] as Node).name]
+		var deep := 99.0
+		for c: Vector3 in [Vector3(-1, 0, -1), Vector3(1, 0, -1), Vector3(-1, 0, 1), Vector3(1, 0, 1)]:
+			var at := xf * (c * Vector3(float(spec["w"]) * 0.5, 0, float(spec["l"]) * 0.5))
+			var r := PhysicsRayQueryParameters3D.create(at + Vector3(0, 1.2, 0), at - Vector3(0, 12, 0), 1)
+			r.exclude = q.exclude
+			var hit := space.intersect_ray(r)
+			if not hit.is_empty():
+				deep = minf(deep, at.y - float(hit["position"].y))
+		if deep < 0.7:
+			said += " SHALLOW %.1f" % deep
+		if p.near_truck_prompt() != "steal":
+			said += " NO PROMPT (%s)" % p.near_truck_prompt()
+		world.request_interact()
+		await _secs(0.6)
+		var v = p.vehicle
+		if v == null or v.kind != "boat":
+			bad += 1
+			print("BOAT %d %s at (%.1f, %.1f): NOT TAKEN%s" % [no, kind, xf.origin.x, xf.origin.z, said])
+			continue
+		await _secs(1.5)
+		if absf(v.global_position.y - xf.origin.y) > 0.3 or not v.is_upright() or v.global_basis.y.y < 0.94:
+			said += " LIES at %.2f, up %.2f" % [v.global_position.y, v.global_basis.y.y]
+		if Vector2(v.global_position.x - xf.origin.x, v.global_position.z - xf.origin.z).length() > 0.8:
+			said += " PUSHED %v" % (v.global_position - xf.origin).snapped(Vector3.ONE * 0.1)
+		# out, onto whatever's beside it; and from there it's offered again
+		world.request_interact()
+		await _secs(1.0)
+		var stood: Vector3 = p.global_position
+		if p.vehicle != null:
+			said += " CAN'T GET OUT"
+		elif v.carries(stood + Vector3(0, 0.3, 0)) or stood.y < -1.8:
+			said += " NOWHERE TO GET OUT (%v)" % stood.snapped(Vector3.ONE * 0.1)
+		elif p.near_truck_prompt() != "enter_driver":
+			said += " NOT OFFERED FROM %v (%s)" % [(stood - xf.origin).snapped(Vector3.ONE * 0.1), p.near_truck_prompt()]
+		var vi: int = world.vehicles.find(v)
+		world._event_all("unhijack", [vi])
+		world.forget_taken(vi)
+		await _secs(0.5)
+		if p.near_truck_prompt() != "steal" and not said.contains("NOWHERE"):
+			said += " TIED UP, OUT OF REACH FROM %v (%s)" % [(stood - xf.origin).snapped(Vector3.ONE * 0.1), p.near_truck_prompt()]
+		# and off
+		_put(p, xf * Vector3(0, float(spec["rim"]) + 0.5, 0), null)
+		await _secs(0.3)
+		world.request_interact()
+		await _secs(0.4)
+		v = p.vehicle
+		if v != null and v.kind == "boat":
+			p.test_drive = Vector3(1, 0, 0)
+			var t := 0.0
+			while t < 7.0 and is_instance_valid(v) and p.vehicle == v and v.global_position.distance_to(xf.origin) < 18.0:
+				await _ticks(3)
+				t += 0.05
+			p.test_drive = Vector3.ZERO
+			if not is_instance_valid(v) or v.is_queued_for_deletion() or p.vehicle != v:
+				said += " BROKE UP LEAVING"
+			else:
+				var gone: float = v.global_position.distance_to(xf.origin)
+				if gone < 17.0 or v.crashes > 0:
+					said += " ONLY GOT %.0f m, %d crashes" % [gone, v.crashes]
+				vi = world.vehicles.find(v)
+				world.request_interact()
+				await _secs(0.4)
+				world._event_all("unhijack", [vi])
+				world.forget_taken(vi)
+		if said != "":
+			bad += 1
+		print("BOAT %d %s at (%.1f, %.1f), %.1f m deep, out at %v%s" % [no, kind, xf.origin.x, xf.origin.z, deep, (stood - xf.origin).snapped(Vector3.ONE * 0.1), said if said != "" else ", fine"])
+	if part != "sea":
+		_check("every boat can be reached, taken and left", bad == 0, "%d bad" % bad)
+	if part in ["", "both", "sea"]:
+		await _boats_at_sea(B, p)
+	if part == "ramps":
+		await _boats_jump(B, p)
+	print("BOATS done, %d bad" % bad)
+
+
+## Off every ramp, in everything that floats.
+func _boats_jump(B, p) -> void:
+	var seen := {}
+	for no in B.size():
+		var kind: String = B.kind_of(no)
+		if seen.has(kind):
+			continue
+		seen[kind] = true
+		if p.vehicle != null:
+			var was: int = world.vehicles.find(p.vehicle)
+			world.request_interact()
+			await _secs(0.4)
+			world._event_all("unhijack", [was])
+			world.forget_taken(was)
+			await _secs(0.2)
+		_put(p, B.at(no) * Vector3(0, 1.3, 0), null)
+		await _secs(0.5)
+		world.request_interact()
+		await _secs(0.5)
+		var v = p.vehicle
+		if v == null or v.kind != "boat":
+			_check("%s: taken" % kind, false, "no")
+			continue
+		for i in B.RAMPS.size():
+			var xf := Transform3D(Basis(Vector3.UP, float(B.RAMPS[i][1])), B.RAMPS[i][0])
+			v.hurt = 0.0
+			v.place(xf * Vector3(0, 0, 75.0), float(B.RAMPS[i][1]))
+			await _secs(0.3)
+			p.test_drive = Vector3(1, 0, 0)
+			var t := 0.0
+			var air := 0.0
+			var high := -9.0
+			var fast := 0.0
+			var before: int = v.crashes
+			var gone := false
+			while t < 26.0:
+				await _ticks(2)
+				t += 2.0 / 60.0
+				if not is_instance_valid(v) or p.vehicle != v:
+					gone = true
+					break
+				var l := xf.affine_inverse() * (v.global_position as Vector3)
+				if l.z < -5.0 and v._grounded == 0:
+					air += 2.0 / 60.0
+				if absf(l.z) < 8.0:
+					fast = maxf(fast, v.speed)
+				high = maxf(high, v.global_position.y)
+				if l.z < -45.0:
+					break
+			p.test_drive = Vector3.ZERO
+			if gone:
+				print("JUMP %s ramp %d: IT'S IN PIECES after %.1f s" % [kind, i, t])
+				break
+			print("JUMP %s ramp %d: %.1f m/s up it, %.2f s in the air, %.1f m up, %d crashes, hurt %.1f, ends upright %.2f at %v" % [kind, i, fast, air, high + 1.2, v.crashes - before, v.hurt, v.global_basis.y.y, (xf.affine_inverse() * (v.global_position as Vector3)).snapped(Vector3.ONE * 0.1)])
+
+
+## Rendered: standing beside each kind, driving it (from behind and from the seat), and over the ramp seen from the side.
+func _look_boatpics() -> void:
+	var B = world.anchors["boats"]
+	var p = world.local_player()
+	_blind(true)
+	p.test_look_at = null
+	var seen := {}
+	var xf := Transform3D(Basis(Vector3.UP, float(B.RAMPS[3][1])), B.RAMPS[3][0])
+	for no in B.size():
+		var kind: String = B.kind_of(no)
+		if seen.has(kind) or not OS.get_environment("PIVOT_KINDS").contains(kind.trim_prefix("bt_")) and OS.get_environment("PIVOT_KINDS") != "":
+			continue
+		seen[kind] = true
+		var k := kind.trim_prefix("bt_")
+		var at: Transform3D = B.at(no)
+		var l: float = world.BoatScript.KINDS[kind]["l"]
+		_put(p, at * Vector3(0.8, 0.9, l * 0.5 + 1.3), at * Vector3(0, 0.6, 0))
+		await _ticks(30)
+		_fp(true)
+		await _snap("%s_0.png" % k)
+		p.test_look_at = null
+		world.request_interact()
+		await _ticks(30)
+		var v = p.vehicle
+		if v == null:
+			print("BOATPICS %s: not taken" % k)
+			continue
+		v.place(xf * Vector3(0, 0, 90.0), float(B.RAMPS[3][1]))
+		p.yaw = v.global_rotation.y
+		p.pitch = -0.08
+		p.test_drive = Vector3(1, 0, 0)
+		await _ticks(200)
+		await _snap("%s_1.png" % k)
+		p.flip_view()
+		await _ticks(20)
+		p.test_drive = Vector3(1, 0.7, 0)
+		await _ticks(60)
+		await _snap("%s_2.png" % k)
+		p.flip_view()
+		p.test_drive = Vector3(1, 0, 0)
+		v.place(xf * Vector3(0, 0, 45.0), float(B.RAMPS[3][1]))
+		var t := 0
+		while t < 60 * 14 and (xf.affine_inverse() * (v.global_position as Vector3)).z > -7.5:
+			await _ticks(1)
+			t += 1
+		_fp(false)
+		p.visible = true
+		_shoot_cam(xf * Vector3(8.5, 1.8, -9.0), v.global_position + Vector3(0, 0.6, 0), 60.0)
+		await _ticks(1)
+		await _snap("%s_3.png" % k)
+		p.test_drive = Vector3.ZERO
+		var vi: int = world.vehicles.find(v)
+		world.request_interact()
+		await _ticks(10)
+		world._event_all("unhijack", [vi])
+		world.forget_taken(vi)
+		await _ticks(5)
+		_fp(true)
+	print("BOATPICS done")
+
+
+func _boats_at_sea(B, p) -> void:
+	var seen := {}
+	for no in B.size():
+		var kind: String = B.kind_of(no)
+		if seen.has(kind):
+			continue
+		seen[kind] = true
+		var spec: Dictionary = world.BoatScript.KINDS[kind]
+		_put(p, B.at(no) * Vector3(0, float(spec["rim"]) + 0.5, 0), null)
+		await _secs(0.5)
+		world.request_interact()
+		await _secs(0.5)
+		var v = p.vehicle
+		if v == null or v.kind != "boat":
+			_check("%s: taken" % kind, false, "no")
+			continue
+		v.place(Vector3(1250.0, -1.2, 60.0 * seen.size()), -PI / 2)
+		await _secs(1.5)
+		var eyes: Vector3 = p.global_position
+		p.test_drive = Vector3(1, 0, 0)
+		var most := 0.0
+		var pitch := 0.0
+		var half := -1.0
+		var t := 0.0
+		while t < 11.0:
+			await _ticks(3)
+			t += 0.05
+			most = maxf(most, v.speed)
+			pitch = maxf(pitch, v.global_basis.z.y * -1.0)
+			if half < 0.0 and v.speed > float(spec["top"]) * 0.7:
+				half = t
+		_check("%s: gets up to speed" % kind, most > float(spec["top"]) * 0.86 and most < float(spec["top"]) * 1.12, "%.1f of %.1f m/s, 70%% after %.1f s, nose up %.0f deg" % [most, spec["top"], half, rad_to_deg(asin(clampf(pitch, -1, 1)))])
+		var yaw0: float = v.global_rotation.y
+		var turned := 0.0
+		var tilt := 1.0
+		p.test_drive = Vector3(1, 1, 0)
+		t = 0.0
+		while t < 5.0:
+			await _ticks(3)
+			t += 0.05
+			turned += wrapf(v.global_rotation.y - yaw0, -PI, PI)
+			yaw0 = v.global_rotation.y
+			tilt = minf(tilt, v.global_basis.y.y)
+		_check("%s: turns, and stays the right way up" % kind, turned < -1.6 and tilt > 0.75, "%.0f deg in 5 s, leaning %.0f, still %.1f m/s" % [rad_to_deg(turned), rad_to_deg(acos(clampf(tilt, -1, 1))), v.speed])
+		p.test_drive = Vector3(0, 0, 1)
+		await _secs(3.5)
+		_check("%s: stops" % kind, absf(v.speed) < 1.0, "%.1f m/s" % v.speed)
+		p.test_drive = Vector3(-1, 0, 0)
+		await _secs(3.0)
+		_check("%s: goes backwards" % kind, v.speed < -0.8, "%.1f m/s" % v.speed)
+		p.test_drive = Vector3.ZERO
+		# out in the middle of nowhere: one stands up in it, and it takes one along
+		world.request_interact()
+		await _secs(1.2)
+		_check("%s: standing in it at sea" % kind, p.vehicle == null and v.carries(p.global_position + Vector3(0, 0.3, 0)), "%v" % (v.global_transform.affine_inverse() * p.global_position).snapped(Vector3.ONE * 0.01))
+		# over the side, and back
+		p.global_position = v.global_transform * Vector3(4.0, 0.5, 0)
+		await _secs(2.5)
+		_check("%s: fished out of the water" % kind, v.carries(p.global_position + Vector3(0, 0.3, 0)), "%.0f m off" % p.global_position.distance_to(v.global_position))
+		world.request_interact()
+		await _secs(0.5)
+		_check("%s: back in the seat" % kind, p.vehicle == v, str(p.vehicle))
+		# a beach (the home island's, in the south): up it, and off again
+		v.place(Vector3(-300.0, -1.2, 470.0), 0.0)
+		await _secs(0.5)
+		p.test_drive = Vector3(1, 0, 0)
+		await _secs(7.0)
+		if is_instance_valid(v):
+			var up: Vector3 = v.global_position
+			p.test_drive = Vector3(-1, 0, 0)
+			await _secs(9.0)
+			print("BEACH %s: ran up to %v, after 9 s of backwards at %v, hurt %.0f, wet %d" % [kind, up.snapped(Vector3.ONE * 0.1), v.global_position.snapped(Vector3.ONE * 0.1), v.hurt, v._grounded])
+		# and what happens when one meets the harbour wall
+		p.test_drive = Vector3.ZERO
+		if is_instance_valid(v):
+			v.hurt = 0.0
+			v.place(Vector3(20.0, -1.2, 470.0), 0.0)
+			await _secs(0.5)
+			p.test_drive = Vector3(1, 0, 0)
+			t = 0.0
+			while t < 25.0 and is_instance_valid(v) and p.vehicle == v:
+				await _ticks(3)
+				t += 0.05
+			print("WALL %s: after %.1f s: %s" % [kind, t, "gone" if not is_instance_valid(v) or v.is_queued_for_deletion() else "still there, hurt %.0f at %v" % [v.hurt, v.global_position.snapped(Vector3.ONE * 0.1)]])
+		p.test_drive = Vector3.ZERO
+		await _secs(4.0)
+		var out: bool = p.vehicle == null and p.global_position.y > -1.0
+		if is_instance_valid(v) and world.vehicles.has(v):
+			world.anchors["boats"].break_up(v, Vector3.ZERO, Vector3.INF, 20.0)
+			await _secs(5.0)
+			out = p.vehicle == null and p.global_position.y > -1.0
+		_check("%s: comes apart, and the crew's ashore" % kind, out and int(B._all[no]["state"]) == 2 and Smash.items[B._all[no]["idx"]]["broken"], "%v" % p.global_position.snapped(Vector3.ONE * 0.1))
+
+
 func _look_treasure() -> void:
 	const Career = preload("res://scripts/career.gd")
 	var T = world.anchors.get("treasure")

@@ -241,6 +241,7 @@ Co-op · Physics · Funny · Party Game · Local Co-Op · Online Co-Op · Casual
 - [x] Clamshell Cove outside its town: nine cottages with gardens, Stoolhenge, the galleon The Uninsured in two halves, and a foghorn that blows whatever stands in front of it out to sea (with a board that measures it)
 - [x] A road bridge to Crate Island, "Bridge Over Troubled Cargo" (toll: 1 couch), and eleven jobs that lead to the new places
 - [x] Buried treasure: 24 red crosses on all the islands, dug up with E, the more of you the quicker. Six are chests; the rest is what people bury: a piano, a dinosaur, a toilet
+- [x] Small boats for anyone (free roam): a speedboat, a bathtub with an outboard, a pedal swan and a couch on a raft, at five jetties (What Floats Your Boat, Boaty McBorrowed, Boat Voyage, Cold Feet Marina, Sink or Swan), in the harbours and at Barnacle Row. They float on springs, plane, lean, jump off four ramps out at sea, run up a beach and can be pushed off it; too many knocks and they come apart, and the crew swims to the nearest shore. Boats and ships draw a wake that lies on the waves (wake.gd)
 - [x] Palm Isle's resort, The All-Exclusive (everything's extra): bungalows on stilts (one of them sinking), the bar Water Under The Fridge, the war of the towels, Sand Castle Estates, a bouncy castle for 3 children or 1 piano, the Tortoise Derby, somebody who only wants to be saved from bad reception
 - [ ] Animated characters (walk cycle, ragdoll on banana slip)
 - [ ] More levels (piano, flat-pack wardrobe boss), instant replay, Steam lobbies

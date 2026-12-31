@@ -575,6 +575,11 @@ static func eyes_in(n: String) -> Vector3:
 	return at + q * (JOINT[LOOK] - JOINT[HEAD])
 
 
+## ...and where the hips are.
+static func hips_in(n: String) -> Vector3:
+	return JOINT[HIPS] + pose(n)[1]
+
+
 ## Moves everybody. `eye`: where the camera is, `look`: which way it looks. (Whoever's behind it, and not so
 ## near that their shadow falls into the picture, only moves now and then.)
 static func tick(delta: float, eye: Vector3, look := Vector3.ZERO) -> void:

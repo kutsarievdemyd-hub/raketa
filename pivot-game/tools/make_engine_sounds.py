@@ -1,7 +1,7 @@
 """Engine sounds for Fragile Movers, made from scratch (numpy only): seamless loops at a few
 engine speeds per vehicle, which the game cross-fades by rpm (scripts/engine_sound.gd).
 
-    python3 make_engine_sounds.py        -> godot/assets/audio/engine/<kind>_<rpm>.wav
+    python3 make_engine_sounds.py [kind ...]  -> godot/assets/audio/engine/<kind>_<rpm>.wav
 
 How it's built: an engine is a train of combustion pulses, one per cylinder firing (a
 four-stroke fires each cylinder once every two turns of the crank). Each firing is
@@ -15,6 +15,7 @@ domain over the whole loop, so it repeats without a seam.
 """
 import os
 import struct
+import sys
 import wave
 
 import numpy as np
@@ -175,6 +176,8 @@ MARINE6 = dict(cyl=6, tau=0.0016, res=[(42, 1.8, 1.0), (90, 2.5, 0.8), (185, 3.0
                lowpass=1500.0, knock=0.12, knock_band=(700, 2500), whir=0.05, rough=0.12, thump=(28, 0.45))
 RADIAL9 = dict(cyl=9, tau=0.0007, res=[(140, 2.0, 1.0), (290, 2.6, 0.8), (560, 3.0, 0.5), (1100, 3.0, 0.25)],
                lowpass=3500.0, knock=0.08, knock_band=(1500, 5000), whir=0.08, rough=0.05, twin=0.85)
+PUTT2 = dict(cyl=2, tau=0.0013, res=[(150, 2.4, 1.0), (340, 3.0, 0.8), (690, 3.2, 0.4)],
+             lowpass=1900.0, knock=0.06, knock_band=(1500, 5000), whir=0.07, rough=0.16)
 PETROL4 = dict(cyl=4, tau=0.0009, res=[(95, 2.2, 1.0), (230, 3.0, 0.7), (480, 3.2, 0.4), (950, 3.5, 0.2)],
                lowpass=2500.0, knock=0.04, knock_band=(2000, 6000), whir=0.05, rough=0.05)
 
@@ -207,6 +210,12 @@ SETS = {
         (2500, 0.88, 0.0, [-20, -8, 0, -2, -8, -14, -21, -28, -38]),
         (4500, 1.0, 0.1, [-26, -14, -4, 0, -4, -10, -17, -24, -34])],
         [850, 1300, 2000, 2900, 4000, 5200]),
+    # (two strokes' worth of outboard: half of it comes out under water)
+    "putt": (PUTT2, [
+        (750, 0.75, 0.0, [-14, -6, -1, 0, -6, -13, -19, -27, -38]),
+        (2000, 0.9, 0.0, [-22, -10, -3, 0, -3, -9, -15, -23, -34]),
+        (3600, 1.0, 0.0, [-28, -15, -6, 0, -1, -6, -12, -20, -31])],
+        [750, 1250, 2000, 2900, 3600]),
 }
 
 
@@ -268,8 +277,25 @@ def anchor_at(anchors, rpm):
     return gain, turbo, bal
 
 
+def one(kind):
+    spec, anchors, loops = SETS[kind]
+    for i, rpm in enumerate(loops):
+        gain, turbo, balance = anchor_at(anchors, rpm)
+        seconds = 5.0 if kind == "plane" else 2.0
+        kw = dict(spec)
+        if kind == "plane":
+            kw["prop"] = (3, 0.5)
+        x = engine(rpm, seconds=seconds, seed=1000 + i * 17 + len(kind), turbo=turbo, **kw)
+        save("%s_%d" % (kind, rpm), tone_match(x, balance), gain)
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
+    if len(sys.argv) > 1:
+        # (only these kinds, the rest stays as it is)
+        for kind in sys.argv[1:]:
+            one(kind)
+        return
     for f in os.listdir(OUT):
         if f.endswith(".wav"):
             os.remove(os.path.join(OUT, f))
@@ -277,15 +303,8 @@ def main():
         save("jet_%d" % k, jet(k / 100.0, 40 + i), 0.62 + 0.42 * k / 100.0)
     for i, k in enumerate((200, 300, 400)):
         save("heli_%d" % k, heli(k, 60 + i), 0.8 + 0.2 * i / 2)
-    for kind, (spec, anchors, loops) in SETS.items():
-        for i, rpm in enumerate(loops):
-            gain, turbo, balance = anchor_at(anchors, rpm)
-            seconds = 5.0 if kind == "plane" else 2.0
-            kw = dict(spec)
-            if kind == "plane":
-                kw["prop"] = (3, 0.5)
-            x = engine(rpm, seconds=seconds, seed=1000 + i * 17 + len(kind), turbo=turbo, **kw)
-            save("%s_%d" % (kind, rpm), tone_match(x, balance), gain)
+    for kind in SETS:
+        one(kind)
 
 
 if __name__ == "__main__":

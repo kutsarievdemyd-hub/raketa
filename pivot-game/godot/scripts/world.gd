@@ -16,6 +16,8 @@ const VoiceScript = preload("res://scripts/voice.gd")
 const HudScript = preload("res://scripts/hud.gd")
 const TruckScript = preload("res://scripts/truck.gd")
 const ShipScript = preload("res://scripts/ship.gd")
+const BoatScript = preload("res://scripts/boat.gd")
+const SEA_Y := -1.2
 const TrainScript = preload("res://scripts/train.gd")
 const PlaneScript = preload("res://scripts/plane.gd")
 const Planes = preload("res://scripts/planes.gd")
@@ -392,7 +394,7 @@ func _build_level() -> void:
 				carriers.append(anchors[k])
 	if anchors.has("people"):
 		anchors["people"].world = self
-	for k in ["laps", "film", "lido", "market", "crates", "resort", "fishing", "headland", "treasure", "dodgems", "strikers", "fireworks"]:
+	for k in ["laps", "film", "lido", "market", "crates", "resort", "fishing", "headland", "treasure", "boats", "dodgems", "strikers", "fireworks"]:
 		if anchors.get(k) != null:
 			anchors[k].world = self
 	if get_node_or_null("Deep") == null:
@@ -1189,7 +1191,7 @@ func _do_interact(id: int) -> void:
 		for i in v.seats.size():
 			if int(v.seats[i]) != (PoliceScript.ABOARD if law else 0):
 				continue
-			var d: float = pos.distance_to(v.door_position(i))
+			var d: float = v.door_distance(i, pos)
 			if d < best_d:
 				best_d = d
 				best = v
@@ -1282,6 +1284,8 @@ func exit_spot(seat: int, v = null) -> Vector3:
 		v = truck
 	if not v.is_upright():
 		return v.global_position + Vector3(0, maxf(v.hull_e.x, v.hull_e.y) * 2.0 + 0.4, 0)
+	if v.kind == "boat":
+		return _ashore(v)
 	if v.kind == "ship" or (v.door_spots.size() < 2 and v.kind != "bike"):
 		return v.door_position(seat) + Vector3(0, 0.3, 0)
 	var own: Vector3 = v.door_spots[seat]
@@ -1310,6 +1314,41 @@ func exit_spot(seat: int, v = null) -> Vector3:
 		if space.intersect_shape(q, 1).is_empty():
 			return feet + Vector3(0, 0.08, 0)
 	return v.door_position(seat) + Vector3(0, 0.3, 0)
+
+
+## Out of a small boat: onto the quay, the jetty or the beach it lies at (or into water one can stand in), whatever's
+## nearest. Out at sea: one stands up in it.
+func _ashore(v) -> Vector3:
+	var space := get_world_3d().direct_space_state
+	var skip: Array[RID] = [v.get_rid(), v._proxy.get_rid()]
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.32
+	cap.height = 1.45
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = cap
+	q.collision_mask = 1 | 4
+	q.exclude = skip
+	var best := Vector3.INF
+	var best_d := 99.0
+	for ring: float in [0.45, 1.0, 1.7, 2.5]:
+		for i in 16:
+			var a := TAU * i / 16.0
+			var l := Vector3(sin(a) * (v.hull_e.x + ring), 0, cos(a) * (v.hull_e.z + ring))
+			var c: Vector3 = v.global_transform * l
+			var rq := PhysicsRayQueryParameters3D.create(Vector3(c.x, SEA_Y + 3.3, c.z), Vector3(c.x, SEA_Y - 0.8, c.z), 1)
+			rq.exclude = skip
+			var hit := space.intersect_ray(rq)
+			if hit.is_empty() or hit["collider"] is RigidBody3D or (hit["normal"] as Vector3).y < 0.75:
+				continue
+			var p: Vector3 = hit["position"]
+			var d := ring + 2.0 * maxf(0.0, SEA_Y + 0.1 - p.y)
+			if d >= best_d:
+				continue
+			q.transform = Transform3D(Basis(), p + Vector3(0, 0.14 + cap.height * 0.5, 0))
+			if space.intersect_shape(q, 1).is_empty():
+				best = p
+				best_d = d
+	return best + Vector3(0, 0.08, 0) if best != Vector3.INF else v.global_transform * (v.spec["deck"] as Vector3) + Vector3(0, 0.25, 0)
 
 
 # ---------------------------------------------------------------- free roam: the whole fleet, and taking cars
@@ -1382,6 +1421,11 @@ func steal_candidate(pos: Vector3) -> Dictionary:
 		if d < best_d and absf(bp.y - pos.y) < 2.0:
 			best_d = d
 			best = {"type": "bike", "key": b.get_meta("base"), "kind": "bicycle", "color": Color.WHITE, "xform": (b as Node3D).global_transform}
+	var tied = anchors.get("boats")
+	if tied != null:
+		var r: Array = tied.near(pos, best_d + 0.5)
+		if int(r[0]) >= 0:
+			best = {"type": "boat", "key": r[0], "kind": tied.kind_of(r[0]), "color": Color.WHITE, "xform": tied.at(r[0])}
 	return best
 
 
@@ -1406,6 +1450,9 @@ func _hijack(id: int, c: Dictionary) -> void:
 	if c["type"] == "bike":
 		_event_all("sfx", ["ding", v.global_position + Vector3(0, 1.0, 0), -8.0, 1.5, 0.0])
 		dispatch("fr_bike", 120.0)
+	elif c["type"] == "boat":
+		_event_all("splash", [v.global_position + Vector3(0, 0.3, 0), 0.5])
+		dispatch("fr_boat", 90.0)
 	else:
 		_event_all("sfx", ["door", v.door_position(0), -6.0, 1.0, 0.0])
 		if Planes.has(c["kind"]):
@@ -1415,7 +1462,8 @@ func _hijack(id: int, c: Dictionary) -> void:
 	stats["taken"] = int(stats.get("taken", 0)) + 1
 	_tidy_fleet()
 	var law: bool = c["kind"] in ["car_police", "air_heli_police"]
-	police.crime(id, "cop_car" if law else {"traffic": "jack", "air": "air", "bike": "bike"}.get(c["type"], "steal"), v.global_position)
+	if c["type"] != "boat":        # (those are for whoever fancies one)
+		police.crime(id, "cop_car" if law else {"traffic": "jack", "air": "air", "bike": "bike"}.get(c["type"], "steal"), v.global_position)
 	if law and c["type"] == "traffic":
 		# (whoever was in it is on the pavement now. Not for long.)
 		var crew: Array = Traffic.crew_of(int(c["key"]), c["kind"])
@@ -1452,6 +1500,9 @@ func _make_stolen(a: Array) -> void:
 		"air":
 			if anchors.has("air"):
 				looks = anchors["air"].take(int(a[5]))
+		"boat":
+			if anchors.get("boats") != null:
+				anchors["boats"].taken(int(a[5]))
 		"parked", "bike", "fair":
 			var group := "bicycles" if src == "bike" else "parked_cars"
 			for b in get_tree().get_nodes_in_group(group):
@@ -1469,8 +1520,10 @@ func _make_stolen(a: Array) -> void:
 					b.queue_free()
 					break
 	var air := Planes.has(String(a[1]))
-	var v = PlaneScript.new() if air else MACHINES[String(a[1])].new() if MACHINES.has(String(a[1])) else CarVehicle.new()
+	var v = PlaneScript.new() if air else BoatScript.new() if src == "boat" else MACHINES[String(a[1])].new() if MACHINES.has(String(a[1])) else CarVehicle.new()
 	v.hurt = hurt
+	if src == "boat":
+		v.no = int(a[5])
 	v.configure(String(a[1]), Color(String(a[2])), looks)
 	v.setup(self, multiplayer.is_server())
 	level_root.add_child(v)
@@ -1480,7 +1533,7 @@ func _make_stolen(a: Array) -> void:
 	f.y = 0.0
 	var yaw := atan2(-f.x, -f.z) if f.length() > 0.01 else 0.0
 	# parked nose-in against a wall (a bike in a rack): it comes out facing the open side
-	if not src in ["traffic", "police", "garage"] and not air and _nose_blocked(v, xf.origin, yaw, gone) and not _nose_blocked(v, xf.origin, yaw + PI, gone):
+	if not src in ["traffic", "police", "garage", "boat"] and not air and _nose_blocked(v, xf.origin, yaw, gone) and not _nose_blocked(v, xf.origin, yaw + PI, gone):
 		yaw += PI
 	v.place(xf.origin + Vector3(0, 0.06, 0), yaw)
 	v.home = v.global_transform
@@ -1555,8 +1608,13 @@ func _tidy_fleet() -> void:
 		if near:
 			continue
 		_event_all("unhijack", [i])
-		_hijack_log = _hijack_log.filter(func(a): return int(a[0]) != i)
+		forget_taken(i)
 		extra -= 1
+
+
+## Host: vehicle `i` isn't anybody's any more (whoever joins later needn't hear about it).
+func forget_taken(i: int) -> void:
+	_hijack_log = _hijack_log.filter(func(a): return int(a[0]) != i)
 
 
 ## How good mover `id` is at `what`, 0..1.
@@ -2031,7 +2089,7 @@ func _mover_splash(pos: Vector3) -> void:
 func on_truck_crash(dv: float, pre: Vector3 = Vector3.ZERO, dvec: Vector3 = Vector3.ZERO, obj: Object = null, at: Vector3 = Vector3.INF, v = null) -> void:
 	if v == null:
 		v = truck
-	if v.kind == "plane" and v.smash_up(dv, dvec, at):
+	if v.kind in ["plane", "boat"] and v.smash_up(dv, dvec, at):
 		return
 	if v.rubber and dv < 16.0:
 		on_bounced(at if at != Vector3.INF else v.global_position + Vector3(0, 0.2, 0), dv * 0.55)
@@ -2700,7 +2758,16 @@ func _s_event(ev: String, args: Array) -> void:
 			var gone = _vehicle_at(int(args[0]))
 			if gone != null:
 				vehicles[int(args[0])] = null
+				if gone.kind == "boat" and anchors.get("boats") != null:
+					anchors["boats"].back(gone.no)
 				gone.queue_free()
+		"boat_gone":
+			var sunk = _vehicle_at(int(args[0]))
+			if sunk != null:
+				vehicles[int(args[0])] = null
+				sunk.queue_free()
+			if anchors.get("boats") != null:
+				anchors["boats"].gone(int(args[1]), args[2], args[3])
 		"curtain":
 			Net.curtain(args[0])
 		"restart":
