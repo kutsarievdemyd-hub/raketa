@@ -72,7 +72,7 @@ godot --headless --script ../tools/town_bake.gd    # assets/textures/town_*.res
 godot --headless --script ../tools/prop_bake.gd    # assets/props.res
 ```
 
-Зібрати `.exe` самому: в Godot відкрий проєкт і зроби Project → Export → Windows Desktop (пресет уже є в `godot/export_presets.cfg`; Godot попросить один раз завантажити export templates). Пресет «Windows (surfaces apart)» робить менший `.exe` без текстур міста, а `tools/surfaces_pack.gd` складає їх в окремий `.pck`. Перед релізом `tools/repack.gd` перепаковує запечені моделі в копії проєкту: вони стають на третину меншими й швидше вантажаться. Або з командного рядка:
+Зібрати `.exe` самому: в Godot відкрий проєкт і зроби Project → Export → Windows Desktop (пресет уже є в `godot/export_presets.cfg`; Godot попросить один раз завантажити export templates). Пресет «Windows (surfaces apart)» робить менший `.exe` без текстур міста, а `tools/surfaces_pack.gd` складає їх в окремий `.pck` (номер у назві росте, коли текстури міняються). Перед релізом `tools/repack.gd` перепаковує запечені моделі в копії проєкту: вони стають на третину меншими й швидше вантажаться. Або з командного рядка:
 
 ```
 godot --headless --path pivot-game/godot --export-release "Windows Desktop" FragileMovers.exe

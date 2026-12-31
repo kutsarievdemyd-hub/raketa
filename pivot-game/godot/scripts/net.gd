@@ -92,7 +92,7 @@ func _ready() -> void:
 ## The town's surfaces are most of the game's size and hardly ever change, so they may come in a
 ## file of their own (tools/surfaces_pack.gd; the number goes up when they do change): beside the
 ## game, or wherever else a browser may have left it.
-const SURFACES := "FragileMovers_Textures_1"
+const SURFACES := "FragileMovers_Textures_2"
 
 func _find_surfaces() -> bool:
 	var there := "res://assets/textures/town_skins.res"
