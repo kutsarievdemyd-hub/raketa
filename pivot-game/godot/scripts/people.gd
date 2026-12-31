@@ -254,6 +254,9 @@ func add_way(way: Array, count: int, rng: RandomNumberGenerator, town: String) -
 		p.side = rng.randf_range(-0.9, 0.9)
 
 
+const LYING := ["sleep", "lie", "sit"]
+
+
 ## Somebody at a place: `pose` as in Folk.POSES; `chat` puts them with whoever came before.
 func add_at(c: Crowd, kind: String, looks: int, pos: Vector3, yaw: float, pose: String, seat := 0.0, hold := "", id := -1) -> Person:
 	var p := _add(c, kind, looks, id)
@@ -266,6 +269,13 @@ func add_at(c: Crowd, kind: String, looks: int, pos: Vector3, yaw: float, pose: 
 		p.node.hold = hold
 	if seat > 0.0:
 		p.lift = seat - 0.46 * float(p.node.size)
+		# (what's written for people on their feet: on a chair it's only the arms that do it)
+		var how: Dictionary = Folk.POSES.get(pose, {})
+		if not Folk.GAITS.has(pose) and (how.get("hips", Vector3.ZERO) as Vector3).y > -0.25 and not pose in LYING:
+			p.pose = "sit"
+			if how.has("arms"):
+				p.node.hold = pose
+				p.node.sits_with = true
 	return p
 
 

@@ -2826,6 +2826,7 @@ func _look_perf() -> void:
 		["islands", Vector3(1350.0, 760.0, -980.0), Vector3(180.0, 0.0, 40.0), 50.0],
 		["market", Vector3(313.0, 2.2, 34.5), Vector3(313.0, 2.0, 66.0), 75.0],
 		["boxtown", Vector3(646.0, 1.8, 16.0), Vector3(612.0, 3.0, 8.0), 75.0], ["claw", Vector3(605.0, 1.8, 139.5), Vector3(615.0, 4.0, 160.0), 75.0], ["docks", Vector3(655.0, 14.0, 34.0), Vector3(610.0, 2.0, 110.0), 70.0],
+		["resort", Vector3(-58.0, 2.2, -800.0), Vector3(0.0, 1.5, -800.0), 75.0], ["beds", Vector3(-46.0, 3.4, -790.0), Vector3(-62.0, 0.6, -770.0), 75.0],
 		["plots", Vector3(292.0, 2.2, 172.5), Vector3(312.0, 1.0, 172.0), 75.0],
 		["kart", Vector3(305.0, 2.0, 275.0), Vector3(327.0, 3.0, 262.0), 75.0],
 		["film", Vector3(-200.0, 2.4, 284.0), Vector3(-200.0, 6.0, 322.0), 75.0],
@@ -4559,6 +4560,85 @@ func _look_striker() -> void:
 
 ## PIVOT_LOOK=claw (--freeroam): stood on, the arrows send the Claw about; it comes down, it takes something, it brings it to the
 ## chute and it comes out at the front; it lets go of things now and then; it takes a mover as well.
+## The resort: out along the jetty, into the bungalows (the one that's sinking, too), on to the bouncy castle.
+func _look_resort() -> void:
+	var p = world.local_player()
+	var R = world.anchors.get("resort")
+	_check("the resort's there", R != null and R.floor_no >= 0 and R.whole() and R._runs.size() == 4, "floor %d" % (R.floor_no if R != null else -1))
+	if R == null:
+		return
+	_blind(true)
+	p.test_look_at = null
+	var walk := func(from: Vector3, look: Vector3, ticks: int) -> void:
+		_put(p, from, look)
+		await _ticks(15)
+		p.test_move = Vector2(0, -1)
+		await _ticks(ticks)
+		p.test_move = Vector2.ZERO
+		await _ticks(5)
+	await walk.call(Vector3(-64.0, 0.6, -800.0), Vector3(20.0, 1.2, -800.0), 1500)
+	_check("up the slope and out to the bar", p.global_position.x > 7.0 and absf(p.global_position.y - R.BOARDS) < 0.2, "%v" % p.global_position)
+	for v: Array in [["No. 1", -38.5, -1.0], ["No. 2", -22.9, -1.0], ["No. 3 (sinking)", -7.3, -1.0], ["No. 4", -38.5, 1.0], ["No. 5", -22.9, 1.0]]:
+		await walk.call(Vector3(v[1], 0.35, -800.0), Vector3(v[1], 1.2, -800.0 + 20.0 * v[2]), 170)
+		_check("into " + v[0], absf(p.global_position.z + 800.0) > 7.9, "%v" % p.global_position)
+	# on the castle
+	_put(p, R.bounce * Vector3(0.0, 1.6, -0.5), R.bounce * Vector3(0.0, 1.6, 6.0))
+	var hops := 0
+	var high := 0.0
+	var was := 0.0
+	for i in 420:
+		await _ticks(1)
+		hops += int(p.velocity.y > 2.5 and was <= 0.5)
+		was = p.velocity.y
+		high = maxf(high, p.global_position.y - R.bounce.origin.y)
+	_check("a mover bounces", hops >= 4 and high > 1.0, "%d times in 7 s, up to %.2f m" % [hops, high])
+	# the piano
+	var piano: RigidBody3D = null
+	for b in world.level_root.get_children():
+		if b is RigidBody3D and b.get_meta("kind", "") == "piano" and (piano == null or b.global_position.distance_to(R.BOUNCY) < piano.global_position.distance_to(R.BOUNCY)):
+			piano = b
+	if piano != null:
+		var it = world.picks.claim(piano, piano.global_position)
+		var body: RigidBody3D = world.items[it] if it is int and it >= 0 else piano
+		_put(p, R.bounce * Vector3(2.2, 0.7, 1.6), R.bounce * Vector3(-1.0, 1.0, -1.0))
+		await _ticks(10)
+		body.global_transform = R.bounce * Transform3D(Basis(), Vector3(-1.2, 3.4, -1.0))
+		body.reset_physics_interpolation()
+		body.linear_velocity = Vector3.ZERO
+		body.sleeping = false
+		var before: float = body.get("condition") if body.get("condition") != null else 0.0
+		var flew := 0.0
+		var up := 0.0
+		for i in 240:
+			await _ticks(1)
+			flew = maxf(flew, p.velocity.y)
+			up = maxf(up, body.linear_velocity.y)
+		_check("a piano on it, and everybody else goes up", flew > 8.0 and up > 2.0, "mover %.1f m/s, piano %.1f m/s" % [flew, up])
+		_check("the piano's none the worse for it", body.get("condition") == null or float(body.condition) >= before - 0.01, "%.1f, was %.1f" % [float(body.condition) if body.get("condition") != null else -1.0, before])
+	# the bell
+	_put(p, Vector3(-90.4, 1.1, -808.0), Vector3(-90.4, 1.0, -811.0))
+	await _ticks(30)
+	_check("one can ring", R.near_bell, "%v" % p.global_position)
+	for i in 3:
+		world.request_bell()
+		await _ticks(20)
+	_check("and it rings", R.rung == 3, "%d" % R.rung)
+	# the derby (its clock, not ours)
+	_put(p, R.derby * Vector3(0, 0.1, -4.6), R.derby * Vector3(0, 0.3, 0))
+	var k := floori(world.time / R.LAP) + 2
+	var plan: Array = R.plan(k)
+	var first: int = R.winner(plan)
+	world.time = k * R.LAP + 18.0 + 40.0
+	await _ticks(20)
+	var xs: Array = R._runs.map(func(m: Node3D) -> float: return snappedf((R.derby.affine_inverse() * m.global_position).x, 0.01))
+	world.time = k * R.LAP + 18.0 + float(plan[first]["time"]) + 0.2
+	await _ticks(20)
+	var end: Array = R._runs.map(func(m: Node3D) -> float: return snappedf((R.derby.affine_inverse() * m.global_position).x, 0.01))
+	_check("they're off", xs.max() > -4.8 and xs.max() < 5.0, "after 40 s: %s" % [xs])
+	_check("one of them wins", end[first] > 5.4 and end[3] < 4.0, "%s with %s" % [R.NAMES[first], end])
+	print("RESORT done")
+
+
 func _look_claw() -> void:
 	var p = world.local_player()
 	var C = world.anchors["crates"]
@@ -11069,7 +11149,7 @@ func _look_police() -> void:
 			if what == "hide" and hidden < 0.0 and not po.cops.is_empty() and t > 8.0:
 				hidden = t
 				print("  %.1f s: away" % t)
-				_put(me, Vector3(-190, 0.1, 290), null)
+				_put(me, Vector3(-640.0, load("res://scripts/isle.gd").height(-640.0, 160.0) + 0.3, 160.0), null)      # (out in the country; there's an officer at the drive-in)
 			for u in po.units:
 				var d: float = u.v.global_position.distance_to(here)
 				nearest = minf(nearest, d)

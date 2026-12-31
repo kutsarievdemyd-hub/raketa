@@ -526,10 +526,15 @@ def palm():
             (-262, -920), (-268, -872)], "Sunburn Blvd", 3.4, 0.10, ends=(0.02, 0.02), soft=16)
     a.lawn(town, [(-274, -866, -134, -598)], "", [(-352, -900, -276, -520), (-134, -740, -110, -560)])
     a.spots.update({"lagoon": [10, 0, -700], "hill": [-535, 0, -700]})
+    # the resort on the east beach (godot/scripts/resort.gd): level where the castles stand, and nothing growing in the way
+    resort = [(-134, -804, -50, -796), (-98, -816, -80, -800), (-78, -866, -53, -839), (-74, -762, -54, -743), (-69, -798, -65, -714), (-64, -842, -53, -814), (-64, -787, -53, -760), (-72, -720, -52, -694), (-106, -810, -98, -803)]
+    a.pad((-75, -860, -59, -844), 0.2, 9)
+    a.pad((-73, -758, -61, -746), 0.4, 8)
+    a.pad((-97, -815, -83, -804), 0.75, 8)
 
     def farms():
         t = np.maximum(fields.taken(a), a.off((-274, -866, -134, -598)) < 10)
-        for r in ((-352, -900, -308, -520), (-320, -710, -262, -650), (-134, -716, -84, -672)):
+        for r in ((-352, -900, -308, -520), (-320, -710, -262, -650), (-134, -716, -84, -672)) + tuple(resort):
             t = np.maximum(t, a.off(r) < 5)
         for r in a.roads:
             dd, _, _ = a.near(r["line"][:, [0, 2]], 16)
@@ -542,12 +547,15 @@ def palm():
     a.garden = a.garden * (1 - a.tame)
     dd, _, _ = a.near(rail("palm")[:, [0, 2]], 40)
     a.keep = np.maximum(a.keep, smooth(9, 6, dd))
+    for r in resort:
+        a.keep = np.maximum(a.keep, a.off(r) < 1.5)
+    a.keep = np.maximum(a.keep, np.hypot(X - 45, Z + 865) < 12)          # (somebody lives on that one)
     free = (1 - a.keep) * (1 - a.town) * (1 - 0.97 * a.tame) * smooth(SEA + 1.6, SEA + 2.4, H) * smooth(1.15, 0.85, s) * (a.off((-360, -1100, -300, -890)) > 6)
     fields.sow(a)
     hill = smooth(4, 10, H)
     a.plant({"jungle_a": 0.2 + hill, "jungle_b": 0.5 + hill, "palm_a": 1.0, "palm_c": 0.9, "palm_b": 0.5}, free * F * (0.45 + 0.45 * hill), 5.4, (0.78, 1.2))
     a.plant({"palm_a": 1.0, "palm_b": 1.1, "palm_c": 0.7}, free * smooth(46, 12, d) * (smooth(-0.15, 0.3, noise(X, Z, 50, 3, 0.5, 341)) * 0.75 + 0.06), 6.0, (0.8, 1.2))
-    a.plant({"palm_b": 1.0}, (H > 0.1) * smooth(0.2, 0.5, a.reef) * 0.5, 6.5, (0.75, 1.0))
+    a.plant({"palm_b": 1.0}, (H > 0.1) * (1 - a.keep) * smooth(0.2, 0.5, a.reef) * 0.5, 6.5, (0.75, 1.0))
     a.plant({"jungle_c": 1.0, "banana_a": 0.9, "bloom_a": 0.7, "fern_a": 0.7, "bush_a": 0.4}, free * smooth(10, 24, d) * (F * 0.42 + 0.08), 3.0, (0.7, 1.3), wide=36)
     a.plant({"datepalm": 1.0}, free * smooth(20, 60, d) * 0.05, 10, (0.8, 1.15))
     # the town's gardens: palms in clumps, hibiscus, bananas; only low things by the runway

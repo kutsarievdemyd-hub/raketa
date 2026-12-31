@@ -77,6 +77,7 @@ var drop_rect := AABB()  # house drop-offs: the front yard (higgins: the apartme
 var stops: Array = []    # every drop-off of the job: {"name", "at", "xf", "rect", "size", "col", "client", "client_yaw", "front", "into"}
 var par_time := 540.0
 var time: float = 0.0
+var _bell_t := -9.0              # when the reception's bell was last rung
 var rage: float = 0.0
 var level_root: Node3D
 var _draw_k := 1.0  # the draw distance factor the level was built with
@@ -391,7 +392,7 @@ func _build_level() -> void:
 				carriers.append(anchors[k])
 	if anchors.has("people"):
 		anchors["people"].world = self
-	for k in ["laps", "film", "lido", "market", "crates", "dodgems", "strikers", "fireworks"]:
+	for k in ["laps", "film", "lido", "market", "crates", "resort", "dodgems", "strikers", "fireworks"]:
 		if anchors.get(k) != null:
 			anchors[k].world = self
 	if get_node_or_null("Deep") == null:
@@ -1828,6 +1829,25 @@ func _do_dive(id: int, pos: Vector3, fast: float, turns: float, with_something: 
 	_event_all("dive", [pos, m[0], m[1], m[2], id])
 
 
+## The bell at the resort's reception (resort.gd).
+func request_bell() -> void:
+	if multiplayer.is_server():
+		_do_bell()
+	else:
+		_c_bell.rpc_id(1)
+
+
+@rpc("any_peer", "reliable")
+func _c_bell() -> void:
+	_do_bell()
+
+
+func _do_bell() -> void:
+	if anchors.get("resort") != null and time - _bell_t > 0.12:
+		_bell_t = time
+		_event_all("bell", [int(anchors["resort"].rung) + 1])
+
+
 ## A mover fell in the sea (each peer moves its own mover, so it says so).
 func report_splash(pos: Vector3) -> void:
 	if multiplayer.is_server():
@@ -2668,6 +2688,9 @@ func _s_event(ev: String, args: Array) -> void:
 		"strike":
 			if anchors.get("strikers") != null:
 				anchors["strikers"].struck(int(args[0]), float(args[1]), int(args[2]), String(args[3]))
+		"bell":
+			if anchors.get("resort") != null:
+				anchors["resort"].rang(int(args[0]))
 		"dive":
 			if anchors.get("lido") != null:
 				anchors["lido"].judged(args[0], args[1], args[2], args[3], int(args[4]))

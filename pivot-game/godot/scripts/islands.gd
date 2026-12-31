@@ -29,6 +29,7 @@ const Cinema = preload("res://scripts/cinema.gd")
 const Allotments = preload("res://scripts/allotments.gd")
 const Market = preload("res://scripts/market.gd")
 const Crates = preload("res://scripts/crates.gd")
+const Resort = preload("res://scripts/resort.gd")
 const Lido = preload("res://scripts/lido.gd")
 
 const SEA_Y := -1.2        # the water's surface (quays and streets are at 0)
@@ -132,6 +133,7 @@ static func build(c: Dictionary) -> void:
 	Market.build(c)
 	Allotments.build(c)
 	Crates.build(c)
+	Resort.build(c)
 	for k in keep:
 		if keep[k] == null:
 			c.erase(k)

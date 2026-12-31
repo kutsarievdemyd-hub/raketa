@@ -119,6 +119,7 @@ var meta: Dictionary = {}
 
 var doing := "stand"         # a pose, or a gait
 var hold := ""               # what the arms do on top of that
+var sits_with := false       # (sitting down, too: somebody on a chair with a phone)
 var phase := 0.0             # of the gait, in cycles
 var speed := 0.0             # m/s it's walking at (how far the legs go)
 var looks := 0               # the number its looks were made from
@@ -643,7 +644,7 @@ func _apply(delta: float, now: bool, d2: float = 0.0) -> void:
 	# what the hands are holding comes on top, but not over a pose that uses them
 	var over: Array = []
 	var arms := ""
-	if hold != "" and (going or doing == "stand" or doing == "lean"):
+	if hold != "" and (going or doing == "stand" or doing == "lean" or sits_with and doing == "sit"):
 		over = pose(hold)
 		arms = over[2]
 	if _punch > 0.0:

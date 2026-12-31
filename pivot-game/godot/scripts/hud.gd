@@ -1670,6 +1670,9 @@ func _draw_truck(sz: Vector2, c: Vector2, me, _now: float) -> void:
 	var fair = world.anchors.get("strikers")
 	if fair != null and fair.near >= 0 and not labels.has(pr):
 		_key_row(Vector2(c.x, c.y + 52), [["RMB", "lift the carpet" if fair.lift < 0.0 else "let go when the puck's up"]])
+	var resort = world.anchors.get("resort")
+	if resort != null and resort.near_bell and not labels.has(pr) and me.hover_item() == null:
+		_key_row(Vector2(c.x, c.y + 52), [["E", "ring the bell"]])
 	if labels.has(pr) and me.hover_item() == null:
 		_key_row(Vector2(c.x, c.y + 52), [["E", labels[pr]]])
 	if me.seat < 0:
