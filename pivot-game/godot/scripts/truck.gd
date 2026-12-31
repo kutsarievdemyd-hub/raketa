@@ -90,6 +90,7 @@ var _skid_lat_acc := 0.0
 var _grounded := 0
 var _parked_time := 0.0
 var _prev_vel := Vector3.ZERO
+var rubber := false                # there's a tyre round it: it bounces, and it doesn't get dents (a bumper car)
 var last_dv := 0.0  # host: this step's change in velocity (straps snap on big ones)
 var _ramp_pivot: Node3D
 var _ramp_body: AnimatableBody3D
@@ -218,7 +219,7 @@ func setup(w: Node, host: bool) -> void:
 		_engine.position = engine_pos
 		add_child(_engine)
 		_engine.setup(engine_kind, {"truck": 6.0, "car": 4.5}.get(engine_kind, 10.0))
-		_engine.volume_db = {"truck": -2.0, "car": -2.0, "train": 0.0, "ship": 0.0, "plane": 1.0}.get(engine_kind, 0.0)
+		_engine.volume_db = {"truck": -2.0, "car": -2.0, "hum": -10.0, "train": 0.0, "ship": 0.0, "plane": 1.0}.get(engine_kind, 0.0)
 
 	if not is_host:
 		Art.follow(self)
@@ -1037,6 +1038,8 @@ func _sweep_up() -> void:
 	if kind != "ship":
 		Crash.sweep(world, self, get_physics_process_delta_time())
 	var v := linear_velocity
+	if rubber and v.length() < 8.0:
+		return         # (it only bounces off things)
 	var lost := Smash.sweep(world, global_transform, sweep_lo, sweep_hi, v, mass, Crash.plan_of(self) if kind in ["car", "truck"] else PackedVector2Array())
 	if lost > 0.0:
 		linear_velocity -= v.normalized() * lost
@@ -1159,7 +1162,7 @@ func _sound_engine(delta: float, driving: bool) -> void:
 ## their rpm follows the throttle (ENGINE_RPM: idle, flat out, how quickly it gets there).
 const GEAR_TOP := [3.4, 6.8, 10.6, 14.8, 99.0]
 const ENGINE_RPM := {"truck": [650.0, 1950.0, 4.0], "car": [850.0, 5200.0, 6.0], "train": [400.0, 900.0, 0.7], "ship": [320.0, 800.0, 0.9], "plane": [1100.0, 2600.0, 1.4],
-	"jet": [25.0, 100.0, 1.2], "heli": [150.0, 400.0, 1.6]}
+	"jet": [25.0, 100.0, 1.2], "heli": [150.0, 400.0, 1.6], "hum": [42.0, 230.0, 5.0]}
 var _rpm := 650.0
 var _box_gear := 0
 var _shift_t := 0.0
@@ -1193,6 +1196,8 @@ func engine_rpm(delta: float) -> float:
 			rate = 10.0  # the drop at a shift is quick
 		elif want < _rpm:
 			rate = 2.5
+	elif engine_kind == "hum":
+		want = lerpf(idle, top, clampf(v / maxf(1.0, top_speed) * 0.85 + absf(throttle) * 0.15, 0.0, 1.0))
 	else:
 		want = lerpf(idle, top, clampf(maxf(absf(throttle), v / 40.0 * 0.6), 0.0, 1.0))
 	_rpm = lerpf(_rpm, want, minf(1.0, delta * rate))

@@ -420,7 +420,7 @@ func _bail_out(id: int, kind: String, rb: RigidBody3D, who: Array, push: Vector3
 			continue         # (they weren't in it)
 		var f = who[i] if i < who.size() else null
 		if f != null:
-			f.act("scared")
+			f.act("crash")
 			f.open_wide(wait + 0.5)
 		var seat := seat_of(crew, i)
 		var fly := push * 0.7 + Vector3(0, 4.5, 0) if hard else Vector3.ZERO

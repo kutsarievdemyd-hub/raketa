@@ -1264,6 +1264,17 @@ static func _church(root: Node3D, w: float, d: float, H: float, rng: RandomNumbe
 	if first:
 		_flat(root, Vector3(0, 0.05, -d + 1.0), Vector3(3.4, 0.03, 2.0), Art.inside("rug", 1.2, Color("#A3303A")))
 		put(root, "altar", 0.0, -d + BACK + 0.85, PI, 80.0, true, Vector2.RIGHT, 1.0)
+		# the light comes in in colours, whatever it's doing outside
+		if H > 3.3:
+			on_wall(root, "stained_window", 0.0, 0.0, minf(H - 2.75, 1.5), w, d)
+			for sx in [-1.0, 1.0]:
+				if w > 6.4:
+					on_wall(root, "stained_window", 0.0, sx * 2.4, minf(H - 2.75, 1.5), w, d)
+				on_wall(root, "stained_window", sx, -d * 0.35, minf(H - 2.75, 1.3), w, d)
+		on_wall(root, "hymn_board", 0.0, w * 0.5 - 0.8, 1.9, w, d)
+		if d > 5.0:
+			put(root, "pulpit", -minf(w * 0.5 - 0.9, 2.5), -d + 1.5, PI, 160.0, true)
+		at_side(root, "candle_stand", -1.0, -d + 3.2, w, 22.0, 2.0, true)
 		for sx in [-1.0, 1.0]:
 			put(root, "plant", sx * 1.5, -d + 0.4, 0.0, 7.0, true)
 			on_wall(root, "wall_sconce", sx, -d * 0.5, 1.9, w, d)

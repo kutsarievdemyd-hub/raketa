@@ -333,7 +333,70 @@ def go_kart(s):
                  ((0.38, 0.06, 0.46), (0, -0.34, 0.37), REDM, (0.16, 0, 0)), ((0.30, 0.05, 0.36), (0, 0.39, 0.43), paint, (0.3, 0, 0)), ((0.24, 0.30, 0.28), (0.36, -0.46, 0.29), IRON), ((0.012, 0.24, 0.16), (-0.31, -0.98, 1.18), REDM)]
 
 
+# ------------------------------------------------------------------ DODGY PARKING
+
+D_R = 0.10
+
+
+def dodgem(s):
+    """A bumper car: a bath with a tyre round it, and a pole to the ceiling."""
+    B, paint = "Body", s.paint
+    yf, yr = s.yf, s.yr
+    out = [(-0.60, -0.93), (0.60, -0.93), (0.60, 0.62), (0.40, 0.95), (-0.40, 0.95), (-0.60, 0.62)]
+    ring = rounded(out, 0.26, 8)
+    s.add(B, tube([(x * 0.99, y * 0.99, 0.225) for x, y in ring], 0.088, BLACK, n=14, closed=True), tube([(x * 1.055, y * 1.035, 0.225) for x, y in ring], 0.030, REDM, n=8, closed=True))
+    # the floor and what's under it
+    s.add(B, finish(prism(rounded([(x * 0.93, y * 0.95) for x, y in out], 0.22, 6), "z", 0.075, 0.15, DARK, "Floor"), None, bevel=0.01, segments=1), box((0.70, 0.62, 0.012), (0, 0.10, 0.157), WORN, bevel=0.0))
+    for i in range(7):
+        s.add(B, box((0.62, 0.014, 0.008), (0, -0.14 + i * 0.08, 0.165), DARK, bevel=0.0))
+    # the nose: chrome, two lamps and a face that's been through a lot
+    s.add(B, side_view(s, [(0.86, 0.14), (0.87, 0.36), (0.74, 0.50), (0.40, 0.64), (0.27, 0.66), (0.27, 0.56), (0.34, 0.14)], 0.50, paint, bevel=0.075, r=0.05, name="Nose"))
+    s.add(B, finish(prism(rounded([(0.88, 0.30), (0.89, 0.35), (0.76, 0.505), (0.41, 0.645), (0.38, 0.64), (0.72, 0.50)], 0.012, 2), "x", -0.075, 0.075, WHITEM, "Stripe"), None, bevel=0.01, segments=1, smooth=True))
+    for sx in (-1, 1):
+        s.add(B, *lamp((sx * 0.30, 0.845, 0.405), 0.085))
+        s.add(B, tube([(sx * 0.20, 0.915, 0.33), (sx * 0.08, 0.925, 0.295)], 0.012, CHROME, n=8))
+    s.add(B, tube([(-0.10, 0.918, 0.300), (0, 0.925, 0.285), (0.10, 0.918, 0.300)], 0.014, CHROME, n=8))
+    # the sides sweep down for getting in, and up again behind
+    for sx in (-1, 1):
+        lo, hi = sorted((sx * 0.42, sx * 0.56))
+        s.add(B, finish(prism(rounded([(0.44, 0.14), (0.44, 0.58), (0.28, 0.62), (0.12, 0.50), (-0.08, 0.40), (-0.30, 0.43), (-0.48, 0.60), (-0.84, 0.70), (-0.88, 0.14)], 0.05, 4), "x", lo, hi, paint, "Flank"), None, bevel=0.05, segments=3, smooth=True))
+        s.add(B, tube([(sx * 0.49, 0.40, 0.605), (sx * 0.49, 0.26, 0.622), (sx * 0.49, 0.10, 0.505), (sx * 0.49, -0.08, 0.412), (sx * 0.49, -0.28, 0.435), (sx * 0.49, -0.46, 0.600), (sx * 0.49, -0.66, 0.672)], 0.016, CHROME, n=8))
+        s.words_at(B, "MY RIGHT OF WAY" if sx < 0 else "ALSO MY RIGHT OF WAY", (sx * 0.5625, -0.20, 0.335), 0.062 if sx < 0 else 0.050, WHITEM, "x", sx)
+    # the back, with a word about the insurance
+    s.add(B, side_view(s, [(-0.88, 0.14), (-0.88, 0.62), (-0.80, 0.76), (-0.62, 0.80), (-0.56, 0.72), (-0.60, 0.14)], 0.55, paint, bevel=0.07, r=0.05, name="Tail"))
+    s.add(B, box((0.66, 0.014, 0.17), (0, -0.888, 0.47), WHITEM, bevel=0.006, segments=1))
+    s.words_at(B, "UNINSURED", (0, -0.8965, 0.505), 0.085, INK, "y", -1)
+    s.words_at(B, "(AND PROUD)", (0, -0.8965, 0.425), 0.045, INK, "y", -1)
+    for sx in (-1, 1):
+        s.add(B, *lamp((sx * 0.43, -0.875, 0.47), 0.045, TAIL, -1.0))
+    # a bench for two who trust each other
+    s.add(B, box((0.82, 0.44, 0.15), (0, -0.28, 0.285), REDM, bevel=0.045, segments=3), box((0.82, 0.12, 0.40), (0, -0.55, 0.54), REDM, bevel=0.045, segments=3, rot=(0.16, 0, 0)))
+    for i in range(5):
+        s.add(B, box((0.012, 0.40, 0.012), (-0.28 + i * 0.14, -0.27, 0.360), BLACK, bevel=0.0))
+    s.add(B, tube([(-0.20, 0.44, 0.34), (-0.20, 0.20, 0.545)], 0.018, CHROME, n=10), box((0.10, 0.02, 0.15), (-0.10, 0.30, 0.24), WORN, bevel=0.006, segments=1, rot=(-0.5, 0, 0)))
+    s.add("SteeringWheel", steering(-0.20, 0.175, 0.565, 0.150, 42.0))
+    s.hinge["SteeringWheel"] = None
+    s.seats = [(-0.20, -0.24, 0.355), (0.22, -0.24, 0.355)]
+    s.dash = [0.30, 0.60]
+    # the pole, its brush up against the ceiling, and a flag that says who's boss
+    P = "Pole"
+    s.add(P, cyl(0.055, 0.10, (0, -0.72, 0.80), CHROME, verts=18, bevel=0.012), tube([(0, -0.72, 0.80), (0, -0.735, 2.0), (0, -0.80, 3.43)], 0.018, CHROME, n=10), tube([(0, -0.80, 3.40), (0, -0.88, 3.50), (0, -1.02, 3.52)], 0.012, BRASS_, n=8), box((0.05, 0.16, 0.014), (0, -1.02, 3.527), BRASS_, bevel=0.004, segments=1),
+          box((0.10, 0.04, 0.10), (0, -0.745, 2.0), BLACK, bevel=0.01, segments=1), prism([(-0.76, 1.86), (-0.76, 1.62), (-1.06, 1.74)], "x", -0.004, 0.004, RIM, "Flag"))
+    s.hinge[P] = Vector((0, -0.72, 0.80))
+    for t, sx, sd in WHEELS4:
+        x, y = sx * 0.36, yf if t == "F" else yr
+        s.add("Wheel" + t + sd, wheel(D_R, x, y, "W", "steel", 0.08, tyre=0.45, colour=WORN))
+        s.hinge["Wheel" + t + sd] = None
+        s.blocks.append(("obj", lambda x=x, y=y, sx=sx: spin([(0.0, -0.04), (D_R, -0.04), (D_R, 0.04), (0.0, 0.04)], RUBBER, at=(x, y, D_R), sx=sx, steps=8)))
+    s.blocks += [("obj", lambda: prism(rounded([(x * 1.09, y * 1.07) for x, y in out], 0.28, 3), "z", 0.14, 0.31, BLACK, "FarRing")), ((1.04, 0.50, 0.36), (0, 0.60, 0.36), paint), ((0.13, 1.1, 0.32), (0.49, -0.30, 0.34), paint), ((0.13, 1.1, 0.32), (-0.49, -0.30, 0.34), paint), ((1.04, 0.28, 0.46), (0, -0.74, 0.54), paint),
+                 ((0.82, 0.46, 0.14), (0, -0.28, 0.29), REDM), ((0.82, 0.12, 0.40), (0, -0.55, 0.54), REDM), ((0.03, 0.03, 2.7), (0, -0.76, 2.13), CHROME)]
+
+
 KIND = {
+    "dodgem": dict(make=dodgem, L=2.08, W=1.36, H=0.80, wr=D_R, yf=0.52, yr=-0.56, belt=0.56, paint=PAINT, cab=[0.9, 0.80, 0.90, 0.28], pipes=[],
+                   notes=dict(finish=[0.10, 0.30, 1.0, 0.0], inside=[], door=[-0.62, 0.05], doors=[],
+                              boxes=[[0, 0.60, 0.72, 1.06, 0.34, 0.32, 0], [0, 0.42, -0.62, 1.02, 0.28, 0.46, 0]],
+                              loose={"Pole": [6.0, 9.0], "WheelRL": [14.0, 4.0], "WheelRR": [14.0, 4.0], "WheelFL": [14.0, 4.0], "WheelFR": [14.0, 4.0]})),
     "go_kart": dict(make=go_kart, L=1.96, W=1.30, H=0.62, wr=K_R, yf=0.60, yr=-0.56, belt=0.30, paint=PAINT, cab=[0.62, 0.60, 0.60, 0.12], pipes=[(-0.08, -0.86, 0.34)],
                     notes=dict(finish=[0.02, 0.30, 0.4, 0.0], inside=[], door=[-1.05, 0.05], doors=[],
                                boxes=[[0, 0.21, -0.84, 0.98, 0.22, 0.32, 0], [0, 0.37, 0.36, 0.40, 0.42, 0.10, 0], [0, 0.19, 0.90, 1.18, 0.12, 0.08, 0]],

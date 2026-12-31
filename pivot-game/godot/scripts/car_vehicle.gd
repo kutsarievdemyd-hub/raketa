@@ -67,7 +67,8 @@ func _build_car() -> void:
 	angular_damp = 0.5
 	var pm := PhysicsMaterial.new()
 	pm.friction = 0.5
-	pm.bounce = 0.05
+	rubber = spec.has("rubber")
+	pm.bounce = 0.05 if not rubber else 0.85
 	physics_material_override = pm
 	if _given != null and _given.pieces:
 		model = _given
@@ -108,6 +109,13 @@ func _build_car() -> void:
 	c_engine = mass * 5.6 * fast
 	c_brake = mass * 9.0
 	c_lies = spec.has("lies")
+	if rubber:
+		# (a bumper car turns on the spot, or as good as)
+		center_of_mass = Vector3(0, 0.16, 0.0)
+		c_mu = 1.3
+		c_alat = Vector2(9.0, 9.0)
+		c_engine = mass * 4.2
+		c_reverse = 4.5
 	if c_lies:
 		# (a kart: all of it's a hand above the road, and it goes where it's told)
 		center_of_mass = Vector3(0, 0.22, 0.05)
@@ -140,7 +148,7 @@ func _build_car() -> void:
 	hull_e = Vector3(w * 0.5, cab.y * 0.5, l * 0.5)
 	sweep_lo = Vector3(-w * 0.5 - 0.05, 0.15, -l * 0.5 - 0.3)
 	sweep_hi = Vector3(w * 0.5 + 0.05, cab.y, l * 0.5 + 0.1)
-	engine_kind = "car"
+	engine_kind = "car" if not rubber else "hum"
 	var big: bool = spec.has("big")
 	var at_back: bool = model.book.notes.get("rear_engine", false)
 	engine_pos = Vector3(0, 0.6, l * 0.5 - 0.7 if at_back else -l * 0.5 + 0.7)
@@ -383,6 +391,11 @@ func _drive(state: PhysicsDirectBodyState3D) -> void:
 		if f.length() > max_f:
 			f = f.normalized() * max_f
 		state.apply_force(f, p - xf.origin)
+	if rubber:
+		# (nor does anybody turn over a bumper car, or drive up another one's back)
+		state.apply_torque(up.cross(Vector3.UP) * mass * 70.0 - state.angular_velocity * Vector3(1, 0, 1) * mass * 7.0)
+		if state.linear_velocity.y > 0.5:
+			state.linear_velocity.y = 0.5
 	if bike and _grounded >= 2:
 		# nobody tips a bicycle over by turning: it stays (nearly) upright on its own
 		var tilt := up.cross(Vector3.UP)

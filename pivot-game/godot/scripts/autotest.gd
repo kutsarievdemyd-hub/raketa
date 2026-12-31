@@ -4319,6 +4319,87 @@ func _look_lido() -> void:
 		_check("the lorry takes the ramp and gets three tens", card.call() == "10 10 10" and v.global_position.y < 1.2, "%s, %.1f m/s at the most, cards %s" % [str(v.global_position), most, card.call()])
 
 
+## PIVOT_LOOK=dodgems (--freeroam): get into a bumper car, and the others are after you. Rendered: pictures of it.
+func _look_dodgems() -> void:
+	var p = world.local_player()
+	var D = world.anchors["dodgems"]
+	_blind(true)
+	var pics := DisplayServer.get_name() != "headless"
+	_check("they're there", D.bodies.size() == 11, "%d, %d with somebody in" % [D.bodies.size(), D.who.filter(func(w): return w != "").size()])
+	var free: Node3D = D.bodies[9]
+	_put(p, free.global_position + free.global_basis.x * -1.3 + Vector3(0, 0.1, 0), free.global_position)
+	await _secs(1.0)
+	var cam := get_viewport().get_camera_3d()
+	_check("somebody's sitting in the rest", D._faces.size() == 8, "%d, camera %s" % [D._faces.size(), str(cam.global_position.distance_to(D.at.origin)) if cam != null else "none"])
+	if pics:
+		await _shoot_cam(D.at * Vector3(8.0, 2.6, 5.5), D.at * Vector3(-2.0, 0.6, -2.0), 75.0)
+		await _snap("dodgems_0.png")
+	var c = world.steal_candidate(p.global_position)
+	_check("one can take a free one", c != null and not c.is_empty() and c["kind"] == "dodgem", str(c.get("type") if c != null else null))
+	world._hijack(p.peer_id, c)
+	await _frames(5)
+	var v = p.vehicle
+	var rims := 0
+	for it in preload("res://scripts/smash.gd").items:
+		rims += 1 if it["broken"] else 0
+	var bounces := 0
+	var t := 0.0
+	var fast := 0.0
+	var tilt := 1.0
+	var prev: Vector3 = v.linear_velocity
+	if pics:
+		_fp(true)
+	while t < 26.0:
+		await get_tree().physics_frame
+		t += 1.0 / 60.0
+		# round and round, out of everybody's way
+		var q: Vector3 = v.global_transform.affine_inverse() * (D.at * Vector3(sin(t * 0.6) * 9.0, 0, cos(t * 0.45) * 5.0))
+		p.test_drive = Vector3(1.0 if fmod(t, 5.0) < 4.2 else -1.0, clampf(atan2(q.x, -q.z) * 1.5, -1, 1), 0)
+		fast = maxf(fast, v.linear_velocity.length())
+		if v.global_basis.y.y < tilt - 0.03:
+			tilt = v.global_basis.y.y
+			print("TILT %.2f at %.2f s, y %.2f, spin %s, hit %s" % [tilt, t, v.global_position.y, v.angular_velocity, v._hit_obj.name if is_instance_valid(v._hit_obj) and v._hit_obj is Node else ""])
+		bounces += 1 if (v.linear_velocity - prev).length() > 1.5 else 0
+		prev = v.linear_velocity
+		if pics and int(t * 60.0) in [240, 600, 900]:
+			await _snap("dodgems_fp%d.png" % int(t * 60.0))
+		if pics and int(t * 60.0) == 1200:
+			_fp(false)
+			await _shoot_cam(D.at * Vector3(-10.0, 2.9, 6.5), D.at * Vector3(1.0, 0.4, -1.0), 75.0)
+			await _snap("dodgems_1.png")
+	p.test_drive = Vector3.ZERO
+	var on := 0
+	var least := 1.0
+	var out := 0
+	var dents := 0.0
+	var says := []
+	for n: int in D.nos:
+		var o = D._car(n)
+		if o == null:
+			continue
+		on += 1
+		least = minf(least, o.global_basis.y.y)
+		out += 0 if D.inside(o.global_position, 0.6) else 1
+		dents += o.dents
+		says.append("%.1f" % o.linear_velocity.length())
+	_check("the others woke up", on == 6, "%d of them on the move: %s m/s" % [on, " ".join(says)])
+	_check("nobody's fallen over or got out", least > 0.9 and out == 0 and tilt > 0.85, "%.2f, %d out, mine %.2f" % [least, out, tilt])
+	_check("they bounce", bounces >= 3 and dents < 0.05, "%d times, %.1f m/s at the most, dents %.2f" % [bounces, fast, dents])
+	var gone := -rims
+	for it in preload("res://scripts/smash.gd").items:
+		gone += 1 if it["broken"] else 0
+	_check("and the place is still standing", gone == 0, "%d broken" % gone)
+	# out of it: after a while they stop
+	world._event_all("seat", [p.peer_id, -1, world.vehicles.find(v)])
+	_put(p, D.at * Vector3(0, 0.2, 16.0), D.at.origin)
+	await _secs(14.0)
+	var mo := 0.0
+	for n: int in D.nos:
+		if D._car(n) != null:
+			mo = maxf(mo, D._car(n).linear_velocity.length())
+	_check("nobody left to bump: they stop", mo < 0.2, "%.2f m/s" % mo)
+
+
 ## PIVOT_LOOK=karts (--freeroam): a kart is taken and driven: on the flat, then PIVOT_LAPS (2) times round the track;
 ## and how long those who live there need for it.
 func _look_karts() -> void:

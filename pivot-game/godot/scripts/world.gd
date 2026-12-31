@@ -385,7 +385,7 @@ func _build_level() -> void:
 				carriers.append(anchors[k])
 	if anchors.has("people"):
 		anchors["people"].world = self
-	for k in ["laps", "film", "lido"]:
+	for k in ["laps", "film", "lido", "dodgems"]:
 		if anchors.get(k) != null:
 			anchors[k].world = self
 	police.cell = anchors.get("cell", [])
@@ -1441,8 +1441,8 @@ func _make_stolen(a: Array) -> void:
 		"air":
 			if anchors.has("air"):
 				looks = anchors["air"].take(int(a[5]))
-		"parked", "bike":
-			var group := "parked_cars" if src == "parked" else "bicycles"
+		"parked", "bike", "fair":
+			var group := "bicycles" if src == "bike" else "parked_cars"
 			for b in get_tree().get_nodes_in_group(group):
 				if (b.get_meta("base", Vector3.INF) as Vector3).distance_to(a[5]) < 0.3:
 					b.remove_from_group(group)
@@ -1450,7 +1450,7 @@ func _make_stolen(a: Array) -> void:
 					# (it's still there for a step or two: the new one mustn't be squeezed out of it)
 					b.collision_layer = 0
 					b.collision_mask = 0
-					if src == "parked":
+					if src != "bike":
 						looks = b.model
 						hurt = b.damage
 						b.remove_child(looks)
@@ -1475,6 +1475,8 @@ func _make_stolen(a: Array) -> void:
 	v.home = v.global_transform
 	v.headlights(hour != "day" and src != "garage")
 	vehicles[vi] = v
+	if String(a[1]) == "dodgem" and anchors.get("dodgems") != null:
+		anchors["dodgems"].taken(vi, a[5])
 	if src == "garage":
 		garage.kept(vi, int(a[5]))
 	if src == "police" and v.kind == "car":
@@ -1928,6 +1930,9 @@ func on_truck_crash(dv: float, pre: Vector3 = Vector3.ZERO, dvec: Vector3 = Vect
 		v = truck
 	if v.kind == "plane" and v.smash_up(dv, dvec, at):
 		return
+	if v.rubber and dv < 16.0:
+		on_bounced(at if at != Vector3.INF else v.global_position + Vector3(0, 0.2, 0), dv * 0.55)
+		return
 	if v.driver() >= 0:
 		stats["crashes"] += 1
 	_event_all("sfx", ["crunch" if v.kind != "bike" else "clang", v.global_position, clampf(-14.0 + dv * 1.5, -14.0, 3.0), randf_range(0.8, 1.1), minf(0.5, dv * 0.05)])
@@ -2054,6 +2059,12 @@ func on_ploughed(v, dv: float, dvec: Vector3, at: Vector3, radius := 0.0) -> voi
 
 ## Host: vehicle `v` and another car ran into each other at `at` (crash.gd): that changed v's speed by `dv`
 ## along `dir`, and pushed its metal in by `deep`, `wide` to either side of there.
+## Host: rubber's met something, at `vn` m/s.
+func on_bounced(at: Vector3, vn: float) -> void:
+	if vn > 1.2:
+		_event_all("bounce", [at, vn])
+
+
 func on_rammed(v, dv: float, dir: Vector3, at: Vector3, deep := -1.0, wide := 0.0) -> void:
 	_event_all("sfx", ["crunch" if v.kind != "bike" else "clang", at, clampf(-10.0 + dv * 2.0, -10.0, 4.0), randf_range(0.8, 1.1), minf(0.6, dv * 0.08)])
 	if dv < 0.6 and deep < 0.05:
@@ -2451,9 +2462,13 @@ func _s_event(ev: String, args: Array) -> void:
 			var wv = _vehicle_at(int(args[0]))
 			if wv != null and wv.kind == "car":
 				wv.wail(args[1], args.size() > 2)
+		"bounce":
+			sfx.play_at("boing", args[0], clampf(-13.0 + 2.2 * float(args[1]), -13.0, 0.0), randf_range(0.85, 1.2))
+			if anchors.get("dodgems") != null:
+				anchors["dodgems"].bounced(args[0], float(args[1]))
 		"hijack":
 			_make_stolen(args)
-			if not String(args[4]) in ["bike", "police", "garage"] and _hijacker_is_me(args):
+			if not String(args[4]) in ["bike", "police", "garage", "fair"] and _hijacker_is_me(args):
 				Achievements.unlock("grand_theft")
 		"air":
 			if anchors.has("air"):

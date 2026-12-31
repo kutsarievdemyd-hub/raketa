@@ -28,6 +28,11 @@ static func part(m1: float, m2: float) -> float:
 	return clampf(m2 / (m1 + m2), 0.2, 0.8)
 
 
+## Is there a tyre round it? (Then it bounces: no dents, no sticking together.)
+static func rubber(b: Object) -> bool:
+	return b.get("rubber") == true or str(b.get("kind")) == "dodgem"
+
+
 # ---------------------------------------------------------------- their outlines
 
 static var _plans := {}
@@ -343,30 +348,36 @@ static func _rigid(world, me: RigidBody3D, mid: Vector3, he: Vector3, vel: Vecto
 	var at := Vector3((met["at"] as Vector2).x, bx.origin.y + randf_range(0.45, 0.7), (met["at"] as Vector2).y)
 	var m1 := weight(me)
 	var m2 := weight(b)
-	var got := share(at, n, vn, mid, m1, Vector2(he.x, he.z), bx * b.center_of_mass, m2, Vector2(half * 0.4, half * 0.92))
+	var boing := rubber(me) or rubber(b)
+	var got := share(at, n, vn, mid, m1, Vector2(he.x, he.z), bx * b.center_of_mass, m2, Vector2(half * 0.4, half * 0.92), 0.8 if boing else -1.0)
 	var j: float = got[0]
 	var hers := part(m1, m2)
 	disarm(me, b)
 	var pa := at + n * (float(met["a"]) - Vector2(at.x, at.z).dot(Vector2(n.x, n.z)))
 	var pb := at + n * (float(met["b"]) - Vector2(at.x, at.z).dot(Vector2(n.x, n.z)))
-	var deep := minf(float(met["deep"]), 0.8)
+	var deep := minf(float(met["deep"]), 0.8) if not boing else 0.0
+	if boing:
+		world.on_bounced(at, vn)
 	var v1 := me.linear_velocity - n * (j / m1)
 	var s1 := me.angular_velocity + Vector3(0, float(got[1]) * 0.8, 0)
-	var v2 := b.linear_velocity + n * (j / m2) + (rel - n * vn) * 0.12 * m1 / (m1 + m2) + _hop(vn, m1, m2)
-	var s2 := b.angular_velocity + Vector3(0, float(got[2]) * 0.8, 0) + n.cross(Vector3.UP) * -vn * randf_range(0.0, 0.05)
+	var v2 := b.linear_velocity + n * (j / m2) + (rel - n * vn) * 0.12 * m1 / (m1 + m2) + (_hop(vn, m1, m2) if not boing else Vector3.ZERO)
+	var s2 := b.angular_velocity + Vector3(0, float(got[2]) * 0.8, 0) + (n.cross(Vector3.UP) * -vn * randf_range(0.0, 0.05) if not boing else Vector3.ZERO)
 	_hurt(world, me, v1, s1, pa, -n, j / m1, deep * hers, met["wide"], vn)
 	_hurt(world, b, v2, s2, pb, n, j / m2, deep * (1.0 - hers), met["wide"], vn)
 
 
 ## One of the two after they've met: on it goes at `vel`, with a dent of `deep` at `at`, pushed along `n`.
 static func _hurt(world, b: RigidBody3D, vel: Vector3, spin: Vector3, at: Vector3, n: Vector3, dv: float, deep: float, wide: float, vn: float) -> void:
+	var tyre := rubber(b)
 	if b.get("hull_e") != null:
 		b.linear_velocity = vel
-		b.angular_velocity = spin
+		b.angular_velocity = spin if not tyre else spin.limit_length(3.5)
 		b._prev_vel = vel
+		if tyre:
+			return
 		world.on_rammed(b, dv, n, at, deep, wide)
 	else:
-		world._event_all("shunt", [b.no, b.global_transform, vel, spin, at, n, maxf(dv, vn * 0.45), deep, wide, randi()])
+		world._event_all("shunt", [b.no, b.global_transform, vel, spin, at, n, maxf(dv, vn * 0.45) if not tyre else 0.3, deep, wide, randi()])
 
 
 ## A hard one lifts the light one off its wheels for a moment.
@@ -393,7 +404,7 @@ static func _near(a: PhysicsBody3D, b: PhysicsBody3D, qa: PackedVector2Array, qb
 		return {}
 	if not _armed.has(_key(a, b)) and float(met["deep"]) > 0.25 + vn * dt * 1.5:
 		return {}          # (one stands in the other for some other reason: that's for the physics)
-	if float(met["deep"]) + vn * dt * 0.5 < give(vn):
+	if float(met["deep"]) + vn * dt * 0.5 < give(vn) and not (rubber(a) or rubber(b)):
 		arm(a, b)
 		return {}
 	if told:
@@ -448,14 +459,14 @@ static func _with_traffic(world, me: RigidBody3D, mid: Vector3, he: Vector3, car
 
 ## Two bodies, places `a` and `b` of their middles, masses, sizes (half, x and z), meeting at `at` along `n`
 ## at `vn` m/s: [how much push changes hands, the turn (rad/s) the first gets, and the second].
-static func share(at: Vector3, n: Vector3, vn: float, a: Vector3, m1: float, e1: Vector2, b: Vector3, m2: float, e2: Vector2) -> Array:
+static func share(at: Vector3, n: Vector3, vn: float, a: Vector3, m1: float, e1: Vector2, b: Vector3, m2: float, e2: Vector2, springy := -1.0) -> Array:
 	var r1 := at - a
 	var r2 := at - b
 	var i1 := m1 * (e1.x * e1.x + e1.y * e1.y) / 3.0
 	var i2 := m2 * (e2.x * e2.x + e2.y * e2.y) / 3.0
 	var c1 := r1.z * n.x - r1.x * n.z
 	var c2 := r2.z * n.x - r2.x * n.z
-	var back := 0.15 if vn < 5.0 else 0.03
+	var back := springy if springy >= 0.0 else 0.15 if vn < 5.0 else 0.03
 	var j := (1.0 + back) * vn / (1.0 / m1 + 1.0 / m2 + c1 * c1 / i1 + c2 * c2 / i2)
 	return [j, -c1 * j / i1, c2 * j / i2]
 

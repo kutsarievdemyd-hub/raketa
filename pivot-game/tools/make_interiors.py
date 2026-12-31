@@ -974,6 +974,159 @@ def pew():
     done("pew.glb")
 
 
+def pane(pts, y, material, lead=0.016, thick=0.012):
+    """A flat piece of coloured glass, (x, z) round its edge, with a line of lead round it."""
+    def slab(ring, y0, m):
+        me = bpy.data.meshes.new("Pane")
+        n = len(ring)
+        area = sum(ring[i][0] * ring[(i + 1) % n][1] - ring[(i + 1) % n][0] * ring[i][1] for i in range(n))
+        ring = ring if area < 0 else ring[::-1]          # (its face looks to the front, +Y)
+        me.from_pydata([(x, y0, z) for x, z in ring], [], [tuple(range(n))])
+        me.materials.append(m)
+        ob = bpy.data.objects.new("Pane", me)
+        bpy.context.collection.objects.link(ob)
+        return ob
+    cx, cz = sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)
+    if lead > 0.0:
+        big = []
+        for x, z in pts:
+            r = max(1e-4, math.hypot(x - cx, z - cz))
+            big.append((x + (x - cx) / r * lead, z + (z - cz) / r * lead))
+        slab(big, y, INK)
+    slab(pts, y + thick * 0.4, material)
+
+
+def stained_window():
+    """St. Bernard of the Bent Back, patron of movers, carrying a couch to heaven (second floor, no lift).
+    Hangs on the wall: its back at y = 0, its bottom at z = 0."""
+    reset()
+    W, H = 1.24, 2.5
+
+    def glow(name, rgb, k=0.75):
+        m = mat("Stained" + name, rgb, 0.25, 0.0, rgb)
+        m.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = k
+        return m
+    BLUES = [glow("Blue%d" % i, c) for i, c in enumerate(("#2456A6", "#2F74C9", "#4A9BDB", "#1E3F86"))]
+    GREENS = [glow("Green%d" % i, c) for i, c in enumerate(("#2E8B57", "#4DAF6A"))]
+    GOLD, RED, DEEP, SKIN, OVERALL, CREAM = glow("Gold", "#FFC93C", 1.0), glow("Red", "#D3222A"), glow("Deep", "#8E1420"), glow("Skin", "#E9B58C"), glow("Teal", "#1FA79B"), glow("Cream", "#FFF1CF", 0.9)
+    rng = random.Random(9)
+    spring = H - W * 0.86
+
+    def half(z):                       # how wide the pointed arch is up there
+        if z <= spring:
+            return W / 2
+        r = W * 1.0
+        return max(0.0, math.sqrt(max(0.0, r * r - (z - spring) ** 2)) - r + W / 2)
+    outline = [(-W / 2, 0.0), (W / 2, 0.0)] + [(half(spring + (H - spring) * k / 12), spring + (H - spring) * k / 12) for k in range(13)]
+    outline += [(-x, z) for x, z in outline[:1:-1]]
+    big = [((x * 1.11), z * 1.035 - 0.05) for x, z in outline]
+    STONE = mat("StoneTrim", "#CFC6B4", 0.9)
+    pane(big, 0.03, STONE, lead=0.0)
+    # its frame stands out from the wall
+    for i, (a, b) in enumerate(zip(big, big[1:] + big[:1])):
+        d = math.hypot(b[0] - a[0], b[1] - a[1])
+        if d < 1e-3:
+            continue
+        box((d + 0.05, 0.10 + 0.006 * (i % 2), 0.07 + 0.006 * (i % 2)), ((a[0] + b[0]) / 2, 0.05, (a[1] + b[1]) / 2), STONE, rot=(0, -math.atan2(b[1] - a[1], b[0] - a[0]), 0), bevel=0.0)
+    pane(outline, 0.040, INK, lead=0.0)
+    # lozenges behind it all
+    s = 0.155
+    for i in range(-5, 6):
+        for k in range(0, 18):
+            x, z = i * s + (k % 2) * s / 2, 0.02 + k * s * 0.9
+            pts = [(x, z - s * 0.84), (x + s * 0.46, z), (x, z + s * 0.84), (x - s * 0.46, z)]
+            pts = [(max(-half(max(q, 0.0)) + 0.012, min(half(max(q, 0.0)) - 0.012, p)), max(0.012, min(H - 0.03, q))) for p, q in pts]
+            ar = abs(sum(pts[a][0] * pts[(a + 1) % 4][1] - pts[(a + 1) % 4][0] * pts[a][1] for a in range(4))) / 2
+            if ar > 0.0012 and half(max(0.0, z)) > abs(x) - 0.05:
+                pane(pts, 0.046, rng.choice(GREENS if z < 0.42 else BLUES), lead=0.0)
+    ring = lambda cx, cz, r, n=20, a0=0.0: [(cx + r * math.cos(a0 + math.tau * i / n), cz + r * math.sin(a0 + math.tau * i / n)) for i in range(n)]
+    # rays, halo, head
+    for i in range(12):
+        a = math.tau * (i + 0.5) / 12
+        pane([(math.cos(a - 0.07) * 0.2, 1.22 + math.sin(a - 0.07) * 0.2), (math.cos(a) * 0.36, 1.22 + math.sin(a) * 0.36), (math.cos(a + 0.07) * 0.2, 1.22 + math.sin(a + 0.07) * 0.2)], 0.056, GOLD, lead=0.008)
+    pane(ring(0, 1.22, 0.205), 0.062, GOLD)
+    pane(ring(0, 1.20, 0.115), 0.074, SKIN)
+    pane([(-0.125, 1.24), (0.125, 1.24), (0.10, 1.33), (-0.10, 1.33)], 0.082, RED, lead=0.01)      # his cap
+    pane([(-0.125, 1.225), (-0.19, 1.225), (-0.19, 1.25), (-0.125, 1.25)], 0.082, RED, lead=0.006)
+    for sx in (-1, 1):
+        pane(ring(sx * 0.04, 1.205, 0.012, 8), 0.090, INK, lead=0.0)
+        pane([(sx * 0.17, 0.98), (sx * 0.09, 1.04), (sx * 0.33, 1.48), (sx * 0.41, 1.44)], 0.070, CREAM, lead=0.012)     # arms up
+        pane([(sx * 0.02, 0.18), (sx * 0.17, 0.18), (sx * 0.17, 0.58), (sx * 0.02, 0.58)], 0.070, OVERALL, lead=0.012)
+        pane([(sx * 0.01, 0.10), (sx * 0.23, 0.10), (sx * 0.17, 0.18), (sx * 0.02, 0.18)], 0.078, DEEP, lead=0.012)       # boots
+    pane([(-0.03, 1.135), (0.03, 1.135), (0.045, 1.15), (-0.045, 1.15)], 0.090, DEEP, lead=0.0)
+    pane([(-0.18, 0.58), (0.18, 0.58), (0.19, 1.03), (-0.19, 1.03)], 0.078, OVERALL, lead=0.014)
+    pane([(-0.09, 0.72), (0.09, 0.72), (0.09, 0.90), (-0.09, 0.90)], 0.088, GOLD, lead=0.010)
+    # the couch
+    pane([(-0.40, 1.62), (0.40, 1.62), (0.40, 1.86), (0.34, 1.90), (-0.34, 1.90), (-0.40, 1.86)], 0.070, DEEP)
+    for sx in (-1, 1):
+        pane([(sx * 0.02, 1.50), (sx * 0.36, 1.50), (sx * 0.36, 1.66), (sx * 0.02, 1.66)], 0.080, RED, lead=0.012)
+        pane([(sx * 0.36, 1.48), (sx * 0.47, 1.48), (sx * 0.47, 1.76), (sx * 0.36, 1.76)], 0.084, RED, lead=0.012)
+    pane([(-0.52, 0.24), (0.52, 0.24), (0.56, 0.36), (-0.56, 0.36)], 0.098, CREAM, lead=0.012)
+    ftext("LIFT WITH THY LEGS", (0, 0.104, 0.300), 0.085, INK, extrude=0.001)
+    done("stained_window.glb")
+
+
+def hymn_board():
+    """What's sung today, on the wall: its back at y = 0, its middle at z = 0."""
+    reset()
+    box((0.62, 0.035, 0.92), (0, 0.02, 0), WOOD_PEW, bevel=0.01)
+    box((0.70, 0.06, 0.06), (0, 0.03, 0.47), WOOD_PEW, bevel=0.012)
+    box((0.70, 0.06, 0.05), (0, 0.03, -0.47), WOOD_PEW, bevel=0.012)
+    cyl(0.24, 0.05, (0, 0.028, 0.49), WOOD_PEW, rot=(R90, 0, 0), verts=24)
+    ftext("HYMNS", (0, 0.055, 0.575), 0.10, PAPER_Y, extrude=0.001)
+    for i, s in enumerate(("212", "9", "PIVOT", "404")):
+        z = 0.30 - i * 0.2
+        box((0.52, 0.02, 0.165), (0, 0.045, z), WHITE, bevel=0.004)
+        ftext(s, (0, 0.057, z), 0.13, INK, extrude=0.001)
+    done("hymn_board.glb")
+
+
+def pulpit():
+    """Six steps nearer to heaven (two, in fact: the budget)."""
+    reset()
+    box((1.1, 1.5, 0.22), (0, 0.1, 0.11), mat("StoneTrim", "#CFC6B4", 0.9), bevel=0.02)
+    for i in range(6):
+        a = math.tau * (i + 0.5) / 6
+        if i == 4:
+            continue
+        box((0.56, 0.07, 1.0), (math.cos(a) * 0.46, math.sin(a) * 0.46, 0.72), WOOD_PEW, rot=(0, 0, a + R90), bevel=0.012)
+        box((0.34, 0.02, 0.62), (math.cos(a) * 0.50, math.sin(a) * 0.50, 0.74), mat("PewLight", "#A8733F", 0.55), rot=(0, 0, a + R90), bevel=0.01)
+        box((0.64, 0.16, 0.06), (math.cos(a) * 0.47, math.sin(a) * 0.47, 1.25), WOOD_PEW, rot=(0, 0, a + R90), bevel=0.015)
+    box((0.5, 0.36, 0.04), (0, 0.42, 1.38), WOOD_PEW, rot=(math.radians(-22), 0, 0), bevel=0.01)
+    box((0.36, 0.26, 0.05), (0, 0.43, 1.42), WHITE, rot=(math.radians(-22), 0, 0), bevel=0.01)
+    box((0.02, 0.27, 0.052), (0, 0.43, 1.422), mat("Ribbon", "#A3303A", 0.6), rot=(math.radians(-22), 0, 0), bevel=0.0)
+    cyl(0.012, 0.32, (0.18, 0.5, 1.5), INK, rot=(math.radians(-20), 0, 0), verts=8)
+    sphere(0.035, (0.18, 0.44, 1.66), INK, segs=12, rings=8)
+    ftext("PLEASE SILENCE", (0, 0.518, 0.86), 0.07, PAPER_Y, extrude=0.002)
+    ftext("YOUR FORKLIFTS", (0, 0.518, 0.74), 0.07, PAPER_Y, extrude=0.002)
+    done("pulpit.glb")
+
+
+def candle_stand():
+    """Three tiers of candles, for lost parcels."""
+    reset()
+    iron = mat("BlackIron", "#2A2B30", 0.5, 0.6)
+    flame = mat("CandleFlame", "#FFD27A", 0.4, 0.0, "#FFB347")
+    for sx in (-1, 1):
+        box((0.03, 0.03, 1.0), (sx * 0.42, -0.14, 0.5), iron, bevel=0.005)
+        box((0.03, 0.03, 0.62), (sx * 0.42, 0.2, 0.31), iron, bevel=0.005)
+        box((0.03, 0.44, 0.03), (sx * 0.42, 0.03, 0.05), iron, bevel=0.005)
+    rng = random.Random(4)
+    for r in range(3):
+        y, z = 0.2 - r * 0.17, 0.62 + r * 0.17
+        box((0.92, 0.13, 0.02), (0, y, z), iron, bevel=0.004)
+        for i in range(7):
+            x = -0.39 + i * 0.13
+            h = rng.uniform(0.04, 0.17)
+            cyl(0.026, h, (x, y, z + 0.01 + h / 2), mat("Wax", "#F6EBCF", 0.5), verts=12)
+            if rng.random() < 0.8:
+                sphere(0.014, (x, y, z + 0.035 + h), flame, scale=(1, 1, 1.9), segs=8, rings=6)
+    box((0.5, 0.02, 0.16), (0, 0.27, 0.45), WHITE, bevel=0.006)
+    ftext("LOST PARCELS", (0, 0.283, 0.46), 0.05, INK, extrude=0.001)
+    ftext("1 CANDLE EACH", (0, 0.283, 0.40), 0.034, INK, extrude=0.001)
+    done("candle_stand.glb")
+
+
 def suitcase():
     reset()
     shell = mat("CaseTeal", "#2A9D8F", 0.35)
@@ -1015,6 +1168,10 @@ if __name__ == "__main__":
     only = [a for a in sys.argv[sys.argv.index("--") + 1:]] if "--" in sys.argv else []
     makers = {
         "shop_counter": shop_counter,
+        "stained_window": stained_window,
+        "hymn_board": hymn_board,
+        "pulpit": pulpit,
+        "candle_stand": candle_stand,
         "shop_shelf": lambda: shelf_unit("shop_shelf.glb", ["cereal", "cans", "bottles", "jars", "boxes"], 11, "AISLE 3 1/2"),
         "goods_shelf": lambda: shelf_unit("goods_shelf.glb", ["kraft", "paint", "tape", "boxes"], 12, "MISC."),
         "gondola": gondola,

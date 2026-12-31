@@ -40,11 +40,13 @@ const KINDS := {
 	"golf_cart": {"w": 1.24, "body": 0.62, "l": 2.56, "cab": Vector4(1.22, 1.87, 1.62, 0.05), "mass": 420.0, "wr": 0.225, "wb": 1.54, "fast": 0.7, "digs": true, "top": 11.0},
 	# (and what TURN! TURN! TURN! made out of lawnmowers. lies: whoever drives it has their legs out in front)
 	"go_kart": {"w": 1.30, "body": 0.32, "l": 1.96, "cab": Vector4(0.62, 0.60, 0.60, 0.12), "mass": 240.0, "wr": 0.155, "wb": 1.16, "fast": 1.0, "digs": true, "top": 17.0, "lies": true},
+	# (LAVALAND's bumper cars. rubber: there's a tyre round it)
+	"dodgem": {"w": 1.36, "body": 0.40, "l": 2.08, "cab": Vector4(0.9, 0.80, 0.90, 0.28), "mass": 260.0, "wr": 0.10, "wb": 1.08, "fast": 1.0, "digs": true, "top": 6.2, "rubber": true},
 }
 ## What you take when it isn't just a car.
 const CALLED := {"bus": "bus", "bus_school": "school bus", "truck_fire": "fire engine", "truck_garbage": "garbage truck", "truck_box": "box truck",
 	"ambulance": "ambulance", "ice_cream": "ice cream van", "excavator": "excavator", "forklift": "forklift", "car_taxi": "taxi",
-	"car_police": "police car", "car_limo": "limo", "car_pickup": "pickup", "car_van": "van", "tractor": "tractor", "golf_cart": "golf cart", "go_kart": "go-kart"}
+	"car_police": "police car", "car_limo": "limo", "car_pickup": "pickup", "car_van": "van", "tractor": "tractor", "golf_cart": "golf cart", "go_kart": "go-kart", "dodgem": "bumper car"}
 ## Who has a siren.
 const SIRENS := ["car_police", "ambulance", "truck_fire"]
 const WEIGHTED := ["car", "car", "car", "car", "car_sedan", "car_sedan", "car_sedan", "car_sedan", "car_wagon", "car_wagon", "car_van", "car_van",
