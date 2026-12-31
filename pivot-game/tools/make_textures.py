@@ -514,9 +514,9 @@ def siding():
 
 
 def glass():
-    """Office curtain wall: 1.5 m glass panels, an opaque spandrel band at every floor slab,
-    aluminium mullions. Tile 6 m = 4 panels x 2 storeys, so floors line up with the 3 m
-    storeys of the city (V = 0 is a floor line)."""
+    """Office curtain wall: 1.5 m glass panels, an opaque spandrel band at every floor slab, aluminium mullions; behind
+    the glass blinds, somebody's plant, a lamp, a chair pushed against the window. Tile 6 m = 4 panels x 2 storeys, so
+    floors line up with the 3 m storeys of the city (V = 0 is a floor line)."""
     s = 500
     T = 6.0
     mm = T * 1000
@@ -532,28 +532,64 @@ def glass():
     mull = 1 - sstep(28.0, 31.0, du)
     tran = 1 - sstep(24.0, 27.0, dt)
     frame = np.maximum(mull, tran)
-    # glass: deep blue-green with a baked sky gradient, every panel a bit different
-    sky = np.clip(1 - (vv - vis0) / (vis1 - vis0), 0, 1)
-    g = mix(rgb(30, 52, 68), rgb(70, 100, 126), np.clip(sky * 0.55 + hash01(pan, 1) * 0.4, 0, 1))
-    g = g * (0.9 + 0.14 * hash01(pan, 2))[..., None]
+    x, y = (fu - 0.5) * mm / 4, (vis1 - vv) * mm / 2  # mm from a panel's middle, and up from its lower edge
+    high = np.clip(1 - (vv - vis0) / (vis1 - vis0), 0, 1)
+    # the room: dark, a pale ceiling with its lamps, a floor
+    room = ramp(high, (0.0, (24, 36, 44)), (0.45, (30, 46, 58)), (0.86, (42, 62, 76)), (0.88, (92, 112, 124)), (1.0, (112, 134, 146)))
+    room = room * (0.82 + 0.36 * hash01(pan, 2))[..., None]
+    tube = (np.abs(np.mod(x + 200, 620) - 310) < 190) * (np.abs(high - 0.945) < 0.013)
+    room = mix(room, rgb(226, 236, 236), tube * 0.8 * (hash01(pan, 11) < 0.7))
+    ink = rgb(16, 24, 30)
+    kind = np.array([1, 0, 2, 0, 3, 0, 1, 4])[pan]
+    shape = np.zeros((N, N), f32)
+    blob = lambda d: sstep(6.0, -6.0, d)
+    # a plant in a pot
+    leaves = np.minimum.reduce([np.hypot((x - 380 - 62 * np.sin(a) * k) / 1.0, (y - 430 - 190 * k * np.cos(a * 0.7)) / 1.7) - 52 for a in np.linspace(-1.9, 1.9, 7) for k in (0.55, 1.0)])
+    shape = np.where(kind == 1, np.maximum(blob(leaves), blob(rounded_rect(x - 380, y - 130, 90, 140, 20))), shape)
+    # the back of a chair, and a screen
+    shape = np.where(kind == 2, np.maximum.reduce([blob(rounded_rect(x + 300, y - 420, 190, 260, 60)), blob(np.maximum(np.abs(x + 300) - 26, y - 200)), blob(rounded_rect(x - 330, y - 520, 270, 165, 14)), blob(np.maximum(np.abs(x - 330) - 30, np.abs(y - 180) - 190))]), shape)
+    # binders on the sill
+    bi = np.floor((x + 700) / 84).astype(np.int32)
+    tall = 230 + 90 * hash01(bi + pan * 40, 1)
+    shape = np.where((kind == 3) & (x > -560) & (x < 120), blob(np.maximum(np.abs(np.mod(x + 700, 84) - 42) - 36, y - tall)) * 0.9, shape)
+    # somebody who stands there with a cup and looks down at the movers
+    shape = np.where(kind == 4, np.maximum.reduce([blob(np.hypot(x + 60, (y - 1290) / 1.12) - 104), blob(rounded_rect(x + 60, y - 740, 215, 440, 130)), blob(rounded_rect(x - 150, y - 960, 60, 60, 12))]), shape)
+    room = mix(room, ink, shape * 0.62)
+    # blinds, let down to different heights
+    blind_to = vis0 + 0.05 + hash01(pan, 3) * 0.5
+    slat = np.mod(V * mm, 50.0) / 50.0
+    blind = ((hash01(pan, 4) < 0.55) & (vv > vis0) & (vv < blind_to)).astype(f32)
+    rail = blind * (blind_to - vv < 0.012)
+    cord = (hash01(pan, 4) < 0.55) * (1 - sstep(4.0, 8.0, np.abs(x - 560))) * (vv < vis1 - 0.12) * (vv > vis0)
+    bc = ramp(slat, (0.0, (120, 130, 134)), (0.25, (186, 194, 196)), (0.8, (206, 212, 212)), (1.0, (96, 106, 112)))
+    room = mix(room, bc, blind * 0.72)
+    room = mix(room, rgb(206, 212, 212), rail * 0.8)
+    room = mix(room, rgb(196, 204, 204), cord * 0.5)
+    # the glass in front: tinted, with the sky in it, every pane set a little differently
+    lean = hash01(pan, 1) - 0.5
+    g = mix(room, ramp(np.clip(high * 0.75 + lean * 0.5 + 0.12 + noise(7, s + 3) * 0.03, 0, 1), (0, (34, 62, 80)), (1, (92, 132, 162))), 0.55)
     # two diagonal highlight streaks, the cartoon way of saying "glass"
     diag = fu * 0.9 + (vv - vis0) / (vis1 - vis0) * 0.6 + hash01(pan, 7) * 0.3
     streak = (1 - sstep(0.0, 0.05, np.abs(diag - 0.75))) + 0.7 * (1 - sstep(0.0, 0.018, np.abs(diag - 0.88)))
-    g = mix(g, rgb(150, 184, 210), np.clip(streak, 0, 1) * 0.22)
-    # blinds behind some panels, let down to different heights
-    blind_to = vis0 + 0.05 + hash01(pan, 3) * 0.5
-    slat = sstep(0.3, 0.6, np.abs(np.sin(V * mm / 25.0 * np.pi)))
-    blind = (hash01(pan, 4) < 0.5) & (vv > vis0) & (vv < blind_to)
-    g = mix(g, rgb(156, 160, 162) * (0.75 + 0.25 * slat)[..., None], blind * 0.5)
-    # spandrel: dark enamel with a fine frit dot pattern
-    dots = 1 - sstep(1.2, 1.8, np.hypot(np.mod(U * mm, 6.0) - 3.0, np.mod(V * mm, 6.0) - 3.0))
-    sp = rgb(46, 56, 66) * (1 + dots * 0.25)[..., None]
-    alu = rgb(182, 188, 194) * (0.95 + noise(600, s + 1, 20.0, np.pi / 2) * 0.03)[..., None]
+    g = mix(g, rgb(160, 196, 222), np.clip(streak, 0, 1) * 0.20)
+    run = sstep(0.8, 2.4, noise(150, s + 4, 14.0, np.pi / 2)) * sstep(0.35, 0.0, high)
+    g = mix(g, rgb(120, 132, 136), run * 0.16)
+    # spandrel: dark enamel with a fine frit dot pattern, streaked by the rain
+    dots = 1 - sstep(4.0, 6.0, np.hypot(np.mod(U * mm, 46.875) - 23.4, np.mod(V * mm, 46.875) - 23.4))
+    sp = rgb(46, 57, 68) * (1 + dots * 0.30 + (hash01(pan, 9) - 0.5) * 0.10)[..., None]
+    sp = mix(sp, rgb(92, 100, 104), sstep(0.6, 2.4, noise(120, s + 5, 12.0, np.pi / 2)) * 0.22)
+    alu = rgb(184, 190, 196) * (0.95 + noise(600, s + 1, 20.0, np.pi / 2) * 0.03)[..., None]
     alb = np.where(spand[..., None], sp, g)
+    shade = np.exp(-np.maximum(np.minimum(du - 31.0, dt - 27.0), 0) / 30.0) * (1 - frame)
+    alb = alb * (1 - 0.35 * shade)[..., None]
     alb = mix(alb, alu, frame)
+    gasket = np.maximum((1 - sstep(1.5, 4.0, np.abs(du - 29.5))) * (dt > 26), (1 - sstep(1.5, 4.0, np.abs(dt - 25.5))) * (du > 30))
+    alb = mix(alb, rgb(24, 26, 28), gasket * 0.7)
     groove = (1 - sstep(1.0, 2.5, du)) * mull
-    h = frame * 22.0 - groove * 3.0 + noise(3, s + 2) * 0.4 * (1 - frame)
-    rough = np.where(spand, 0.35, 0.05 + 0.03 * hash01(pan, 6))
+    bolt = (1 - sstep(7.0, 9.0, np.hypot(du, dt - 0.0))) * frame
+    alb = mix(alb, rgb(120, 126, 132), np.clip(groove + bolt, 0, 1) * 0.6)
+    h = frame * 22.0 - groove * 3.0 + bolt * 2.0 + (lean * x / 750.0 * 1.2 + noise(3, s + 2) * 0.4) * (1 - frame)
+    rough = np.where(spand, 0.35, 0.05 + 0.03 * hash01(pan, 6) + run * 0.1)
     rough = rough * (1 - frame) + 0.4 * frame
     save("glass", alb, h, rough, T, 1.0)
 
@@ -833,67 +869,69 @@ def grass():
 
 # ------------------------------------------------------------------ indoors
 def wood_floor():
-    """Varnished floorboards: rings, pores, knots, nail holes and scuffs. Tile 2 m (6 boards)."""
+    """Varnished pine boards: rings, pores, knots, nail holes, scuffs, worn paler where people walk. Tile 2 m (10 boards)."""
     s = 1200
     T = 2.0
     mm = T * 1000
-    rows = 6
+    rows = 10
     ry = V * rows
     row = np.floor(ry).astype(np.int32)
     pv = ry - row  # across the board
-    off = np.mod(row * 0.37, 1.0)
+    off = np.mod(row * 0.37 + 0.11 * hash01(row, 12), 1.0)
     uu = np.mod(U + off, 1.0)
-    col = np.floor(uu * 2).astype(np.int32)
-    pu = uu * 2 - col  # along the board
+    split = 0.36 + 0.28 * hash01(row, 13)  # where the board ends and the next one begins
+    col = (uu > split).astype(np.int32)
+    bl = np.where(col == 0, split, 1 - split) * mm
+    pu = np.where(col == 0, uu / split, (uu - split) / (1 - split))  # along the board
     pid = row * 7 + col
-    bw, bl = mm / rows, mm / 2
+    bw = mm / rows
     # growth rings: arches of a flat-sawn board, wobbling along the grain
-    warp = noise(5, s + 1, 6.0, 0.0)
-    cen = hash01(pid, 1)
-    arch = (pu - cen) ** 2 * (3 + 6 * hash01(pid, 2))
-    dens = 9 + 6 * hash01(pid, 3)
-    ring = pv * dens + arch * dens * 0.35 + warp * 1.4 + hash01(pid, 4) * 40
-    # a knot in some boards
-    kx = 0.15 + 0.7 * hash01(pid, 5)
-    ky = 0.25 + 0.5 * hash01(pid, 6)
-    kd = np.hypot((pu - kx) * bl, (pv - ky) * bw * 1.6)
-    has_knot = hash01(pid, 7) < 0.3
-    ring = ring + has_knot * 2.5 * np.exp(-(kd / 28.0) ** 2) * dens * 0.2
+    wob = noise(5, s + 1, 6.0, 0.0) * 0.7 + noise(22, s + 2, 8.0, 0.0) * 0.16
+    al = pu * bl / 1000.0
+    cen = (hash01(pid, 1) * 1.4 - 0.2) * bl / 1000.0
+    arch = (al - cen) ** 2 * (3.0 + 7.0 * hash01(pid, 2)) * np.where(hash01(pid, 14) < 0.65, 1.0, 0.15)
+    dens = 4.0 + 5.0 * hash01(pid, 3)
+    ring = pv * dens * np.where(hash01(pid, 15) < 0.5, 1, -1) + arch * dens * 0.35 + wob * 1.1 + hash01(pid, 4) * 40
+    knot = np.zeros((N, N), f32)
+    eye = np.zeros((N, N), f32)
+    for k, share in ((0, 0.42), (1, 0.2)):
+        kx, ky = (0.08 + 0.84 * hash01(pid, 20 + k)) * bl, (0.2 + 0.6 * hash01(pid, 22 + k)) * bw
+        size = 7.0 + 9.0 * hash01(pid, 24 + k)
+        on = hash01(pid, 26 + k) < share
+        q = np.hypot((pu * bl - kx) / 1.35, pv * bw - ky) / size + noise(90, s + 30 + k) * 0.05
+        w = np.exp(-(np.hypot((pu * bl - kx) / 4.0, pv * bw - ky) / size / 1.3) ** 2) * on
+        ring = ring * (1 - w) + q * 1.3 * w
+        knot = np.maximum(knot, on * (1 - sstep(0.75, 1.0, q)))
+        eye = np.maximum(eye, on * (1 - sstep(0.1, 0.35, q)))
     t = np.mod(ring, 1.0)
-    late = t ** 3
-    pores = noise(900, s + 8, 14.0, 0.0)
+    late = sstep(0.25, 0.92, t) * (1 - sstep(0.93, 1.0, t))
+    pores = noise(900, s + 8, 16.0, 0.0)
     pore = sstep(1.3, 2.2, -pores)
-    knot = has_knot * (1 - sstep(6.0, 10.0, kd))
-    tone = hash01(pid, 9)
-    light = mix(rgb(190, 136, 84), rgb(150, 98, 56), tone)
-    dark = mix(rgb(132, 84, 46), rgb(98, 60, 32), tone)
-    alb = mix(light, dark, late * 0.75 + pore * 0.3)
-    alb = mix(alb, rgb(70, 42, 24), knot * 0.85)
-    alb *= (1 + noise(30, s + 10, 5.0, 0.0) * 0.03)[..., None]
-    # seams and nail holes
-    sx = (pu - 0.5) * bl
-    sy = (pv - 0.5) * bw
-    e = -rounded_rect(sx, sy, bl / 2 - 0.7, bw / 2 - 0.7, 1.0)
+    fib = noise(520, s + 9, 24.0, 0.0)
+    fig = noise(60, s + 10, 0.35, 0.0) * 0.5 + noise(26, s + 11, 4.0, 0.0) * 0.5  # the shimmer across the grain
+    tone = np.clip(hash01(pid, 9) + fig * 0.07, 0, 1)
+    light = mix(rgb(200, 146, 92), rgb(156, 102, 60), tone)
+    dark = mix(rgb(142, 90, 50), rgb(98, 60, 32), tone)
+    alb = mix(light, dark, late * 0.72 + pore * 0.3)
+    alb *= (1 + fib * 0.035)[..., None]
+    alb = mix(alb, rgb(112, 64, 34), knot * 0.6)
+    alb = mix(alb, rgb(58, 34, 20), eye * 0.85)
+    e = -rounded_rect((pu - 0.5) * bl, (pv - 0.5) * bw, bl / 2 - 0.7, bw / 2 - 0.7, 1.0)
     seam = 1 - sstep(-0.4, 0.8, e)
-    nails = []
-    for nu in (22.0, bl - 22.0):
-        for nv in (bw * 0.25, bw * 0.75):
-            nails.append(np.hypot(pu * bl - nu, pv * bw - nv))
-    nail = 1 - sstep(1.2, 1.8, np.minimum.reduce(nails))
+    nails = [np.hypot(np.abs((pu - 0.5) * bl) - (bl / 2 - 22.0), pv * bw - nv) for nv in (bw * 0.25, bw * 0.75)]
+    nail = 1 - sstep(1.2, 1.9, np.minimum.reduce(nails))
     rr = np.random.default_rng(s + 11)
-    paths = []
-    for _ in range(160):
-        x, y = rr.uniform(), rr.uniform()
-        a = rr.uniform(0, np.pi)
-        ln = rr.uniform(0.01, 0.06)
-        paths.append(([(x, y), (x + np.cos(a) * ln, y + np.sin(a) * ln)], rr.uniform(0.8, 1.6)))
+    paths = [(walk(rr, (rr.uniform(), rr.uniform()), 4, rr.uniform(0.002, 0.014), 0.12), rr.uniform(0.6, 1.5)) for _ in range(240)]
     scratch = strokes(paths) * 0.6
+    trod = sstep(-0.2, 1.6, noise(4, s + 13, 2.0, 0.0) + 0.25 * noise(40, s + 14, 5.0, 0.0))
+    alb = mix(alb, alb * rgb(272, 262, 250), trod * 0.35)
     alb = mix(alb, rgb(30, 18, 10), seam * 0.9)
     alb = mix(alb, rgb(40, 28, 20), nail * 0.8)
-    alb *= (1 + scratch * 0.08)[..., None]
+    alb *= (1 + scratch * 0.10)[..., None]
+    alb *= (0.90 + 0.10 * sstep(0.0, 4.0, e))[..., None]
     cup = ((pv - 0.5) * 2) ** 2 * 0.3
-    h = cup + late * 0.12 - pore * 0.12 - seam * 2.0 - nail * 0.6 - scratch * 0.05 - (1 - sstep(0, 1.5, e)) * 0.8
-    rough = 0.3 + pore * 0.1 + scratch * 0.3 + seam * 0.5 + 0.04 * noise(12, s + 12)
+    h = cup + late * 0.14 - pore * 0.12 + knot * 0.12 + (hash01(pid, 16) - 0.5) * 0.5 - seam * 2.0 - nail * 0.6 - scratch * 0.05 - (1 - sstep(0, 1.8, e)) * 0.8
+    rough = 0.28 + pore * 0.1 + scratch * 0.3 + seam * 0.5 + 0.04 * noise(12, s + 12) + trod * 0.16
     save("wood", alb, h, rough, T, 1.0)
 
 
@@ -1230,8 +1268,8 @@ def parquet():
 
 
 def marble():
-    """Polished marble slabs, 60 cm, each cut from another part of the block; brass strips between.
-    Tile 2.4 m."""
+    """Polished marble slabs, 60 cm, each cut from another part of the block: veins that run one way, split and thin
+    out, with grey in the stone beside them; brass strips between. Tile 2.4 m."""
     s = 2100
     T = 2.4
     mm = T * 1000
@@ -1240,34 +1278,53 @@ def marble():
     ty = np.floor(V * n).astype(np.int32)
     tid = ty * n + tx
     ts = mm / n
-    warp = noise(5, s + 1) * 0.5 + noise(13, s + 2) * 0.22 + noise(40, s + 3) * 0.06
-    vein_a = 1 - np.abs(noise(4, s + 4, 2.4, 0.7) + warp * 0.8)
-    vein_b = 1 - np.abs(noise(9, s + 5, 2.0, 0.9) + warp)
-    cloud = fbm(4, 4, s + 6)
+    r = np.random.default_rng(s)
+    bold, thin, gold = [], [], []
+    def vein(at, ang, ln, w, depth, out):
+        x, y = at
+        lean = ang
+        m = int(ln / 0.006)
+        for q in range(0, m, 3):
+            pts = [(x, y)]
+            for _ in range(3):
+                lean += r.normal(0, 0.30) - (lean - ang) * 0.22
+                x += np.cos(lean) * 0.006
+                y += np.sin(lean) * 0.006
+                pts.append((x, y))
+            out.append((pts, max(0.7, w * (1 - 0.75 * q / m) * r.uniform(0.55, 1.35))))
+            if depth and r.uniform() < 3.2 / m * 3:
+                vein((x, y), ang + r.choice((-1, 1)) * r.uniform(0.35, 0.9), ln * r.uniform(0.25, 0.6), w * 0.55, depth - 1, out if r.uniform() < 0.5 else thin)
+    for _ in range(9):
+        vein(r.uniform(0, 1, 2), 0.75 + r.normal(0, 0.18), r.uniform(0.5, 1.0), r.uniform(5, 11), 2, bold)
+    for _ in range(26):
+        vein(r.uniform(0, 1, 2), 0.75 + r.normal(0, 0.5), r.uniform(0.15, 0.5), r.uniform(1.2, 2.4), 1, thin)
+    for _ in range(12):
+        vein(r.uniform(0, 1, 2), 2.2 + r.normal(0, 0.4), r.uniform(0.15, 0.4), r.uniform(1.0, 2.2), 1, gold)
+    bold, thin, gold = strokes(bold), strokes(thin), strokes(gold)
+    soft = lambda a, c: np.fft.irfft2(np.fft.rfft2(a) * np.exp(-0.5 * (_KX * _KX + _KY * _KY) / (c * c)), s=(N, N)).astype(f32)
+    halo = np.clip(soft(bold, 26) * 2.2 + soft(thin, 60) * 0.8, 0, 1)
+    cloud = noise(4, s + 6, 2.2, 0.75) * 0.6 + noise(11, s + 7, 2.6, 0.75) * 0.45 + noise(34, s + 8, 2.0, 0.75) * 0.25
     # every slab from another place in it
     ox = (hash01(np.arange(n * n), 1) * N).astype(np.int32)[tid]
     oy = (hash01(np.arange(n * n), 2) * N).astype(np.int32)[tid]
     ii = (np.arange(N)[:, None] + oy) % N
     jj = (np.arange(N)[None, :] + ox) % N
     turn = hash01(tid, 3) < 0.5
-    va = np.where(turn, vein_a[ii, jj], vein_a[jj, ii])
-    vb = np.where(turn, vein_b[ii, jj], vein_b[jj, ii])
-    cl = np.where(turn, cloud[ii, jj], cloud[jj, ii])
-    big = sstep(0.93, 0.995, va)
-    fine = sstep(0.95, 0.998, vb)
-    halo = sstep(0.6, 1.0, va)
-    base = ramp(0.55 + cl * 0.13, (0.0, (214, 210, 202)), (0.5, (236, 233, 226)), (1.0, (249, 247, 243)))
-    alb = mix(base, rgb(188, 184, 178), halo * 0.35)
-    alb = mix(alb, rgb(120, 116, 114), big * 0.62)
-    alb = mix(alb, rgb(168, 150, 120), fine * 0.45)
+    cut = lambda a: np.where(turn, a[ii, jj], a[jj, ii])
+    bold, thin, gold, halo, cl = cut(bold), cut(thin), cut(gold), cut(halo), cut(cloud)
+    base = ramp(0.56 + cl * 0.15 + (hash01(tid, 5) - 0.5) * 0.08, (0.0, (206, 203, 198)), (0.5, (236, 233, 227)), (1.0, (251, 249, 245)))
+    alb = mix(base, rgb(172, 171, 172), halo * 0.55)
+    alb = mix(alb, rgb(112, 110, 113), bold * 0.72)
+    alb = mix(alb, rgb(148, 146, 146), thin * 0.5)
+    alb = mix(alb, rgb(190, 160, 112), gold * 0.55)
     px = (U * n - tx - 0.5) * ts
     py = (V * n - ty - 0.5) * ts
     e = -rounded_rect(px, py, ts / 2 - 1.6, ts / 2 - 1.6, 0.6)
     brass = 1 - sstep(-0.3, 0.3, e)
     alb = mix(alb, rgb(196, 158, 84), brass)
-    alb *= (0.98 + 0.03 * hash01(tid, 5))[..., None]
-    h = -brass * 0.2 + big * -0.02
-    rough = 0.07 + 0.02 * noise(8, s + 9) + big * 0.05 + brass * 0.22
+    alb *= (0.96 + 0.04 * sstep(0.3, 5.0, e))[..., None]
+    h = -brass * 0.2 - bold * 0.03 + (hash01(tid, 7) - 0.5) * 0.3 * px / ts
+    rough = 0.07 + 0.02 * noise(8, s + 9) + bold * 0.06 + brass * 0.22
     save("marble", alb, h, rough, T, 1.0)
 
 
@@ -1290,7 +1347,8 @@ def grunge():
 
 
 def checker():
-    """A diner's floor: black and white linoleum squares, marbled, waxed and walked on. Tile 1.2 m."""
+    """A diner's floor: black and white linoleum squares, marbled like old bowling balls, waxed, walked on, with the
+    marks of heels and chairs. Tile 1.2 m."""
     s = 2200
     T = 1.2
     mm = T * 1000
@@ -1304,21 +1362,39 @@ def checker():
     py = (V * n - ty - 0.5) * ts
     e = -rounded_rect(px, py, ts / 2 - 0.4, ts / 2 - 0.4, 0.5)
     seam = 1 - sstep(-0.3, 0.6, e)
-    st = np.where(hash01(tid, 1) < 0.5, noise(40, s + 1, 4.0, 0.0), noise(40, s + 2, 4.0, np.pi / 2))
-    mar = np.clip(0.5 + st * 0.22 + noise(120, s + 3) * 0.08, 0, 1)
-    white = mix(rgb(222, 216, 204), rgb(247, 244, 237), mar)
-    black = mix(rgb(26, 26, 30), rgb(58, 58, 66), mar)
+    # streaks of other colours rolled into the sheet: threads of a noise that was pulled out one way
+    def pulled(k, ang):
+        w = noise(16, s + 20 + k, 2.0, ang) * 0.8 + noise(44, s + 30 + k, 2.0, ang) * 0.35
+        a = noise(30, s + 40 + k, 6.0, ang) * 0.9 + w
+        thread = 1 - sstep(0.0, 0.16, np.abs(a - np.round(a)))
+        return a, thread * sstep(-0.7, 0.9, noise(24, s + 50 + k, 3.0, ang))
+    (a1, t1), (a2, t2) = pulled(0, 0.0), pulled(1, np.pi / 2)
+    side = hash01(tid, 1) < 0.5
+    body, thread = np.where(side, a1, a2), np.where(side, t1, t2)
+    fleck, _, fi = worley(210, s + 3)
+    fleck = (1 - sstep(0.10, 0.26, fleck)) * (hash01(fi, 1) < 0.22)
+    mar = np.clip(0.5 + body * 0.16, 0, 1)
+    white = mix(mix(rgb(226, 220, 207), rgb(248, 245, 238), mar), rgb(182, 174, 160), thread * 0.55)
+    white = mix(white, np.where((hash01(fi, 2) < 0.5)[..., None], rgb(150, 142, 130), rgb(206, 178, 140)), fleck * 0.6)
+    black = mix(mix(rgb(24, 24, 28), rgb(50, 50, 58), mar), rgb(118, 118, 126), thread * 0.5)
+    black = mix(black, np.where((hash01(fi, 2) < 0.5)[..., None], rgb(150, 150, 156), rgb(108, 74, 60)), fleck * 0.55)
     alb = np.where((chk == 0)[..., None], white, black)
+    alb *= (0.965 + 0.07 * hash01(tid, 7))[..., None]
     rr = np.random.default_rng(s + 4)
-    paths = []
-    for _ in range(220):
-        x, y, a, ln = rr.uniform(), rr.uniform(), rr.uniform(0, 2 * np.pi), rr.uniform(0.01, 0.05)
-        paths.append((walk(rr, (x, y), 4, ln / 4, 0.2, a), rr.uniform(0.6, 2.2)))
-    scuff = strokes(paths)
-    alb = mix(alb, np.where((chk == 0)[..., None], rgb(150, 144, 136), rgb(92, 92, 98)), scuff * 0.35)
-    alb = mix(alb, rgb(60, 56, 52), seam * 0.8)
-    h = (hash01(tid, 6) - 0.5) * 0.12 - seam * 0.5 + noise(60, s + 6) * 0.015 - scuff * 0.02
-    rough = 0.2 + 0.05 * noise(7, s + 7) + scuff * 0.25 + seam * 0.4
+    fine, heel = [], []
+    for _ in range(420):
+        fine.append((walk(rr, (rr.uniform(), rr.uniform()), 4, rr.uniform(0.002, 0.014), 0.2), rr.uniform(0.5, 1.3)))
+    for _ in range(26):
+        heel.append((walk(rr, (rr.uniform(), rr.uniform()), 5, rr.uniform(0.003, 0.008), 0.35), rr.uniform(3.0, 7.0)))
+    fine = strokes(fine)
+    heel = strokes(heel) * sstep(-0.6, 0.9, noise(160, s + 5))
+    alb = mix(alb, np.where((chk == 0)[..., None], rgb(168, 160, 150), rgb(96, 96, 104)), fine * 0.4)
+    alb = mix(alb, rgb(58, 54, 52), heel * np.where(chk == 0, 0.5, 0.2))
+    grime = sstep(10.0, 0.0, e) * (0.5 + 0.5 * sstep(-1, 1, noise(30, s + 8)))
+    alb = mix(alb, rgb(96, 88, 76), grime * 0.22)
+    alb = mix(alb, rgb(52, 48, 45), seam * 0.85)
+    h = (hash01(tid, 6) - 0.5) * 0.14 + (hash01(tid, 9) - 0.5) * 0.25 * px / ts - seam * 0.5 + noise(60, s + 6) * 0.015 - fine * 0.02
+    rough = 0.18 + 0.05 * noise(7, s + 7) + fine * 0.22 + heel * 0.2 + seam * 0.4 + grime * 0.15
     save("checker", alb, h, rough, T, 1.0)
 
 

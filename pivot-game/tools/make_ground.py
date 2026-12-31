@@ -145,17 +145,18 @@ def rock():
 
 
 def snow():
-    """Snow some wind has been at: soft lumps, little drifts, a crust that glitters. Tile 5 m."""
+    """Snow some wind has been at: drifts with a sharp edge on one side, soft lumps, a crust that glitters. Tile 5 m."""
     s = 3200
     soft = fbm(4, 3, s + 1, 0.5)
-    drift = noise(20, s + 2, 4.0, 0.35)
-    drift2 = noise(52, s + 3, 3.0, 0.2)
-    ridge = np.maximum(drift, 0) ** 1.2 * 0.8 + np.maximum(drift2, 0) * 0.3
+    ph = V * 13 + U * 3 + noise(4, s + 2, 2.0, 0.25) * 0.55 + noise(12, s + 3, 2.0, 0.25) * 0.20
+    t = np.mod(ph, 1.0)
+    drift = np.where(t < 0.8, (t / 0.8) ** 1.6, 1 - sstep(0.8, 1.0, t)) * sstep(-0.5, 1.1, noise(6, s + 8, 2.0, 0.25))
+    small = np.maximum(noise(52, s + 9, 3.5, 0.2), 0)
     grain = noise(1000, s + 4)
-    lumps = sstep(1.3, 2.4, noise(120, s + 5))
-    h = soft * 9.0 + ridge * 6.0 + lumps * 4.0 + grain * 0.35 + noise(330, s + 6) * 0.5
-    shade = 0.62 + soft * 0.08 + ridge * 0.13 + grain * 0.03 + lumps * 0.08
-    alb = ramp(shade, (0.0, (212, 224, 240)), (0.4, (233, 240, 249)), (0.7, (245, 248, 252)), (1.0, (253, 253, 254)))
+    lumps = sstep(1.5, 2.5, noise(120, s + 5))
+    h = soft * 9.0 + drift * 11.0 + small * 1.6 + lumps * 3.0 + grain * 0.4 + noise(330, s + 6) * 0.5
+    shade = 0.60 + soft * 0.06 + (drift - 0.35) * 0.22 + small * 0.03 + grain * 0.035 + lumps * 0.07
+    alb = ramp(shade, (0.0, (204, 219, 239)), (0.4, (231, 239, 249)), (0.7, (245, 248, 252)), (1.0, (253, 253, 254)))
     f1, _, i = worley(420, s + 7)
     glint = (1 - sstep(0.1, 0.24, f1)) * (hash01(i, 1) < 0.10)
     save("snow", alb, h, 0.84 + grain * 0.03 - glint * 0.6, 5.0, 0.7)
@@ -474,21 +475,35 @@ def thatch():
 
 
 def bark():
-    """Bark: long plates with deep furrows between them. Runs up the tree. Tile 1.2 m."""
+    """Bark: long plates that break across, each in layers, deep furrows between them, moss on one side, lichen. Runs up
+    the tree. Tile 1.2 m."""
     s = 4100
-    wx, wy = noise(6, s + 1) * 24 + noise(18, s + 2) * 8, noise(5, s + 3) * 30
-    f1, f2, i, x, y = cells(22, s + 4, 6, 0.95)
-    f1, f2, a, b = (warp(q, wx, wy) for q in (f1, f2, hash01(i, 1), hash01(i, 2)))
-    gap = 1 - sstep(0.02, 0.2, f2 - f1)
+    wx, wy = noise(6, s + 1) * 24 + noise(18, s + 2) * 8 + noise(70, s + 9) * 2, noise(5, s + 3) * 30 + noise(40, s + 10) * 5
+    f1, f2, i, x, y = cells(20, s + 4, 6, 0.95)
+    f1, f2, a, b, xx = (warp(q, wx, wy) for q in (f1, f2, hash01(i, 1), hash01(i, 2), x))
+    e = f2 - f1
+    # each plate: two or three layers, the upper ones smaller, with ragged edges
+    rag = noise(60, s + 11, 3.0, np.pi / 2) * 0.03 + noise(200, s + 12, 3.0, np.pi / 2) * 0.012
+    l1, l2, l3 = sstep(0.05, 0.11, e + rag), sstep(0.24, 0.28, e + rag * 1.6), sstep(0.46, 0.50, e + rag * 2.0)
     fib = noise(420, s + 5, 9.0, np.pi / 2)
     fib2 = noise(130, s + 6, 6.0, np.pi / 2)
     lump = fbm(16, 4, s + 7, 0.6)
-    h = (1 - gap) * (10 + 5 * a) + fib * 0.7 + fib2 * 1.2 + lump * 1.5
-    t = 0.5 + 0.2 * (b - 0.5) + 0.08 * fib + 0.09 * fib2 + 0.06 * lump
-    alb = ramp(t, (0, (70, 54, 42)), (0.4, (112, 90, 70)), (0.7, (142, 118, 94)), (1, (176, 152, 124)))
-    alb *= (1 - 0.6 * gap)[..., None]
-    alb = mix(alb, rgb(112, 124, 76), sstep(0.8, 1.7, fbm(7, 5, s + 8, 0.65)) * (1 - gap) * 0.45)
-    save("bark", alb, h, 0.92 - 0.04 * fib.clip(-1, 1), 1.2, 0.8)
+    c1, c2, _ = worley(34, s + 13, 26)
+    c1, c2 = warp(c1, wx * 0.5, wy), warp(c2, wx * 0.5, wy)
+    crossw = (1 - sstep(0.0, 0.05, c2 - c1)) * sstep(0.1, 0.9, noise(12, s + 14)) * l1  # breaks across a plate
+    h = l1 * (6 + 3 * a) + l2 * 2.6 + l3 * 2.0 + fib * 0.6 + fib2 * 1.0 + lump * 1.2 - crossw * 2.6 + xx * 3.0 * l1
+    t = 0.40 + 0.2 * (b - 0.5) + 0.09 * fib + 0.09 * fib2 + 0.05 * lump + 0.09 * l2 + 0.08 * l3
+    alb = ramp(t, (0, (66, 50, 39)), (0.4, (110, 88, 68)), (0.7, (148, 123, 98)), (1, (184, 160, 132)))
+    lip = (sstep(0.02, 0.08, e + rag) - sstep(0.08, 0.2, e + rag)) + 0.6 * (sstep(0.21, 0.26, e + rag * 1.6) - sstep(0.26, 0.34, e + rag * 1.6))
+    alb = mix(alb, rgb(150, 104, 72), lip.clip(0, 1) * 0.35)  # fresh, redder wood where a layer came off
+    alb *= (0.30 + 0.70 * l1)[..., None]
+    alb *= (1 - 0.40 * crossw)[..., None]
+    moss = sstep(1.0, 2.0, fbm(7, 5, s + 8, 0.65) + 0.3 * (1 - l2))
+    alb = mix(alb, ramp(0.5 + 0.2 * noise(500, s + 15), (0, (74, 92, 44)), (1, (138, 150, 84))), moss * 0.42)
+    g1, _, j = worley(26, s + 16)
+    spot = (hash01(j, 1) < 0.16) * (1 - sstep(0.16, 0.24, g1 + noise(120, s + 17) * 0.05)) * l1
+    alb = mix(alb, rgb(178, 186, 164) * (0.92 + 0.1 * noise(420, s + 18))[..., None], spot * 0.6)
+    save("bark", alb, h + spot * 0.7 + moss * 1.2, 0.92 - 0.04 * fib.clip(-1, 1), 1.2, 0.8)
 
 
 ALL = [sand, rock, snow, litter, dirt, gravel, basalt, cobble, planks, ice, thatch, bark]
