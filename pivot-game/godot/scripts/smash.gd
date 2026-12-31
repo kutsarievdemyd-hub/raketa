@@ -464,6 +464,8 @@ static var hit_r := 0.0
 ## `plan`: its outline from above, if that's known better than as a box.
 static func sweep(world: Node, xf: Transform3D, lo: Vector3, hi: Vector3, vel: Vector3, mass: float, plan := PackedVector2Array()) -> float:
 	var speed := vel.length()
+	# (what stands up to a small car at that speed doesn't stand up to a lorry)
+	var weigh := clampf(pow(1500.0 / maxf(mass, 1.0), 0.4), 0.55, 1.15)
 	hit_at = Vector3.INF
 	if speed < 1.5 or items.is_empty():
 		return 0.0
@@ -512,7 +514,7 @@ static func sweep(world: Node, xf: Transform3D, lo: Vector3, hi: Vector3, vel: V
 				if not touched:
 					continue
 				var spec := spec_of(e)
-				if speed < float(spec[1]):
+				if speed < float(spec[1]) * weigh:
 					continue
 				var m: float = spec[2]
 				var cost := speed * m / (mass + m) * 1.3

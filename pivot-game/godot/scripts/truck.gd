@@ -1034,6 +1034,22 @@ func _smash_sweep() -> void:
 	world.not_us = false
 
 
+## Standing against a post with the foot down: after a moment it's the post that gives.
+const PUSH_FOR := 0.8                  # s
+const PUSH_LIKE := 9.0                 # m/s: ...as if it had been hit this fast
+var _push_t := 0.0
+
+func _push_on(delta: float) -> void:
+	if not kind in ["car", "truck"] or absf(throttle) < 0.6 or driver() == 0 or linear_velocity.length() > 0.9 or not is_upright():
+		_push_t = 0.0
+		return
+	_push_t += delta
+	if _push_t < PUSH_FOR:
+		return
+	_push_t = PUSH_FOR * 0.5
+	Smash.sweep(world, global_transform, sweep_lo, sweep_hi, -global_basis.z * signf(throttle) * PUSH_LIKE * minf(1.0, mass / 1500.0), mass, Crash.plan_of(self))
+
+
 func _sweep_up() -> void:
 	if kind != "ship":
 		Crash.sweep(world, self, get_physics_process_delta_time())
@@ -1047,6 +1063,7 @@ func _sweep_up() -> void:
 		if lost > 0.5 and Smash.hit_at != Vector3.INF:
 			# (a post leaves a deep narrow dent, right where it went in)
 			world.on_ploughed(self, clampf(lost * 2.6 + 1.5, 3.0, 9.0), -v.normalized() * lost, Smash.hit_at, clampf(Smash.hit_r + 0.45, 0.55, 1.3))
+	_push_on(get_physics_process_delta_time())
 	# trees: the same, if it's fast enough
 	var woods = world.anchors.get("woods")
 	if woods != null and kind != "ship":

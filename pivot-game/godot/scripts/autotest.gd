@@ -15105,6 +15105,16 @@ func _look_drives() -> void:
 					if tries > 3:
 						# (the test's driver isn't much of one: back on the road, and on. But where was that?)
 						helped += " (%d,%d)" % [v.global_position.x, v.global_position.z]
+						var near_ := PhysicsShapeQueryParameters3D.new()
+						var hull := BoxShape3D.new()
+						hull.size = v.hull_e * 2.0 + Vector3(0.7, -0.6, 0.7)
+						near_.shape = hull
+						near_.transform = v.global_transform * Transform3D(Basis(), v.hull_c + Vector3(0, 0.4, 0))
+						near_.collision_mask = v.collision_mask
+						near_.exclude = [v.get_rid()]
+						for h in v.get_world_3d().direct_space_state.intersect_shape(near_, 12):
+							var c: Node3D = h["collider"]
+							print("STUCK   %s at %v, truck at %v facing %v, wants %v, %s" % [c.name, c.global_position.snapped(Vector3.ONE * 0.1), v.global_position.snapped(Vector3.ONE * 0.1), (-v.global_basis.z).snapped(Vector3.ONE * 0.1), line[k].snapped(Vector3.ONE * 0.1), c.get_meta("kind") if c.has_meta("kind") else c.get_meta_list()])
 						var e: Vector3 = line[mini(k + 1, line.size() - 1)] - line[k]
 						v.place(line[k] + Vector3(0, 0.4, 0), atan2(-e.x, -e.z))
 						tries = 0
