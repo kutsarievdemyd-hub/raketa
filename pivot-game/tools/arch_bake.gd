@@ -7,6 +7,7 @@ const Book = preload("res://scripts/arch_book.gd")
 const Skins = preload("res://scripts/skins.gd")
 const Art = preload("res://scripts/art.gd")
 const SORTS := ["town", "thin", "lights", "dark", "clear"]
+const STEPS := [0.03, 0.08, 0.2, 0.45, 0.9, 1.8]       # the levels of detail: how far off each may be (m)
 var Shade = load(ProjectSettings.globalize_path("res://").path_join("../tools/shade.gd"))
 
 
@@ -258,10 +259,64 @@ func _arrays(d: Dictionary, s: String) -> Array:
 	return a
 
 
+## Its levels of detail: {how far off: triangles} (tools/steps.py).
+func _steps(a: Array, small: float) -> Dictionary:
+	var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var ix: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+	if ix.size() < 40 * 3:
+		return {}
+	var key := PackedInt64Array()
+	key.resize(v.size())
+	if a[Mesh.ARRAY_COLOR] != null:
+		var own := (a[Mesh.ARRAY_CUSTOM0] as PackedByteArray).to_int32_array()
+		for i in v.size():
+			key[i] = (a[Mesh.ARRAY_COLOR][i] as Color).to_rgba32() * 1000003 + own[i]
+	var dir := OS.get_environment("THIN_TMP") if OS.has_environment("THIN_TMP") else OS.get_user_data_dir()
+	var there := dir.path_join("steps_%d" % OS.get_process_id())
+	var f := FileAccess.open(there + ".in", FileAccess.WRITE)
+	f.store_32(v.size())
+	f.store_32(ix.size())
+	f.store_buffer(v.to_byte_array())
+	f.store_buffer((a[Mesh.ARRAY_NORMAL] as PackedVector3Array).to_byte_array())
+	f.store_buffer(key.to_byte_array())
+	f.store_buffer(ix.to_byte_array())
+	f.close()
+	var said := []
+	if OS.execute("python3", [ProjectSettings.globalize_path("res://").path_join("../tools/steps.py"), there + ".in", there + ".out", str(small)] + STEPS.map(func(e: float) -> String: return str(e)), said, true) != 0:
+		push_error("no levels of detail: " + said[0])
+		return {}
+	if OS.has_environment("WHY") and ix.size() > 9000:
+		print(said[0])
+	var out := {}
+	f = FileAccess.open(there + ".out", FileAccess.READ)
+	while true:
+		var e := f.get_float()
+		var ks := f.get_buffer(f.get_32() * 4).to_int32_array()
+		if e > 0.0:
+			out[e] = ks
+			continue
+		# (a few corners that only the simpler ones use)
+		var ns := f.get_buffer(ks.size() * 12).to_vector3_array()
+		var own: PackedByteArray = a[Mesh.ARRAY_CUSTOM0] if a[Mesh.ARRAY_CUSTOM0] != null else PackedByteArray()
+		for i in ks.size():
+			for what in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_COLOR, Mesh.ARRAY_TEX_UV]:
+				if a[what] != null:
+					a[what].append(ns[i] if what == Mesh.ARRAY_NORMAL else a[what][ks[i]])
+			if not own.is_empty():
+				own.append_array(own.slice(ks[i] * 4, ks[i] * 4 + 4))
+		if not own.is_empty():
+			a[Mesh.ARRAY_CUSTOM0] = own
+		break
+	f.close()
+	DirAccess.remove_absolute(there + ".in")
+	DirAccess.remove_absolute(there + ".out")
+	return out
+
+
 func _mesh(surfs: Array, sorts: PackedStringArray) -> ArrayMesh:
 	var im := ImporterMesh.new()
 	for k in surfs.size():
-		im.add_surface(Mesh.PRIMITIVE_TRIANGLES, surfs[k], [], {}, null, sorts[k],
+		var steps := _steps(surfs[k], 0.3 if sorts[k] == "lights" else 1.0)
+		im.add_surface(Mesh.PRIMITIVE_TRIANGLES, surfs[k], [], steps, null, sorts[k],
 			Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT if surfs[k][Mesh.ARRAY_CUSTOM0] != null else 0)
-	im.generate_lods(60.0, 25.0, [])
 	return im.get_mesh()

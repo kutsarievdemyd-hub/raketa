@@ -2714,6 +2714,17 @@ func _look_tris() -> void:
 		print("TRIS %s: draws %d prims %d, shadow draws %d prims %d" % [name, base[0], base[1], base[2], base[3]])
 		var keys: Array = groups.keys()
 		keys.sort_custom(func(a, b): return groups[a].size() > groups[b].size())
+		if OS.has_environment("PIVOT_KEYS"):      # (only those with one of these in their names)
+			var asked := OS.get_environment("PIVOT_KEYS").split(",")
+			for a in asked:
+				var name2 := "all " + a
+				groups[name2] = []
+				full[name2] = 0
+				for k: String in keys:
+					if a in k:
+						groups[name2].append_array(groups[k])
+						full[name2] += full[k]
+			keys = Array(asked).map(func(a: String) -> String: return "all " + a)
 		for key in keys.slice(0, int(OS.get_environment("PIVOT_N")) if OS.has_environment("PIVOT_N") else 140):
 			var on: Array = []
 			for g in groups[key]:
@@ -8177,7 +8188,7 @@ func _look_lift() -> void:
 	print("LIFT DONE")
 
 
-## PIVOT_LOOK=flights (headless, --freeroam): every kind that flies takes off, turns, comes down
+## (Three or four kinds at a time: further west the edge of the map turns them back.) PIVOT_LOOK=flights (headless, --freeroam): every kind that flies takes off, turns, comes down
 ## and stops, each on a strip of its own out at sea. PIVOT_AIR=kind,kind for some of them.
 func _look_flights() -> void:
 	var want := OS.get_environment("PIVOT_AIR")

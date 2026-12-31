@@ -27,6 +27,7 @@ const TWIST_TEXT := {"drill": "A neighbour is drilling", "sneeze": "Dusty: every
 
 var main: Node            # main.gd: hop(), start_solo(), start_host(), join(ip)
 var message := ""
+var _slide: Tween = null
 static var _land := "All"  # (which part of the world the job list shows)
 var sfx: Node
 var music: AudioStreamPlayer
@@ -349,10 +350,14 @@ func _pick_job(i: int) -> void:
 		main.hop()
 	_fill_detail(i)
 	_detail.modulate.a = 0.0
-	_detail.position.y += 14.0
-	var tw2 := create_tween().set_parallel()
-	tw2.tween_property(_detail, "modulate:a", 1.0, 0.2)
-	tw2.tween_property(_detail, "position:y", _detail.position.y - 14.0, 0.25).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	# (from the card's own edge: with two clicks in a row it would end up too high)
+	var top: float = (_detail.get_parent() as Control).get_theme_stylebox("panel").get_offset().y
+	_detail.position.y = top + 14.0
+	if _slide != null:
+		_slide.kill()
+	_slide = create_tween().set_parallel()
+	_slide.tween_property(_detail, "modulate:a", 1.0, 0.2)
+	_slide.tween_property(_detail, "position:y", top, 0.25).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 
 func _fill_detail(i: int) -> void:
