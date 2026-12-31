@@ -242,6 +242,7 @@ func _draw() -> void:
 	_draw_rails()
 	_draw_way()
 	_draw_names()
+	_draw_crosses()
 	_draw_places()
 	_draw_job()
 	_draw_who()
@@ -317,6 +318,20 @@ func _draw_names() -> void:
 					draw_set_transform(_to(x, z), -PI / 2, Vector2.ONE)
 					_word(b, Vector2(0, px * 0.35), City.NAMES_Z[i], px, Color(1, 1, 1, 0.92), 5)
 					draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## X marks the spot (treasure.gd): until somebody's been there with a shovel.
+func _draw_crosses() -> void:
+	var t = world.anchors.get("treasure") if world.get("anchors") != null else null
+	if t == null or k < 0.3:
+		return
+	var r := clampf(k * 6.0, 4.0, 9.0)
+	for q: Vector3 in t.left():
+		var p := _to(q.x, q.z)
+		for turn in 2:
+			for how: Array in [[r * 0.75 + 2.0, Color(0.12, 0.10, 0.10, 0.75)], [r * 0.45, Color("#E8402F")]]:
+				var a := Vector2(r, r * 0.9) if turn == 0 else Vector2(r * 0.95, -r)
+				draw_line(p - a, p + a, how[1], how[0], true)
 
 
 func _draw_places() -> void:

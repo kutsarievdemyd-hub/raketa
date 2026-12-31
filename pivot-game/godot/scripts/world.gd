@@ -392,7 +392,7 @@ func _build_level() -> void:
 				carriers.append(anchors[k])
 	if anchors.has("people"):
 		anchors["people"].world = self
-	for k in ["laps", "film", "lido", "market", "crates", "resort", "fishing", "headland", "dodgems", "strikers", "fireworks"]:
+	for k in ["laps", "film", "lido", "market", "crates", "resort", "fishing", "headland", "treasure", "dodgems", "strikers", "fireworks"]:
 		if anchors.get(k) != null:
 			anchors[k].world = self
 	if get_node_or_null("Deep") == null:
@@ -1865,6 +1865,24 @@ func _do_horn(id: int) -> void:
 		anchors["headland"].asked(id)
 
 
+## The shovel goes in at one of the X marks (treasure.gd).
+func request_spade(k: int) -> void:
+	if multiplayer.is_server():
+		_do_spade(k, multiplayer.get_unique_id())
+	else:
+		_c_spade.rpc_id(1, k)
+
+
+@rpc("any_peer", "reliable")
+func _c_spade(k: int) -> void:
+	_do_spade(k, multiplayer.get_remote_sender_id())
+
+
+func _do_spade(k: int, id: int) -> void:
+	if anchors.get("treasure") != null:
+		anchors["treasure"].asked(id, k)
+
+
 ## The bell at the resort's reception (resort.gd).
 func request_bell() -> void:
 	if multiplayer.is_server():
@@ -2731,6 +2749,9 @@ func _s_event(ev: String, args: Array) -> void:
 		"horn":
 			if anchors.get("headland") != null:
 				anchors["headland"].told(int(args[0]), int(args[1]), String(args[2]), float(args[3]))
+		"spade":
+			if anchors.get("treasure") != null:
+				anchors["treasure"].told(int(args[0]), int(args[1]), int(args[2]), args[3])
 		"bell":
 			if anchors.get("resort") != null:
 				anchors["resort"].rang(int(args[0]))

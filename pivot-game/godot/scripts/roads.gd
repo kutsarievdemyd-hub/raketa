@@ -22,8 +22,10 @@ const LAND := [["country", "Route 66 and a half", 21.0], ["country", "Lower Back
 	["snow", "Black Ice Rd", 10.5], ["volcano", "Hot Foot Rd", 12.0], ["cove", "Lighthouse Rd", 9.5], ["cove", "Gull Loop", 7.5],
 	# (these lead to one place only: no traffic ever takes them, but whoever asks for the way there is told)
 	["cove", "Foghorn Path", 7.0], ["cove", "Wreckers' Way", 7.0], ["cove", "Stool Trail", 5.0],
-	 ["palm", "Sunburn Blvd", 14.0],
-	["home", "Upper Crust Dr", 11.0], ["home", "Sourdough Ln", 8.5], ["home", "Rolling Dough Rd", 8.0], ["home", "Hitchhiker Rd", 10.5], ["home", "Long Haul Rd", 11.0]]
+	["palm", "Sunburn Blvd", 14.0],
+	["home", "Upper Crust Dr", 11.0], ["home", "Sourdough Ln", 8.5], ["home", "Rolling Dough Rd", 8.0], ["home", "Hitchhiker Rd", 10.5], ["home", "Long Haul Rd", 11.0],
+	# (and the drives without a name, to the farms, the camp, the quarry, the diner...)
+	["country", "", 6.5]]
 
 
 class Cross extends RefCounted:
@@ -149,6 +151,9 @@ static func lay(c: Dictionary) -> void:
 	for r: Array in LAND:
 		for l: Dictionary in Isle.book(r[0]).lines:
 			if l["name"] == r[1] and l["sort"] != "piste":
+				if r[1] == "":
+					l = l.duplicate()
+					l["name"] = "a drive"          # (or they'd pass for a street in town)
 				_join(stretches, l, r[2], r[0])
 	for x in crosses:
 		x.arms = 0

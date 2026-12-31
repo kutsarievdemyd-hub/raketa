@@ -68,6 +68,11 @@ func _ready() -> void:
 				await _fish_host()
 			else:
 				await _fish_guest()
+		elif OS.get_environment("PIVOT_NET") == "spade":
+			if multiplayer.is_server():
+				await _spade_host()
+			else:
+				await _spade_guest()
 		elif OS.get_environment("PIVOT_NET") == "horn":
 			if multiplayer.is_server():
 				await _horn_host()
@@ -1720,6 +1725,80 @@ func _fish_guest() -> void:
 
 ## PIVOT_NET=horn: the guest pulls the foghorn's lever while the host stands in front of it, with a gnome; then the other
 ## way round. Does each see the other go, and do both boards say the same?
+## Online: one treasure's up before the guest comes; they dig up the next one together, and the guest one alone.
+func _spade_host() -> void:
+	var T = world.anchors["treasure"]
+	T.told(3, T.STROKES, 1, [])
+	_check("spade: the guest joins", await _wait_players(2, 90.0), "%d players" % world.players.size())
+	await _rsecs(2.0)
+	var a: int = _guests()[0]
+	var me = world.local_player()
+	_put(me, T._at[0].origin + Vector3(0.9, 0.3, 0), null)
+	_reports.erase(a)
+	_t_phase.rpc_id(a, "both")
+	var t := 0.0
+	while t < 20.0 and T.done[0] == 0:
+		await _rsecs(0.05)
+		t += 0.05
+	var began := t
+	var next := t
+	while t < 40.0 and T.done[0] < T.STROKES:
+		if t >= next:
+			world.request_spade(0)
+			next = t + T.PACE
+		await _rsecs(0.05)
+		t += 0.05
+	_check("spade: the two of them are quicker", T.done[0] == T.STROKES and t - began < T.PACE * (T.STROKES - 1) * 0.85, "%.1f s" % (t - began))
+	while t < 60.0 and not _reports.has(a):
+		await _rsecs(0.1)
+		t += 0.1
+	var r: Dictionary = _reports.get(a, {})
+	_check("spade: the guest was told what had been dug up before", r.get("was", []) == [3], str(r.get("was")))
+	_check("spade: ...and sees the chest, and no cross", r.get("chests", 0) >= 1 and r.get("crosses", 0) == T.done.size() - 2 and r.get("holes", 0) == 2, str(r))
+	_reports.erase(a)
+	_t_phase.rpc_id(a, "alone")
+	while t < 100.0 and not _reports.has(a):
+		await _rsecs(0.1)
+		t += 0.1
+	_check("spade: the guest can do it alone", T.done[2] == T.STROKES and world.items.any(func(x): return x.kind == "trophy" and not x.sold), str(T.done))
+	_t_phase.rpc_id(a, "done")
+	await _rsecs(1.5)
+	_done()
+
+
+func _spade_guest() -> void:
+	var t := 0.0
+	while is_instance_valid(world) and _phase != "done" and t < 160.0:
+		await _rsecs(0.05)
+		t += 0.05
+		if not is_instance_valid(world):
+			break
+		var p = world.local_player()
+		if not _phase in ["both", "alone"] or p == null:
+			continue
+		var k := 0 if _phase == "both" else 2
+		_phase = ""
+		var T = world.anchors["treasure"]
+		var said := {"was": []}
+		for i in T.done.size():
+			if T.done[i] >= T.STROKES:
+				said["was"].append(i)
+		_put(p, T._at[k].origin + Vector3(-0.9, 0.3, 0), null)
+		await _rsecs(1.2)
+		var w := 0.0
+		while w < 20.0 and T.done[k] < T.STROKES:
+			world.request_spade(k)
+			await _rsecs(T.PACE)
+			w += T.PACE
+		await _rsecs(1.5)
+		said["chests"] = world.items.filter(func(x): return x.kind == "treasure_chest" and not x.sold).size()
+		said["crosses"] = T._x.filter(func(x): return x.visible).size()
+		said["holes"] = T._holes.filter(func(x): return x != null and x.visible).size()
+		_t_report.rpc_id(1, said)
+	_check("guest: stayed till the end", _phase == "done", "%.0f s" % t)
+	_done()
+
+
 func _horn_host() -> void:
 	_check("horn: the guest joins", await _wait_players(2, 90.0), "%d players" % world.players.size())
 	await _rsecs(2.0)
@@ -4994,6 +5073,75 @@ func _look_blown() -> void:
 	_put(p, f * Vector3(3.4, 0.1, 2.4), f * Vector3(-4.1, 1.9, -2.9))
 	await _ticks(30)
 	await _snap("b8_board.png")
+
+
+## PIVOT_LOOK=treasure: every X there is (treasure.gd): is it lying on the ground where one can stand, and what comes up?
+func _look_treasure() -> void:
+	const Career = preload("res://scripts/career.gd")
+	var T = world.anchors.get("treasure")
+	_check("somebody's buried something", T != null and T.done.size() == T.SPOTS.size(), "%d places" % (T.done.size() if T != null else 0))
+	var p = world.local_player()
+	var money := int(Career.data.get("money", 0))
+	var n: int = T.done.size()
+	var bad := 0
+	for k in n:
+		var at: Vector3 = T._at[k].origin
+		var e: Array = T.SPOTS[k]
+		_put(p, at + Vector3(0.6, 0.4, 0.3), null)
+		await _secs(0.7)
+		T._look_round()
+		var said := ""
+		var up: Vector3 = T._at[k].basis.y
+		if up.y < 0.88:
+			said += " STEEP %.2f" % up.y
+		if at.y < -0.9:
+			said += " UNDER WATER %.1f" % at.y
+		if absf(p.global_position.y - at.y) > 0.6:
+			said += " STANDS %.1f m OFF THE GROUND" % (p.global_position.y - at.y)
+		if T.near != k:
+			said += " OUT OF REACH"
+		var box := PhysicsShapeQueryParameters3D.new()
+		var ball := SphereShape3D.new()
+		ball.radius = 1.1
+		box.shape = ball
+		box.transform = Transform3D(Basis(), at + Vector3(0, 1.5, 0))
+		box.collision_mask = 1 | 2 | 16
+		for h in p.get_world_3d().direct_space_state.intersect_shape(box, 8):
+			said += " IN THE WAY: %s" % (h["collider"] as Node).name
+		var had: int = world.items.size()
+		var t := 0.0
+		var tries := 0
+		while T.done[k] < T.STROKES and tries < 20:
+			world.request_spade(k)
+			await _secs(T.PACE)
+			t += T.PACE
+			tries += 1
+		var it = null
+		for x in world.items:
+			if x.kind == e[4] and not x.sold and x.global_position.distance_to(at) < 6.0:
+				it = x
+		if it == null:
+			said += " NOTHING CAME UP"
+		else:
+			await _secs(2.5)
+			var q: Vector3 = it.global_position
+			var ground: float = maxf(load("res://scripts/isle.gd").height(q.x, q.z), -1.2)
+			if it.is_broken():
+				said += " BROKEN"
+			if q.distance_to(at) > 14.0 or q.y < ground - 0.5:
+				said += " ENDED UP %.0f m AWAY, %.1f m over the ground" % [q.distance_to(at), q.y - ground]
+			it.sold = true
+			it.global_position = Vector3(0, -50 - k * 4, 0)
+		if T._x[k].visible or T._holes[k] == null or not T._holes[k].visible:
+			said += " NO HOLE"
+		if said != "":
+			bad += 1
+		print("TREASURE %d %s at %v: %d strokes, %.1f s%s" % [k, e[4], at.snapped(Vector3.ONE * 0.1), tries, t, said if said != "" else ", fine"])
+	_check("every one of them can be dug up", bad == 0, "%d bad" % bad)
+	_check("the last one pays", int(Career.data.get("money", 0)) - money == T.ALL_OF_IT and (Career.data.get("dug", [1]) as Array).is_empty(), "$%d, %s" % [int(Career.data.get("money", 0)) - money, Career.data.get("dug")])
+	T.told(-1, 0, 0, [1, 4])
+	_check("a latecomer sees what's left", T.left().size() == n - 2 and not T._x[1].visible and T._holes[4].visible and T._x[2].visible, "%d left" % T.left().size())
+	print("TREASURE done, %d bad" % bad)
 
 
 ## The Cove outside its town (headland.gd): cottages one can walk into, the wreck one can walk onto, and the foghorn.

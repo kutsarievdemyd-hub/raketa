@@ -1701,6 +1701,9 @@ func _draw_truck(sz: Vector2, c: Vector2, me, _now: float) -> void:
 	var cape = world.anchors.get("headland")
 	if cape != null and cape.near_lever and cape.full() and not labels.has(pr) and me.hover_item() == null:
 		_key_row(Vector2(c.x, c.y + 52), [["E", "pull the lever"]])
+	var dig = world.anchors.get("treasure")
+	if dig != null and dig.near >= 0 and not labels.has(pr):
+		_key_row(Vector2(c.x, c.y + 52), [["E", "hold to dig" if dig.how_far() <= 0.0 else "digging... %d%%" % roundi(dig.how_far() * 100.0)]])
 	if labels.has(pr) and me.hover_item() == null:
 		_key_row(Vector2(c.x, c.y + 52), [["E", labels[pr]]])
 	if me.seat < 0:

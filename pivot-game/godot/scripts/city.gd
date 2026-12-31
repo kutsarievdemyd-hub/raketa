@@ -322,7 +322,7 @@ static func build(root: Node3D) -> Dictionary:
 	for w in c["walks"]:
 		ppl.add_way(w, 9, prng3, "lava")
 	Net.step(0.86, "people")
-	return {"markers": c["markers"], "houses": c["houses"], "traffic": tr, "air": air, "woods": woods, "lift": lift, "skiers": skiers, "park": park, "trains": trains, "herds": herds, "laps": c.get("laps"), "film": c.get("film"), "lido": c.get("lido"), "market": c.get("market"), "crates": c.get("crates"), "resort": c.get("resort"), "fishing": c.get("fishing"), "headland": c.get("headland"), "dodgems": c.get("dodgems"), "strikers": c.get("strikers"), "fireworks": c.get("fireworks"), "people": ppl, "shops": c["shop_windows"],
+	return {"markers": c["markers"], "houses": c["houses"], "traffic": tr, "air": air, "woods": woods, "lift": lift, "skiers": skiers, "park": park, "trains": trains, "herds": herds, "laps": c.get("laps"), "film": c.get("film"), "lido": c.get("lido"), "market": c.get("market"), "crates": c.get("crates"), "resort": c.get("resort"), "fishing": c.get("fishing"), "headland": c.get("headland"), "treasure": c.get("treasure"), "dodgems": c.get("dodgems"), "strikers": c.get("strikers"), "fireworks": c.get("fireworks"), "people": ppl, "shops": c["shop_windows"],
 		"buildings": c["buildings"], "landmarks": c["landmark_spots"], "transport": c["transport"], "isle_houses": c["isle_houses"], "main_houses": c["main_houses"],
 		"cell": c.get("cell", []), "garage": c.get("garage", {})}
 
