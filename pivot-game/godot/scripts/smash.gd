@@ -16,6 +16,7 @@ const Solids = preload("res://scripts/solids.gd")
 const Interiors = preload("res://scripts/interiors.gd")
 
 const CELL := 8.0
+static var NO_BANDS := PackedVector3Array()
 const MAX_FALLEN := 40
 const LOOK_AHEAD := 0.0207   # s: a step of the physics, and a bit: it gives way when it's touched, not before
 
@@ -262,6 +263,9 @@ static func spec_of(e: Dictionary) -> Array:
 ## wide as it is thick, so it only gives way where something actually goes into it.
 static func _outline(idx: int, xf: Transform3D) -> void:
 	var e: Dictionary = items[idx]
+	if e.has("hulls"):
+		_outline_hulls(idx, xf)
+		return
 	var pts: Array = [xf.origin if not e.has("bits") else Vector3(e["pos"].x, xf.origin.y, e["pos"].z)]
 	if not e["kind"] in ["tree", "palm", "street_lamp", "traffic_light"]:
 		var box: AABB = e.get("slim", e["box"])
@@ -285,6 +289,41 @@ static func _outline(idx: int, xf: Transform3D) -> void:
 				pts.append(Vector3(wp.x, xf.origin.y, wp.z))
 	e["pts"] = pts
 	for p in pts:
+		var key := Vector2i(floori(p.x / CELL), floori(p.z / CELL))
+		if not _grid.has(key):
+			_grid[key] = []
+		if not (_grid[key] as Array).has(idx):
+			_grid[key].append(idx)
+
+
+## The same for something built of many boxes (a gate, a roof on posts, a house with walls): a row of spots along each
+## of them, and how high up that one is. What goes through underneath hasn't touched it.
+static func _outline_hulls(idx: int, xf: Transform3D) -> void:
+	var e: Dictionary = items[idx]
+	var pts: Array = []
+	var bands := PackedVector3Array()     # (for each spot: its bottom, its top, how far round it)
+	var most := 0.25
+	for box: AABB in e["hulls"]:
+		var wb := xf * box
+		var nx := clampi(ceili(box.size.x / clampf(box.size.z, 0.6, 1.6)), 1, 60)
+		var nz := clampi(ceili(box.size.z / clampf(box.size.x, 0.6, 1.6)), 1, 60)
+		var sx := box.size.x / nx
+		var sz := box.size.z / nz
+		var r := maxf(maxf(minf(sx, box.size.x), minf(sz, box.size.z)) * 0.5, 0.25)
+		if minf(box.size.x, box.size.z) < 0.6:
+			r = maxf(minf(box.size.x, box.size.z) * 0.5, 0.25)
+		most = maxf(most, r)
+		for i in nx:
+			for k in nz:
+				if i > 0 and i < nx - 1 and k > 0 and k < nz - 1:
+					continue            # (nobody gets to the middle but through the edge)
+				var p := xf * Vector3(box.position.x + sx * (i + 0.5), box.get_center().y, box.position.z + sz * (k + 0.5))
+				pts.append(Vector3(p.x, xf.origin.y, p.z))
+				bands.append(Vector3(wb.position.y, wb.end.y, r))
+	e["pts"] = pts
+	e["bands"] = bands
+	e["r"] = most
+	for p: Vector3 in pts:
 		var key := Vector2i(floori(p.x / CELL), floori(p.z / CELL))
 		if not _grid.has(key):
 			_grid[key] = []
@@ -455,8 +494,15 @@ static func sweep(world: Node, xf: Transform3D, lo: Vector3, hi: Vector3, vel: V
 				var r: float = e["r"]
 				var touched := false
 				var where := Vector3.ZERO
-				for pt in e["pts"]:
-					var q: Vector3 = inv * (pt as Vector3)
+				var bands: PackedVector3Array = e.get("bands", NO_BANDS)
+				var pts: Array = e["pts"]
+				for i in pts.size():
+					if i < bands.size():
+						var band := bands[i]
+						if band.x > c.y + half_h or band.y < c.y - half_h:
+							continue
+						r = band.z
+					var q: Vector3 = inv * (pts[i] as Vector3)
 					if q.x >= l2.x - r and q.x <= h2.x + r and q.z >= l2.z - r and q.z <= h2.z + r:
 						if plan.size() > 2 and not _within(plan, Vector2(q.x, q.z), r):
 							continue

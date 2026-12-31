@@ -45,6 +45,11 @@ func _ready() -> void:
 				await _fly_host()
 			else:
 				await _fly_guest()
+		elif OS.get_environment("PIVOT_NET") == "rail":
+			if multiplayer.is_server():
+				await _rail_host()
+			else:
+				await _rail_guest()
 		elif OS.get_environment("PIVOT_NET") == "garage":
 			if multiplayer.is_server():
 				await _garage_host()
@@ -866,7 +871,7 @@ func _trip_train() -> void:
 	var off: float = v.global_position.distance_to(dest)
 	var tip: Vector3 = v.global_transform * (v.ramp_frame * Transform3D(Basis(Vector3.RIGHT, v.ramp_angle), Vector3.ZERO) * Vector3(0, 0, v.ramp_size.y))
 	_check("train: runs Pivot Central -> Crate Island and stops at the platform", off < 3.0 and v.crashes == 0, "%.1f m off, %.0f s" % [off, world.time - t0])
-	_check("train: the door opens onto the platform", v.ramp_open and absf(tip.y - 1.1) < 0.35, "step %.0f deg, its edge at %s" % [rad_to_deg(v.ramp_angle), str(tip)])
+	_check("train: the door opens onto the platform", v.ramp_open and absf(tip.y - 1.45) < 0.2, "step %.0f deg, its edge at %s" % [rad_to_deg(v.ramp_angle), str(tip)])
 
 
 ## A plane flown by somebody who knows the keys (one step of it): `turn` is A and D, `vy` how fast it should climb
@@ -1397,6 +1402,96 @@ func _fly_guest() -> void:
 			_phase = ""
 			var v = world.vehicles.filter(func(q): return q != null and q.kind == "plane")[0]
 			_t_report.rpc_id(1, {"burnt": v.burnt, "at": v.global_position, "aboard": p.seat >= 0, "me": p.global_position.round()})
+	_check("guest: stayed till the end", _phase == "done", "%.0f s" % t)
+	_done()
+
+
+## PIVOT_NET=rail (--freeroam on the host and one guest): the trains stand in the same places on both, a guest walks
+## about in one that's moving, drives it, and it finds its way back into the timetable for both.
+func _rail_host() -> void:
+	_check("rail: the guest joins", await _wait_players(2, 90.0), "%d players" % world.players.size())
+	await _rsecs(2.0)
+	var a: int = _guests()[0]
+	var r = world.anchors["trains"]
+	var ask := func(what: String, secs: float) -> Dictionary:
+		_reports.erase(a)
+		_t_phase.rpc_id(a, what)
+		var t := 0.0
+		while t < secs and not _reports.has(a):
+			await _rsecs(0.1)
+			t += 0.1
+		return _reports.get(a, {})
+	var t = r.trains[0]
+	# it stands in town with its doors open (the clock goes to the guest with everything else)
+	world.time = 4000.0 + fposmod(-(4000.0 + t.shift), t.round) + 1.0
+	await _rsecs(2.0)
+	var o: Dictionary = await ask.call("where", 10.0)
+	var off := 0.0 if o.has("at") else 999.0
+	for i in r.trains.size() if off == 0.0 else 0:
+		off = maxf(off, absf(float(o["at"][i]) - r.trains[i].s))
+	_check("rail: the trains are in the same places", off < 12.0, "%.1f m apart at most" % off)
+	var body = world.players[a]
+	o = await ask.call("sit", 20.0)
+	await _rsecs(0.5)
+	var by = r._pilot(t)
+	_check("rail: the guest sits in the driver's seat, here too", bool(o.get("in", false)) and by != null and int(by.seats[0]) == a and t.mode == 1, "%s, mode %d" % [o, t.mode])
+	o = await ask.call("drive", 30.0)
+	_check("rail: ...and drives it", float(o.get("s", 0.0)) > t.lo + 30.0 and absf(t.v) < 2.0, "%s, here %.1f m, %.1f m/s" % [o, t.s, t.v])
+	_check("rail: ...it stands in the same place on both", absf(float(o.get("s", 0.0)) - t.s) < 1.5, "%.2f m apart" % absf(float(o.get("s", 0.0)) - t.s))
+	o = await ask.call("up", 20.0)
+	await _rsecs(1.0)
+	var car: Node3D = r.cars[t.first][0]
+	var here: Vector3 = car.transform.affine_inverse() * body.global_position
+	_check("rail: up again, the guest is taken along inside", bool(o.get("aboard", false)) and here.distance_to(o.get("rel", Vector3.INF)) < 0.8, "%s, here %s" % [o, here])
+	var secs := 0.0
+	while t.mode != 0 and secs < 40.0:
+		await _rsecs(0.2)
+		secs += 0.2
+	await _rsecs(1.0)
+	o = await ask.call("where", 10.0)
+	_check("rail: back in the timetable, on both", t.mode == 0 and int(o["mode"][0]) == 0 and absf(float(o["at"][0]) - t.s) < 3.0, "after %.0f s, %s, here %.1f" % [secs, o, t.s])
+	_t_phase.rpc_id(a, "done")
+	await _rsecs(1.5)
+	_done()
+
+
+func _rail_guest() -> void:
+	var t := 0.0
+	while is_instance_valid(world) and _phase != "done" and t < 170.0:
+		await _rsecs(0.05)
+		t += 0.05
+		if not is_instance_valid(world):
+			break
+		var p = world.local_player()
+		if not _phase in ["where", "sit", "drive", "up"] or p == null:
+			continue
+		var ph := _phase
+		_phase = ""
+		var r = world.anchors["trains"]
+		var tr = r.trains[0]
+		match ph:
+			"where":
+				_t_report.rpc_id(1, {"at": r.trains.map(func(x) -> float: return x.s), "mode": r.trains.map(func(x) -> int: return x.mode)})
+			"sit":
+				var s = tr.pilots[0]
+				_put(p, (s.body as Node3D).transform * (s.aisle + Vector3(0, 0.1, 0)), null)
+				await _rsecs(0.6)
+				p.test_interact = true
+				await _rsecs(1.0)
+				_t_report.rpc_id(1, {"in": p.vehicle == s and p.seat == 0, "prompt": p.near_truck_prompt()})
+			"drive":
+				p.test_drive = Vector3(1, 0, 0)
+				await _rsecs(9.0)
+				var fast: float = tr.v
+				p.test_drive = Vector3(0, 0, 1)
+				await _rsecs(6.0)
+				_t_report.rpc_id(1, {"s": tr.s, "fast": fast, "v": tr.v})
+			"up":
+				p.test_drive = Vector3.ZERO
+				p.test_interact = true
+				await _rsecs(3.0)
+				var c: Node3D = r.cars[tr.first][0]
+				_t_report.rpc_id(1, {"aboard": p.vehicle == null and r.carry(p.global_position + Vector3(0, 0.3, 0)) != null, "rel": c.transform.affine_inverse() * p.global_position, "v": tr.v})
 	_check("guest: stayed till the end", _phase == "done", "%.0f s" % t)
 	_done()
 

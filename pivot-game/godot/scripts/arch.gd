@@ -200,6 +200,7 @@ static func put(c: Dictionary, name: String, pos: Vector3, yaw: float = 0.0, how
 			root.add_child(own)
 		var body: StaticBody3D = null
 		var solid := AABB()
+		var hulls: Array[AABB] = []
 		if not (p["boxes"] as Array).is_empty() or p.has("walk"):
 			body = StaticBody3D.new()
 			body.name = p["name"]
@@ -215,6 +216,7 @@ static func put(c: Dictionary, name: String, pos: Vector3, yaw: float = 0.0, how
 				body.add_child(cs)
 				var ab: AABB = (e[0] as Transform3D) * AABB(-(e[1] as Vector3) * 0.5, e[1])
 				solid = ab if k == 0 else solid.merge(ab)
+				hulls.append(ab)
 			if p.has("walk"):
 				var cs := CollisionShape3D.new()
 				var sh := ConcavePolygonShape3D.new()
@@ -242,6 +244,8 @@ static func put(c: Dictionary, name: String, pos: Vector3, yaw: float = 0.0, how
 		var item := {"kind": "solid", "node": town, "xf": xf, "box": box, "slim": solid, "wb": wb, "bits": [bit], "made": p["made"], "spec": spec, "base": base,
 			"cols": [body] if body != null else [], "sc": Vector3.ONE, "pos": Vector3(wb.get_center().x, wb.position.y, wb.get_center().z),
 			"r": 0.0, "pts": [], "y0": wb.position.y, "y1": wb.end.y, "mm": [], "broken": false}
+		if hulls.size() > 1:
+			item["hulls"] = hulls
 		which[p["name"]] = Smash.items.size() - base
 		var idx := Smash.items.size()
 		Smash.items.append(item)
