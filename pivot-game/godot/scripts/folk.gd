@@ -370,9 +370,13 @@ static func _frame(d: Vector3, h: Vector3) -> Basis:
 
 
 static func pose(n: String) -> Array:
-	if _poses.has(n):
-		return _poses[n]
-	var p: Dictionary = POSES[n]
+	if not _poses.has(n):
+		_poses[n] = solve(POSES[n])
+	return _poses[n]
+
+
+## The bones for a pose written like those above.
+static func solve(p: Dictionary) -> Array:
 	var st: Dictionary = POSES["stand"]
 	var q: Array = []
 	for i in BONES:
@@ -395,9 +399,7 @@ static func pose(n: String) -> Array:
 		_limb(q, q[HIPS], hp + q[HIPS] * (JOINT[a] - JOINT[HIPS]), a, foot, p.get(s[1], Vector3(0.12 * s[3], 0, -1)), Vector3.LEFT)
 		# the sole stays flat
 		q[a + 2] = (q[HIPS] * q[a] * q[a + 1]).inverse() * _deg(p.get("toes", Vector3(0, -7.0 * s[3], 0)))
-	var r := [q, hips, arms if p.has("arms") else ""]
-	_poses[n] = r
-	return r
+	return [q, hips, arms if p.has("arms") else ""]
 
 
 ## Legs and arms of somebody walking: `reach` degrees each way, `bend` of the knee when it

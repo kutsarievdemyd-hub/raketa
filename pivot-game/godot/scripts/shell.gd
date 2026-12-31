@@ -984,7 +984,7 @@ func _furnish(k: int, bay: int, bays: int) -> void:
 		if gone.has(no):
 			n.queue_free()
 		elif n is RigidBody3D:
-			n.set_meta("room", [gone, no])
+			n.set_meta("room", [gone, no, idx, String(root.name)])     # (idx and name: whoever picks it up tells the others which)
 		no += 1
 	for i in slabs.size():
 		for hole in b["cuts"].get(i, []):

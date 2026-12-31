@@ -29,6 +29,7 @@ const CRIMES := {
 	"cop_punch": [1.3, 1.0, "High-fiving an officer. In the face.", 150],
 	"jack": [1.0, 1.0, "Borrowing a car with somebody still in it", 180],
 	"cop_car": [2.0, 2.0, "Borrowing a police car", 320],
+	"lift": [0.12, 0.0, "Removals without a customer", 35],
 	"steal": [0.34, 0.34, "Borrowing a parked car, forever", 90],
 	"bike": [0.15, 0.15, "Grand theft bicycle", 20],
 	"air": [1.6, 1.6, "Borrowing an aircraft. A whole aircraft.", 900],

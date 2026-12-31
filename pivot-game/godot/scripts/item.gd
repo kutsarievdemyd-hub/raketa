@@ -14,6 +14,8 @@ var fragility: float = 1.0
 var half_extents: Vector3 = Vector3(0.3, 0.3, 0.3)
 var heavy: bool = false
 var junk: bool = false  # set dressing you can throw around; not paid, not counted
+var picked := false     # it was somebody's, somewhere in town (picks.gd)
+var sold := false       # it's gone for good, only its number's left
 var spawn: Transform3D
 var biggest_hit: float = 0.0
 var last_holder: int = 0
@@ -168,7 +170,7 @@ func grab_label() -> String:
 ## but a lone player (solo mode) gets enough strength to manage it slowly.
 func lift_per_player(players: int) -> float:
 	var w := mass * 9.8
-	if players <= 1:
+	if players <= 1 or not heavy:
 		return w + maxf(w * 0.25, 90.0)
 	return w * maxf(0.6, 1.2 / float(players)) + 40.0
 
@@ -207,7 +209,7 @@ var _wet := false
 
 
 func _physics_process(_delta: float) -> void:
-	if not multiplayer.is_server():
+	if not multiplayer.is_server() or sold:
 		return
 	if strapped:
 		_prev_vel = linear_velocity
@@ -333,6 +335,8 @@ func _squash(delta: float) -> void:
 
 
 func _process(delta: float) -> void:
+	if sold:
+		return
 	_damage_fx()
 	_squash(delta)
 	if multiplayer.is_server():

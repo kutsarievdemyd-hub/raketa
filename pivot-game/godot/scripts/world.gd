@@ -9,6 +9,7 @@ const Arch = preload("res://scripts/arch.gd")
 const Level = preload("res://scripts/level.gd")
 const PlayerScript = preload("res://scripts/player.gd")
 const ItemScript = preload("res://scripts/item.gd")
+const Picks = preload("res://scripts/picks.gd")
 const NpcScript = preload("res://scripts/npc.gd")
 const SfxScript = preload("res://scripts/sfx.gd")
 const VoiceScript = preload("res://scripts/voice.gd")
@@ -137,6 +138,7 @@ var _client_wobble: float = 0.0
 var _was_flipped := false
 var _crash_cd := 0.0
 var shells                       # the town's buildings and which are open (shells.gd)
+var picks                        # whatever loose things have been picked up (picks.gd)
 
 
 
@@ -375,6 +377,10 @@ func _build_level() -> void:
 	shells.world = self
 	level_root.add_child(shells)
 	shells.adopt(anchors["walkup"])
+	picks = Picks.new()
+	picks.name = "Picks"
+	picks.world = self
+	level_root.add_child(picks)
 	carriers.clear()
 	riding.clear()
 	Digger.forget()
@@ -385,9 +391,13 @@ func _build_level() -> void:
 				carriers.append(anchors[k])
 	if anchors.has("people"):
 		anchors["people"].world = self
-	for k in ["laps", "film", "lido", "dodgems", "strikers", "fireworks"]:
+	for k in ["laps", "film", "lido", "market", "dodgems", "strikers", "fireworks"]:
 		if anchors.get(k) != null:
 			anchors[k].world = self
+	if get_node_or_null("Deep") == null:
+		var deep := preload("res://scripts/deep.gd").new()
+		deep.world = self
+		add_child(deep)
 	police.cell = anchors.get("cell", [])
 	var host: bool = multiplayer.is_server()
 	free_roam = Net.free_roam
@@ -2265,6 +2275,19 @@ func _carry_strapped() -> void:
 			it.global_transform = truck.global_transform * it.strap_local
 
 
+## The local mover takes hold of something that isn't cargo (picks.gd).
+func request_pick(a: Array) -> void:
+	if multiplayer.is_server():
+		picks.grant(a, multiplayer.get_unique_id())
+	else:
+		_c_pick.rpc_id(1, a)
+
+
+@rpc("any_peer", "reliable")
+func _c_pick(a: Array) -> void:
+	picks.grant(a, multiplayer.get_remote_sender_id())
+
+
 func request_throw(item_id: int, dir: Vector3) -> void:
 	if multiplayer.is_server():
 		_do_throw(item_id, dir, multiplayer.get_unique_id())
@@ -2345,7 +2368,7 @@ func dispatch(group: String, cooldown: float = 0.0, urgent: bool = false, idx: i
 
 
 func _event_all(ev: String, args: Array) -> void:
-	if ev in ["tdent", "cut", "glass", "boom", "lean"]:
+	if ev in ["tdent", "cut", "glass", "boom", "lean", "pick", "sold"]:
 		street.note(ev, args)
 	_s_event(ev, args)
 	_peers_rpc("_s_event", [ev, args])
@@ -2420,6 +2443,13 @@ func _s_event(ev: String, args: Array) -> void:
 				sfx.play_at("whoosh" if hit == "" else "punch" if hit in ["ped", "player", "karen", "client"] else "bonk", pn.global_position + Vector3(0, 1.3, 0) + (args[3] as Vector3) * 0.8, -5.0, randf_range(1.05, 1.3))
 				if String(args[1]) == "ped" and anchors.get("people") != null:
 					anchors["people"].punched(int(args[2]), pn, args[3], 1.0)
+		"pick":
+			picks.take(args)
+		"sold":
+			if anchors.get("market") != null:
+				anchors["market"].bought(int(args[0]), int(args[1]), String(args[2]), args.size() > 3)
+		"pick_full":
+			voice.note("Nobody can keep track of this many things. Put something down first.", 3.0)
 		"strap":
 			var sit = item_by_id(args[0])
 			if sit != null:
@@ -2653,6 +2683,8 @@ func _s_results(r: Dictionary) -> void:
 
 # ---------------------------------------------------------------- snapshots
 
+var _snap_no := 0
+
 func _send_snapshot() -> void:
 	var ps: Array = []
 	for id in players.keys():
@@ -2660,16 +2692,16 @@ func _send_snapshot() -> void:
 		ps.append([id, p.global_position, p.yaw, p.pitch, p.grab_item, p.grab_local, p.stunned])
 	# items and NPCs packed as plain floats (8 per item): a list of Variants would blow past the
 	# network MTU once the level has a couple of dozen things in it
+	# (each with its number in front: what lies still is only mentioned now and then)
 	var its := PackedFloat32Array()
-	its.resize(items.size() * 8)
+	_snap_no += 1
 	for i in items.size():
 		var it = items[i]
+		if it.sold or it.sleeping and not it.strapped and (_snap_no + i) % 12 != 0:
+			continue
 		var pp: Vector3 = it.global_position
 		var q: Quaternion = it.global_basis.get_rotation_quaternion()
-		var k := i * 8
-		its[k] = pp.x; its[k + 1] = pp.y; its[k + 2] = pp.z
-		its[k + 3] = q.x; its[k + 4] = q.y; its[k + 5] = q.z; its[k + 6] = q.w
-		its[k + 7] = it.condition
+		its.append_array([i, pp.x, pp.y, pp.z, q.x, q.y, q.z, q.w, it.condition])
 	var ns := PackedFloat32Array()
 	for n in npcs:
 		var np: Vector3 = n.global_position
@@ -2694,11 +2726,13 @@ func _s_snapshot(ps: Array, its: PackedFloat32Array, ns: PackedFloat32Array, g: 
 		p.grab_item = e[4]
 		p.grab_local = e[5]
 		p.stunned = e[6]
-	for i in mini(its.size() / 8, items.size()):
-		var k := i * 8
-		items[i].net_pos = Vector3(its[k], its[k + 1], its[k + 2])
-		items[i].net_rot = Quaternion(its[k + 3], its[k + 4], its[k + 5], its[k + 6]).normalized()
-		items[i].condition = its[k + 7]
+	for k in range(0, its.size() - 8, 9):
+		var i := int(its[k])
+		if i >= items.size() or items[i].sold:
+			continue
+		items[i].net_pos = Vector3(its[k + 1], its[k + 2], its[k + 3])
+		items[i].net_rot = Quaternion(its[k + 4], its[k + 5], its[k + 6], its[k + 7]).normalized()
+		items[i].condition = its[k + 8]
 	for i in mini(ns.size() / 7, npcs.size()):
 		var k := i * 7
 		npcs[i].net_pos = Vector3(ns[k], ns[k + 1], ns[k + 2])

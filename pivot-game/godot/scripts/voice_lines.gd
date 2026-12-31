@@ -541,6 +541,52 @@ const LINES := {
 		"Back in five minutes!",
 		"The elevator's still broken, by the way."
 	],
+	# somebody walks off with a thing of theirs (picks.gd)
+	"ped_robbed": [
+		"Are you... are you from the bank?",
+		"That's not on the list!",
+		"I was SITTING on that!",
+		"Take the sofa too, why don't you.",
+		"We didn't order any movers!",
+		"Put. It. Down.",
+		"My mother gave me that!",
+		"Mind the doorframe, at least!",
+		"Is this a prank? Where's the camera?",
+		"Lift with your KNEES!"
+	],
+	# whoever buys anything at the flea market (market.gd)
+	"fence_hello": [
+		"Put it on the plate. Don't tell me where it's from.",
+		"Is that yours? Don't answer that.",
+		"I pay cash. I see nothing. I have very bad eyes.",
+		"Pianos! Tell me you've got a piano.",
+		"No police, no receipts, no refunds.",
+		"Bring me a bench. Any bench. The one in the park, say."
+	],
+	"fence_buys": [
+		"I never saw you. Nice doing business.",
+		"Still warm. I'll take it.",
+		"That's going straight on eBay.",
+		"My wife will love it. Or hers will.",
+		"Somebody's going to miss that. Not me.",
+		"Sold! To me!",
+		"There's a gap in a kitchen somewhere, isn't there.",
+		"Same time tomorrow? Same house?"
+	],
+	"fence_dear": [
+		"OH. Oh yes. Close the hatch. CLOSE THE HATCH.",
+		"I've waited thirty years for one of those.",
+		"Do you have any idea what this... no? Good. Here's some money."
+	],
+	"fence_junk": [
+		"That's not furniture. That's a jigsaw.",
+		"You drove here, didn't you. With your eyes shut.",
+		"For parts. The part I want is the string."
+	],
+	"fence_cargo": [
+		"That's got somebody's ADDRESS on it. Even I have limits.",
+		"Deliver that one first. I'll buy it off THEM."
+	],
 	# behind the other walls (interiors.gd): whoever works there
 	"ped_shop": [
 		"WE'RE CLOSED!",

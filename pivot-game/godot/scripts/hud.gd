@@ -13,6 +13,7 @@ const Skills = preload("res://scripts/skills.gd")
 const AirTraffic = preload("res://scripts/air_traffic.gd")
 const Chart = preload("res://scripts/chart.gd")
 const Roads = preload("res://scripts/roads.gd")
+const Picks = preload("res://scripts/picks.gd")
 const INK := UI.INK
 const CREAM := UI.CREAM
 
@@ -896,6 +897,8 @@ func _draw() -> void:
 		var it = hover if not holding else world.item_by_id(me.grab_item)
 		if it != null:
 			_item_tag(c, it, holding)
+		elif me.hover_loose() != null:
+			_loose_tag(c, me.hover_loose())
 		if world.hint == "Delivering...":
 			# a little ring fills while it settles into place
 			var f := fmod(now * 0.9, 1.0)
@@ -1182,6 +1185,17 @@ func _draw_client(sz: Vector2, now: float) -> void:
 
 
 ## The thing under the crosshair: its name, how broken it is, and (early on) which keys do what.
+## Something that isn't cargo, but nothing's nailed down in this town (picks.gd).
+func _loose_tag(c: Vector2, b: RigidBody3D) -> void:
+	var bold := UI.bold()
+	var kind: String = b.get_meta("kind", "")
+	draw_arc(c, 9.0, 0, TAU, 24, Color(INK, 0.6), 4.0)
+	draw_arc(c, 9.0, 0, TAU, 24, Color(CREAM, 0.8), 1.8)
+	_t(bold, Vector2(c.x - 160, c.y + 44.0), Picks.title(kind), 15, Color(CREAM, 0.85), HORIZONTAL_ALIGNMENT_CENTER, 320, 5)
+	if _show_keys():
+		_key_row(Vector2(c.x, c.y + 66.0), [["LMB", "pick it up"]])
+
+
 func _item_tag(c: Vector2, it, holding: bool) -> void:
 	var bold := UI.bold()
 	var label: String = it.item_name
@@ -1191,7 +1205,7 @@ func _item_tag(c: Vector2, it, holding: bool) -> void:
 	if it.heavy:
 		_t(UI.title(), Vector2(c.x + lw * 0.5 + 8, y), "HEAVY", 13, Color("#FF8A80"), HORIZONTAL_ALIGNMENT_LEFT, -1, 4)
 	if it.junk:
-		_t(UI.body(), Vector2(c.x - 60, y + 20), "not ours", 14, Color(CREAM, 0.7), HORIZONTAL_ALIGNMENT_CENTER, 120, 4)
+		_t(UI.body(), Vector2(c.x - 160, y + 20), "not ours" if not it.picked or it.is_broken() else "not ours. Worth $%d to somebody" % Picks.price(it.kind, it.mass), 14, Color(CREAM, 0.7), HORIZONTAL_ALIGNMENT_CENTER, 320, 4)
 	else:
 		var bw := clampf(lw, 70.0, 150.0)
 		var r := Rect2(c.x - bw * 0.5, y + 8, bw, 6)

@@ -28,7 +28,7 @@ const PLACES := [
 	["plane", "Pivot International", -290, 60, 0.3], ["plane", "Palm Isle airstrip", -330, -640, 0.5],
 	["boat", "Pier 9", 60, 372, 0.5], ["boat", "Cove quay", 62, 772, 0.6], ["boat", "Chillblaine landing", 730, -480, 0.7], ["boat", "Lava landing", 604, 688, 0.6],
 	["wheel", "LAVALAND", 752, 712, 0.0], ["wheel", "Fairly Fun Fair", 186, 105, 0.6], ["star", "Droppit Lake", 58, 233, 0.8], ["star", "The skate park", 186, 41, 0.9],
-	["star", "Granny's kart track", 312, 267, 0.6], ["star", "The drive-in", -200, 277, 0.7], ["star", "The Deep End", 313, -59, 0.6],
+	["star", "Granny's kart track", 312, 267, 0.6], ["star", "The drive-in", -200, 277, 0.7], ["star", "The Deep End", 313, -59, 0.6], ["star", "The flea market", 313, 45, 0.6], ["star", "The allotments", 313, 172, 0.5],
 	["star", "Faulty Towers", 405, 340, 0.5], ["flag", "Crusty Country Club", 530, 340, 0.5], ["star", "The Ever Given Up", 690, 262, 0.4],
 	["star", "Mount Returnmore", 868, 40, 0.4], ["boat", "Yacht Sea Club", 316, 140, 0.8], ["star", "The Pier Pressure", 154, -205, 0.6],
 	["star", "Backache Farm", -758, -40, 0.5], ["star", "Stiff Neck Dairy", -849, 482, 0.5], ["star", "Sore Thumb Orchard", -680, 396, 0.5],

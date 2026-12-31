@@ -4383,6 +4383,189 @@ func _look_striker() -> void:
 			await _snap("fire_%d.png" % i)
 
 
+## PIVOT_LOOK=market (--freeroam): something from the street is sold at the flea market, something broken, and cargo isn't.
+func _look_market() -> void:
+	var p = world.local_player()
+	var M = world.anchors["market"]
+	var Career = load("res://scripts/career.gd")
+	_blind(true)
+	Career._load()
+	_check("there's a market", M != null and M.plate != Vector3.ZERO, "%v" % M.plate)
+	_put(p, M.plate + Vector3(0, 0.2, -4.5), M.plate)
+	await _secs(1.0)
+	_check("he says hello", world.voice.bubbles.any(func(b): return b["node"] == M.buyer))
+	var Picks = load("res://scripts/picks.gd")
+	var gnome: RigidBody3D = null
+	for b in world.level_root.get_children():
+		if Picks.can(b) and b.get_meta("kind") == "gnome" and b.global_position.distance_to(M.plate) < 40.0:
+			gnome = b
+	_check("a gnome to begin with", gnome != null and await _take(p, gnome), "%v" % gnome.global_position if gnome != null else "none")
+	p.test_grab = false
+	await _ticks(5)
+	var it = world.items[world.items.size() - 1]
+	for k in 3:
+		it.sleeping = false
+		it.global_transform = Transform3D(Basis(), M.plate + Vector3(0.4, 0.5, 0.3))
+		it.linear_velocity = Vector3.ZERO
+		if k == 1:
+			it.condition = 0.0
+		var money: int = Career.data["money"]
+		await _secs(2.4)
+		_check(["whole", "broken", "gone for good"][k], it.sold and (int(Career.data["money"]) > money) == (k < 2), "$%d, the hand at %d" % [int(Career.data["money"]) - money, int(M._hand)])
+		if k < 2:
+			# (another one like it)
+			if k == 0:
+				var one: Array = world.level_root.get_children().filter(func(b): return Picks.can(b) and b.get_meta("kind") in ["gnome", "cone", "bench"] and b.has_meta("base"))
+				p.global_position = one[0].global_position + Vector3(0, 0.5, 1.0)
+				world.picks.ask(one[0], one[0].global_position)
+				await _ticks(5)
+				it = world.items[world.items.size() - 1]
+				_check("its number's used again", not it.sold and it.picked, it.item_name)
+	# cargo: he won't
+	it = world.items[0]
+	it.junk = false
+	it.global_transform = Transform3D(Basis(), M.plate + Vector3(-0.5, 1.0, 0))
+	it.sleeping = false
+	await _secs(2.6)
+	_check("not somebody's cargo", not it.sold and world.voice.since("fence_cargo") < 5.0)
+	print("MARKET done")
+
+
+## PIVOT_LOOK=carry (--freeroam): things that aren't cargo get picked up: in the street, in a room; thrown, strapped
+## down, and more of them than there's a number for.
+func _look_carry() -> void:
+	var p = world.local_player()
+	var Picks = load("res://scripts/picks.gd")
+	_blind(true)
+	var before: int = world.items.size()
+	# in the street: whatever's nearest of each kind
+	var kinds := {}
+	for b in world.level_root.get_children():
+		if Picks.can(b) and not kinds.has(b.get_meta("kind")) and b.global_basis.y.y > 0.9 and b.global_position.y < 3.0:
+			kinds[b.get_meta("kind")] = b
+	print("CARRY kinds in the street: ", " ".join(kinds.keys()))
+	var some := ["bench", "cone", "gnome", "trash_can", "wheelbarrow", "piano"].filter(func(k): return kinds.has(k))
+	var got := 0
+	for k: String in some:
+		if await _take(p, kinds[k]):
+			got += 1
+		else:
+			print("CARRY couldn't take the ", k, " at ", kinds[k].global_position if is_instance_valid(kinds[k]) else "?")
+		p.test_grab = false
+		await _ticks(4)
+	_check("things out of the street", got == some.size(), "%d of %d, %d things now" % [got, some.size(), world.items.size() - before])
+	# one of them, carried and thrown
+	var it = world.items[before]
+	for from: Vector3 in [Vector3(0, 0.1, 1.6), Vector3(1.6, 0.1, 0), Vector3(0, 0.1, -1.6), Vector3(-1.6, 0.1, 0)]:
+		_put(p, it.global_position + from, it.global_position)
+		await _ticks(20)
+		var to: Vector3 = (it.global_position - p.camera.global_position).normalized()
+		p.yaw = atan2(-to.x, -to.z)
+		p.pitch = asin(to.y)
+		await _ticks(3)
+		p.test_grab = true
+		await _ticks(30)
+		if p.grab_item >= 0:
+			break
+		print("CARRY not from %v: at %v, eyes %v, sold %s, seat %d" % [from, it.global_position, p.camera.global_position, it.sold, p.seat])
+		p.test_grab = false
+		await _ticks(3)
+	var y: float = it.global_position.y
+	p.test_look_at = null        # (it's looked at all the time otherwise)
+	p.pitch = 0.25
+	await _ticks(60)
+	_check("it can be lifted again", p.grab_item == it.item_id and it.global_position.y > y + 0.2, "%s, %.2f m up; holds %d, that is %d, %.0f kg, eyes %v, it %v" % [it.item_name, it.global_position.y - y, p.grab_item, it.item_id, it.mass, p.camera.global_position, it.global_position])
+	var at: Vector3 = it.global_position
+	p.test_throw = true
+	await _ticks(50)
+	p.test_grab = false
+	_check("and thrown", it.global_position.distance_to(at) > 1.0 and p.grab_item < 0, "%.1f m" % it.global_position.distance_to(at))
+	# out of a room
+	var sh = world.shells
+	var taken := 0
+	var tried := 0
+	var no := -1
+	for i in sh.bs.size():
+		if taken >= 3 or tried >= 5:
+			break
+		if not sh.bs[i].has("F") or sh.bs[i]["kind"] == "clock":
+			continue
+		tried += 1
+		sh.keep[i] = true
+		var b = sh.open(i)
+		b.furnish()
+		for t in 80:
+			if b.furnish_some():
+				break
+		await _ticks(10)
+		var n0: int = world.items.size()
+		var pick: RigidBody3D = null
+		for root in b.roots:
+			for n in root.get_children():
+				if pick == null and Picks.can(n) and n.has_meta("room") and n.mass < 40.0 and n.global_position.y < 2.0:
+					pick = n
+		if pick == null:
+			continue
+		var kind: String = pick.get_meta("kind")
+		var room: Array = pick.get_meta("room")
+		if await _take(p, pick):
+			taken += 1
+			no = i
+			await _ticks(3)
+			_check("a %s out of number %d" % [Picks.title(kind), i], not is_instance_valid(pick) and room[0].has(room[1]) and world.items.size() == n0 + 1, "worth $%d" % Picks.price(kind, 5.0))
+		else:
+			print("CARRY couldn't take the ", kind, " out of ", i)
+		p.test_grab = false
+	_check("things out of rooms", taken >= 2, "%d of %d" % [taken, tried])
+	# into the truck, and strapped down
+	var tr = world.truck
+	it = world.items[before + 1]
+	it.sleeping = false
+	it.global_transform = tr.global_transform * Transform3D(Basis(), Vector3(0, 1.9, 1.5))
+	it.linear_velocity = Vector3.ZERO
+	await _secs(1.2)
+	world.request_strap(it.item_id)
+	await _ticks(5)
+	_check("strapped down in the truck", it.strapped, "%s, in it: %s" % [it.item_name, tr.local_cargo_point(it.global_position)])
+	# more than there are numbers for
+	var all: Array = world.level_root.get_children().filter(func(b): return Picks.can(b) and b.has_meta("base"))
+	for i in mini(all.size(), Picks.MOST + 6):
+		var b: RigidBody3D = all[i]
+		p.global_position = b.global_position + Vector3(0, 0.5, 1.0)
+		world.picks.ask(b, b.global_position)
+		await _ticks(1)
+	await _ticks(5)
+	_check("never more than %d of them" % Picks.MOST, world.items.size() - before == Picks.MOST, "%d" % (world.items.size() - before))
+	_check("the strapped one's still there", world.item_by_id(it.item_id) == it and is_instance_valid(it) and it.strapped)
+	var late: Array = world.street._log.filter(func(e): return e[0] == "pick")
+	_check("latecomers hear of them", late.size() >= Picks.MOST, "%d" % late.size())
+	print("CARRY done")
+
+
+## Mover `p` goes up to `b`, looks at it, and picks it up.
+func _take(p, b: RigidBody3D) -> bool:
+	if not is_instance_valid(b):
+		return false
+	var box: AABB = b.get_meta("box") if b.has_meta("box") else load("res://scripts/interiors.gd").model_aabb(b.get_meta("kind"))
+	var mid := b.global_transform * box.get_center()
+	var n0: int = world.items.size()
+	for a in 8:
+		var d := Vector3.FORWARD.rotated(Vector3.UP, a * TAU / 8.0)
+		p.test_grab = false
+		_put(p, Vector3(mid.x, b.global_position.y + 0.15, mid.z) + d * (maxf(box.size.x, box.size.z) * 0.5 + 0.9), mid)
+		await _ticks(6)
+		var eye: Vector3 = p.camera.global_position
+		var to := (mid - eye).normalized()
+		p.yaw = atan2(-to.x, -to.z)
+		p.pitch = asin(to.y)
+		await _ticks(3)
+		if p.hover_loose() == b:
+			p.test_grab = true
+			await _ticks(4)
+			return world.items.size() == n0 + 1 and p.grab_item == n0
+	return false
+
+
 ## PIVOT_LOOK=dodgems (--freeroam): get into a bumper car, and the others are after you. Rendered: pictures of it.
 func _look_dodgems() -> void:
 	var p = world.local_player()

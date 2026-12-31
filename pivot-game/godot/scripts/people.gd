@@ -1062,6 +1062,21 @@ func _near(pos: Vector3, r: float) -> Array:
 	return out
 
 
+## Somebody's just picked up a thing of theirs at `pos`, and is walking off with it.
+func robbed(pos: Vector3) -> void:
+	var best: Person = null
+	for p: Person in _near(pos, 8.0):
+		if p.state == DOWN or p.leap_t > 0.0 or p.path or absf(p.at.y - pos.y) > 2.0:
+			continue
+		if best == null or p.at.distance_squared_to(pos) < best.at.distance_squared_to(pos):
+			best = p
+	if best != null:
+		if best.mood_t <= 0.0:
+			best.mood = "fist" if randf() < 0.6 else "scared"
+			best.mood_t = 2.4
+		_say(best, "ped_robbed")
+
+
 ## Something to clap for at `pos`.
 func applaud(pos: Vector3, r: float, secs := 5.0) -> void:
 	for p: Person in _near(pos, r):

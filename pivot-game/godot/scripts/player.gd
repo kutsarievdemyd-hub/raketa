@@ -9,6 +9,7 @@ const Folk = preload("res://scripts/folk.gd")
 const Ragdoll = preload("res://scripts/ragdoll.gd")
 const Skills = preload("res://scripts/skills.gd")
 const Woods = preload("res://scripts/woods.gd")
+const Picks = preload("res://scripts/picks.gd")
 const CREW := ["mover", "mover2", "mover3", "mover4"]
 
 const WALK := 4.3
@@ -48,6 +49,8 @@ var _was_on_floor := true
 var _roll := 0.0
 var _coyote := 0.0
 var _hover_item = null
+var _hover_loose: RigidBody3D = null     # something that isn't cargo (yet): picks.gd
+var _asked := -9.0                       # when we took hold of that
 var test_strap := false
 var _prev_grab := false
 var _shape: CollisionShape3D
@@ -422,6 +425,7 @@ func _local_physics(delta: float) -> void:
 		if can_act and Input.is_action_just_pressed("hand_over"):
 			world.request_hand_over()
 		_hover_item = null
+		_hover_loose = null
 		world.send_player_state(self)
 		return
 
@@ -505,6 +509,7 @@ func _local_physics(delta: float) -> void:
 	var throw_down: bool = test_throw if world.test_mode else Input.is_action_just_pressed("throw")
 	test_throw = false
 	_hover_item = null
+	_hover_loose = null
 	if can_act and not stunned:
 		if throw_down and grab_item < 0 and _swing < 0.0:
 			var fair = world.anchors.get("strikers")
@@ -525,6 +530,13 @@ func _local_physics(delta: float) -> void:
 					grab_local = it.to_local(hit["position"])
 					hold_dist = clampf(head.global_position.distance_to(hit["position"]), 1.2, REACH)
 					world.sfx.play("grab", -6.0)
+			else:
+				var loose := _raycast(1 | 2 | 4 | 16)
+				if not loose.is_empty() and Picks.can(loose["collider"]):
+					_hover_loose = loose["collider"]
+					if grab_down:
+						_asked = world.time
+						world.picks.ask(_hover_loose, loose["position"])
 		else:
 			if not grab_now:
 				release()
@@ -689,10 +701,10 @@ func _on_ice() -> bool:
 	return false
 
 
-func _raycast() -> Dictionary:
+func _raycast(what := 1 | 2 | 4) -> Dictionary:
 	var from := camera.global_position
 	var to := from - camera.global_basis.z * REACH
-	var q := PhysicsRayQueryParameters3D.create(from, to, 1 | 2 | 4)
+	var q := PhysicsRayQueryParameters3D.create(from, to, what)
 	q.exclude = [get_rid()]
 	return get_world_3d().direct_space_state.intersect_ray(q)
 
@@ -739,6 +751,22 @@ func _punch() -> void:
 
 func hover_item():
 	return _hover_item
+
+
+## Something loose in front of us that isn't cargo: it can be (picks.gd).
+func hover_loose():
+	return _hover_loose if is_instance_valid(_hover_loose) and not _hover_loose.is_queued_for_deletion() else null
+
+
+## What we took hold of at `at` is ours to carry now (the host says).
+func got(it, at: Vector3) -> void:
+	var still: bool = test_grab if world.test_mode else Input.is_action_pressed("grab")
+	if not still or grab_item >= 0 or seat >= 0 or stunned:
+		return
+	grab_item = it.item_id
+	grab_local = it.to_local(at)
+	hold_dist = clampf(head.global_position.distance_to(at), 1.2, REACH)
+	world.sfx.play("grab", -6.0)
 
 
 func release(play_sound: bool = true) -> void:
@@ -1151,7 +1179,7 @@ func _reach(f: Node3D, here: Transform3D, seated: bool, mine: bool) -> void:
 		var out := sin(PI * pow(_swing / 0.36, 0.55))
 		r = eyes * Vector3(0.21, -0.30, -0.30).lerp(Vector3(0.03, -0.12, -0.86), out)
 		l = eyes * Vector3(-0.17, -0.27, -0.40)
-	elif mine and _hover_item != null and not stunned:
+	elif mine and (_hover_item != null or hover_loose() != null) and not stunned:
 		var bob := Vector3(0, 0.012 * sin(_shake_t * 2.6), 0)
 		l = eyes * (Vector3(-0.20, -0.30, -0.50) + bob)
 		r = eyes * (Vector3(0.20, -0.30, -0.50) - bob)
