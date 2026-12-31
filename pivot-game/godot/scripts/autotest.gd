@@ -50,6 +50,11 @@ func _ready() -> void:
 				await _rail_host()
 			else:
 				await _rail_guest()
+		elif OS.get_environment("PIVOT_NET") == "freight":
+			if multiplayer.is_server():
+				await _freight_host()
+			else:
+				await _freight_guest()
 		elif OS.get_environment("PIVOT_NET") == "garage":
 			if multiplayer.is_server():
 				await _garage_host()
@@ -1492,6 +1497,100 @@ func _rail_guest() -> void:
 				await _rsecs(3.0)
 				var c: Node3D = r.cars[tr.first][0]
 				_t_report.rpc_id(1, {"aboard": p.vehicle == null and r.carry(p.global_position + Vector3(0, 0.3, 0)) != null, "rel": c.transform.affine_inverse() * p.global_position, "v": tr.v})
+	_check("guest: stayed till the end", _phase == "done", "%.0f s" % t)
+	_done()
+
+
+## PIVOT_NET=freight (the host and one guest): the movers' train on a line that bends, the guest at the wheel. Is it
+## in the same place on both, bent the same way, with the same things in the same places inside?
+func _freight_seen() -> Dictionary:
+	var v = world.truck
+	var its: Array = []
+	for it in world.items:
+		its.append(v.global_transform.affine_inverse() * (it as Node3D).global_position)
+	return {"line": v.line, "s": v.at_s, "side": v.side, "cab": v.seat_transform(0).origin, "end": (v._off[2] as Transform3D) * Vector3(0, 0, 9), "open": v.ramp_open, "items": its, "seat": world.local_player().seat}
+
+
+func _freight_host() -> void:
+	_check("freight: the guest joins", await _wait_players(2, 90.0), "%d players" % world.players.size())
+	await _rsecs(1.0)
+	world.load_job(18)
+	await _rsecs(6.0)
+	var a: int = _guests()[0]
+	var ask := func(what: String, secs: float) -> Dictionary:
+		_reports.erase(a)
+		_t_phase.rpc_id(a, what)
+		var t := 0.0
+		while t < secs and not _reports.has(a):
+			await _rsecs(0.1)
+			t += 0.1
+		return _reports.get(a, {})
+	var v = world.truck
+	var z := -3.6
+	for it in world.items.slice(0, 5):
+		var deep: float = maxf(it.half_extents.x, it.half_extents.z)
+		it.global_transform = v.global_transform * Transform3D(Basis(), Vector3(0, v.CAR_FLOOR + 0.05 + it.half_extents.y, z + deep))
+		PhysicsServer3D.body_set_state(it.get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, it.global_transform)
+		z += deep * 2.0 + 0.2
+	await _rsecs(1.5)
+	var far := func(o: Dictionary, me: Dictionary) -> String:
+		if not o.has("s") or o["line"] != me["line"]:
+			return "nothing heard, or another line: %s" % str(o).left(120)
+		var worst := 0.0
+		for i in 5:
+			worst = maxf(worst, (o["items"][i] as Vector3).distance_to(me["items"][i]))
+		var bad := ""
+		for e in [["along the line", absf(float(o["s"]) - float(me["s"])), 1.2], ["the cab", (o["cab"] as Vector3).distance_to(me["cab"]), 1.3], ["the caboose's end", (o["end"] as Vector3).distance_to(me["end"]), 0.25], ["the load", worst, 0.3]]:
+			if e[1] > e[2]:
+				bad += "%s %.2f m apart; " % [e[0], e[1]]
+		return bad
+	var o: Dictionary = await ask.call("look", 20.0)
+	var bad: String = far.call(o, _freight_seen())
+	_check("freight: it stands at the platform, on both", bad == "" and bool(o.get("open")) == v.ramp_open and o.get("side") == v.side, bad)
+	v.seats[0] = a
+	world._event_all("seat", [a, 0, 0])
+	o = await ask.call("go", 60.0)
+	var me := _freight_seen()
+	_check("freight: the guest drives it", int(o.get("seat", -1)) == 0 and float(o.get("s", 0.0)) > 120.0, "at %.0f m, %.1f m/s" % [me["s"], v.speed])
+	await _rsecs(3.0)
+	o = await ask.call("look", 20.0)
+	me = _freight_seen()
+	bad = far.call(o, me)
+	_check("freight: out on the bend it's the same on both", bad == "" and absf((me["end"] as Vector3).x) > 0.2, "%s bent %.2f m" % [bad, (me["end"] as Vector3).x])
+	v.seats[0] = 0
+	world._event_all("seat", [a, -1, 0])
+	v.at_s = load("res://scripts/rails.gd").length(v.line) - 40.0
+	v._moved = true
+	await _rsecs(4.0)
+	o = await ask.call("look", 20.0)
+	bad = far.call(o, _freight_seen())
+	_check("freight: ...and at the other end", bad == "" and o.get("side") == v.side, "%s side %s / %s" % [bad, o.get("side"), v.side])
+	_t_phase.rpc_id(a, "done")
+	await _rsecs(1.5)
+	_done()
+
+
+func _freight_guest() -> void:
+	var t := 0.0
+	while is_instance_valid(world) and _phase != "done" and t < 170.0:
+		await _rsecs(0.05)
+		t += 0.05
+		var p = world.local_player() if is_instance_valid(world) else null
+		if not _phase in ["look", "go"] or p == null:
+			continue
+		var ph := _phase
+		_phase = ""
+		if ph == "go":
+			await _rsecs(0.5)
+			p.test_drive = Vector3(1, 0, 0)
+			var secs := 0.0
+			while secs < 45.0 and world.truck.at_s < 190.0:
+				await _rsecs(0.1)
+				secs += 0.1
+			p.test_drive = Vector3(0, 0, 1)
+			await _rsecs(5.0)
+			p.test_drive = Vector3.ZERO
+		_t_report.rpc_id(1, _freight_seen())
 	_check("guest: stayed till the end", _phase == "done", "%.0f s" % t)
 	_done()
 
@@ -6380,6 +6479,7 @@ func _look_at() -> void:
 	world.hud.visible = false
 	world.local_player().visible = false
 	var k := 0
+	var job := -1
 	for spec in OS.get_environment("PIVOT_AT").split(";", false):
 		var F := Transform3D()
 		var nums: String = spec
@@ -6400,6 +6500,23 @@ func _look_at() -> void:
 			for t in world.anchors["trains"].trains:
 				if t.line == spec.get_slice(":", 0).trim_prefix("@"):
 					on = world.anchors["trains"].cars[t.first + int(spec.get_slice(":", 1))][0]
+		# (!7:300:… from the movers' own vehicle on job 7, 300 m along its line; !7::… where it starts)
+		if spec.begins_with("!"):
+			nums = spec.get_slice(":", 2)
+			var id := int(spec.get_slice(":", 0).trim_prefix("!"))
+			if job != id:
+				job = id
+				Net.free_roam = false
+				world.load_job(id)
+				await _frames(30)
+				await _secs(1.0)
+				world.hud.visible = false
+				world.local_player().visible = false
+			if spec.get_slice(":", 1) != "":
+				world.truck.at_s = float(spec.get_slice(":", 1))
+				world.truck._moved = true
+				await _ticks(4)
+			on = world.truck
 		var v := nums.trim_prefix("~").split_floats(",")
 		if v.size() > 7:
 			# (what the clock says then)

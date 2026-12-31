@@ -164,9 +164,9 @@ Grab anything where you look and drag it on a spring. Heavy things need two peop
 Drive the truck through a shop window, a lamp post or straight through the wall of a house. Hit a parked car and it crumples. The truck dents, loses its mirrors and bumpers, cracks its windshield and starts steaming. The city sends you the bill.
 
 **BY TRUCK, BOAT, TRAIN AND PLANE**
-The city is an island, and the clients aren't all on it. Sail the Fragile Fortune to the fishing village of Clamshell Cove (she ties herself up at the quay, mostly), take the Fragile Express over the bridge to Crate Island and stop at the platform (hard, if you must), or fly Fragile Air to the airstrip on Palm Isle. Land gently. The flamingos are inflatable, the piano is not.
+The city is an island, and the clients aren't all on it. Sail the Fragile Fortune to the fishing village of Clamshell Cove (she ties herself up at the quay, mostly), take the Fragile Express over the sea to any of five islands and stop at the platform (hard, if you must), or fly Fragile Air to the airstrip on Palm Isle. Land gently. The flamingos are inflatable, the piano is not.
 
-**43 JOBS, 43 CLIENTS FROM HELL**
+**100 JOBS, 100 CLIENTS FROM HELL**
 A grand piano for Maestro Fortissimo, Captain Gill's aquarium (with the fish), Mr. Pebble's gnome collection, arcade cabinets, night shifts, rush jobs, and Mrs. Higgins, whose Rage Meter ends with "my nephew is a lawyer".
 
 **NEIGHBORS ARE THE REAL BOSSES**
@@ -175,13 +175,15 @@ Karen from 4B blocks the hallway. Drill Guy shakes everything you carry. There i
 **FEATURES**
 - **1–4 player co-op** online, or solo
 - **A big open city**: 49 blocks with traffic, shops, parks, a lake, a fun fair, a skate park and the suburbs
-- **An archipelago**: a port, a beach, a railway bridge, an airport, and three island towns of their own (Crate Island, Clamshell Cove, Palm Isle)
-- **Four ways to deliver**: the truck, a cargo boat, a little train and a twin-prop freighter
+- **An archipelago**: a port, a beach, rich hills, an airport, a big stretch of countryside, and five islands of their own: docks (Crate Island), a fishing village (Clamshell Cove), a resort (Palm Isle), a snowed-in one with a cable car (Chillblaine) and a volcano with an amusement park on it (LAVALAND)
+- **A railway with a line, a bridge, a station and a different train for every island**: ride along, or take the train yourself
+- **Four ways to deliver**: the truck, a cargo boat, a freight train and a twin-prop freighter
+- **Free roam**: take any car, bike, plane, train or excavator; a depot of your own with a garage and a tuning shop; skills that grow by doing; police with doughnuts
 - **HD textures and a long draw distance**: sharp up close, islands on the horizon
 - **Detailed models**: cars with see-through windows and seats behind them, trees with branches and leafy crowns, passers-by in shoes with briefcases and coffee, movers with boots and a tool belt, cast-iron lamp posts and traffic lights with visors
 - **Breakable everything:** cargo, cars, shop windows, walls, trees, lamp posts, bus stops, fences, fountains, school buses, garden gnomes, and your own truck
 - **Comic speech bubbles**: the dispatcher radios in, clients phone you, passers-by yell at your driving
-- **19 achievements**, including *Insurance Fraud*, *Frequent Flyer* and *Glug Glug*
+- **28 achievements**, including *Insurance Fraud*, *Frequent Flyer* and *Glug Glug*
 - **Photo mode** for your worst moments
 
 **Fragile Movers**: because "lift with your legs" is just a suggestion.
@@ -222,5 +224,8 @@ Co-op · Physics · Funny · Party Game · Local Co-Op · Online Co-Op · Casual
 - [x] Everything on the streets breaks into real pieces of itself (trees, lamp posts, bus stops, fences, fountains, awnings, goals); buses, the forklift and the excavator get shoved and dented; the junk outside the storage units smashes
 - [x] An archipelago: the port, the beach, the station and bridge, the airport, three island towns
 - [x] Deliveries by boat (self-docking), train (stops at the platform) and plane (take off, land gently)
+- [x] Two more islands (snow, volcano with LAVALAND), the countryside, the hills of Upper Crust, 100 jobs all over the map
+- [x] Free roam, depot, garage, tuning, skills, police
+- [x] A railway line and a train of its own for every island; jobs by rail to all of them
 - [ ] Animated characters (walk cycle, ragdoll on banana slip)
 - [ ] More levels (piano, flat-pack wardrobe boss), instant replay, Steam lobbies
