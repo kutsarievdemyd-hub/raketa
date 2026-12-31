@@ -16,6 +16,9 @@ const Planes = preload("res://scripts/planes.gd")
 const Cars = preload("res://scripts/cars.gd")
 const Shells = preload("res://scripts/shells.gd")
 
+## Somewhere flat and empty to try machines out: Palm's runway.
+const YARD := Vector3(-330.0, 0.15, -640.0)
+
 var world: Node
 var _failed := false
 
@@ -4035,7 +4038,7 @@ func _look_dig() -> void:
 	v.setup(world, true)
 	world.level_root.add_child(v)
 	world.vehicles.append(v)
-	var yard := Vector3(-202, 0.1, 287)
+	var yard := YARD
 	v.place(yard, 0.0)
 	await _frames(10)
 	world._event_all("seat", [p.peer_id, 0, world.vehicles.size() - 1])
@@ -4165,6 +4168,36 @@ func _look_dig() -> void:
 	print("DIG DONE")
 
 
+## PIVOT_LOOK=film (--freeroam): the drive-in shows its film, in time with the piano, until somebody breaks things.
+func _look_film() -> void:
+	var p = world.local_player()
+	var film = world.anchors["film"]
+	_blind(true)
+	_put(p, film.AT + Vector3(0, 0.1, 17.0), film.AT + film.SCREEN + Vector3(0, 8, 0))
+	await _frames(30)
+	var seen := {}
+	var t0: float = world.time
+	while world.time < t0 + film._all + 1.0 and seen.size() < film.FILM.size():
+		seen[film.frame] = true
+		await _frames(1)
+	_check("the whole film's shown", seen.size() == film.FILM.size() and not seen.has(-1), "%d pictures in %.1f s" % [seen.size(), world.time - t0])
+	_check("somebody's at the piano", film._piano.playing or DisplayServer.get_name() == "headless")
+	_check("its parts are known", not film._sheets.has(-1) and film._lens >= 0)
+	Smash.smash(world, film._sheets[2], Vector3(0, 0, 6))
+	await _secs(0.6)
+	_check("no sheet, no picture there", int(film._look.get_shader_parameter("gone")) & 4 == 4 and film._screen.visible, "%d" % film._look.get_shader_parameter("gone"))
+	Smash.smash(world, film._lens, Vector3(0, 0, 6))
+	await _secs(0.6)
+	_check("no projector, no film", not film._screen.visible and not film._piano.playing)
+	Smash.smash(world, _part_of(film, "Leg0"), Vector3(0, 0, 9))
+	await _secs(4.0)
+	print("FILM gone %d" % film._look.get_shader_parameter("gone"))
+
+
+func _part_of(film: Node, part: String) -> int:
+	return preload("res://scripts/lift.gd")._named(film._sheets[0] - 8, part)
+
+
 ## PIVOT_LOOK=karts (--freeroam): a kart is taken and driven: on the flat, then PIVOT_LAPS (2) times round the track;
 ## and how long those who live there need for it.
 func _look_karts() -> void:
@@ -4178,13 +4211,13 @@ func _look_karts() -> void:
 			n += 1
 			if got == null or b.global_position.x > got.global_position.x:
 				got = b
-	_check("there are karts to take", n == 6, "%d" % n)
+	_check("there are karts to take", n == 7, "%d" % n)      # (one of them went to the pictures)
 	var v = load("res://scripts/car_vehicle.gd").new()
 	v.configure("go_kart", Color("#D3222A"))
 	v.setup(world, true)
 	world.level_root.add_child(v)
 	world.vehicles.append(v)
-	v.place(Vector3(-202, 0.1, 287), 0.0)
+	v.place(YARD, 0.0)
 	await _frames(10)
 	world._event_all("seat", [p.peer_id, 0, world.vehicles.find(v)])
 	v.seats[0] = p.peer_id
@@ -4293,7 +4326,7 @@ func _look_farm() -> void:
 			v.setup(world, true)
 			world.level_root.add_child(v)
 			world.vehicles.append(v)
-		var yard := Vector3(-202, 0.1, 287)
+		var yard := YARD
 		if p.vehicle != null:
 			await _hop_out(p.vehicle)
 		v.place(yard, 0.0)
@@ -4399,7 +4432,7 @@ func _look_fork() -> void:
 	v.setup(world, true)
 	world.level_root.add_child(v)
 	world.vehicles.append(v)
-	var yard := Vector3(-202, 0.1, 287)
+	var yard := YARD
 	v.place(yard, 0.0)
 	await _frames(10)
 	world._event_all("seat", [p.peer_id, 0, world.vehicles.size() - 1])
@@ -4591,7 +4624,7 @@ func _look_fork() -> void:
 ## (as the list of sorts names them, or the beginning of that), PIVOT_FROM=n, PIVOT_N=how many sorts, PIVOT_SPEED=m/s.
 func _look_break() -> void:
 	var p = world.local_player()
-	_put(p, Vector3(-202, 0.2, 287), null)
+	_put(p, YARD, null)
 	_blind(true)
 	var shots := DisplayServer.get_name() != "headless"
 	var sorts := {}
@@ -5061,7 +5094,7 @@ func _gar_drive(T, make: Callable, sit: Callable) -> void:
 func _gar_crash(T, make: Callable, sit: Callable, tell: Callable) -> void:
 	var p = world.local_player()
 	for dv: float in [4.0, 13.0]:
-		var v = make.call("car_sedan", "4fa3e0", Vector3(-202.0, 0.1, 287.0), PI)
+		var v = make.call("car_sedan", "4fa3e0", YARD, PI)
 		T.put_on(v, {"top": 5, "wing": 2, "hood": 2, "pipes": 1, "wrap": 5, "rims": 2, "ride": 1})
 		await _ticks(40)
 		var had: Array = v.extras.get_children().map(func(n): return String(n.name))

@@ -3,7 +3,7 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://blkh6qcuqik1b"
-path.bptc="res://.godot/imported/chart.webp-152f65aef1c83be2cfba3d03e4d4dbe4.bptc.ctex"
+path.s3tc="res://.godot/imported/chart.webp-152f65aef1c83be2cfba3d03e4d4dbe4.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
@@ -12,7 +12,7 @@ metadata={
 [deps]
 
 source_file="res://assets/ui/chart.webp"
-dest_files=["res://.godot/imported/chart.webp-152f65aef1c83be2cfba3d03e4d4dbe4.bptc.ctex"]
+dest_files=["res://.godot/imported/chart.webp-152f65aef1c83be2cfba3d03e4d4dbe4.s3tc.ctex"]
 
 [params]
 

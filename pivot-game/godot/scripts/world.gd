@@ -385,8 +385,9 @@ func _build_level() -> void:
 				carriers.append(anchors[k])
 	if anchors.has("people"):
 		anchors["people"].world = self
-	if anchors.get("laps") != null:
-		anchors["laps"].world = self
+	for k in ["laps", "film"]:
+		if anchors.get(k) != null:
+			anchors[k].world = self
 	police.cell = anchors.get("cell", [])
 	var host: bool = multiplayer.is_server()
 	free_roam = Net.free_roam
