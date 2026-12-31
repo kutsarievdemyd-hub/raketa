@@ -452,6 +452,8 @@ func _local_physics(delta: float) -> void:
 		speed *= lerpf(0.6, 0.95, _good("back"))
 	if input != Vector2.ZERO:
 		speed *= _through_the_bushes(delta)
+	if wade > 0.0:
+		speed *= lerpf(0.85, 0.42, wade)
 	var target_vel := dir * speed
 	var a := (ACCEL if not _on_ice() else ICE_ACCEL) if is_on_floor() else AIR_ACCEL
 	velocity.x = move_toward(velocity.x, target_vel.x, a * speed * delta)
@@ -464,9 +466,11 @@ func _local_physics(delta: float) -> void:
 	var jump_pressed := test_jump if world.test_mode else Input.is_action_just_pressed("jump")
 	test_jump = false
 	if can_act and not stunned and jump_pressed and _coyote > 0.0:
-		velocity.y = JUMP * (1.0 + 0.1 * _good("legs"))
+		velocity.y = JUMP * (1.0 + 0.1 * _good("legs")) if wade <= 0.2 else 6.5     # (out of the pool, over the edge)
 		_coyote = 0.0
 		world.sfx.play("jump", -10.0, randf_range(0.9, 1.1))
+	elif can_act and not stunned and jump_pressed and wade > 0.2:
+		velocity.y = 6.5
 	move_and_slide()
 	_on_the_belt(delta)
 	_kick_props()
@@ -539,6 +543,8 @@ func _local_physics(delta: float) -> void:
 
 const SEA_Y := -1.2
 var _last_ground := Vector3.INF
+var wade := 0.0          # up to where they stand in the lido's water: 0 not at all, 1 chest (lido.gd)
+var chute := false       # on their way down its slide
 var _boat_t := -100.0
 
 
@@ -1062,7 +1068,9 @@ func _update_model(delta: float) -> void:
 			aside = clampf(atan2(flat.dot(face.x), absf(ahead)), -1.0, 1.0) * (1.0 if ahead > -0.2 * v else -1.0)
 			_gone += v * delta * (1.0 if ahead > -0.2 * v else -1.0)
 		_aside = lerpf(_aside, aside, 1.0 - exp(-delta * 9.0))
-		if stunned or _air > 0.35:
+		if chute:
+			model.act("whee")
+		elif stunned or _air > 0.35:
 			model.act("flail")
 		elif v > 0.35:
 			model.walk("run" if v > 2.9 else ("walk" if v > 1.2 else "stroll"), _gone)

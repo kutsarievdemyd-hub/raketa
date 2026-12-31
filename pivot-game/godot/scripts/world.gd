@@ -385,7 +385,7 @@ func _build_level() -> void:
 				carriers.append(anchors[k])
 	if anchors.has("people"):
 		anchors["people"].world = self
-	for k in ["laps", "film"]:
+	for k in ["laps", "film", "lido"]:
 		if anchors.get(k) != null:
 			anchors[k].world = self
 	police.cell = anchors.get("cell", [])
@@ -1774,6 +1774,29 @@ func on_splash(pos: Vector3, strength: float) -> void:
 	_event_all("splash", [pos, strength])
 
 
+## A mover's landed in the lido, from high up: that's for the jury.
+func request_dive(pos: Vector3, fast: float, turns: float, with_something: bool) -> void:
+	if multiplayer.is_server():
+		_do_dive(multiplayer.get_unique_id(), pos, fast, turns, with_something)
+	else:
+		_c_dive.rpc_id(1, pos, fast, turns, with_something)
+
+
+@rpc("any_peer", "reliable")
+func _c_dive(pos: Vector3, fast: float, turns: float, with_something: bool) -> void:
+	_do_dive(multiplayer.get_remote_sender_id(), pos, fast, turns, with_something)
+
+
+func _do_dive(id: int, pos: Vector3, fast: float, turns: float, with_something: bool) -> void:
+	if anchors.get("lido") == null:
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	var m: Array = anchors["lido"].marks(fast, turns, with_something, rng)
+	_event_all("splash", [Vector3(pos.x, anchors["lido"].WATER, pos.z), clampf(fast / 8.0, 0.4, 2.0)])
+	_event_all("dive", [pos, m[0], m[1], m[2], id])
+
+
 ## A mover fell in the sea (each peer moves its own mover, so it says so).
 func report_splash(pos: Vector3) -> void:
 	if multiplayer.is_server():
@@ -2575,6 +2598,9 @@ func _s_event(ev: String, args: Array) -> void:
 		"splash":
 			Fx.splash(level_root, args[0], args[1])
 			sfx.play_at("splash", args[0], -4.0 + 4.0 * float(args[1]), randf_range(0.85, 1.1))
+		"dive":
+			if anchors.get("lido") != null:
+				anchors["lido"].judged(args[0], args[1], args[2], args[3], int(args[4]))
 
 
 @rpc("authority", "reliable")

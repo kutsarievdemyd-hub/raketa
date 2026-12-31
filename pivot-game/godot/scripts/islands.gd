@@ -26,6 +26,7 @@ const Isle = preload("res://scripts/isle.gd")
 const Rails = preload("res://scripts/rails.gd")
 const Karting = preload("res://scripts/karting.gd")
 const Cinema = preload("res://scripts/cinema.gd")
+const Lido = preload("res://scripts/lido.gd")
 
 const SEA_Y := -1.2        # the water's surface (quays and streets are at 0)
 const FLOOR_Y := -9.0      # the sea floor (whatever sinks ends up here)
@@ -124,6 +125,7 @@ static func build(c: Dictionary) -> void:
 	Rails.build(c)
 	Karting.build(c)
 	Cinema.build(c)
+	Lido.build(c)
 	for k in keep:
 		if keep[k] == null:
 			c.erase(k)

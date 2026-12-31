@@ -4198,6 +4198,126 @@ func _part_of(film: Node, part: String) -> int:
 	return preload("res://scripts/lift.gd")._named(film._sheets[0] - 8, part)
 
 
+## PIVOT_LOOK=lido (--freeroam): in by the door, off every board, down the slide, out over the edge; what floats, and
+## the lorry (PIVOT_PART=lorry: only that).
+func _look_lido() -> void:
+	var p = world.local_player()
+	var L = world.anchors["lido"]
+	var part := OS.get_environment("PIVOT_PART")
+	_blind(true)
+	var seen: Array = []
+	var card := func() -> String: return " ".join(L._cards.map(func(l): return l.text))
+	if part in ["", "door"]:
+		_put(p, L.at(-2.0, 20.0, 0.1), L.at(-2.0, 0.0, 1.5))
+		await _ticks(20)
+		p.test_move = Vector2(0, -1)
+		await _ticks(260)
+		p.test_move = Vector2.ZERO
+		_check("in by the door and up the steps", p.global_position.y > 1.25 and p.global_position.x > 301.5, str(p.global_position))
+	if part in ["", "boards"]:
+		for k in 3:
+			var b: Array = preload("res://scripts/arch.gd").book("li_tower").spots["board"][k]
+			var from: Vector3 = L.at(L.TOWER.x, L.TOWER.y, L.DECK) + Basis(Vector3.UP, L.yaw()) * Vector3(b[0], b[1], b[2])
+			_put(p, from + Vector3(0, 0.05, 0), L.at(10.0, L.TOWER.y, from.y + 1.5))
+			await _ticks(20)
+			var stands: float = p.global_position.y
+			p.test_move = Vector2(0, -1)
+			for i in 200:
+				await _ticks(1)
+				if not p.is_on_floor() and k == 2:
+					p.yaw += 0.12
+				if p.wade > 0.0:
+					break
+			p.test_move = Vector2.ZERO
+			await _ticks(30)
+			_check("off board %d, into the water" % k, stands > from.y - 0.1 and p.wade > 0.5, "from %.1f m, up to %.2f in it, the cards say %s" % [stands, p.wade, card.call()])
+		# and out again
+		var y0: float = p.global_position.y
+		_put(p, L.at(20.0, -1.2, 0.1), L.at(20.0, 8.0, 1.5))
+		await _ticks(20)
+		p.test_move = Vector2(0, -1)
+		await _ticks(6)
+		p.test_jump = true
+		await _ticks(70)
+		p.test_move = Vector2.ZERO
+		_check("out over the edge with a jump", p.global_position.y > 1.2 and p.wade == 0.0, "%.2f -> %s" % [y0, str(p.global_position)])
+		# on foot up the tower: the winding stair
+	if part in ["", "stairs"]:
+		for e: Array in [[L.at(L.TOWER.x, L.TOWER.y), 0.55, 1.95, PI, 10.0, "tower"], [L.at(-0.9, -13.6), 0.4, 1.75, -PI * 0.5, 5.0, "slide"]]:
+			var mid: Vector3 = e[0]
+			var a: float = e[3]
+			var r := 1.25
+			var spot := func(q: float) -> Vector3: return mid + Vector3(-sin(q) * r, 0, -cos(q) * r)
+			_put(p, spot.call(a) + Vector3(0, L.DECK + 0.1, 0), null)
+			await _ticks(20)
+			var best := 0.0
+			for i in 1500:
+				var rel: Vector3 = p.global_position - mid
+				var q := atan2(-rel.x, -rel.z)
+				var to: Vector3 = spot.call(q + 0.55)
+				p.yaw = atan2(-(to.x - p.global_position.x), -(to.z - p.global_position.z))
+				p.test_move = Vector2(0, -1)
+				await _ticks(1)
+				best = maxf(best, p.global_position.y - L.DECK)
+				if best > float(e[4]) - 0.15:
+					break
+			p.test_move = Vector2.ZERO
+			_check("up the %s's stairs on foot" % e[5], best > float(e[4]) - 0.15, "%.2f m of %.1f" % [best, e[4]])
+	if part in ["", "slide"]:
+		_put(p, L._way[0] + Vector3(0.9, 0.1, 0.0), L._way[3])
+		await _ticks(20)
+		p.test_move = Vector2(0, -1)
+		var top := 0.0
+		var got := false
+		var i := 0
+		while i < 900:
+			i += 1
+			await _ticks(1)
+			if L._on >= 0.0:
+				got = true
+				p.test_move = Vector2.ZERO
+				top = maxf(top, L._fast)
+			if got and p.wade > 0.0:
+				break
+		_check("down the slide", got and p.wade > 0.0, "%.1f s, %.1f m/s at the most, ends %s, cards %s" % [i / 60.0, top, str(p.global_position), card.call()])
+	if part in ["", "float"]:
+		var n := 0
+		var up := 0
+		for b: RigidBody3D in world.get_tree().root.find_children("*", "RigidBody3D", true, false):
+			if b.collision_layer & 16 and L.MAIN.has_point(Vector2(L.AT.z - b.global_position.z, L.AT.x - b.global_position.x)):
+				n += 1
+				b.apply_central_impulse(Vector3(0, -2.0, 0) * b.mass)
+				seen.append(b)
+		await _secs(6.0)
+		for b in seen:
+			up += 1 if b.global_position.y > 0.8 and b.global_position.y < 1.35 else 0
+		_check("what's loose floats", n >= 3 and up == n, "%d of %d: %s" % [up, n, str(seen.map(func(b): return snappedf(b.global_position.y, 0.01)))])
+	if part in ["", "lorry"]:
+		var v = world.truck
+		if v == null:
+			v = load("res://scripts/car_vehicle.gd").new()
+			v.configure("car_van", Color("#C23B2E"))
+			v.setup(world, true)
+			world.level_root.add_child(v)
+			world.vehicles.append(v)
+		v.place(L.at(24.7, 30.0, 0.15), L.yaw(PI))
+		_put(p, L.at(18.0, 14.0, 0.1), null)
+		await _frames(10)
+		world._event_all("seat", [p.peer_id, 0, world.vehicles.find(v)])
+		v.seats[0] = p.peer_id
+		await _frames(4)
+		p.test_drive = Vector3(1, 0, 0)
+		var most := 0.0
+		for j in 420:
+			await _ticks(1)
+			most = maxf(most, v.linear_velocity.length())
+			if v.global_position.x > 315.0:
+				break
+		p.test_drive = Vector3.ZERO
+		await _ticks(120)
+		_check("the lorry takes the ramp and gets three tens", card.call() == "10 10 10" and v.global_position.y < 1.2, "%s, %.1f m/s at the most, cards %s" % [str(v.global_position), most, card.call()])
+
+
 ## PIVOT_LOOK=karts (--freeroam): a kart is taken and driven: on the flat, then PIVOT_LAPS (2) times round the track;
 ## and how long those who live there need for it.
 func _look_karts() -> void:
