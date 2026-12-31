@@ -73,6 +73,7 @@ class Train:
 
 
 var trains: Array = []
+var shut := ""                    # the line that the movers' own train has to itself
 var seats: Array = []
 var _of: Array = []                      # a car's seats
 var _ticks := 0
@@ -307,6 +308,8 @@ func _physics_process(delta: float) -> void:
 	var me = world.local_player()
 	_hit = maxf(0.0, _hit - delta)
 	for t: Train in trains:
+		if t.line == shut:
+			continue
 		var mid: Vector3 = (cars[t.first + t.n / 2][0] as Node3D).position
 		var d := mid.distance_to(eye)
 		if me != null:
@@ -322,6 +325,24 @@ func _physics_process(delta: float) -> void:
 		if me != null and d < 90.0 and absf(t.v) > 1.5:
 			_mind(t, me)
 	Net.slow(t0, "rail tick", 4.0)
+
+
+## The movers have the line `line` to themselves today ("": none): its train stays in the shed.
+func close(line: String) -> void:
+	if line == shut:
+		return
+	var was := shut
+	shut = line
+	for t: Train in trains:
+		if t.line == line:
+			t.mode = 0
+			t.engine.running = false
+			if t.smoke != null:
+				t.smoke.emitting = false
+			for i in t.n:
+				shift(t.first + i, Transform3D(Basis(), Vector3(500.0 + 40.0 * i, -300.0 - 20.0 * t.no, 200.0)), true)
+		elif t.line == was:
+			_run(t, 0.0, true)
 
 
 func _run(t: Train, delta: float, jump: bool) -> void:
@@ -352,23 +373,10 @@ func _run(t: Train, delta: float, jump: bool) -> void:
 func _stands(t: Train, i: int) -> Transform3D:
 	var kind: String = t.spec["cars"][i][0]
 	var notes: Dictionary = CarModel.book_of(kind).notes
-	var way := t.ways[i]
 	var c := t.s - t.where[i]
-	var front: float = notes["front"]
-	var rear: float = notes["rear"]
-	var a := Rails.at(t.line, c - way * front)
-	var b := Rails.at(t.line, c - way * rear)
-	var pa: Vector3 = a[0]
-	var pb: Vector3 = b[0]
-	var dir := (pa - pb).normalized()
-	var lean := (float(a[1]) + float(b[1])) * 0.5 * way
+	var xf := Rails.stand(t.line, c, t.ways[i], notes["front"], notes["rear"])
 	# (it isn't a new line, either)
-	lean += sin(c * 0.31 + i * 1.7) * 0.0035 * clampf(absf(t.v) * 0.1, 0.0, 1.0)
-	var right := dir.cross(Vector3.UP).normalized()
-	var up := right.cross(dir)
-	up = up * cos(lean) + right * sin(lean)
-	var x := up.cross(-dir).normalized()
-	return Transform3D(Basis(x, up, -dir), pb + dir * rear + Vector3(0, Rails.RAIL, 0))
+	return xf * Transform3D(Basis(Vector3.FORWARD, sin(c * 0.31 + i * 1.7) * 0.0035 * clampf(absf(t.v) * 0.1, 0.0, 1.0)), Vector3.ZERO)
 
 
 ## Its doors, wheels, noise and smoke; `d`: how far away it is.
@@ -586,7 +594,7 @@ func _rides(t: Train, me) -> bool:
 func snapshot() -> Array:
 	var out: Array = []
 	for t: Train in trains:
-		if t.mode != 0:
+		if t.mode != 0 and t.line != shut:
 			out.append_array([t.no, t.mode, t.s, t.v, t.told])
 	return out
 

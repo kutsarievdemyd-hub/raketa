@@ -269,10 +269,10 @@ def rs_palm():
     s.bench(-26.6, back - 0.7, PLANK, BAMBOO)
     s.spot("sit:ped_tourist|ped_beach:slouch|sit:0.47", -23.8, back - 0.72)
     s.spot("sit:ped_granny|ped_lady:sit:0.47", -26.2, back - 0.72)
-    s.spot("who:ped_tourist|ped_beach:film|phone2", -15.6, EDGE + 1.6)
+    s.spot("who:ped_tourist|ped_beach:film|phone2", -11.0, EDGE + 1.6)
     s.spot("who:ped_parent|ped_kid:stand|bag", -21.0, EDGE + 1.9, face=(0.4, -1))
     s.spot("p:suitcase", -22.2, EDGE + 2.6, face=(1, 0.3))
-    s.spot("p:suitcase", -16.4, EDGE + 2.0, face=(1, -0.4))
+    s.spot("p:suitcase", -9.9, EDGE + 2.0, face=(1, -0.4))
     s.spot("p:flamingo", -6.4, back - 0.5)
     s.spot("p:flamingo", -5.6, back - 0.9, face=(0.6, -1))
     s.lamp(-6.6, EDGE + 1.0, m=BAMBOO, look="lantern")
@@ -738,22 +738,26 @@ def rs_central():
         for e in (-1, 1):
             o.append(words(txt, (X(x), Y(z) + e * 0.056, HIGH + 2.8), 0.34, F("#FFFFFF", 0.6), (0, e)))
         a.part("Plate" + nm, o, [C(x - w / 2, x + w / 2, z - 0.06, z + 0.06, HIGH + 2.5, HIGH + 3.1), C(x - w / 2 - 0.1, x - w / 2, z - 0.05, z + 0.05, HIGH, HIGH + 2.5), C(x + w / 2, x + w / 2 + 0.1, z - 0.05, z + 0.05, HIGH, HIGH + 2.5)], "metal")
+    paint = []
     for z in (95.65, 122.9):
-        for x in (320.0, 331.0):
+        # (the freight for the islands waits between them)
+        for x in (331.0, 335.4):
             s.bench(X(x), Y(z), PLANK, IRON)
-        for x in (313.0, 325.5, 338.0):
+        for x in (310.6, 328.0, 338.6):
             s.lamp(X(x), Y(z), m=IRON)
+        paint.append(B(312.6, 325.4, z - 2.1, z + 2.1 if z < 100 else z + 1.7, HIGH, HIGH + 0.008, T("paving", 2.4, "#D9BE72")))
+    a.part("Freight", paint, fixed=True)
     for x in (328.0, 336.0):
         s.lamp(X(x), Y(109.95), m=IRON)
-    s.spot("sit:ped_business|ped_office:sit|slouch:0.47", X(319.7), Y(95.65) - 0.02)
+    s.spot("sit:ped_business|ped_office:sit|slouch:0.47", X(330.7), Y(95.65) - 0.02)
     s.spot("sit:ped_granny|ped_lady:sit:0.47", X(331.2), Y(122.9) - 0.02)
-    s.spot("who:ped_tourist|ped_beach:map|phone2", X(316.5), Y(94.2), face=(0.2, 1))
-    s.spot("who:ped_skier|ped_woolly:stand|akimbo", X(322.5), Y(97.4), face=(0, -1))
+    s.spot("who:ped_tourist|ped_beach:map|phone2", X(329.4), Y(94.1), face=(0.2, 1))
+    s.spot("who:ped_skier|ped_woolly:stand|akimbo", X(334.0), Y(97.5), face=(0, -1))
     s.spot("who:ped_parent|ped_tourist:stand|point", X(333.0), Y(111.6), face=(0, -1))
     s.spot("who:ped_kid|ped_girl:balloon|cheer", X(334.0), Y(111.5), face=(0, -1))
-    s.spot("who:ped_fisher|ped_grandpa:cane|stand", X(316.0), Y(122.0), face=(0, 1))
-    s.spot("p:suitcase", X(317.2), Y(94.6), face=(1, 0.2))
-    s.spot("p:suitcase", X(323.4), Y(97.0), face=(1, 0.5))
+    s.spot("who:ped_fisher|ped_grandpa:cane|stand", X(333.4), Y(121.6), face=(0, 1))
+    s.spot("p:suitcase", X(330.4), Y(94.5), face=(1, 0.2))
+    s.spot("p:suitcase", X(335.1), Y(97.0), face=(1, 0.5))
     s.spot("p:suitcase", X(332.3), Y(111.2), face=(1, -0.3))
     s.spot("fix:luggage_cart", X(327.0), Y(121.6), face=(1, 0))
     # ---- in the hall: tickets, a board that knows better, coffee, somewhere to wait

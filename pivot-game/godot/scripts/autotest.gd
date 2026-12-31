@@ -8346,6 +8346,103 @@ func _look_rails() -> void:
 		_check("and opens its doors", t.open > 0.9 and t.at != 0, "%.2f" % t.open)
 
 
+## The movers' own train on the lines to the islands: is there room at the boxcar's door at both ends, does it get
+## there, does the door open on to the platform (PIVOT_JOBS=ids: only those).
+## With PIVOT_FREE="x,z,r;…": where near there seven metres by nine are free, for a job to begin or to end (places.gd).
+func _look_freight() -> void:
+	await _ticks(4)
+	if OS.has_environment("PIVOT_FREE"):
+		for s in OS.get_environment("PIVOT_FREE").split(";", false):
+			var w := s.split_floats(",")
+			var found: Array = []
+			var why := {}
+			var x := -w[2]
+			while x <= w[2]:
+				var z := -w[2]
+				while z <= w[2]:
+					var p := Vector3(w[0] + x, 0.0, w[1] + z)
+					z += 1.0
+					p.y = _ground_at(p)
+					if p.y < -0.3:
+						continue
+					for k in 8:
+						var m := _bay(p, k * PI * 0.25)
+						if m[1] != "" or m[0] > 0.6:
+							var no: String = m[1] if m[1] != "" else "slope"
+							why[no] = why.get(no, 0) + 1
+							continue
+						found.append([Vector2(x, z - 1.0).length() + m[0] * 4.0, p.snapped(Vector3.ONE * 0.01), k * 45, m[0]])
+				x += 1.0
+			found.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+			print("FREE near %s: %s" % [s, found.slice(0, 6)])
+			if found.is_empty():
+				print("   ", why)
+		return
+	var ids: Array = []
+	for i in world.Jobs.count():
+		var j: Dictionary = world.Jobs.get_job(i)
+		if j.get("transport") == "train" and world.anchors["transport"][j["dock"]].has("line"):
+			ids.append(i)
+	if OS.has_environment("PIVOT_JOBS"):
+		ids = Array(OS.get_environment("PIVOT_JOBS").split(",")).map(func(q: String) -> int: return int(q))
+	for id in ids:
+		var v = await _pilot_in(id)
+		var p = world.local_player()
+		var j: Dictionary = world.Jobs.get_job(id)
+		var from: Dictionary = world.anchors["transport"][j["dock"]]
+		var dest: Vector3 = world.anchors["arrive"]
+		var name := "%d %s" % [id, j["title"]]
+		_check("%s: it stands at the platform" % name, v.global_position.distance_to(from["pos"]) < 0.6, "at %.1f m, side %d" % [v.at_s, int(v.side)])
+		var room := _door_room(v)
+		_check("%s: there's room at the door" % name, room.is_empty(), str(room))
+		var t := 0.0
+		var t0: float = world.time
+		var top := 0.0
+		var worst := 0.0
+		var rel := Vector3.INF
+		while t < 200.0:
+			var Rails = load("res://scripts/rails.gd")
+			var togo: float = (Rails.near(v.line, dest) - v.at_s) * v.way
+			if togo < 0.5 and absf(v.speed) < 0.3:
+				break
+			var want := clampf(sqrt(maxf(0.0, 2.0 * 2.0 * togo)), 0.0, 18.0)
+			p.test_drive = Vector3(clampf((want - v.speed) * 0.8, -1.0, 1.0), 0, 0)
+			await _ticks(6)
+			t += 0.1
+			top = maxf(top, absf(v.speed))
+			# (the eyes stay in the cab)
+			var eng: Transform3D = (v.cars[0][0] as Node3D).global_transform
+			var eye := eng.affine_inverse() * (v.seat_transform(0) as Transform3D).origin
+			if rel == Vector3.INF:
+				rel = eye
+			worst = maxf(worst, eye.distance_to(rel))
+		var secs: float = world.time - t0
+		await _hop_out(v)
+		var off: float = v.global_position.distance_to(dest)
+		var tip: Vector3 = v.global_transform * (v.ramp_frame * Transform3D(Basis(Vector3.RIGHT, v.ramp_angle), Vector3.ZERO) * Vector3(0, 0, v.ramp_size.y))
+		_check("%s: gets there" % name, off < 1.5 and v.crashes == 0, "%.1f m off, %.0f s, %.0f m/s at most, crashes %d, seat moved %.2f m" % [off, secs, top, v.crashes, worst])
+		_check("%s: the door opens onto the platform" % name, v.ramp_open and absf(tip.y - 1.45) < 0.2, "step %.0f deg, its edge at %s" % [rad_to_deg(v.ramp_angle), tip])
+		room = _door_room(v)
+		_check("%s: there's room at the door there" % name, room.is_empty(), str(room))
+		print("FREIGHT %s: from the door to the drop-off %.0f m" % [name, tip.distance_to(world.stops[0]["at"])])
+
+
+## What stands in front of the boxcar's door (three metres wide, two deep).
+func _door_room(v) -> Array:
+	var q := PhysicsShapeQueryParameters3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(3.0, 1.9, 2.0)
+	q.shape = box
+	q.transform = v.global_transform * v.ramp_frame * Transform3D(Basis(), Vector3(0, 1.3, 1.45))
+	q.collision_mask = 1 | 16
+	var out: Array = []
+	for h in world.get_world_3d().direct_space_state.intersect_shape(q, 8):
+		if h["collider"] is RigidBody3D and h["collider"] in world.items:
+			continue
+		out.append("%s at %s" % [h["collider"].name, (h["collider"] as Node3D).global_position.snapped(Vector3.ONE * 0.1)])
+	return out
+
+
 func _look_lift() -> void:
 	var p = world.local_player()
 	var l = world.anchors["lift"]
@@ -12355,7 +12452,7 @@ func _look_sites() -> void:
 		for k: String in Places.LIST:
 			var e: Array = Places.LIST[k]
 			var m := _bay(e[1], e[2])
-			var t := _truck_room(e[3], e[4])
+			var t := _truck_room(e[3], e[4]) if not k.ends_with("stop") else ""     # (nobody gets there by truck)
 			if m[0] > 1.1 or m[1] != "" or t != "":
 				bad += 1
 				print("SITE %s: slope %.2f, in the way: %s, the truck: %s" % [k, m[0], m[1], t])

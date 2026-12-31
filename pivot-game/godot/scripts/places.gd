@@ -44,6 +44,11 @@ const LIST := {
 	"igloo": ["the igloos", Vector3(934.0, 4.00, -666.0), 0.00, Vector3(934.0, 4.00, -637.0), -3.14],
 	"summit": ["the summit", Vector3(852.0, 128.01, -934.0), 0.79, Vector3(858.4, 128.01, -927.6), 2.36],
 	"lava": ["LAVALAND", Vector3(742.0, 0.00, 662.0), 3.14, Vector3(742.0, 0.09, 646.5), -1.57],
+	# by the islands' stations
+	"palmstop": ["Palm Point", Vector3(-104.0, 0.0, -695.0), -1.57, Vector3(-120.0, 0.0, -695.0), 0.0],
+	"snowstop": ["Numb Toe Halt", Vector3(704.0, 0.0, -532.0), 3.14, Vector3(704.0, 0.0, -546.0), 0.0],
+	"lavastop": ["Hot Foot Station", Vector3(767.0, 0.27, 638.0), 3.14, Vector3(767.0, 0.0, 648.0), 0.0],
+	"covestop": ["the Cove station", Vector3(225.0, 0.0, 862.0), 3.14, Vector3(225.0, 0.0, 850.0), 0.0],
 	"haunt": ["the haunted house", Vector3(708.0, 0.00, 704.0), 3.13, Vector3(734.8, 0.00, 692.9), -0.79],
 }
 ## What's marked of it: across it, and away from the truck.

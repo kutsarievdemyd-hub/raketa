@@ -7,11 +7,19 @@ extends RefCounted
 const Arch = preload("res://scripts/arch.gd")
 const Lines = preload("res://scripts/rail_lines.gd")
 const Sites = preload("res://scripts/sites.gd")
+const Places = preload("res://scripts/places.gd")
 
 const RAIL := 0.32                      # the rails' top, over the line
 const CENTRAL := Vector3(318.0, 0.0, 107.0)
 ## line -> its station on the island: [which way it's turned, how many pieces its bridges are]
 const ENDS := {"palm": [PI / 2, 11], "snow": [0.0, 6], "volcano": [0.0, 7], "cove": [PI, 9]}
+
+## Which side of a train that comes in there the platform's on: -1 left, 1 right.
+const ISLE_SIDE := {"palm": -1.0, "snow": -1.0, "volcano": 1.0, "cove": 1.0}
+## Where the middle of the movers' boxcar stops: this far from the buffers in town, and on the islands (where there's
+## nothing in front of its door).
+const DOCK := 17.6
+const ISLE_DOCK := {"palm": 17.6, "snow": 31.0, "volcano": 17.6, "cove": 19.4}
 
 static var _dense: Dictionary = {}      # line -> [its points every metre, how far it leans there, how long it is]
 
@@ -33,10 +41,31 @@ static func build(c: Dictionary) -> void:
 			if Arch.has(n):
 				var e: Array = Arch.book(n).spots["at"][0]
 				Arch.put(c, n, Vector3(e[0], e[1], e[2]))
+	_docks(c)
 	_station(c, "rs_central", CENTRAL, 0.0, rng, 60.0)
 	for k: String in ENDS:
 		var end: Vector3 = at(k, length(k))[0]
 		_station(c, "rs_" + k, end, ENDS[k][0], rng, 70.0)
+	# (what's carried there needs its room)
+	for k: String in ["palmstop", "snowstop", "lavastop", "covestop"]:
+		var p: Vector3 = Places.LIST[k][1]
+		Sites.clear(c, Rect2(p.x - 6.0, p.z - 6.0, 12.0, 12.0))
+
+
+## Where the movers' own train stands when a job goes to one of the islands by rail (or comes from there), and on
+## which side the platform is; and at Pivot Central where the freight waits for it.
+static func _docks(c: Dictionary) -> void:
+	const PLATFORMS := {"palm": ["1", 95.4, 1.0, "Palm Point"], "snow": ["2", 95.9, -1.0, "Numb Toe Halt"], "volcano": ["4", 110.0, -1.0, "Hot Foot Station"], "cove": ["5", 123.1, 1.0, "The Cove"]}
+	for k: String in PLATFORMS:
+		var e: Array = PLATFORMS[k]
+		var a := stand(k, DOCK, 1.0, -3.0, 3.0)
+		var away := Vector3(0, 0, e[2])
+		c["transport"]["c_" + k] = {"pos": a.origin, "yaw": -PI / 2, "line": k, "away": away, "name": "Pivot Central, Platform " + e[0], "cargo": Vector3(319.0, 1.45, e[1]),
+			"spawn": Vector3(308.4, 1.45, e[1]), "face": Vector3(1, 0, 0), "lay": [-6.2, 6.2, -2.0, 1.4]}
+		# (on the island it waits facing home; the platform's on the left of what comes in, or on the right)
+		var b := stand(k, length(k) - float(ISLE_DOCK[k]), -1.0, -3.0, 3.0)
+		var out: Vector3 = b.basis.x * (1.0 if ISLE_SIDE[k] < 0.0 else -1.0)
+		c["transport"]["r_" + k] = {"pos": b.origin, "yaw": atan2(b.basis.z.x, b.basis.z.z), "line": k, "away": out.normalized(), "name": e[3]}
 
 
 static func _station(c: Dictionary, n: String, p: Vector3, yaw: float, rng: RandomNumberGenerator, reach: float) -> void:
@@ -58,6 +87,44 @@ static func at(line: String, s: float) -> Array:
 	var n := ps.size()
 	var i := clampi(int(floorf(s)), 0, n - 2)
 	return [ps[i] + (ps[i + 1] - ps[i]) * (s - i), lerpf(ls[i], ls[i + 1], clampf(s - i, 0.0, 1.0))]
+
+
+## How far along the line the spot nearest to `p` is; `hint`: about there (-1: anywhere).
+static func near(line: String, p: Vector3, hint := -1.0) -> float:
+	var ps: PackedVector3Array = dense(line)[0]
+	var a := 0
+	var b := ps.size() - 1
+	if hint >= 0.0:
+		a = clampi(int(hint) - 25, 0, b)
+		b = clampi(int(hint) + 25, 0, b)
+	var best := a
+	var d := INF
+	for i in range(a, b + 1):
+		var e := Vector2(ps[i].x - p.x, ps[i].z - p.z).length_squared()
+		if e < d:
+			d = e
+			best = i
+	if hint >= 0.0 and d > 900.0:
+		return near(line, p)
+	var i := clampi(best, 1, ps.size() - 2)
+	var dir := (ps[i + 1] - ps[i - 1]).normalized()
+	return best + clampf((p - ps[best]).dot(dir), -1.0, 1.0)
+
+
+## Where something on two bogies stands: its middle `s` metres along, facing on along the line (`way` 1) or back
+## (-1), with its bogies `front` and `rear` metres from its middle (local z).
+static func stand(line: String, s: float, way: float, front: float, rear: float) -> Transform3D:
+	var a := at(line, s - way * front)
+	var b := at(line, s - way * rear)
+	var pa: Vector3 = a[0]
+	var pb: Vector3 = b[0]
+	var dir := (pa - pb).normalized()
+	var lean := (float(a[1]) + float(b[1])) * 0.5 * way
+	var right := dir.cross(Vector3.UP).normalized()
+	var up := right.cross(dir)
+	up = up * cos(lean) + right * sin(lean)
+	var x := up.cross(-dir).normalized()
+	return Transform3D(Basis(x, up, -dir), pb + dir * rear + Vector3(0, RAIL, 0))
 
 
 ## Its points a metre apart (the last ones straight on past the end).

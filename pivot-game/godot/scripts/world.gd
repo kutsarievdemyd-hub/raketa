@@ -405,17 +405,22 @@ func _build_level() -> void:
 			truck = ShipScript.new()
 		"train":
 			truck = TrainScript.new()
-			var line: Dictionary = anchors["transport"]["station"]
-			truck.x_min = line["x_min"]
-			truck.x_max = line["x_max"]
-			# the boxcar's door opens on the platform side, whichever way the train faces
 			var dock: Dictionary = anchors["transport"][job["dock"]]
+			if dock.has("line"):
+				truck.on_line(dock["line"], [anchors["transport"]["c_" + dock["line"]], anchors["transport"]["r_" + dock["line"]]])
+			else:
+				var line: Dictionary = anchors["transport"]["station"]
+				truck.x_min = line["x_min"]
+				truck.x_max = line["x_max"]
+			# the boxcar's door opens on the platform side, whichever way the train faces
 			truck.side = 1.0 if (Basis(Vector3.UP, float(dock["yaw"])) * Vector3.RIGHT).dot(dock["away"]) > 0.0 else -1.0
 		"plane":
 			truck = PlaneScript.new()
 		_:
 			_clear_truck_lane()
 			truck = TruckScript.new()
+	if anchors.has("trains"):
+		anchors["trains"].close(String(truck.get("line")) if truck.get("line") != null else "")
 	truck.setup(self, host)
 	level_root.add_child(truck)
 	truck.place(anchors["truck_pos"], anchors["truck_yaw"])
@@ -698,7 +703,7 @@ func _job_sites() -> void:
 
 ## The dock (station, apron) that belongs to a drop-off.
 func _berth(ds: Dictionary) -> Dictionary:
-	return anchors["transport"][ds.get("hub", ds.get("dock", job["dock"]))]
+	return anchors["transport"][job.get("berth", ds.get("hub", ds.get("dock", job["dock"])))]
 
 
 const STOP_COLORS := ["#3DDC84", "#4FB3F6", "#FF6FA5", "#F4F1EA"]
