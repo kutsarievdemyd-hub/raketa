@@ -9296,10 +9296,15 @@ func _look_chart() -> void:
 	_scam.near = 0.5
 	_scam.far = 700.0
 	var no := 0
+	# (PIVOT_TILES=x,z;x,z: only these, by their corners)
+	var only := OS.get_environment("PIVOT_TILES").split(";", false)
 	var z := w[1]
 	while z < w[3]:
 		var x := w[0]
 		while x < w[2]:
+			if not only.is_empty() and not "%d,%d" % [int(x), int(z)] in only:
+				x += side
+				continue
 			var high := -9.0
 			for a in 13:
 				for b in 13:

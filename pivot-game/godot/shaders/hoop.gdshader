@@ -14,6 +14,10 @@ varying float far;
 void vertex() {
 	VERTEX.xy *= 1.0 + 0.35 * pop;
 	far = length((MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
+	if (kind < 1.5) {
+		// (seen from afar it's drawn broader, or there'd be a hair of it)
+		VERTEX.xy += normalize(VERTEX.xy) * (UV.x * 2.0 - 1.0) * clamp(far - 20.0, 0.0, 700.0) * 0.0055;
+	}
 }
 
 void fragment() {
@@ -33,6 +37,7 @@ void fragment() {
 		float k = fract((s - abs(u) * 0.55) * 0.62 - TIME * 0.9);
 		float arrow = smoothstep(0.0, 0.06, k) * (1.0 - smoothstep(0.42, 0.50, k));
 		a = mix(0.26 + 0.66 * arrow, 0.95, edge);
+		a = mix(a, 0.92, smoothstep(40.0, 130.0, far));
 		col = mix(col, vec3(1.0), 0.25 * edge);
 	}
 	ALBEDO = col * 1.15;
