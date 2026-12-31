@@ -64,28 +64,54 @@ def scraps(count, seed, long, wide, share=1.0, tip=1.0):
 
 
 def sand():
-    """Dry beach sand: grains, wind ripples that wander, a shell or a pebble here and there. Tile 4 m."""
+    """Beach sand the wind and many feet have been at: ripples with a steep side, dark grains gathered in the troughs,
+    shells, pebbles, bits of weed, dents. Tile 4 m."""
     s = 3000
     lump = fbm(5, 4, s + 1, 0.55)
     grain = noise(1000, s + 2)
     coarse, _, gid = worley(520, s + 3)
     speck = (1 - sstep(0.12, 0.3, coarse)) * (hash01(gid, 1) < 0.22)
-    # ripples: lines across the wind, bent, fading out in places
-    bend = noise(3, s + 4) * 0.42 + noise(9, s + 5) * 0.12
-    ph = (V * 34 + bend * 2.4 + np.sin(U * 2 * np.pi) * 0.4) * 2 * np.pi
-    ripple = (np.sin(ph) * 0.5 + 0.5) ** 1.4
-    where = sstep(-0.7, 0.9, noise(4, s + 6)) * 0.85
-    dents = sstep(1.0, 2.2, noise(26, s + 7))
-    h = lump * 5.0 + ripple * where * 5.0 + grain * 0.28 + speck * 0.7 - dents * 5.0
-    tone = 0.5 + 0.16 * lump + 0.10 * (ripple - 0.5) * where + 0.09 * grain
-    alb = ramp(tone, (0.0, (196, 166, 118)), (0.5, (226, 201, 154)), (1.0, (243, 226, 188)))
-    alb = mix(alb, ramp(hash01(gid, 2), (0, (150, 118, 84)), (0.5, (236, 226, 206)), (1, (120, 104, 92))), speck * 0.6)
-    f1, _, sid, sx, sy = cells(22, s + 8)
-    shell = (hash01(sid, 3) < 0.09) * (1 - sstep(0.075, 0.1, np.hypot(sx * 1.25, sy)))
-    rib = 0.5 + 0.5 * np.cos(np.arctan2(sy + 0.08, sx) * 26)
-    alb = mix(alb, ramp(hash01(sid, 4), (0, (246, 238, 224)), (0.5, (238, 206, 186)), (1, (214, 190, 170))) * (0.86 + 0.14 * rib)[..., None], shell)
-    h += shell * (3.0 * (1 - (f1 / 0.1).clip(0, 1) ** 2) + rib * 0.5)
-    save("sand", alb, h, 0.93 - speck * 0.2 - shell * 0.35, 4.0, 0.8)
+    # ripples across the wind, that split and run together: a wave whose phase wanders, sharper on one side
+    bend = noise(3, s + 4) * 0.42 + noise(9, s + 5) * 0.16 + noise(22, s + 15) * 0.05
+    ph = V * 38 + bend * 2.6 + np.sin(U * 2 * np.pi) * 0.4
+    t = np.mod(ph, 1.0)
+    ripple = np.where(t < 0.68, sstep(0.0, 0.68, t), 1 - sstep(0.68, 1.0, t))
+    where = sstep(-1.1, 0.7, noise(4, s + 6)) * (0.35 + 0.65 * sstep(-0.8, 0.8, noise(13, s + 16)))
+    # dents of feet long gone
+    d1, _, di, dx, dy = cells(13, s + 17)
+    da = hash01(di, 2) * np.pi * 2
+    du, dv = dx * np.cos(da) + dy * np.sin(da), -dx * np.sin(da) + dy * np.cos(da)
+    dr = np.hypot(du / 0.34, dv / 0.15) + noise(30, s + 18) * 0.09
+    on = (hash01(di, 3) < 0.30)
+    dent = on * (1 - sstep(0.35, 1.0, dr))
+    lip = on * np.exp(-((dr - 1.12) / 0.16) ** 2)
+    where = where * (1 - dent * 0.8)
+    small = sstep(1.0, 2.2, noise(26, s + 7))
+    h = lump * 5.0 + ripple * where * 7.0 + grain * 0.3 + speck * 0.8 - small * 4.0 - dent * 16.0 + lip * 5.0
+    trough = (1 - ripple) * where
+    tone = 0.52 + 0.085 * lump + 0.15 * (ripple - 0.5) * where + 0.09 * grain - dent * 0.10 + lip * 0.05
+    alb = ramp(tone, (0.0, (190, 158, 110)), (0.5, (226, 201, 154)), (1.0, (246, 230, 194)))
+    dark = (hash01(gid, 5) < 0.10 + 0.5 * trough) * (1 - sstep(0.16, 0.34, coarse))
+    alb = mix(alb, rgb(146, 112, 76), dark * 0.38)
+    alb = mix(alb, ramp(hash01(gid, 2), (0, (150, 118, 84)), (0.5, (240, 230, 210)), (1, (120, 104, 92))), speck * 0.6)
+    f1, _, sid, sx, sy = cells(26, s + 8)
+    kind = hash01(sid, 3)
+    a = hash01(sid, 6) * np.pi * 2
+    u, v = sx * np.cos(a) + sy * np.sin(a), -sx * np.sin(a) + sy * np.cos(a)
+    big = 0.7 + 0.6 * hash01(sid, 7)
+    fan = np.arctan2(u, v + 0.075 * big)
+    rad = np.hypot(u, v + 0.075 * big) / big
+    shell = (kind < 0.11) * (1 - sstep(0.125, 0.14, rad + 0.006 * np.cos(fan * 22))) * (1 - sstep(0.95, 1.1, np.abs(fan)))
+    rib = 0.5 + 0.5 * np.cos(fan * 22)
+    band = 0.5 + 0.5 * np.cos(rad * 150)
+    alb = mix(alb, ramp(hash01(sid, 4), (0, (248, 240, 228)), (0.5, (240, 200, 178)), (1, (206, 172, 158))) * (0.80 + 0.16 * rib + 0.06 * band)[..., None], shell)
+    pr = 0.045 + 0.05 * hash01(sid, 8)
+    peb = (kind > 0.90) * (1 - sstep(pr * 0.85, pr, np.hypot(u, v * 1.35)))
+    alb = mix(alb, ramp(hash01(sid, 9), (0, (126, 120, 118)), (0.5, (176, 160, 142)), (1, (218, 210, 200))), peb)
+    weed_m, wi, weed_h, _ = scraps(17, s + 9, 0.30, 0.035, 0.045)
+    alb = mix(alb, ramp(hash01(wi, 7), (0, (92, 80, 48)), (1, (134, 116, 66))), weed_m * 0.75)
+    h += shell * (4.0 + rib * 0.7) + peb * 9.0 * np.sqrt(np.clip(1 - (np.hypot(u, v * 1.35) / pr) ** 2, 0, 1)) + weed_h * 2.5
+    save("sand", alb, h, 0.93 - speck * 0.2 - shell * 0.4 - peb * 0.3, 4.0, 0.8)
 
 
 def rock():
@@ -189,24 +215,44 @@ def _twigs(paths, r):
 
 
 def dirt():
-    """A dirt road: trodden earth, stones pressed into it, cracks where it dried. Tile 4 m."""
+    """A dirt road: trodden earth, clods, stones pressed into it, plates where a puddle dried, straw, a tuft of green. Tile 4 m."""
     s = 3400
-    lump = fbm(5, 5, s + 1, 0.58)
+    lump = fbm(6, 5, s + 1, 0.6)
     fine = noise(900, s + 2) * 0.6 + noise(300, s + 3) * 0.4
     f1, f2, i, x, y = cells(70, s + 4)
     size = 0.13 + 0.2 * hash01(i, 1) ** 2
-    st = (1 - sstep(size * 0.8, size, f1 * (1 + 0.2 * np.sin(np.arctan2(y, x) * 3 + hash01(i, 2) * 6)))) * (hash01(i, 3) < 0.4)
+    an = np.arctan2(y, x)
+    q = f1 * (1 + 0.13 * np.sin(an * 2 + hash01(i, 2) * 6) + 0.07 * np.sin(an * 3 + hash01(i, 7) * 6) + 0.05 * np.sin(an * 5 + hash01(i, 8) * 6))
+    st = (1 - sstep(size * 0.8, size, q)) * (hash01(i, 3) < 0.5)
+    halo = (1 - sstep(size, size * 1.7, q)) * (hash01(i, 3) < 0.5) - st  # earth pushed up round a stone, in its shade
+    b1, _, bi, bx, by = cells(21, s + 12)
+    bs = 0.10 + 0.13 * hash01(bi, 1)
+    bq = b1 * (1 + 0.16 * np.sin(np.arctan2(by, bx) * 3 + hash01(bi, 2) * 6) + 0.07 * np.sin(np.arctan2(by, bx) * 7 + hash01(bi, 5) * 6))
+    big = (1 - sstep(bs * 0.86, bs, bq)) * (hash01(bi, 3) < 0.30)
     g1, _, j = worley(230, s + 5)
-    gr = (1 - sstep(0.18, 0.32, g1)) * (hash01(j, 3) < 0.4)
-    c1, c2, _ = worley(16, s + 6)
-    c1, c2 = warp(c1, noise(20, s + 7) * 14, noise(20, s + 8) * 14), warp(c2, noise(20, s + 7) * 14, noise(20, s + 8) * 14)
-    cr = (1 - sstep(0.0, 0.035, c2 - c1)) * sstep(0.2, 1.1, noise(4, s + 9))
-    alb = ramp(0.5 + lump * 0.17 + fine * 0.07, (0, (106, 78, 52)), (0.5, (148, 114, 78)), (1, (184, 152, 110)))
-    alb = mix(alb, ramp(hash01(i, 5), (0, (122, 114, 104)), (0.5, (158, 146, 128)), (1, (188, 178, 160))), st * 0.9)
-    alb = mix(alb, ramp(hash01(j, 5), (0, (110, 92, 72)), (1, (190, 170, 138))), gr * 0.6)
-    alb *= (1 - 0.45 * cr)[..., None]
-    h = lump * 9 + fine * 0.8 + st * 7 * (1 - (f1 / size).clip(0, 1) ** 2) + gr * 1.6 - cr * 6
-    save("dirt", alb, h, 0.94 - st * 0.12, 4.0, 0.75)
+    gr = (1 - sstep(0.18, 0.32, g1)) * (hash01(j, 3) < 0.5)
+    clod = sstep(0.6, 1.5, noise(90, s + 13)) * sstep(-0.4, 0.9, noise(7, s + 14))
+    dry = sstep(0.35, 1.0, noise(4, s + 9))
+    c1, c2, ci = worley(24, s + 6)
+    wx, wy = noise(24, s + 7) * 12, noise(24, s + 8) * 12
+    c1, c2, plate = warp(c1, wx, wy), warp(c2, wx, wy), warp(hash01(ci, 4), wx, wy)
+    cr = (1 - sstep(0.0, 0.07, c2 - c1)) * dry
+    curl = sstep(0.32, 0.06, c2 - c1) * dry
+    tone = 0.5 + lump * 0.10 + fine * 0.075 + clod * 0.05 + dry * (0.12 + 0.10 * (plate - 0.5)) + curl * 0.05
+    alb = ramp(tone, (0, (102, 74, 49)), (0.5, (148, 114, 78)), (1, (194, 164, 122)))
+    alb = mix(alb, ramp(hash01(j, 5), (0, (106, 88, 68)), (1, (196, 176, 144))), gr * 0.65)
+    alb *= (1 - 0.18 * halo.clip(0, 1))[..., None]
+    alb = mix(alb, ramp(hash01(i, 5), (0, (118, 110, 102)), (0.5, (158, 146, 128)), (1, (194, 184, 166))) * (0.94 + fine * 0.05)[..., None], st * 0.95)
+    alb = mix(alb, ramp(hash01(bi, 6), (0, (128, 122, 116)), (0.6, (160, 148, 132)), (1, (186, 176, 160))) * (0.95 + 0.06 * noise(220, s + 15))[..., None], big)
+    alb *= (1 - 0.5 * cr)[..., None]
+    sm, si, sh, _ = scraps(40, s + 16, 0.42, 0.022, 0.16)
+    alb = mix(alb, ramp(hash01(si, 7), (0, (190, 164, 104)), (1, (222, 200, 144))), sm * 0.9)
+    tuft = sstep(2.15, 2.5, noise(9, s + 17) + 0.35 * noise(70, s + 18))
+    blade = 0.5 + 0.5 * noise(420, s + 19, 4.0, 1.1).clip(-1.6, 1.6) / 1.6
+    alb = mix(alb, ramp(blade, (0, (62, 78, 36)), (1, (128, 150, 74))), tuft * 0.85)
+    dome = lambda d, r: np.sqrt(np.clip(1 - (d / r) ** 2, 0, 1))
+    h = lump * 7 + fine * 0.9 + clod * 3.5 + st * 7 * dome(q, size) + halo.clip(0, 1) * 1.2 + big * 22 * dome(bq, bs) + gr * 1.7 - cr * 6 + curl * 1.6 + sh * 2.0 + tuft * (2 + 6 * blade)
+    save("dirt", alb, h, 0.94 - st * 0.14 - big * 0.16, 4.0, 0.75)
 
 
 def gravel():
@@ -285,68 +331,126 @@ def cobble():
 
 
 def planks():
-    """Boards that have been out in the weather: silver-grey, cracked, nail heads, gaps. Tile 2.4 m (12 boards)."""
+    """Boards that have been out in the weather for years: silver-grey over brown, the soft wood worn away between the
+    rings, knots with rings of their own, splits from the ends, nails and the rust below them, gaps. Tile 2.4 m (12 boards)."""
     s = 3800
     n = 12
     T = 2.4
+    mm = T * 1000
+    bw = mm / n
     y = V * n
     b = np.floor(y).astype(np.int32)
     fy = y - b
-    cut = hash01(b, 1)
-    along = np.mod(U - cut, 1.0)
+    along = np.mod(U - hash01(b, 1), 1.0)
     half_ = (along > 0.5).astype(np.int32)
     i = b * 2 + half_
-    al = np.mod(along, 0.5) * T * 1000
-    ac = (np.abs(fy - 0.5) - 0.5) * -T * 1000 / n
-    e = np.minimum(np.minimum(al, 0.5 * T * 1000 - al), ac) + noise(200, s + 1) * 0.5
-    top = sstep(2.0, 3.4, e)
-    # the grain: long lines that swerve round knots
-    kx, ky = (hash01(i, 2) * 0.8 + 0.1) * 0.5 * T * 1000, (hash01(i, 3) * 0.7 + 0.15) * T * 1000 / n
-    dx, dy = (al - kx) / 52.0, (fy * T * 1000 / n - ky) / 13.0
-    q = np.hypot(dx, dy)
-    knot = (hash01(i, 4) < 0.55)
-    bend = np.where(knot, np.sign(dy) * 9.0 * np.exp(-q * 0.8), 0)
-    ln = fy * T * 1000 / n + bend + noise(3, s + 2, 5.0) * 5 + noise(12, s + 3, 9.0) * 2
-    g = np.sin(ln * (0.75 + 0.3 * hash01(i, 5)) * 1.7 + hash01(i, 6) * 40) * 0.5 + 0.5
-    g2 = noise(640, s + 4, 26.0)
-    ring = np.where(knot, (np.sin(q * 11) * 0.5 + 0.5) * np.exp(-(q * 1.1) ** 4), 0)
-    core = np.where(knot, 1 - sstep(0.55, 0.8, q), 0)
-    crack = sstep(1.5, 2.1, noise(110, s + 5, 22.0)) * top
-    t = 0.5 + 0.16 * (g - 0.5) + 0.07 * g2 + 0.3 * (hash01(i, 7) - 0.5)
-    alb = ramp(t, (0, (96, 86, 76)), (0.4, (140, 129, 116)), (0.7, (170, 159, 144)), (1, (198, 188, 172)))
-    alb = mix(alb, ramp(t, (0, (110, 78, 52)), (1, (190, 150, 106))), hash01(i, 8) * 0.55 * sstep(-1, 1, noise(5, s + 6)))
-    alb = mix(alb, rgb(78, 58, 44), core * 0.8 + ring * 0.2)
+    al = np.mod(along, 0.5) * mm  # mm from the board's left end
+    ln = 0.5 * mm
+    sy = (fy - 0.5) * bw
+    out = noise(160, s + 1, 4.0) * 0.8 + noise(28, s + 11, 4.0) * 0.9
+    e = -rounded_rect(al - ln / 2, sy, ln / 2, bw / 2, 5.0) + out
+    top = sstep(2.0, 3.6, e)
+    # the rings of a board sawn from a trunk: long arches, pushed aside by knots
+    u, v = al / 1000.0, sy / bw
+    cen = hash01(i, 21) * 1.6 - 0.2
+    ring = (u - cen) ** 2 * (1.2 + 2.6 * hash01(i, 22)) + v * (2.6 + 4.0 * hash01(i, 23)) * np.where(hash01(i, 24) < 0.5, 1, -1) + hash01(i, 6) * 40
+    ring += noise(4, s + 2, 5.0) * 0.30 + noise(16, s + 3, 9.0) * 0.10
+    core = np.zeros((N, N), f32)
+    eye = np.zeros((N, N), f32)
+    for k, share in ((0, 0.5), (1, 0.28)):
+        kx, ky = (hash01(i, 30 + k) * 0.84 + 0.08) * ln, (hash01(i, 32 + k) - 0.5) * 0.66 * bw
+        size = 9.0 + 12.0 * hash01(i, 34 + k)
+        q = np.hypot((al - kx) / 1.5, sy - ky) / size + noise(90, s + 40 + k) * 0.05
+        on = hash01(i, 36 + k) < share
+        w = np.exp(-(np.hypot((al - kx) / 4.5, sy - ky) / size / 1.35) ** 2) * on
+        ring = ring * (1 - w) + (q * 1.15) * w
+        core = np.maximum(core, on * (1 - sstep(0.75, 0.95, q)))
+        eye = np.maximum(eye, on * (1 - sstep(0.12, 0.34, q + noise(200, s + 42 + k) * 0.05)))
+    t = np.mod(ring * 2.4, 1.0)
+    late = sstep(0.45, 0.93, t) * (1 - sstep(0.93, 1.0, t))
+    fib = noise(700, s + 4, 26.0)
+    fib2 = noise(240, s + 5, 30.0)
+    # splits: from the ends inwards, along the grain
+    lean = noise(9, s + 6, 6.0) * 0.05
+    near = np.minimum(al, ln - al)
+    split = np.zeros((N, N), f32)
+    for k in range(3):
+        at = (hash01(i * 2 + (al > ln / 2), 50 + k) - 0.5) * 0.8
+        deep = 60 + 330 * hash01(i * 2 + (al > ln / 2), 53 + k) ** 2
+        w = 1.9 * np.clip(1 - near / deep, 0, 1)
+        split = np.maximum(split, (1 - sstep(w * 0.55, w + 0.01, np.abs(v - at - lean) * bw)) * (w > 0.05) * (hash01(i * 2 + (al > ln / 2), 56 + k) < 0.55))
+    check = sstep(1.7, 2.3, noise(150, s + 7, 26.0)) * sstep(-0.2, 1.2, noise(7, s + 8, 2.0))
+    crack = np.maximum(split, check * 0.75) * top
+    tone = 0.5 + 0.10 * (0.5 - late) + 0.06 * fib + 0.05 * fib2 + 0.30 * (hash01(i, 7) - 0.5) + 0.05 * noise(12, s + 9, 3.0)
+    grey = ramp(tone, (0, (104, 98, 92)), (0.4, (146, 139, 130)), (0.7, (176, 169, 158)), (1, (204, 198, 186)))
+    brown = ramp(tone, (0, (98, 70, 46)), (0.5, (152, 114, 76)), (1, (196, 158, 114)))
+    warm = (0.10 + 0.55 * hash01(i, 8) ** 2) * sstep(-1.2, 1.0, noise(5, s + 10, 3.0)) + 0.10 * late
+    alb = mix(grey, brown, warm.clip(0, 1))
+    alb = mix(alb, alb * rgb(150, 128, 108), late * 0.55)
+    alb = mix(alb, rgb(112, 80, 54) * (0.86 + 0.26 * (np.sin(ring * 2.4 * np.pi * 4) * 0.5 + 0.5))[..., None], core * 0.72)
+    alb = mix(alb, rgb(54, 38, 28), eye * 0.85)
     nail = np.zeros((N, N), f32)
-    for a in (34.0, 0.5 * T * 1000 - 34.0):
-        for w in (0.24, 0.76):
-            nail = np.maximum(nail, 1 - sstep(4.0, 5.2, np.hypot(al - a, (fy - w) * T * 1000 / n)))
-    alb = mix(alb, rgb(84, 66, 58), nail * 0.9)
-    alb *= (1 - 0.55 * crack)[..., None]
+    rust = np.zeros((N, N), f32)
+    for a in (34.0, ln - 34.0):
+        for k, w in enumerate((-0.26, 0.26)):
+            d = np.hypot(al - a, sy - w * bw)
+            nail = np.maximum(nail, 1 - sstep(3.6, 4.8, d))
+            rust = np.maximum(rust, np.exp(-(np.hypot((al - a) / 3.2, sy - w * bw) / 9.0) ** 2) * (0.35 + 0.65 * hash01(i, 60 + k)))
+    alb = mix(alb, alb * rgb(150, 104, 78), rust * 0.75)
+    alb = mix(alb, rgb(74, 62, 58), nail * 0.9)
+    alb *= (1 - 0.62 * crack)[..., None]
+    alb *= (0.84 + 0.16 * sstep(2.0, 9.0, e))[..., None]
+    green = sstep(12.0, 1.0, e + noise(110, s + 12) * 3.0) * sstep(0.2, 1.3, noise(7, s + 13))
+    alb = mix(alb, rgb(112, 122, 82), green * 0.35)
     alb = mix(np.broadcast_to(rgb(30, 26, 22), (N, N, 3)), alb, top)
-    cup = -1.6 * (2 * (fy - 0.5)) ** 2 * np.where(hash01(i, 9) < 0.5, 1, -0.6)
-    h = -13 * (1 - top) + top * ((g - 0.5) * 1.1 + g2 * 0.28 + cup + (hash01(i, 10) - 0.5) * 2.4) - crack * 2.4 - nail * 0.9
-    save("planks", alb, h, 0.86 + 0.08 * (1 - top) - nail * 0.3, T, 0.9)
+    cup = -1.6 * (2 * v) ** 2 * np.where(hash01(i, 9) < 0.5, 1, -0.6)
+    h = -13 * (1 - top) + top * (late * 0.9 + fib * 0.22 + fib2 * 0.12 + core * 1.1 + cup + (hash01(i, 10) - 0.5) * 2.4 - 2.2 * (1 - sstep(2.0, 8.0, e))) - crack * 2.6 - nail * 0.9
+    save("planks", alb, h, 0.86 + 0.08 * (1 - top) - nail * 0.3 - late * 0.05, T, 0.9)
 
 
 def ice():
-    """A frozen lake: dark and clear in places, white cracks through it, bubbles, a dusting of snow. Tile 6 m."""
+    """A frozen lake: clear and deep, sheets of cracks that go down into it, strings of bubbles, the lines of skates,
+    a breath of snow the wind left in the scratches. Tile 6 m."""
     s = 3900
     r = np.random.default_rng(s)
     deep = fbm(4, 4, s + 1, 0.5)
-    alb = ramp(0.5 + deep * 0.17, (0, (92, 146, 178)), (0.5, (138, 188, 212)), (1, (188, 220, 234)))
+    alb = ramp(0.5 + deep * 0.10, (0, (92, 146, 178)), (0.5, (134, 186, 210)), (1, (178, 214, 230)))
     c = np.zeros((N, N), f32)
-    for k, (n, w) in enumerate(((5, 0.012), (13, 0.016), (30, 0.02))):
-        a, b, _ = worley(n, s + 10 + k)
-        a, b = warp(a, noise(12, s + 20 + k) * 16, noise(12, s + 30 + k) * 16), warp(b, noise(12, s + 20 + k) * 16, noise(12, s + 30 + k) * 16)
-        c = np.maximum(c, (1 - sstep(0, w * 2.2, b - a)) * (1.0, 0.7, 0.45)[k] * sstep(-1.0, 0.4, noise(6, s + 40 + k)))
-    haze = sstep(0.3, 1.8, fbm(8, 5, s + 50, 0.6))
-    f1, _, i = worley(120, s + 51)
-    bub = (1 - sstep(0.12, 0.2, f1)) * (hash01(i, 1) < 0.2) * sstep(0.2, 1.0, noise(5, s + 52))
-    alb = mix(alb, rgb(236, 246, 252), np.clip(c * 0.85 + haze * 0.35 + bub * 0.7, 0, 1))
-    dust = sstep(0.7, 1.6, fbm(5, 6, s + 53, 0.62))
-    alb = mix(alb, rgb(246, 250, 254), dust * 0.92)
-    h = deep * 1.2 - c * 1.4 + dust * 3.0 + noise(500, s + 54) * 0.05
-    save("ice", alb, h, 0.1 + 0.25 * c + 0.7 * dust + 0.08 * haze, 6.0, 0.6)
+    wall = np.zeros((N, N), f32)  # a crack seen down through the ice: a pale curtain on one side of it
+    for k, (n, w) in enumerate(((4, 0.007), (9, 0.010), (24, 0.014))):
+        wx, wy = noise(12, s + 20 + k) * 16 + noise(60, s + 60 + k) * 2, noise(12, s + 30 + k) * 16 + noise(60, s + 70 + k) * 2
+        a, b, i = worley(n, s + 10 + k)
+        a, b, own = warp(a, wx, wy), warp(b, wx, wy), warp(hash01(i, 1), wx, wy)
+        here = sstep(-1.0, 0.4, noise(6, s + 40 + k))
+        c = np.maximum(c, (1 - sstep(0, w * 2.0, b - a)) * (1.0, 0.75, 0.4)[k] * here)
+        if k < 2:
+            wall = np.maximum(wall, np.exp(-(b - a) / (0.10, 0.12)[k]) * (own > 0.5) * here * (0.55, 0.4)[k])
+    curtain = 0.55 + 0.45 * noise(160, s + 45, 7.0, 0.7).clip(-1, 1)
+    f1, _, i, x, y = cells(74, s + 51)
+    rad = 0.06 + 0.22 * hash01(i, 2) ** 2
+    zone = sstep(0.4, 1.2, noise(5, s + 52))
+    bub = (1 - sstep(rad * 0.85, rad, f1)) * (hash01(i, 1) < 0.5) * zone
+    rim = bub * sstep(rad * 0.45, rad * 0.95, f1)
+    skates = []
+    for _ in range(70):
+        x0, y0, a = r.uniform(), r.uniform(), r.uniform(0, 2 * np.pi)
+        bend, m = r.uniform(-1, 1) * 0.06, int(r.integers(14, 40))
+        pts = []
+        for _ in range(m):
+            pts.append((x0, y0))
+            a += bend
+            x0, y0 = x0 + np.cos(a) * 0.012, y0 + np.sin(a) * 0.012
+        skates.append((pts, r.uniform(0.7, 1.7)))
+    sk = strokes(skates)
+    haze = sstep(0.6, 2.2, fbm(8, 5, s + 50, 0.6))
+    streak = noise(90, s + 53, 9.0, 0.35)
+    dust = sstep(0.9, 2.4, noise(5, s + 54, 2.2, 0.35) + 0.45 * streak + 0.35 * noise(300, s + 55, 3.0, 0.35)) * 0.8
+    dust = np.maximum(dust, sk * 0.35 * sstep(-0.6, 0.8, noise(24, s + 56)))
+    alb = mix(alb, rgb(206, 232, 242), np.clip(wall * curtain, 0, 1) * 0.8)
+    alb = mix(alb, rgb(236, 246, 252), np.clip(c * 0.8 + haze * 0.18 + rim * 0.65 + bub * 0.22 + sk * 0.34, 0, 1))
+    alb = mix(alb, rgb(244, 249, 253), dust * 0.8)
+    h = deep * 1.0 - c * 1.2 + dust * 1.6 - sk * 0.7 + noise(500, s + 57) * 0.04
+    save("ice", alb, h, 0.09 + 0.25 * c + 0.6 * dust + 0.08 * haze + 0.25 * sk, 6.0, 0.6)
 
 
 def thatch():

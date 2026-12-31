@@ -9,19 +9,19 @@ const KINDS := {
 	"day": {
 		"turn": Vector3(-32.0, 145.0, 0.0), "sun": Color("#FFE2BC"), "strength": 2.7,
 		"sunlit": Vector3(1.02, 0.94, 0.83), "shade": Vector3(0.30, 0.39, 0.55), "disc": Vector3(1.0, 0.9, 0.74),
-		"ground": Vector3(0.24, 0.225, 0.20), "ambient": 0.46, "tint": Color("#FFE8D2"), "exposure": 1.12,
+		"ground": Vector3(0.24, 0.225, 0.20), "ambient": 0.54, "blue": 0.44, "tint": Color("#FFECDA"), "exposure": 1.12,
 		"glow": 0.6, "bloom": 0.02, "glow_from": 1.6, "fog": Color("#C9DDF4"), "haze": 0.00042, "daylight": 1.0,
 	},
 	"gold": {
 		"turn": Vector3(-14.0, 145.0, 0.0), "sun": Color("#FFC184"), "strength": 2.5,
 		"sunlit": Vector3(1.10, 0.80, 0.54), "shade": Vector3(0.30, 0.33, 0.46), "disc": Vector3(1.0, 0.74, 0.44),
-		"ground": Vector3(0.20, 0.16, 0.13), "ambient": 0.50, "tint": Color("#FFDCC0"), "exposure": 1.18,
+		"ground": Vector3(0.20, 0.16, 0.13), "ambient": 0.53, "blue": 0.60, "tint": Color("#FFDCC0"), "exposure": 1.18,
 		"glow": 0.7, "bloom": 0.03, "glow_from": 1.5, "fog": Color("#EBCFB4"), "haze": 0.00055, "daylight": 0.55,
 	},
 	"night": {
 		"turn": Vector3(-48.0, 70.0, 0.0), "sun": Color("#A8BCFF"), "strength": 0.62,
 		"sunlit": Vector3(0.085, 0.098, 0.150), "shade": Vector3(0.020, 0.026, 0.050), "disc": Vector3(0.0, 0.0, 0.0),
-		"ground": Vector3(0.030, 0.032, 0.045), "ambient": 0.95, "tint": Color("#8EA2E8"), "exposure": 1.5,
+		"ground": Vector3(0.030, 0.032, 0.045), "ambient": 0.95, "blue": 0.72, "tint": Color("#8EA2E8"), "exposure": 1.5,
 		"glow": 1.1, "bloom": 0.22, "glow_from": 1.0, "fog": Color("#1E2648"), "haze": 0.0019, "daylight": 0.0,
 	},
 }
@@ -59,7 +59,9 @@ static func paint(m: ShaderMaterial, kind: String) -> void:
 static func light(env: Environment, sun: DirectionalLight3D, kind: String) -> void:
 	var k: Dictionary = KINDS[kind]
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_sky_contribution = 0.72
+	# (the rest is the street's own: sunlit walls and pavements throw a warm light into the shade. With more of the blue
+	# sky in it the tarmac in the shade looked like ink)
+	env.ambient_light_sky_contribution = k["blue"]
 	env.ambient_light_energy = k["ambient"]
 	env.ambient_light_color = k["tint"]
 	env.tonemap_exposure = k["exposure"]
