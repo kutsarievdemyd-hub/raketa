@@ -2482,6 +2482,9 @@ func _town_steal() -> void:
 		var bz: Vector3 = (c["body"] as Node3D).global_basis.z
 		if Cars.KINDS[c["kind"]].get("big", false):
 			continue
+		# (and not one that's about to turn off, or on a crossing)
+		if c.way == null or c.way.cross >= 0 or c.way.long - c.u < 24.0:
+			continue
 		# (the host stands in front of one himself, right in the way)
 		if world.players.values().any(func(o): return o != p and o.global_position.distance_to((c["body"] as Node3D).global_position) < 13.0):
 			continue
@@ -16588,3 +16591,96 @@ func _look_soak() -> void:
 		print("SOAK %d min: %d objects, %d resources, %d nodes, %d orphans, %d MB, at %s, script %.2f ms, physics %.2f ms, %d bodies" % [m + 1, Performance.get_monitor(Performance.OBJECT_COUNT), Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT),
 			Performance.get_monitor(Performance.OBJECT_NODE_COUNT), Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT), OS.get_static_memory_usage() >> 20, str(v.global_position.snapped(Vector3.ONE)),
 			Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, Performance.get_monitor(Performance.PHYSICS_3D_ACTIVE_OBJECTS)])
+
+
+## PIVOT_LOOK=zebra (--freeroam): people cross at the lights, and nobody drives into them. PIVOT_N minutes at a crossing
+## in the middle of town. PIVOT_PART=pics: some pictures of it.
+func _look_zebra() -> void:
+	var ppl = world.anchors["people"]
+	var tr = world.anchors["traffic"]
+	var me = world.local_player()
+	var at := Vector3(90.0, 0, 73.3)
+	if OS.has_environment("PIVOT_AT"):          # x,z of another crossing
+		var q := OS.get_environment("PIVOT_AT").split_floats(",")
+		at = Vector3(q[0], 0, q[1])
+	_put(me, at + Vector3(9.5, 0.1, 9.5), at)
+	_fp(true)       # (people wake up round the camera, and that stays behind otherwise)
+	var far := 0.0
+	var cars := 0
+	var pics := OS.get_environment("PIVOT_PART") == "pics"
+	if pics:
+		_blind(true)
+		world.hud.visible = false
+	await _secs(2.0)
+	var n := float(OS.get_environment("PIVOT_N")) if OS.has_environment("PIVOT_N") else 3.0
+	var crossed := 0
+	var waited := {}
+	var on := {}
+	var touched := 0
+	var near := 99.0
+	var kind := {}
+	var stuck := {}
+	var worst := 0.0
+	var braked := {}
+	var red := 0
+	var shot := 0
+	var t := 0.0
+	print("ZEBRA %d of %d people have a street to cross" % [ppl._crossers.size(), ppl.walkers.size()])
+	while t < n * 60.0:
+		await _secs(0.1)
+		t += 0.1
+		var now_on := 0
+		for p in ppl._crossers:
+			if not p.crowd.shown or p.fresh:
+				continue
+			if p.wait and p.go < 0.1 and not on.has(p.id):
+				waited[p.id] = true
+			if p.over and not on.has(p.id):
+				on[p.id] = t
+				crossed += 1
+				far = maxf(far, p.at.distance_to(at))
+			elif not p.over and on.has(p.id):
+				if t - on[p.id] > 14.0:
+					red += 1
+				on.erase(p.id)
+			if not p.over or p.state != 0:
+				continue
+			now_on += 1
+			for car in tr.cars:
+				var l: Vector3 = car.body.global_transform.affine_inverse() * p.at
+				var d := Vector2(maxf(0.0, absf(l.x) - car.wide), maxf(0.0, absf(l.z) - car.reach)).length()
+				if absf(l.y) < 2.0 and d < near and car.v > 0.5:
+					near = d
+				if absf(l.y) < 2.0 and d < 0.12 and car.v > 0.5:
+					touched += 1
+		for car in tr.cars:
+			if car.cause == tr.WALKS:
+				braked[car.id] = true
+			if car.body.position.distance_to(at) < 60.0:
+				cars += 1
+			if car.body.position.distance_to(at) < 60.0 and car.v < 0.2 and not car.stands:
+				stuck[car.id] = float(stuck.get(car.id, 0.0)) + 0.1
+				worst = maxf(worst, stuck[car.id])
+			else:
+				stuck.erase(car.id)
+		if pics and now_on >= 1 and shot < 6 and t > shot * 6.0 + 3.0:
+			var who = null
+			for p in ppl._crossers:
+				if p.over and p.crowd.shown and not p.fresh and p.node.visible:
+					who = p
+			if who != null:
+				_blind(false)
+				var to: Vector3 = who.at + Vector3(0, 0.9, 0)
+				var f := Vector3(-sin(who.yaw), 0, -cos(who.yaw))
+				_shoot_cam(who.at + f * 7.0 + Vector3(-f.z, 0, f.x) * 5.0 + Vector3(0, 1.9, 0), to, 60.0)
+				await _frames(2)
+				await _shot("zebra_%d.png" % shot)
+				_blind(true)
+				shot += 1
+	print("ZEBRA at %s, camera at %s, the farthest who crossed %.0f m away, %.1f cars about" % [at, get_viewport().get_camera_3d().global_position, far, cars / maxf(1.0, t * 10.0)])
+	print("ZEBRA in %.0f min: %d went across, %d waited at the kerb, %d cars stopped for them, nearest a moving car came %.2f m, touched %d, still at it after 14 s: %d; longest a car stood: %.0f s" % [n, crossed, waited.size(), braked.size(), near, touched, red, worst])
+	_check("people cross the street", crossed >= 6, str(crossed))
+	if not OS.has_environment("PIVOT_AT"):      # (the small towns have no lights, and hardly a car to wait for)
+		_check("...and wait for the lights first", waited.size() >= 3, str(waited.size()))
+	_check("nobody drives into them", touched == 0, "%d, nearest %.2f m" % [touched, near])
+	_check("the traffic still flows", worst < 45.0, "%.0f s" % worst)

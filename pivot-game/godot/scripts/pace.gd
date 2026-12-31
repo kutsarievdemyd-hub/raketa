@@ -222,10 +222,18 @@ func report() -> String:
 	return s + "\n%d x %d (%d%%)  ·  %s  ·  %s" % [w.x * k, w.y * k, roundi(k * 100.0), Net.GFX_NAMES[Net.gfx], RenderingServer.get_video_adapter_name()]
 
 
+## Is this the small card that's built into the processor? Laptops often have a big one as well, and Windows may
+## have picked the wrong one.
+static func small_card() -> bool:
+	return RenderingServer.get_video_adapter_type() == RenderingDevice.DEVICE_TYPE_INTEGRATED_GPU
+
+
 ## What's holding it back, in words (for the settings page).
 func verdict() -> String:
 	if frame <= budget * 1.12:
 		return "Smooth. Nothing is holding it back."
+	if gpu > maxf(game + cpu, budget * 0.9) and small_card():
+		return "The game is on this computer's small graphics card. Has it got a big one? Windows Settings, System, Display, Graphics: add Fragile Movers, High performance."
 	if gpu > maxf(game + cpu, budget * 0.9):
 		return "The graphics card is the limit right now: a lower Quality helps most."
 	if game + cpu > budget * 0.9:

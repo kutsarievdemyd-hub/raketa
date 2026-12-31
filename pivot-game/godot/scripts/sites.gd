@@ -314,7 +314,7 @@ static func _road_side(c: Dictionary, rng: RandomNumberGenerator) -> void:
 	var s := PackedFloat32Array([0.0])
 	for i in range(1, way.size()):
 		s.append(s[i - 1] + way[i].distance_to(way[i - 1]))
-	for e in [[1, 760.0, 1], [2, 210.0, 1], [3, 470.0, 1], [4, 1480.0, -1], [5, 2880.0, -1], [6, 2140.0, -1], [7, 2560.0, 1], [8, 3260.0, 1], [6, 1010.0, 1], [2, 1840.0, 1]]:
+	for e in [[1, 760.0, 1], [2, 210.0, 1], [3, 470.0, 1], [4, 1480.0, -1], [5, 2880.0, -1], [6, 2140.0, -1], [7, 2500.0, 1], [8, 3260.0, 1], [6, 1010.0, 1], [2, 1840.0, 1]]:
 		var i := clampi(s.bsearch(e[1]), 4, way.size() - 5)
 		var on := (way[i + 4] - way[i - 4]).normalized()
 		var side := Vector3(-on.z, 0, on.x) * float(e[2])      # (to the right of whoever drives that way, if it's 1)

@@ -44,6 +44,7 @@ const THING := 0
 const VEHICLE := 1
 const SOMEBODY := 2
 const STANDS := 3         # (one of us, who's in the way)
+const WALKS := 4          # somebody on the zebra crossing: nobody honks at them, and nobody goes round them
 const NEWS := 8           # bytes about each car
 
 
@@ -768,6 +769,10 @@ func _gather() -> void:
 	if world.anchors.get("people") != null:
 		for q in world.anchors["people"].in_the_road():
 			_put(q, 0.7, Vector3.ZERO, SOMEBODY)
+		# (and people crossing, where they are and where they'll be in a moment)
+		for q in world.anchors["people"].crossing():
+			_put(q[0], 0.55, q[1], WALKS)
+			_put(q[0] + q[1] * 0.9, 0.5, q[1], WALKS)
 	# those of us who are in the way of the rest
 	_sirens.assign(blue)
 	_wide.clear()
@@ -1003,7 +1008,9 @@ func _think(car: Car, now: float, dt: float) -> void:
 			car.off_to = usual
 	elif car.off_to != usual and not car.stands and not (blue and usual > car.off_to + 0.5 and _next_to(car)):
 		car.off_to = usual
-	if car.cause >= 0 and gap < 11.0 and v < 3.0 and gv < 0.8 and not car.stands:
+	if car.cause == WALKS and gap < 11.0:
+		pass
+	elif car.cause >= 0 and gap < 11.0 and v < 3.0 and gv < 0.8 and not car.stands:
 		car.wait += dt
 		if car.wait > (car.patience if not car.urgent else 0.3) and w.cross < 0 and street and not round_it:
 			_go_round(car, gap)

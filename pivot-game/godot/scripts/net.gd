@@ -14,7 +14,7 @@ signal player_joined(id: int)
 signal player_left(id: int)
 
 ## Everybody in a game needs the same one: the town is built on each computer by itself.
-const VERSION := "2027.1.5"
+const VERSION := "2027.1.6"
 const PORT := 7777
 const MAX_PLAYERS := 4
 const FAR := 18000.0       # how far the cameras see (the sea goes on past the horizon)
@@ -447,6 +447,8 @@ func lift_curtain() -> void:
 			await pace.tune(world)
 			if n != _card_no:
 				return
+			if Pace.small_card():
+				_toast("!", "ON THE SMALL GRAPHICS CARD", RenderingServer.get_video_adapter_name(), "Has this computer got a big one? Windows Settings, System, Display,\nGraphics: add Fragile Movers and pick High performance.", 14.0)
 	else:
 		for i in 5:
 			await get_tree().process_frame

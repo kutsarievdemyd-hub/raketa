@@ -9,6 +9,8 @@ const Art = preload("res://scripts/art.gd")
 const Folk = preload("res://scripts/folk.gd")
 const Pet = preload("res://scripts/pet.gd")
 const Ragdoll = preload("res://scripts/ragdoll.gd")
+const Roads = preload("res://scripts/roads.gd")
+const Lights = preload("res://scripts/lights.gd")
 const Fx = preload("res://scripts/fx.gd")
 const INSET := 2.35          # the line they walk, metres inside the curb (it bends round lamps and benches)
 
@@ -83,6 +85,8 @@ class Person:
 	var side := 0.0              # metres to the right of the line
 	var lag := 0.0               # metres they've lost waiting
 	var go := 1.0                # 0 standing .. 1 walking
+	var over := false            # they're on the zebra crossing
+	var kerb := 0.0              # since when they've stood at the kerb (the walkers' clock), 0 = they don't
 	var wait := false
 	# those who stay somewhere
 	var spot := Vector3.ZERO
@@ -153,6 +157,7 @@ class Crowd:                     # the people round one block (or at one place)
 	var bend := PackedFloat32Array()   # metres the line gives way (every BEND metres), to the right
 	var people: Array = []
 	var shown := false
+	var over: Array = []         # where it leads across a street: [from (m along it), to, do the cars there come along x?, the crossing (Roads.Cross)]
 
 const BEND := 1.0
 
@@ -160,6 +165,7 @@ var world: Node
 var walkers: Array = []          # everybody (also those who only sit about), in the same order everywhere
 var others: Dictionary = {}      # those who come and go (indoors, thrown out of cars): number -> Person
 var crowds: Array = []
+var _crossers: Array[Person] = []   # those whose way leads across a street
 var extras: Crowd = null         # who turns up in the course of things (drivers, thrown out)
 var _done: Array = []            # crowds that go when the last of them has left
 var shy := 0.0                   # nobody's drawn nearer to the camera than this (one that goes round something by itself)
@@ -174,25 +180,7 @@ var _tick := 0
 ## A block's pavement. `rng` is the town's own: it's asked for the same numbers it always was, so
 ## that whatever is built afterwards doesn't change; who it is and how they look has its own dice.
 func add_loop(block: Rect2, count: int, rng: RandomNumberGenerator, sort := "city", town := "") -> void:
-	var c := Crowd.new()
-	var r := block.grow(-INSET)
-	c.center = Vector3(r.get_center().x, 0, r.get_center().y)
-	c.reach = r.size.length() * 0.5
-	# the corners are rounded off
-	var cr := 1.1
-	for k in 4:
-		var a0 := -PI / 2 + k * PI / 2
-		var ctr: Vector2 = [Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y), r.position][k]
-		ctr += Vector2(-1, 1).rotated(k * PI / 2) * cr
-		for i in 5:
-			var a := a0 + PI / 2 * i / 4.0
-			c.pts.append(Vector3(ctr.x + cos(a) * cr, 0, ctr.y + sin(a) * cr))
-	c.pts.append(c.pts[0])
-	c.cum.append(0.0)
-	for i in range(1, c.pts.size()):
-		c.cum.append(c.cum[i - 1] + c.pts[i].distance_to(c.pts[i - 1]))
-	c.length = c.cum[c.cum.size() - 1]
-	crowds.append(c)
+	var c := _round(block)
 	var own := RandomNumberGenerator.new()
 	own.seed = hash(block.position.snapped(Vector2.ONE))
 	var mix: Array = CROWD.get(sort, CROWD["city"])
@@ -226,6 +214,126 @@ func add_loop(block: Rect2, count: int, rng: RandomNumberGenerator, sort := "cit
 			q.side = 0.33
 			p.with_ = q
 			q.with_ = p
+
+
+
+## Round two blocks that are neighbours, `a` and `b`, and so twice across the street between them: by the zebra
+## crossings, at the lights. Nobody who's too slow for one green, and no children.
+func add_crossers(a: Rect2, b: Rect2, count: int, rng: RandomNumberGenerator, sort := "city", town := "") -> void:
+	var c := _round(a.merge(b))
+	var ew := b.position.x < a.end.x           # (they're one behind the other: the street between them runs along x)
+	var gap := Rect2(a.position.x, a.end.y, a.size.x, b.position.y - a.end.y) if ew else Rect2(a.end.x, a.position.y, b.position.x - a.end.x, a.size.y)
+	var lo := gap.position.y if ew else gap.position.x
+	var hi := gap.end.y if ew else gap.end.x
+	for i in c.pts.size() - 1:
+		var p := c.pts[i].z if ew else c.pts[i].x
+		var q := c.pts[i + 1].z if ew else c.pts[i + 1].x
+		if minf(p, q) < lo and maxf(p, q) > hi:
+			var s0 := c.cum[i] + absf((lo if q > p else hi) - p)
+			var mid := (lo + hi) * 0.5
+			var x := Vector3(c.pts[i].x, 0, mid) if ew else Vector3(mid, 0, c.pts[i].z)
+			c.over.append([s0, s0 + hi - lo, ew, x])
+	var mix: Dictionary = TOWN_CROWD[town] if TOWN_CROWD.has(town) else CROWD.get(sort, CROWD["city"])[1]
+	for k in count:
+		var kind := ""
+		for t in 12:
+			kind = pick(mix, rng)
+			if float(PACE.get(kind, [1.15])[0]) >= 1.0 and not QUICK.has(kind):
+				break
+			kind = "ped_business"
+		var pace: Array = PACE.get(kind, [1.15, 1.55, "walk"])
+		var p := _add(c, kind, rng.randi())
+		p.path = true
+		p.speed = maxf(1.1, rng.randf_range(pace[0], pace[1]))
+		p.gait = pace[2]
+		p.s0 = (k + rng.randf()) / count * c.length
+		p.dir = 1.0 if rng.randf() < 0.5 else -1.0
+		p.side = rng.randf_range(-0.5, 0.5)
+		p.pose = ["stand", "akimbo", "clasp", "cross"][rng.randi() % 4]
+		_crossers.append(p)
+
+
+## May whoever needs `secs` for it step off the kerb at `o` (Crowd.over)?
+func _may_cross(o: Array, secs: float, stood := 0.0) -> bool:
+	if o[3] is Vector3:
+		for x in Roads.crosses:
+			if Vector2(x.at.x - o[3].x, x.at.z - o[3].z).length() < 12.0:
+				o[3] = x
+				break
+	var tr = world.anchors.get("traffic")
+	if not o[3] is Vector3 and o[3].lit >= 0.0 and not (tr != null and tr._dead.has(o[3].no)):
+		return Lights.shows(o[3].lit, o[2], world.time) == 0 and Lights.wait(o[3].lit, o[2], world.time) > secs
+	# (no lights: when there's nobody coming; and after a while they hold a hand up and go, the cars stop)
+	if tr != null:
+		var clear := 26.0 if stood < 7.0 else 11.0
+		var at: Vector3 = o[3] if o[3] is Vector3 else o[3].at
+		for car in tr.cars:
+			if car.v > 1.0 and car.body.position.distance_squared_to(at) < clear * clear:
+				return false
+	return true
+
+
+## Somebody whose way leads across a street: do they have to wait at the kerb?
+func _at_kerb(p: Person) -> bool:
+	var c := p.crowd
+	var s := fposmod(p.s0 + (_clock * p.speed - p.lag) * p.dir, c.length)
+	p.over = false
+	for o in c.over:
+		var wide: float = o[1] - o[0]
+		var d := fposmod(o[0] - s if p.dir > 0.0 else s - o[1], c.length)
+		if d > c.length - wide:
+			p.over = true
+		elif d < 0.3 + p.speed * 0.22:
+			if p.kerb <= 0.0:
+				p.kerb = _clock
+			if not _may_cross(o, (wide + 1.0) / p.speed, _clock - p.kerb):
+				return true
+			p.kerb = 0.0
+			return false
+	return false
+
+
+## Nobody's looked at them for a while: if that has them in the middle of the road with the cars coming, they were
+## still at the kerb after all.
+func _off_the_road(p: Person) -> void:
+	var c := p.crowd
+	var s := fposmod(p.s0 + (_clock * p.speed - p.lag) * p.dir, c.length)
+	for o in c.over:
+		if s > o[0] and s < o[1] and not _may_cross(o, 0.0):
+			p.lag += (s - o[0] if p.dir > 0.0 else o[1] - s) + 0.4
+
+
+## Those who are crossing a street just now: [[where, how fast], ...] (traffic.gd waits for them).
+func crossing() -> Array:
+	var out: Array = []
+	for p in _crossers:
+		if p.over and p.crowd.shown and not p.fresh and p.state == ON:
+			out.append([p.at, Vector3(-sin(p.yaw), 0, -cos(p.yaw)) * p.speed * p.go])
+	return out
+
+
+## The line round `block`, along its pavement.
+func _round(block: Rect2) -> Crowd:
+	var c := Crowd.new()
+	var r := block.grow(-INSET)
+	c.center = Vector3(r.get_center().x, 0, r.get_center().y)
+	c.reach = r.size.length() * 0.5
+	# the corners are rounded off
+	var cr := 1.1
+	for k in 4:
+		var a0 := -PI / 2 + k * PI / 2
+		var ctr: Vector2 = [Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y), r.position][k]
+		ctr += Vector2(-1, 1).rotated(k * PI / 2) * cr
+		for i in 5:
+			var a := a0 + PI / 2 * i / 4.0
+			c.pts.append(Vector3(ctr.x + cos(a) * cr, 0, ctr.y + sin(a) * cr))
+	c.pts.append(c.pts[0])
+	c.cum.append(0.0)
+	for i in range(1, c.pts.size()):
+		c.cum.append(c.cum[i - 1] + c.pts[i].distance_to(c.pts[i - 1]))
+	c.length = c.cum[c.cum.size() - 1]
+	crowds.append(c)
+	return c
 
 
 ## People walking along a way that ends where it begins: [[where, ...], ...].
@@ -628,6 +736,8 @@ func _feel(c: Crowd) -> void:
 	var last := 0.0
 	c.bend = none
 	for i in n:
+		if c.over.any(func(o: Array) -> bool: return i * BEND > o[0] and i * BEND < o[1]):
+			continue               # (on the road: whatever stands there now won't for long)
 		var best := 0.0
 		var cost := INF
 		for o in [0.0, 0.35, -0.35, 0.7, -0.7, 1.05, -1.05, 1.4, -1.4]:
@@ -809,6 +919,8 @@ func _move(p: Person, delta: float, dist: float, far: float, me: Node3D, cam: Ca
 	if run > 0.0:
 		p.lag -= (run - p.speed) * delta
 	var base := p.spot
+	if p.path and p.fresh and not p.crowd.over.is_empty():
+		_off_the_road(p)
 	if p.path:
 		base = _sample(p.crowd, p.s0 + (_clock * p.speed - p.lag) * p.dir, p.side * p.dir)
 	if p.leap_t > 0.0:
@@ -877,7 +989,7 @@ func _move(p: Person, delta: float, dist: float, far: float, me: Node3D, cam: Ca
 		elif p.mood_t > 0.0:
 			f.act(p.mood)
 		elif p.path:
-			f.act("stand")
+			f.act(p.pose)
 		else:
 			if p.looks_about > 0.0 or p.chair != null or p.staff:
 				_at_home(p, delta, me)
@@ -1647,6 +1759,9 @@ func in_the_road() -> PackedVector3Array:
 func _look_where(p: Person, me: Node3D) -> void:
 	p.wait = false
 	if not p.path or p.mood_t > 0.0 or p.panic > 0.0:
+		return
+	if not p.crowd.over.is_empty() and _at_kerb(p):
+		p.wait = true
 		return
 	var fwd := Vector3(-sin(p.yaw), 0, -cos(p.yaw))
 	for id in world.players:

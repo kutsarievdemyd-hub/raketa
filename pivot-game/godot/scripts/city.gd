@@ -321,6 +321,25 @@ static func build(root: Node3D) -> Dictionary:
 	prng3.seed = 6464
 	for w in c["walks"]:
 		ppl.add_way(w, 9, prng3, "lava")
+	# and some who cross the street now and then
+	prng3.seed = 6565
+	for i in 7:
+		for j in 7:
+			for d: Vector2i in [Vector2i(1, 0), Vector2i(0, 1)]:
+				var on := Vector2i(i, j) + d
+				if (i + j + d.y) % 2 == 0 and on.x < 7 and on.y < 7:
+					ppl.add_crossers(_block_rect(i, j), _block_rect(on.x, on.y), 2, prng3, c["blocks"].get(Vector2i(_block_rect(i, j).position.round()), ["city", ""])[0])
+	# (in the small towns there are no lights: they look left and right)
+	var isles: Array = c["isle_blocks"]
+	for i in isles.size():
+		for k in isles.size():
+			var a: Rect2 = isles[i]
+			var b: Rect2 = isles[k]
+			var beside := absf(b.position.x - a.end.x - 2.0 * HW) < 0.5 and absf(a.position.y - b.position.y) < 0.5 and absf(a.end.y - b.end.y) < 0.5
+			var behind := absf(b.position.y - a.end.y - 2.0 * HW) < 0.5 and absf(a.position.x - b.position.x) < 0.5 and absf(a.end.x - b.end.x) < 0.5
+			if (beside or behind) and (i + k) % 3 == 0:
+				var is_: Array = c["blocks"].get(Vector2i(a.position.round()), ["city", ""])
+				ppl.add_crossers(a, b, 2, prng3, is_[0], is_[1])
 	Net.step(0.86, "people")
 	return {"markers": c["markers"], "houses": c["houses"], "traffic": tr, "air": air, "woods": woods, "lift": lift, "skiers": skiers, "park": park, "trains": trains, "herds": herds, "laps": c.get("laps"), "film": c.get("film"), "lido": c.get("lido"), "market": c.get("market"), "crates": c.get("crates"), "resort": c.get("resort"), "fishing": c.get("fishing"), "headland": c.get("headland"), "treasure": c.get("treasure"), "boats": c.get("boats"), "races": c.get("races"), "favours": c.get("favours"), "dodgems": c.get("dodgems"), "strikers": c.get("strikers"), "fireworks": c.get("fireworks"), "people": ppl, "shops": c["shop_windows"],
 		"buildings": c["buildings"], "landmarks": c["landmark_spots"], "transport": c["transport"], "isle_houses": c["isle_houses"], "main_houses": c["main_houses"],
