@@ -112,6 +112,8 @@ func setup(feet: Array) -> void:
 		mi.mesh = b.whole
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		body.add_child(mi)
+		if b.fine != null:
+			body.add_child(Arch.fine(b))
 		var sh := MeshInstance3D.new()
 		sh.mesh = b.shadow
 		sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
@@ -126,6 +128,10 @@ func setup(feet: Array) -> void:
 			d.position = Vector3(-1.075, FLOOR, -0.38 if k == 0 else 0.38)
 			d.rotation.y = 0.0 if k == 0 else PI
 			body.add_child(d)
+			if leaf.fine != null:
+				var pane := Arch.fine(leaf)
+				pane.visibility_range_end = 220.0
+				d.add_child(pane)
 			two.append(d)
 		var cs := CollisionShape3D.new()
 		var bx := BoxShape3D.new()

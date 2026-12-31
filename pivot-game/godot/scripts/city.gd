@@ -861,6 +861,8 @@ static func rescale_ranges(root: Node, ratio: float) -> void:
 		if gi.has_meta("reach"):
 			Tiles.stretch(gi, draw_k())
 			continue
+		if gi.has_meta("own_range"):
+			continue
 		if gi.has_meta("blades"):
 			# (thinner grass at once, thicker with the next town)
 			var mm := (gi as MultiMeshInstance3D).multimesh
@@ -1400,8 +1402,10 @@ static var _grass_mat: ShaderMaterial
 static func _grass_clump() -> ArrayMesh:
 	if _clump != null:
 		return _clump
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var v := PackedVector3Array()
+	var up := PackedVector3Array()
+	var col := PackedColorArray()
+	var ix: Array = [PackedInt32Array(), PackedInt32Array(), PackedInt32Array(), PackedInt32Array()]
 	var r := RandomNumberGenerator.new()
 	r.seed = 1234
 	for b in 7:
@@ -1412,26 +1416,37 @@ static func _grass_clump() -> ArrayMesh:
 		var lean := r.randf_range(0.04, 0.10)
 		var base := out * r.randf_range(0.0, 0.05)
 		var w := r.randf_range(0.018, 0.028)
-		# three segments that narrow and bend outwards: a little arc, not a cone
-		var pts: Array = []
-		for k in 4:
-			var f := float(k) / 3.0
-			pts.append([base + out * lean * f * f + Vector3(0, h * f, 0), w * (1.0 - f * 0.85), f])
+		# three segments that narrow and bend outwards: a little arc, not a cone. (Corners 0-5 go up it
+		# two by two, 6 is its tip, 7 and 8 its foot once it's no more than one broad triangle)
+		var o := v.size()
+		var put := func(at: Vector3, f: float) -> void:
+			v.append(at)
+			up.append(Vector3.UP)
+			col.append(Color(1, 1, 1, f))
 		for k in 3:
-			var a: Array = pts[k]
-			var c2: Array = pts[k + 1]
-			var a0: Vector3 = a[0] - side * a[1]
-			var a1: Vector3 = a[0] + side * a[1]
-			var b0: Vector3 = c2[0] - side * c2[1]
-			var b1: Vector3 = c2[0] + side * c2[1]
-			if k == 2:
-				b0 = c2[0]
-				b1 = c2[0]
-			for v in [[a0, a[2]], [b0, c2[2]], [a1, a[2]], [a1, a[2]], [b0, c2[2]], [b1, c2[2]]]:
-				st.set_color(Color(1, 1, 1, v[1]))
-				st.set_normal(Vector3.UP)
-				st.add_vertex(v[0])
-	_clump = st.commit()
+			var f := float(k) / 3.0
+			var mid := base + out * lean * f * f + Vector3(0, h * f, 0)
+			put.call(mid - side * w * (1.0 - f * 0.85), f)
+			put.call(mid + side * w * (1.0 - f * 0.85), f)
+		put.call(base + out * lean + Vector3(0, h, 0), 1.0)
+		put.call(base - side * w * 1.45, 0.0)
+		put.call(base + side * w * 1.45, 0.0)
+		for i in [0, 2, 1, 1, 2, 3, 2, 4, 3, 3, 4, 5, 4, 6, 5]:
+			ix[0].append(o + i)
+		for i in [0, 4, 1, 1, 4, 5, 4, 6, 5]:
+			ix[1].append(o + i)
+		ix[2].append_array([o + 7, o + 6, o + 8])
+		if b % 2 == 0:
+			ix[3].append_array([o + 7, o + 6, o + 8])
+	var a := []
+	a.resize(Mesh.ARRAY_MAX)
+	a[Mesh.ARRAY_VERTEX] = v
+	a[Mesh.ARRAY_NORMAL] = up
+	a[Mesh.ARRAY_COLOR] = col
+	a[Mesh.ARRAY_INDEX] = ix[0]
+	# (how far off each may be: the simpler ones from some 9, 20 and 45 metres on)
+	_clump = ArrayMesh.new()
+	_clump.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {0.016: ix[1], 0.034: ix[2], 0.08: ix[3]})
 	return _clump
 
 
@@ -4078,8 +4093,8 @@ static func _far_islands(root: Node3D, spots: Array) -> void:
 	var ball := SphereMesh.new()
 	ball.radius = 1.0
 	ball.height = 2.0
-	ball.radial_segments = 8
-	ball.rings = 4
+	ball.radial_segments = 6      # (a thousand of them, none nearer than a kilometre)
+	ball.rings = 2
 	var wm := MultiMesh.new()
 	wm.transform_format = MultiMesh.TRANSFORM_3D
 	wm.use_colors = true

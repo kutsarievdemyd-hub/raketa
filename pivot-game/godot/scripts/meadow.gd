@@ -8,6 +8,7 @@ const SIZE := 16.0
 
 static var _meshes: Array = []
 static var _mats := {}
+static var _some := {}         # isle -> {square: whether anything grows there}
 static var _bare := {}         # isle -> [bytes, how many across, how many deep]: where something's been laid
 
 var _near: MultiMeshInstance3D = null
@@ -143,6 +144,7 @@ func follow(eye: Vector3, k: float) -> void:
 		_make()
 	if kind != _kind:
 		_kind = kind
+		_at = Vector2i(1 << 20, 0)
 		_near.material_override = _mat(kind)
 		_far.material_override = _mat(kind)
 	if k != _k:
@@ -156,6 +158,8 @@ func follow(eye: Vector3, k: float) -> void:
 	var f := 0
 	for i in range(-3, 4):
 		for j in range(-3, 4):
+			if not _grows(kind, c + Vector2i(i, j)):
+				continue
 			var h := hash(Vector2i(c.x + i, c.y + j))
 			var x := Transform3D(Basis(Vector3.UP, (h % 4) * PI * 0.5), Vector3((c.x + i + 0.5) * SIZE, 0, (c.y + j + 0.5) * SIZE))
 			if absi(i) < 2 and absi(j) < 2:
@@ -164,6 +168,35 @@ func follow(eye: Vector3, k: float) -> void:
 			else:
 				_far.multimesh.set_instance_transform(f, x)
 				f += 1
+	_near.multimesh.visible_instance_count = n
+	_far.multimesh.visible_instance_count = f
+
+
+## Whether there's a place for grass anywhere in square `q` (on tarmac, sand and in town there's no need to
+## ask every tuft of it, every frame).
+static func _grows(kind: String, q: Vector2i) -> bool:
+	if not _some.has(kind):
+		_some[kind] = {}
+	var known: Dictionary = _some[kind]
+	if known.has(q):
+		return known[q]
+	var b := Isle.book(kind)
+	var im: Image = b.sorts_a
+	var there := false
+	for i in 9:
+		for j in 9:
+			var x := roundi(((q.x + i / 8.0) * SIZE - b.x0) / b.step * im.get_width() / b.nx)
+			var z := roundi(((q.y + j / 8.0) * SIZE - b.z0) / b.step * im.get_height() / b.nz)
+			if x < 0 or z < 0 or x >= im.get_width() or z >= im.get_height():
+				continue
+			var s := im.get_pixel(x, z)
+			if s.r > 0.12 or s.g > 0.05:
+				there = true
+				break
+		if there:
+			break
+	known[q] = there
+	return there
 
 
 func bend(who: PackedVector4Array) -> void:

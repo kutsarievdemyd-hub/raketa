@@ -61,6 +61,10 @@ static func _show(parent: Node3D, model: String, far: float, shade := 180.0) -> 
 	mi.visibility_range_end = far
 	mi.visibility_range_end_margin = far * 0.04
 	parent.add_child(mi)
+	if b.fine != null:
+		var fi := Arch.fine(b)
+		fi.visibility_range_end = minf(fi.visibility_range_end, far)
+		mi.add_child(fi)
 	if b.shadow != null and shade > 0.0:
 		var sh := MeshInstance3D.new()
 		sh.mesh = b.shadow

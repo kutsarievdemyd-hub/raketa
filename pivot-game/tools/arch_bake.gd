@@ -100,12 +100,18 @@ func _bake(raw: String, n: String) -> void:
 		b.parts.append(p)
 	src.free()
 	var whole: Array = []
+	var fine: Array = []
 	b.sorts = PackedStringArray()
+	b.fine_sorts = PackedStringArray()
 	for s in SORTS:
-		if all.has(s):
+		if all.has(s) and s in ["lights", "clear"] and all.has("town"):
+			b.fine_sorts.append(s)
+			fine.append(_arrays(all[s], s))
+		elif all.has(s):
 			b.sorts.append(s)
 			whole.append(_arrays(all[s], s))
 	b.whole = _mesh(whole, b.sorts)
+	b.fine = null if fine.is_empty() else _mesh(fine, b.fine_sorts)
 	b.floor = _floor(all)
 	if not (shade["i"] as PackedInt32Array).is_empty():
 		var w: Array = Shade.weld(shade["v"], shade["i"], 0.004)
@@ -116,10 +122,11 @@ func _bake(raw: String, n: String) -> void:
 	var path := "res://assets/arch/%s.res" % n
 	var err := ResourceSaver.save(b, path, ResourceSaver.FLAG_COMPRESS)
 	var lods := ""
-	for s in b.whole.get_surface_count():
-		lods += "  %s %d" % [b.sorts[s], b.whole.surface_get_array_index_len(s) / 3]
-		for l in RenderingServer.mesh_get_surface(b.whole.get_rid(), s).get("lods", []):
-			lods += "/%d" % ((l["index_data"] as PackedByteArray).size() / (12 if b.whole.surface_get_array_len(s) > 65536 else 6))
+	for m: Array in [[b.whole, b.sorts], [b.fine, b.fine_sorts]]:
+		for s in (m[1] as PackedStringArray).size():
+			lods += "  %s %d" % [m[1][s], m[0].surface_get_array_index_len(s) / 3]
+			for l in RenderingServer.mesh_get_surface(m[0].get_rid(), s).get("lods", []):
+				lods += "/%d" % ((l["index_data"] as PackedByteArray).size() / (12 if m[0].surface_get_array_len(s) > 65536 else 6))
 	print("BAKED %-16s %d parts,%s, shadow %d, %d kB, %d ms, err %d" % [n, b.parts.size(), lods, b.shadow.surface_get_array_index_len(0) / 3 if b.shadow != null else 0,
 		FileAccess.get_file_as_bytes(path).size() / 1024, Time.get_ticks_msec() - t, err])
 

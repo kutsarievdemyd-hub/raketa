@@ -33,6 +33,8 @@ static func book(name: String) -> Resource:
 	if not b.ready:
 		b.ready = true
 		_dress(b.whole, b.sorts)
+		if b.fine != null:
+			_dress(b.fine, b.fine_sorts)
 		if b.shadow != null:
 			b.shadow.surface_set_material(0, _dark())
 		for i in b.parts.size():
@@ -40,6 +42,22 @@ static func book(name: String) -> Resource:
 			b.index[p["name"]] = i
 			_dress(p["mesh"], p["sorts"])
 	return b
+
+
+## The lamps and clear panes of `b`, to go with its whole mesh (null: it's got none). They're drawn from
+## further off the bigger the thing is.
+static func fine(b: Resource) -> MeshInstance3D:
+	if b.fine == null:
+		return null
+	var mi := MeshInstance3D.new()
+	mi.name = "Fine"
+	mi.mesh = b.fine
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visibility_range_end = (260.0 + 9.0 * b.whole.get_aabb().get_longest_axis_size()) * [0.5, 0.75, 1.0, 1.3][Net.gfx]
+	mi.visibility_range_end_margin = 10.0
+	mi.set_meta("smash", -1)
+	mi.set_meta("keep", true)
+	return mi
 
 
 static func _dress(m: ArrayMesh, sorts: PackedStringArray) -> void:
@@ -102,6 +120,7 @@ class Stand extends RefCounted:
 	var book: Resource
 	var root: Node3D
 	var whole: MeshInstance3D
+	var fine: MeshInstance3D
 	var shade: MeshInstance3D
 	var parts: Array = []
 
@@ -116,6 +135,8 @@ class Stand extends RefCounted:
 		if not parts.is_empty():
 			return
 		whole.visible = false
+		if fine != null:
+			fine.visible = false
 		if shade != null:
 			shade.visible = false
 		for p in book.parts:
@@ -147,6 +168,9 @@ static func put(c: Dictionary, name: String, pos: Vector3, yaw: float = 0.0, how
 	st.whole.set_meta("smash", -1)      # (nobody else's: not to be welded into the town, either)
 	st.whole.set_meta("keep", true)
 	root.add_child(st.whole)
+	st.fine = fine(b)
+	if st.fine != null:
+		root.add_child(st.fine)
 	if b.shadow != null:
 		st.whole.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		st.shade = MeshInstance3D.new()

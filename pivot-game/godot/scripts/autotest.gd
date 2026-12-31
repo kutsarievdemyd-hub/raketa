@@ -2714,7 +2714,37 @@ func _look_tris() -> void:
 		print("TRIS %s: draws %d prims %d, shadow draws %d prims %d" % [name, base[0], base[1], base[2], base[3]])
 		var keys: Array = groups.keys()
 		keys.sort_custom(func(a, b): return groups[a].size() > groups[b].size())
-		if OS.has_environment("PIVOT_KEYS"):      # (only those with one of these in their names)
+		if OS.get_environment("PIVOT_KEYS") == "*":      # (everything, in rough heaps)
+			var heaps := {}
+			for k: String in keys:
+				var shadow := k.begins_with("(shadow) ")
+				var h := k.trim_prefix("(shadow) ")
+				if h.begins_with("tiles: "):
+					h = h.left(30)
+				elif h.ends_with(".res") and "_" in h:
+					h = h.get_slice("_", 0) + "_*.res"
+				elif "Level/Traffic" in h:
+					h = "traffic's odds and ends"
+				elif h.begins_with("ArrayMesh "):
+					h = "/".join(h.split("/").slice(0, 3)).left(34)
+				elif h.begins_with("one ") or h.begins_with("mm "):
+					h = " ".join(h.split(" ").slice(0, 2))
+				if shadow:
+					h = "(shadow) " + h
+				if not heaps.has(h):
+					heaps[h] = []
+				heaps[h].append_array(groups[k])
+				groups["all " + h] = heaps[h]
+				full["all " + h] = int(full.get("all " + h, 0)) + full[k]
+			keys = heaps.keys().map(func(h: String) -> String: return "all " + h)
+			keys = keys.filter(func(h: String) -> bool: return full[h] > 3000)
+			keys.sort_custom(func(a, b): return full[a] > full[b])
+			print("TRIS heaps %d: %s" % [keys.size(), ", ".join(PackedStringArray(keys)).left(3000)])
+		elif OS.get_environment("PIVOT_KEYS").begins_with("="):      # (one by one, whatever begins like this)
+			var how := OS.get_environment("PIVOT_KEYS").trim_prefix("=")
+			keys = keys.filter(func(k: String) -> bool: return k.begins_with(how) and full[k] > 2000)
+			keys.sort_custom(func(a, b): return full[a] > full[b])
+		elif OS.has_environment("PIVOT_KEYS"):      # (only those with one of these in their names)
 			var asked := OS.get_environment("PIVOT_KEYS").split(",")
 			for a in asked:
 				var name2 := "all " + a

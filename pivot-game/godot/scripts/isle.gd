@@ -82,6 +82,7 @@ static func build(c: Dictionary, kind: String) -> void:
 		var one := _mesh(root, f[0], f[1], m)
 		one.name = "Far"
 		one.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		one.set_meta("own_range", true)
 		one.visibility_range_begin = FAR
 		one.visibility_range_begin_margin = 25.0
 		for i: int in f[2]:

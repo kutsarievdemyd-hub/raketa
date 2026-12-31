@@ -4,9 +4,12 @@
 extends Resource
 
 @export var kind := ""
-## The lot in one mesh; what each of its surfaces is: "town", "thin", "lights", "clear" or "dark".
+## The lot in one mesh; what each of its surfaces is: "town", "thin" or "dark". Then its lamps and
+## clear panes ("lights", "clear"): nobody sees those from the next island.
 @export var whole: ArrayMesh
 @export var sorts: PackedStringArray
+@export var fine: ArrayMesh
+@export var fine_sorts: PackedStringArray
 @export var shadow: ArrayMesh
 ## [{"name", "at", "mesh", "sorts", "box", "boxes": [[place, size], ...], "walk": corners of triangles,
 ## "made", "fixed", "on": [names], "spec", "turns"}, ...]
