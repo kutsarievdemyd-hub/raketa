@@ -233,7 +233,7 @@ func aim() -> Array:
 	var e: Dictionary = LIST[mine]
 	var left := ""
 	if until[mine] > 0.0:
-		left = "  ·  %d" % maxi(0, ceili(until[mine] - world.time))
+		left = "  ·  %d s" % maxi(0, ceili(until[mine] - world.time))
 	var it = thing(mine)
 	var me = world.local_player()
 	var what: String = Picks.title(e["what"][0])
@@ -519,4 +519,4 @@ func _process(delta: float) -> void:
 		for b in _beam:
 			if is_instance_valid(b):
 				b.queue_free()
-		_beam = load("res://scripts/city.gd").make_marker(world.level_root, there, UI.YELLOW, "") if show_ else []
+		_beam = load("res://scripts/city.gd").make_marker(world.level_root, there + Vector3(0, 0.0 if LIST[mine]["sort"] == "take" else 3.6, 0), UI.YELLOW, "") if show_ else []

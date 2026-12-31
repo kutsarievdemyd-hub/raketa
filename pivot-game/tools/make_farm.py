@@ -156,8 +156,8 @@ def scarecrow():
     cyl(0.2, 0.2, (0, 0, 2.02), HAY_D, verts=20, r2=0.15, bevel=0.02)
     cyl(0.205, 0.05, (0, 0, 1.96), SHIRT, verts=20)
     box((0.42, 0.02, 0.26), (0, 0.16, 1.12), CREAM, bevel=0.004, rot=(0.05, 0, 0.06))
-    ftext("NOT A", (0, 0.175, 1.17), 0.075, INK)
-    ftext("MOVER", (0, 0.172, 1.07), 0.075, INK)
+    ftext("NOT A", (0, 0.182, 1.17), 0.075, INK)
+    ftext("MOVER", (0, 0.182, 1.07), 0.075, INK)
     export("scarecrow.glb")
 
 
