@@ -235,7 +235,7 @@ static func put(c: Dictionary, name: String, pos: Vector3, yaw: float = 0.0, how
 		if solid.size == Vector3.ZERO:
 			solid = box
 		var wb: AABB = xf * solid
-		var spec: Array = _spec(p["spec"]) if p.has("spec") else Solids._how(solid.size, p["made"]) if not p.has("on") else Solids._how_held(box.size, p["made"])
+		var spec: Array = _spec(p["spec"], solid.size) if p.has("spec") else Solids._how(solid.size, p["made"]) if not p.has("on") else Solids._how_held(box.size, p["made"])
 		if spec[0] == "shove" and _hollow(p["boxes"], solid.size):
 			# (walls with a room between them, a counter all round its stall: that comes apart, it doesn't slide off in one)
 			spec = ["burst", spec[1], spec[2], Vector3i(clampi(ceili(solid.size.x / 3.0), 1, 5), clampi(ceili(solid.size.y / 3.4), 1, 4), clampi(ceili(solid.size.z / 3.0), 1, 4))]
@@ -287,10 +287,12 @@ static func _hollow(boxes: Array, size: Vector3) -> bool:
 
 
 ## (a baked list knows no whole numbers)
-static func _spec(s: Array) -> Array:
+static func _spec(s: Array, size: Vector3) -> Array:
 	var out: Array = [s[0], float(s[1]), float(s[2])]
 	if s.size() > 3:
 		out.append(Vector3i(int(s[3][0]), int(s[3][1]), int(s[3][2])))
+	elif s[0] == "burst":      # (into pieces of some 70 cm, three each way at the most)
+		out.append(Vector3i((size / 0.7).round().clamp(Vector3.ONE, Vector3.ONE * 3.0)))
 	return out
 
 
