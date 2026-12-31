@@ -289,7 +289,13 @@ def frame(axis, at, u0, u1, z0, z1, m, w=0.07, deep=0.1, glass=True, bars_u=0, b
         out.append(one(u0 + w, u1 - w, z - thin / 2, z + thin / 2, deep * 0.7))
     if glass:
         p = [(u0 + w, z0 + w), (u1 - w, z0 + w), (u1 - w, z1 - w), (u0 + w, z1 - w)]
-        out.append(quad(*[(u, at, z) if axis == "x" else (at, u, z) for u, z in p], W() if glass is True else glass))
+        m2 = W() if glass is True else glass
+        if m2.name.startswith("W_dark"):
+            # (drawn from one side only: one pane for each)
+            for k, q in ((0.004, p), (-0.004, p[::-1])) if axis == "y" else ((-0.004, p), (0.004, p[::-1])):
+                out.append(quad(*[(u, at + k, z) if axis == "x" else (at + k, u, z) for u, z in q], m2))
+        else:
+            out.append(quad(*[(u, at, z) if axis == "x" else (at, u, z) for u, z in p], m2))
     return out
 
 
