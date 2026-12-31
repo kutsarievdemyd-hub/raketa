@@ -392,7 +392,7 @@ func _build_level() -> void:
 				carriers.append(anchors[k])
 	if anchors.has("people"):
 		anchors["people"].world = self
-	for k in ["laps", "film", "lido", "market", "crates", "resort", "dodgems", "strikers", "fireworks"]:
+	for k in ["laps", "film", "lido", "market", "crates", "resort", "fishing", "dodgems", "strikers", "fireworks"]:
 		if anchors.get(k) != null:
 			anchors[k].world = self
 	if get_node_or_null("Deep") == null:
@@ -1829,6 +1829,24 @@ func _do_dive(id: int, pos: Vector3, fast: float, turns: float, with_something: 
 	_event_all("dive", [pos, m[0], m[1], m[2], id])
 
 
+## Something about rod `k` on Barnacle Row (fishing.gd): it's been cast, something's biting...
+func request_fish(k: int, what: String, arg) -> void:
+	if multiplayer.is_server():
+		_do_fish(k, multiplayer.get_unique_id(), what, arg)
+	else:
+		_c_fish.rpc_id(1, k, what, arg)
+
+
+@rpc("any_peer", "reliable")
+func _c_fish(k: int, what: String, arg) -> void:
+	_do_fish(k, multiplayer.get_remote_sender_id(), what, arg)
+
+
+func _do_fish(k: int, id: int, what: String, arg) -> void:
+	if anchors.get("fishing") != null:
+		anchors["fishing"].asked(k, id, what, arg)
+
+
 ## The bell at the resort's reception (resort.gd).
 func request_bell() -> void:
 	if multiplayer.is_server():
@@ -2466,8 +2484,9 @@ func _s_event(ev: String, args: Array) -> void:
 		"pick":
 			picks.take(args)
 		"sold":
-			if anchors.get("market") != null:
-				anchors["market"].bought(int(args[0]), int(args[1]), String(args[2]), args.size() > 3)
+			var by = anchors.get("market") if int(args[3]) == 0 else anchors["fishing"].scales if anchors.get("fishing") != null else null
+			if by != null:
+				by.bought(int(args[0]), int(args[1]), String(args[2]), args.size() > 4)
 		"pick_full":
 			voice.note("Nobody can keep track of this many things. Put something down first.", 3.0)
 		"strap":
@@ -2688,6 +2707,9 @@ func _s_event(ev: String, args: Array) -> void:
 		"strike":
 			if anchors.get("strikers") != null:
 				anchors["strikers"].struck(int(args[0]), float(args[1]), int(args[2]), String(args[3]))
+		"fish":
+			if anchors.get("fishing") != null:
+				anchors["fishing"].told(int(args[0]), int(args[1]), String(args[2]), args[3])
 		"bell":
 			if anchors.get("resort") != null:
 				anchors["resort"].rang(int(args[0]))

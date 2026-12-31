@@ -63,6 +63,11 @@ func _ready() -> void:
 				await _picks_host()
 			else:
 				await _picks_guest()
+		elif OS.get_environment("PIVOT_NET") == "fish":
+			if multiplayer.is_server():
+				await _fish_host()
+			else:
+				await _fish_guest()
 		elif OS.get_environment("PIVOT_NET") == "garage":
 			if multiplayer.is_server():
 				await _garage_host()
@@ -1592,7 +1597,7 @@ func _picks_host() -> void:
 	# (what it won goes back to where it's nobody's: the rest of this is about gnomes)
 	for i in range(world.picks.first, world.items.size()):
 		if not world.items[i].sold and world.items[i].kind != "gnome":
-			world._event_all("sold", [i, 0, "fence_junk"])
+			world._event_all("sold", [i, 0, "fence_junk", 0])
 	await _rsecs(0.5)
 	# another one, left lying; then somebody comes in
 	r = await ask.call(a, "take", 40.0)
@@ -1608,6 +1613,103 @@ func _picks_host() -> void:
 	for g in _guests():
 		_t_phase.rpc_id(g, "done")
 	await _rsecs(1.5)
+	_done()
+
+
+## PIVOT_NET=fish: the guest catches a bathtub. Has the host seen who's got the rod, is the tub in the same place on both,
+## and does the crew get paid for it?
+func _fish_host() -> void:
+	_check("fish: the guest joins", await _wait_players(2, 90.0), "%d players" % world.players.size())
+	await _rsecs(2.0)
+	var a: int = _guests()[0]
+	var F = world.anchors["fishing"]
+	var me = world.local_player()
+	_put(me, F.rods[2]["at"] + Vector3(0.9, 0, 1.2), F.rods[2]["at"] + F.rods[2]["dir"] * 9.0)
+	_reports.erase(a)
+	_t_phase.rpc_id(a, "fish")
+	var seen := {}
+	var turned_away := false
+	var t := 0.0
+	var tip := 0.0
+	while t < 80.0 and not _reports.has(a):
+		await _rsecs(0.05)
+		t += 0.05
+		var r: Dictionary = F.rods[2]
+		seen[r["what"]] = true
+		if int(r["who"]) == a and not turned_away and r["what"] == "reel":
+			turned_away = true
+			F.asked(2, 1, "cast", F.rods[2]["to"])           # (the host fancies it, too)
+			turned_away = int(r["who"]) == a and r["what"] == "reel"
+			tip = r["mesh"].global_position.distance_to(world.players[a].global_position + Vector3(0, 1.1, 0))
+	var r: Dictionary = _reports.get(a, {})
+	_check("fish: the host sees it cast, bite and fight", seen.has("cast") and seen.has("bite") and seen.has("reel") and tip < 1.2, "%s, the rod %.2f m from its hands" % [seen.keys(), tip])
+	_check("fish: a rod that's taken is taken", turned_away)
+	await _rsecs(4.0)
+	var it = null
+	for x in world.items:
+		if x.kind == "bathtub" and not x.sold:
+			it = x
+	_check("fish: a bathtub on both", it != null and r.get("caught") == "bathtub", str(r))
+	if it != null:
+		_reports.erase(a)
+		_t_phase.rpc_id(a, "look")
+		await _rsecs(1.0)
+		r = _reports.get(a, {})
+		_check("fish: ...in the same place", r.get("at") != null and (r["at"] as Vector3).distance_to(it.global_position) < 0.35, "%s, %v" % [str(r.get("at")), it.global_position])
+		var had: int = load("res://scripts/career.gd").data.get("money", 0)
+		it.sleeping = false
+		it.global_transform = Transform3D(Basis(), F.scales.plate + Vector3(0.2, 0.5, 0.2))
+		it.linear_velocity = Vector3.ZERO
+		await _rsecs(4.0)
+		_reports.erase(a)
+		_t_phase.rpc_id(a, "look")
+		await _rsecs(1.0)
+		var got: int = load("res://scripts/career.gd").data.get("money", 0) - had
+		_check("fish: sold on the pier, and both got paid", it.sold and got > 0 and int(_reports.get(a, {}).get("money", 0)) - int(r.get("money", 0)) == got, "$%d, $%d" % [got, int(_reports.get(a, {}).get("money", 0)) - int(r.get("money", 0))])
+		_check("fish: the board says so on both", "BATHTUB" in F._board[0].text and "BATHTUB" in String(_reports.get(a, {}).get("board", "")), F._board[0].text.replace("\n", " "))
+	_t_phase.rpc_id(a, "done")
+	await _rsecs(1.5)
+	_done()
+
+
+func _fish_guest() -> void:
+	var t := 0.0
+	while is_instance_valid(world) and _phase != "done" and t < 160.0:
+		await _rsecs(0.05)
+		t += 0.05
+		if not is_instance_valid(world):
+			break
+		var p = world.local_player()
+		if not _phase in ["fish", "look"] or p == null:
+			continue
+		var ph := _phase
+		_phase = ""
+		var F = world.anchors["fishing"]
+		if ph == "fish":
+			for i in F.CATCH.size():
+				if F.CATCH[i][0] == "bathtub":
+					F.sure = i
+			var r: Dictionary = F.rods[2]
+			_put(p, r["at"], r["at"] + r["dir"] * 12.0 + Vector3(0, 0.8, 0))
+			await _rsecs(1.0)
+			p.test_throw = true
+			p.test_hold = true
+			await _rsecs(0.8)
+			p.test_hold = false
+			var w := 0.0
+			while w < 60.0 and (F.mine >= 0 or w < 0.5):
+				await _rsecs(0.02)
+				w += 0.02
+				p.test_hold = F.st == "bite" and F._t > 0.4 or F.st == "reel" and not F.running
+			p.test_hold = false
+			await _rsecs(1.0)
+		var said := {"caught": "", "board": F._board[0].text, "money": load("res://scripts/career.gd").data.get("money", 0)}
+		for x in world.items:
+			if x.kind == "bathtub":
+				said["caught"] = x.kind
+				said["at"] = x.global_position
+		_t_report.rpc_id(1, said)
+	_check("guest: stayed till the end", _phase == "done", "%.0f s" % t)
 	_done()
 
 
@@ -2826,6 +2928,7 @@ func _look_perf() -> void:
 		["islands", Vector3(1350.0, 760.0, -980.0), Vector3(180.0, 0.0, 40.0), 50.0],
 		["market", Vector3(313.0, 2.2, 34.5), Vector3(313.0, 2.0, 66.0), 75.0],
 		["boxtown", Vector3(646.0, 1.8, 16.0), Vector3(612.0, 3.0, 8.0), 75.0], ["claw", Vector3(605.0, 1.8, 139.5), Vector3(615.0, 4.0, 160.0), 75.0], ["docks", Vector3(655.0, 14.0, 34.0), Vector3(610.0, 2.0, 110.0), 70.0],
+		["row", Vector3(-51.5, 2.2, 772.0), Vector3(-51.5, 1.5, 700.0), 75.0], ["cove", Vector3(-20.0, 14.0, 700.0), Vector3(-40.0, 2.0, 800.0), 70.0],
 		["resort", Vector3(-58.0, 2.2, -800.0), Vector3(0.0, 1.5, -800.0), 75.0], ["beds", Vector3(-46.0, 3.4, -790.0), Vector3(-62.0, 0.6, -770.0), 75.0],
 		["plots", Vector3(292.0, 2.2, 172.5), Vector3(312.0, 1.0, 172.0), 75.0],
 		["kart", Vector3(305.0, 2.0, 275.0), Vector3(327.0, 3.0, 262.0), 75.0],
@@ -4561,6 +4664,206 @@ func _look_striker() -> void:
 ## PIVOT_LOOK=claw (--freeroam): stood on, the arrows send the Claw about; it comes down, it takes something, it brings it to the
 ## chute and it comes out at the front; it lets go of things now and then; it takes a mover as well.
 ## The resort: out along the jetty, into the bungalows (the one that's sinking, too), on to the bouncy castle.
+## Barnacle Row at Clamshell Cove: along the pier and into the huts, a line out, a bathtub on it, and what they pay for that.
+func _look_fishing() -> void:
+	var p = world.local_player()
+	var F = world.anchors.get("fishing")
+	_check("the pier's there", F != null and F.rods.size() == 6 and F.scales != null, "%d rods" % (F.rods.size() if F != null else -1))
+	if F == null:
+		return
+	var purse = load("res://scripts/career.gd")
+	_blind(true)
+	p.test_look_at = null
+	var walk := func(from: Vector3, look: Vector3, ticks: int) -> void:
+		_put(p, from, look)
+		await _ticks(15)
+		p.test_move = Vector2(0, -1)
+		await _ticks(ticks)
+		p.test_move = Vector2.ZERO
+		await _ticks(5)
+	await walk.call(Vector3(-51.5, 0.3, 776.0), Vector3(-51.5, 1.2, 700.0), 1100)
+	_check("from the quay out to the end", p.global_position.z < 712.0 and absf(p.global_position.y - F.PIER.y) < 0.25, "%v" % p.global_position)
+	for i in range(1, 6):
+		var z: float = F.PIER.z - F.BIT * (i + 0.5)
+		await walk.call(Vector3(-51.3, 0.4, z), Vector3(-70.0, 1.2, z), 170)
+		_check("into hut %d" % i, p.global_position.x < -55.4, "%v" % p.global_position)
+	# hold, let go, wait, strike, wind, let go when it pulls
+	var names := []
+	for e: Array in F.CATCH:
+		names.append(e[0])
+	var got := 0
+	for t: Array in [[0, "cod"], [2, "bathtub"], [4, "treasure_chest"]]:
+		var r: Dictionary = F.rods[t[0]]
+		F.sure = names.find(t[1])
+		var items: int = world.items.size()
+		_put(p, r["at"], r["at"] + r["dir"] * 12.0 + Vector3(0, 0.8, 0))
+		await _ticks(20)
+		var seen: Dictionary = {}
+		var said: int = F.near
+		p.test_throw = true
+		p.test_hold = true
+		await _ticks(50)
+		p.test_hold = false
+		var hand: Vector3 = Vector3.ZERO
+		var worst := 0.0
+		var ticks := 0
+		for i in 60 * 45:
+			await _ticks(1)
+			ticks = i
+			seen[F.st] = true
+			worst = maxf(worst, F.strain)
+			if F.st == "bite":
+				p.test_hold = true
+			elif F.st == "reel":
+				p.test_hold = not F.running
+				hand = r["mesh"].global_position
+			if F.st == "landed" or F.mine < 0:
+				break
+		p.test_hold = false
+		await _ticks(3)
+		var it = null
+		for x in world.items:
+			if x.kind == t[1] and not x.sold and x.has_meta("wet"):
+				it = x
+		_check("a %s on the line" % t[1], said == t[0] and seen.has("wait") and seen.has("bite") and seen.has("reel") and it != null, "rod %d, %s, %.1f s, strain up to %.2f, hand %.2f m off" % [said, seen.keys(), ticks / 60.0, worst, hand.distance_to(p.global_position + Vector3(0, 1.1, 0))])
+		if it == null:
+			continue
+		got += 1
+		await _ticks(300)
+		_check("it lands on the pier, whole", it.global_position.y > -0.2 and it.global_position.distance_to(r["at"]) < 7.0 and it.condition > 99.0, "%v, %.0f %%" % [it.global_position, it.condition])
+		# off to the scales
+		var before: int = purse.data.get("money", 0) if not purse.data.is_empty() else 0
+		it.global_transform = Transform3D(Basis(), F.scales.plate + Vector3(0, 0.5, 0))
+		it.reset_physics_interpolation()
+		it.linear_velocity = Vector3.ZERO
+		it.angular_velocity = Vector3.ZERO
+		it.sleeping = false
+		await _ticks(260)
+		_check("they buy it on the pier", it.sold, "money %d -> %d" % [before, purse.data.get("money", 0)])
+	_check("what's written on the board", F._best > 80.0 and "KG" in F._board[0].text, F._board[0].text.replace("\n", " "))
+	# wound in too hard, it snaps; let go of too long, it's gone; too soon, nothing
+	F.sure = names.find("anchor")
+	for how: String in ["snap", "slack", "late", "early"]:
+		var r: Dictionary = F.rods[1]
+		_put(p, r["at"], r["at"] + r["dir"] * 12.0 + Vector3(0, 0.8, 0))
+		await _ticks(60)
+		p.test_throw = true
+		p.test_hold = true
+		await _ticks(45)
+		p.test_hold = false
+		var last := ""
+		for i in 60 * 40:
+			await _ticks(1)
+			if F.mine < 0 and i > 30:
+				break
+			if F.st == "wait" and how == "early" and F._t > 0.4:
+				p.test_hold = true
+			if F.st == "bite" and how != "late":
+				p.test_hold = true
+			elif F.st == "reel":
+				p.test_hold = how == "snap"
+			last = F.st if F.st != "" else last
+		p.test_hold = false
+		_check("%s: it's lost" % how, F.mine < 0 and int(r["who"]) == 0, last)
+		await _ticks(50)
+	_check("three were caught", got == 3, str(got))
+	print("FISHING done")
+
+
+## Everything there is to catch, at every rod: does it come down on the pier?
+func _look_catches() -> void:
+	var p = world.local_player()
+	var F = world.anchors["fishing"]
+	_blind(true)
+	p.test_look_at = null
+	var bad := 0
+	var n := 0
+	for k in F.rods.size():
+		var r: Dictionary = F.rods[k]
+		_put(p, r["at"], r["at"] + r["dir"] * 12.0 + Vector3(0, 0.8, 0))
+		await _ticks(10)
+		for i in F.CATCH.size():
+			if (i + k) % 2 == 0:
+				continue
+			var had: int = world.items.size()
+			F._out_it_comes(r, F.CATCH[i])
+			var it = null
+			for x in world.items:
+				if x.kind == F.CATCH[i][0] and not x.sold and world.time - float(x.get_meta("wet", -9.0)) < 0.01:
+					it = x
+			if it == null:
+				print("CATCHES no %s, %d things" % [F.CATCH[i][0], had])
+				continue
+			n += 1
+			var way := []
+			for t in 210:
+				await _ticks(1)
+				if t % 12 == 0:
+					way.append("%.1f/%.1f" % [(it.global_position - r["at"]).dot(r["dir"]), it.global_position.y])
+			var at: Vector3 = it.global_position
+			var ok: bool = at.y > -0.1 and at.z > 703.4 and it.condition > 95.0
+			bad += int(not ok)
+			if not ok or OS.get_environment("PIVOT_TELL") != "":
+				print("CATCHES %s rod %d %s: %v %.0f %%  %s" % ["ok" if ok else "BAD", k, it.kind, at, it.condition, " ".join(way)])
+			world.picks.gone(world.items.find(it))
+	print("CATCHES done %d, %d bad" % [n, bad])
+
+
+## Pictures of it: lifting the rod, waiting, a bite, the fight, and what comes out of the water.
+func _look_angler() -> void:
+	var p = world.local_player()
+	var F = world.anchors["fishing"]
+	_blind(true)
+	p.test_look_at = null
+	var r: Dictionary = F.rods[2]
+	for i in F.CATCH.size():
+		if F.CATCH[i][0] == "bathtub":
+			F.sure = i
+	_put(p, r["at"], r["at"] + r["dir"] * 12.0 + Vector3(0, 1.1, 0))
+	await _ticks(30)
+	_fp(true)
+	await _snap("a0_near.png")
+	p.test_throw = true
+	p.test_hold = true
+	await _ticks(36)
+	await _snap("a1_lift.png")
+	p.test_hold = false
+	await _ticks(75)
+	await _snap("a2_wait.png")
+	for i in 900:
+		await _ticks(1)
+		if F.st == "bite":
+			break
+	await _ticks(8)
+	await _snap("a3_bite.png")
+	p.test_hold = true
+	await _ticks(3)
+	var shot := false
+	for i in 60 * 40:
+		await _ticks(1)
+		p.test_hold = not F.running
+		if F.running and F._t > 2.5 and not shot:
+			shot = true
+			await _snap("a4_fight.png")
+			_fp(false)
+			p.visible = true
+			_shoot_cam(r["at"] + Vector3(2.6, 1.5, 1.6), r["at"] + Vector3(-0.4, 1.1, -2.0), 65.0)
+			await _ticks(2)
+			await _snap("a5_side.png")
+			_fp(true)
+		if F.mine < 0:
+			break
+	p.test_hold = false
+	await _ticks(32)
+	await _snap("a6_out.png")
+	await _ticks(28)
+	_fp(false)
+	p.visible = true
+	_shoot_cam(r["at"] + Vector3(4.5, 1.6, 6.0), r["at"] + Vector3(-0.8, 1.4, -0.5), 65.0)
+	await _snap("a7_lands.png")
+	print("ANGLER done")
+
+
 func _look_resort() -> void:
 	var p = world.local_player()
 	var R = world.anchors.get("resort")

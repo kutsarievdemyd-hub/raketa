@@ -276,6 +276,8 @@ func _physics_process(_delta: float) -> void:
 			hit_world = true
 		if hit_world and world.anchors.get("resort") != null and world.anchors["resort"].soft(global_position):
 			hit_world = false              # (on the bouncy castle: that's what it's for)
+		if hit_world and world.time - float(get_meta("wet", -99.0)) < 4.0:
+			hit_world = false              # (just out of the sea, and glad of it)
 		if hit_world:
 			_last_hit = world.time
 			var dmg := minf(45.0, (dv - HIT_SPEED) * 5.0 * fragility)

@@ -587,6 +587,35 @@ const LINES := {
 		"That's got somebody's ADDRESS on it. Even I have limits.",
 		"Deliver that one first. I'll buy it off THEM."
 	],
+	# whoever buys what's been fished up, on the pier at Clamshell Cove (scales.gd, fishing.gd)
+	"quay_hello": [
+		"Whatever it is, put it on the plate. If it's still moving, twice.",
+		"Rods are at the end. Hold, let go, pray.",
+		"Yesterday somebody caught a sofa. Lovely sofa.",
+		"We used to buy fish here. Then people found out about the sofas.",
+		"Is it wet? Good. That's how I know it's fresh."
+	],
+	"quay_buys": [
+		"Smells right. Here's your money.",
+		"Bit of salt never hurt anybody. Sold.",
+		"I'll dry it off and say it's vintage.",
+		"That'll look lovely in the holiday cottage.",
+		"Fresh off the seabed. My favourite kind."
+	],
+	"quay_dear": [
+		"Forty years on this pier. FORTY YEARS. And you catch THAT?",
+		"Don't tell the museum. They'd need a second exhibit.",
+		"Put it down gently. GENTLY. Oh, you beauty."
+	],
+	"quay_junk": [
+		"That's not a catch. That's bait.",
+		"The sea did that? The sea did NOT do that.",
+		"I'll give you what it weighs. In crumbs."
+	],
+	"quay_cargo": [
+		"There's a name on that, and it isn't Neptune's.",
+		"I buy what the SEA lost. Not what you're about to lose."
+	],
 	# behind the other walls (interiors.gd): whoever works there
 	"ped_shop": [
 		"WE'RE CLOSED!",

@@ -1238,6 +1238,28 @@ func _key_row(center: Vector2, keys: Array, min_x: float = 0.0) -> void:
 		x += bold.get_string_size(k[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 16
 
 
+## A rod in your hands (fishing.gd): how far back it is, that it's biting, how near the line is to snapping.
+func _draw_rod(c: Vector2, sea) -> void:
+	var at := Vector2(c.x, c.y + 52)
+	var bar := Rect2(c.x - 95, c.y + 66, 190, 22)
+	match sea.st if sea.mine >= 0 else "":
+		"":
+			_key_row(at, [["RMB", "hold, and let go to cast"]])
+		"swing":
+			_key_row(at, [["RMB", "let go!"]])
+			_bar(bar, sea.power(), UI.YELLOW, 4)
+		"wait":
+			_key_row(at, [["RMB", "wind it in"]])
+		"bite":
+			var k := 1.0 + 0.12 * sin(Net.now() * 22.0)
+			_t(UI.title(), Vector2(c.x - 200, c.y + 40), "NOW!", int(46 * k), UI.YELLOW, HORIZONTAL_ALIGNMENT_CENTER, 400, 10)
+			_key_row(Vector2(c.x, c.y + 68), [["RMB", "strike"]])
+		"reel":
+			_key_row(at, [["RMB", "LET GO, it's pulling!" if sea.running else "hold to wind it in"]])
+			_bar(bar, sea.strain, UI.RED if sea.strain > 0.7 else UI.YELLOW if sea.strain > 0.4 or sea.running else Color("#2AA79B"), 5)
+			_t(UI.bold(), Vector2(c.x - 100, c.y + 108), "%.0f m" % sea.far, 16, CREAM, HORIZONTAL_ALIGNMENT_CENTER, 200, 5)
+
+
 ## Key hints only for new movers: the first job, or the first few minutes of a session.
 func _show_keys() -> bool:
 	return world.job_id == 0 or Net.now() - _session_start < 240.0
@@ -1670,6 +1692,9 @@ func _draw_truck(sz: Vector2, c: Vector2, me, _now: float) -> void:
 	var fair = world.anchors.get("strikers")
 	if fair != null and fair.near >= 0 and not labels.has(pr):
 		_key_row(Vector2(c.x, c.y + 52), [["RMB", "lift the carpet" if fair.lift < 0.0 else "let go when the puck's up"]])
+	var sea = world.anchors.get("fishing")
+	if sea != null and (sea.near >= 0 or sea.mine >= 0) and not labels.has(pr):
+		_draw_rod(c, sea)
 	var resort = world.anchors.get("resort")
 	if resort != null and resort.near_bell and not labels.has(pr) and me.hover_item() == null:
 		_key_row(Vector2(c.x, c.y + 52), [["E", "ring the bell"]])

@@ -237,6 +237,7 @@ Co-op · Physics · Funny · Party Game · Local Co-Op · Online Co-Op · Casual
 - [x] Every loose thing can be carried, thrown, loaded and sold; a flea market round the Unknown Mover, and allotments with a war of gnomes
 - [x] The view from under water
 - [x] The docks of Crate Island: Box Town, the Claw (a claw machine the size of a house), the Biggest Crate in the World, the Forklift Academy, a jetty, ducks
+- [x] Barnacle Row at Clamshell Cove: a pier with huts on stilts, trawlers, and rods for everybody. Hold and let go to cast, strike when the float goes under, wind while it's quiet and let go when it pulls. The sea gives back what fell off the ferries: boots, bathtubs, cash machines, the odd piano. Sell it on the scales by the gate or put it in somebody's living room
 - [x] Palm Isle's resort, The All-Exclusive (everything's extra): bungalows on stilts (one of them sinking), the bar Water Under The Fridge, the war of the towels, Sand Castle Estates, a bouncy castle for 3 children or 1 piano, the Tortoise Derby, somebody who only wants to be saved from bad reception
 - [ ] Animated characters (walk cycle, ragdoll on banana slip)
 - [ ] More levels (piano, flat-pack wardrobe boss), instant replay, Steam lobbies

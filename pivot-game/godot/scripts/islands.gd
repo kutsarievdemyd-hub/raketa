@@ -30,6 +30,8 @@ const Allotments = preload("res://scripts/allotments.gd")
 const Market = preload("res://scripts/market.gd")
 const Crates = preload("res://scripts/crates.gd")
 const Resort = preload("res://scripts/resort.gd")
+const Arch = preload("res://scripts/arch.gd")
+const Fishing = preload("res://scripts/fishing.gd")
 const Lido = preload("res://scripts/lido.gd")
 
 const SEA_Y := -1.2        # the water's surface (quays and streets are at 0)
@@ -134,6 +136,7 @@ static func build(c: Dictionary) -> void:
 	Allotments.build(c)
 	Crates.build(c)
 	Resort.build(c)
+	Fishing.build(c)
 	for k in keep:
 		if keep[k] == null:
 			c.erase(k)
@@ -985,14 +988,13 @@ static func _cove(c: Dictionary) -> void:
 	City._flat(c, Rect2(r.position.x, r.position.y, r.size.x, 10.0), 0.012, Art.surface("stone", 1.8, Color(0.82, 0.8, 0.76)))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 6262
-	var wood := Art.surface("wood", 1.0, Color(0.8, 0.66, 0.5))
 	for k in 14:
 		var p := Vector3(rng.randf_range(r.position.x + 6.0, r.end.x - 26.0), 0, r.position.y + rng.randf_range(3.0, 8.0))
 		if absf(p.x - BERTH_X) < 14.0:
 			continue
 		var yaw := rng.randf_range(-0.3, 0.3)
-		for s in rng.randi_range(1, 3):
-			Art.solid(root, p + Vector3(0, 0.22 + s * 0.44, 0), Vector3(0.9, 0.42, 0.6), wood, Basis(Vector3.UP, yaw + s * 0.1))
+		# (fish, pots, more fish)
+		Arch.put(c, "fv_pots" if rng.randi_range(1, 3) == 3 else "fv_catch", p, yaw)
 	var bay := Vector3(BERTH_X, 0, r.position.y + 4.0)
 	c["transport"]["cove"] = {"pos": Vector3(BERTH_X, SEA_Y, r.position.y - BERTH_OFF), "yaw": -PI / 2, "cargo": bay, "away": Vector3(0, 0, 1),
 		"name": "Clamshell Cove Harbour", "spawn": bay + Vector3(-9.0, 0, 2.0), "face": Vector3(1, 0, 0), "lay": [-6.5, 6.5, -1.5, 4.5]}
@@ -1010,27 +1012,11 @@ static func _cove(c: Dictionary) -> void:
 
 ## A little moored fishing boat (scenery: a hull, a cabin, a mast).
 static func _dinghy(c: Dictionary, p: Vector3, rng: RandomNumberGenerator) -> void:
-	var cols := ["#E63946", "#2E5AAC", "#2A9D8F", "#F4F1EA", "#FFC93C"]
-	var hull := Art.flat(Color(cols[rng.randi() % cols.size()]), 0.5)
-	var node := Node3D.new()
-	node.position = p
-	node.rotation.y = PI / 2 + rng.randf_range(-0.1, 0.1)
-	c["root"].add_child(node)
-	Art.mesh_box(node, Vector3(0, 0.3, 0.3), Vector3(2.2, 0.9, 4.6), hull)
-	City._prism(node, Vector3(0, 0.3, -2.6), Vector3(2.2, 0.9, 1.4), hull, Basis(Vector3.RIGHT, -PI / 2))
-	Art.mesh_box(node, Vector3(0, 0.78, 0.3), Vector3(2.0, 0.06, 4.4), Art.flat(Color("#E9E2D0"), 0.8))
-	Art.mesh_box(node, Vector3(0, 1.4, 1.0), Vector3(1.4, 1.2, 1.6), Art.flat(Color("#FFFFFF"), 0.6))
-	Art.mesh_box(node, Vector3(0, 1.6, 0.18), Vector3(1.2, 0.5, 0.04), Art.flat(Color("#2C3E55"), 0.1, 0.4))
-	Art.mesh_box(node, Vector3(0, 2.8, -0.8), Vector3(0.1, 4.2, 0.1), Art.flat(Color("#8A6B4A"), 0.8))
-	City._fade(node, 260.0)
-	var body := StaticBody3D.new()
-	body.transform = node.transform
-	Art.shape_box(body, Vector3(0, 0.3, 0.0), Vector3(2.2, 0.95, 5.2))
-	Art.shape_box(body, Vector3(0, 1.4, 1.0), Vector3(1.4, 1.2, 1.6))
-	Art.shape_box(body, Vector3(0, 2.8, -0.8), Vector3(0.12, 4.2, 0.12))
-	City._is(body, "wood", ["burst", 4.0, 900.0, Vector3i(2, 1, 3)])
-	body.set_meta("drawn", [node])
-	c["root"].add_child(body)
+	var which: String = ["fv_skiff_a", "fv_skiff_b", "fv_boat_b", "fv_skiff_c", "fv_skiff_a"][rng.randi() % 5]
+	var yaw := PI / 2 + rng.randf_range(-0.1, 0.1)
+	if which == "fv_boat_b":
+		p.z -= 0.5
+	Arch.put(c, which, p, yaw)
 
 
 ## A striped lighthouse with a glowing lamp room on top, and the keeper's cottage.

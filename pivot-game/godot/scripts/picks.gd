@@ -59,6 +59,8 @@ const THINGS := {
 	"washing_machine": ["Washing Machine", 110, 0.5], "water_cooler": ["Water Cooler", 40, 1.2], "weight_bench": ["Weight Bench", 60, 0.2],
 	"wet_floor": ["Wet Floor Sign (it's dry)", 5, 0.8], "whiteboard": ["Whiteboard", 28, 0.6], "writing_desk": ["Writing Desk", 80, 0.6],
 	"scarecrow": ["Scarecrow", 20, 0.4], "doormat": ["Doormat", 4, 0.05], "bread_shelf": ["Shelf of Bread", 48, 0.6], "shop_shelf": ["Shelf of Shopping", 55, 0.7],
+	"cod": ["Cod (surprised)", 24, 0.1], "swordfish": ["Swordfish (cross)", 160, 0.1], "old_boot": ["Somebody's Left Boot", 5, 0.03], "anchor": ["Anchor (a ship wants it back)", 75, 0.03],
+	"lobster_pot": ["Lobster Pot, Vacant", 22, 0.3], "treasure_chest": ["Treasure Chest", 900, 0.2],
 	"goods_shelf": ["Shelf of Goods", 60, 0.6], "gondola": ["Supermarket Shelf", 70, 0.6], "lockers": ["Lockers", 45, 0.2],
 }
 
@@ -160,6 +162,25 @@ func claim(b: RigidBody3D, at: Vector3) -> int:
 	return slot
 
 
+## Host: something's come out of the sea (fishing.gd), at `fast` m/s. Its number, or -1.
+func fished(kind: String, kg: float, xf: Transform3D, fast: Vector3, turn: Vector3) -> int:
+	var slot := _slot()
+	if slot < 0:
+		return -1
+	var was = null
+	if slot < world.items.size():
+		var old = world.items[slot]
+		if not old.sold:
+			was = [old.kind, old.model.global_transform, old.mass, old.is_broken()]
+	_held[slot] = world.time
+	world._event_all("pick", [slot, ["sea"], kind, xf, kg, xf.origin, 0, was])
+	var it = world.items[slot]
+	it.set_meta("wet", world.time)       # (it doesn't break on the way out: item.gd)
+	it.linear_velocity = fast
+	it.angular_velocity = turn
+	return slot
+
+
 ## A number for one more: a new one, or that of the one nobody's touched for longest.
 func _slot() -> int:
 	var items: Array = world.items
@@ -229,6 +250,8 @@ func take(a: Array) -> void:
 
 func _find(which: Array, kind: String, at: Vector3) -> RigidBody3D:
 	match which[0]:
+		"sea":
+			return null              # (it wasn't anywhere before)
 		"room":
 			var house: Dictionary = world.shells.house(int(which[1]))
 			if house.is_empty():

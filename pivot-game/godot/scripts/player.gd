@@ -513,7 +513,8 @@ func _local_physics(delta: float) -> void:
 	if can_act and not stunned:
 		if throw_down and grab_item < 0 and _swing < 0.0:
 			var fair = world.anchors.get("strikers")
-			if fair == null or not fair.grab():
+			var sea = world.anchors.get("fishing")
+			if (sea == null or not sea.grab()) and (fair == null or not fair.grab()):
 				beating = false
 				_punch()
 		if grab_item < 0:
@@ -1171,6 +1172,10 @@ func _reach(f: Node3D, here: Transform3D, seated: bool, mine: bool) -> void:
 		if g.size() == 2:
 			l = g[0]
 			r = g[1]
+	elif world.anchors.get("fishing") != null and world.anchors["fishing"].holds(peer_id) >= 0:
+		var rod: Transform3D = world.anchors["fishing"].rod_xf(self, world.anchors["fishing"].holds(peer_id))
+		l = rod * Vector3(0.01, -0.02, -0.30)
+		r = rod * Vector3(0.0, -0.03, 0.02)
 	elif beating and _swing >= 0.0 or is_local and world.anchors.get("strikers") != null and world.anchors["strikers"].lift >= 0.0:
 		var m := mallet()
 		l = m * Vector3(-0.02, 0.03, 0)
