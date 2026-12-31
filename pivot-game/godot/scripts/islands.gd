@@ -23,12 +23,14 @@ const Shore = preload("res://scripts/shore.gd")
 const Depot = preload("res://scripts/depot.gd")
 const Sites = preload("res://scripts/sites.gd")
 const Isle = preload("res://scripts/isle.gd")
+const Rails = preload("res://scripts/rails.gd")
 
 const SEA_Y := -1.2        # the water's surface (quays and streets are at 0)
 const FLOOR_Y := -9.0      # the sea floor (whatever sinks ends up here)
 const RAIL_Z := 105.3      # the railway runs east along this line
 const RAIL_Y := 0.0
-const PLATFORM_Y := 1.1    # station platforms: level with the boxcar's floor
+const PLATFORM_Y := 1.45   # station platforms: level with the boxcar's floor
+const RAIL_TOP := 0.32     # how far over the ground the rails are
 const BERTH_X := 60.0      # the ferry's berth, in the city and in the Cove
 const HARBOUR := Vector2(38.0, 184.0)      # the city's east quay, from z to z: between the headland and the hills
 const BERTH_OFF := 4.6     # the ship's middle, out from the quay's edge
@@ -117,6 +119,7 @@ static func build(c: Dictionary) -> void:
 	Depot.build(c)
 	Hills.build(c)
 	Shore.build(c)
+	Rails.build(c)
 	for k in keep:
 		if keep[k] == null:
 			c.erase(k)
@@ -319,8 +322,8 @@ static func _main_coast(c: Dictionary) -> void:
 	# in the west, the beach in the north, the headland and the hills in the east (isle.gd)
 	_quay(c, Vector3(x0, 0, z1), Vector3(x1, 0, z1), Vector3(0, 0, 1), true, BERTH_X)
 	_quay(c, Vector3(x1, 0, HARBOUR.x), Vector3(x1, 0, HARBOUR.y), Vector3(1, 0, 0))
-	_railing(c, Vector3(x1 - 0.5, 0, HARBOUR.x + 1.0), Vector3(x1 - 0.5, 0, RAIL_Z - 4.0))
-	_railing(c, Vector3(x1 - 0.5, 0, RAIL_Z + 9.0), Vector3(x1 - 0.5, 0, HARBOUR.y - 1.0))
+	_railing(c, Vector3(x1 - 0.5, 0, HARBOUR.x + 1.0), Vector3(x1 - 0.5, 0, 88.9))
+	_railing(c, Vector3(x1 - 0.5, 0, 126.0), Vector3(x1 - 0.5, 0, HARBOUR.y - 1.0))
 
 
 ## Is that on one of the roads that lead out of the city over the hills (or within `room` metres of it)?
@@ -664,9 +667,9 @@ static func _platform(c: Dictionary, x0: float, x1: float, title: String, steps_
 	for e in [[steps_w, x0, -1.0], [steps_e, x1, 1.0]]:
 		if not e[0]:
 			continue
-		for k in 4:
-			var hgt := PLATFORM_Y * (3 - k) / 4.0 + 0.01
-			Art.solid(root, Vector3(float(e[1]) + float(e[2]) * (0.25 + k * 0.5), hgt * 0.5, z + 3.0), Vector3(0.5, hgt, 6.0), paving)
+		for k in 5:
+			var hgt := PLATFORM_Y * (5 - k) / 6.0 + 0.01
+			Art.solid(root, Vector3(float(e[1]) + float(e[2]) * (0.2 + k * 0.4), hgt * 0.5, z + 3.0), Vector3(0.4, hgt, 6.0), paving)
 	# a canopy on posts
 	var post := Art.flat(Color("#2E5AAC"), 0.5, 0.4)
 	var x := x0 + 3.0
@@ -702,20 +705,19 @@ static func _station(c: Dictionary) -> void:
 	var ex1: float = City.ROAD_X[City.ROAD_X.size() - 1] + City.HW + City.SW
 	var x1: float = City.ROAD_X[City.ROAD_X.size() - 1] + 60.0
 	var xa := ex1 + 6.0
-	c["no_props"].append(Rect2(xa - 2.0, RAIL_Z - 3.0, x1 - xa + 2.0, 20.0))
-	_track(c, xa, x1, RAIL_Y)
-	_buffer(c, xa + 0.4, 1.0)
-	_platform(c, xa + 4.0, x1, "PIVOT CENTRAL", true, false)
-	# the station house behind the platform
-	_hall(c, Rect2(xa + 8.0, RAIL_Z + 9.0, 26.0, 11.0), 7.0, Art.surface("brick", 2.0, Color(1.0, 0.86, 0.78)), Vector3(0, 0, -1), "PIVOT CENTRAL", Color("#2E5AAC"))
+	c["no_props"].append(Rect2(ex1 + 0.5, 78.0, x1 - ex1 + 2.0, 50.0))
+	# (the halls, the platforms and the shed over them, the lines to the other islands: rails.gd)
+	_track(c, 303.6, x1, RAIL_Y)
+	# where whatever people leave on trains ends up
+	_hall(c, Rect2(306.2, 74.6, 26.0, 11.0), 7.0, Art.surface("brick", 2.0, Color(1.0, 0.86, 0.78)), Vector3(0, 0, -1), "LOST & FOUND", Color("#2E5AAC"))
 	# the freight bay where cargo waits for the train (on the platform)
-	var bay := Vector3(xa + 21.0, PLATFORM_Y, RAIL_Z + 4.4)
-	Art.mesh_box(c["root"], bay + Vector3(0, 0.008, 0.6), Vector3(14.0, 0.01, 4.2), Art.flat(Color("#E9C46A"), 0.7))
-	c["transport"]["station"] = {"pos": Vector3(xa + 21.0, RAIL_Y, RAIL_Z), "yaw": -PI / 2, "cargo": bay, "away": Vector3(0, 0, 1),
-		"name": "Pivot Central, Platform 1", "x_min": xa + 0.9, "x_max": CRATE.position.x + 71.2,
-		"spawn": Vector3(xa + 8.3, PLATFORM_Y, RAIL_Z + 4.6), "face": Vector3(1, 0, 0), "lay": [-6.5, 6.5, -2.2, 1.5]}
-	# a fence between the track and the street to the south, and the bridge
-	_railing(c, Vector3(ex1 + 1.0, 0, RAIL_Z - 2.6), Vector3(x1 - 1.0, 0, RAIL_Z - 2.6), Color("#55585E"))
+	var bay := Vector3(xa + 21.8, PLATFORM_Y, RAIL_Z + 4.4)
+	Art.mesh_box(c["root"], bay + Vector3(0, 0.008, 0.3), Vector3(14.0, 0.01, 4.0), Art.flat(Color("#E9C46A"), 0.7))
+	c["transport"]["station"] = {"pos": Vector3(xa + 21.8, RAIL_Y + RAIL_TOP, RAIL_Z), "yaw": -PI / 2, "cargo": bay, "away": Vector3(0, 0, 1),
+		"name": "Pivot Central, Platform 3", "x_min": 304.05, "x_max": CRATE.position.x + 71.2,
+		"spawn": Vector3(307.6, PLATFORM_Y, RAIL_Z + 4.6), "face": Vector3(1, 0, 0), "lay": [-6.5, 6.5, -2.2, 1.5]}
+	# a fence between the track and the next one, and the bridge
+	_railing(c, Vector3(304.0, 0, RAIL_Z - 2.6), Vector3(x1 - 1.0, 0, RAIL_Z - 2.6), Color("#55585E"))
 	_bridge(c, x1, CRATE.position.x)
 	# the rail gate: trucks stay off the bridge (trains and people go through it)
 	var gate := _fence(c, Vector3(x1 - 1.5, 0, RAIL_Z - 2.7), Vector3(x1 - 1.5, 0, RAIL_Z + 1.7), 2.0, "rail_gate")
@@ -724,7 +726,7 @@ static func _station(c: Dictionary) -> void:
 		Art.mesh_box(c["root"], Vector3(x1 - 1.5, 1.1, RAIL_Z - 2.2 + k * 0.85), Vector3(0.12, 0.25, 0.42),
 			Art.flat(Color("#C0392B") if k % 2 == 0 else Color("#FFFFFF"), 0.5))
 	Art.mesh_box(c["root"], Vector3(x1 - 1.5, 0.55, RAIL_Z - 2.5), Vector3(0.18, 1.1, 0.18), Art.flat(Color("#55585E"), 0.5, 0.5))
-	_sign(c, Vector3(ex1 + 3.0, 0, RAIL_Z - 4.4), Vector3(0, 0, -1), "TRAINS ONLY", "yes, even you", Color("#C0392B"), 6.0)
+	_sign(c, Vector3(302.6, 0, RAIL_Z - 2.6), Vector3(-1, 0, 0), "TRAINS ONLY", "yes, even you", Color("#C0392B"), 2.6)
 
 
 ## The bridge over to Crate Island: a deck on piers, steel arches, and the line on top.
@@ -933,7 +935,7 @@ static func _crate_island(c: Dictionary) -> void:
 	_platform(c, xa + 10.0, xa + 70.0, "CRATE ISLAND", false, true)
 	var bay := Vector3(xa + 50.0, PLATFORM_Y, RAIL_Z + 4.4)
 	Art.mesh_box(root, bay + Vector3(0, 0.008, 0.6), Vector3(14.0, 0.01, 4.2), Art.flat(Color("#E9C46A"), 0.7))
-	c["transport"]["crate"] = {"pos": Vector3(xa + 50.0, RAIL_Y, RAIL_Z), "yaw": PI / 2, "cargo": bay, "away": Vector3(0, 0, 1),
+	c["transport"]["crate"] = {"pos": Vector3(xa + 50.0, RAIL_Y + RAIL_TOP, RAIL_Z), "yaw": PI / 2, "cargo": bay, "away": Vector3(0, 0, 1),
 		"name": "Crate Island Station", "spawn": Vector3(xa + 37.0, PLATFORM_Y, RAIL_Z + 4.6), "face": Vector3(1, 0, 0), "lay": [-6.5, 6.5, -2.2, 1.5]}
 	c["no_props"].append(Rect2(xa, RAIL_Z - 3.0, 75.0, 20.0))
 	var h0: int = c["houses"].size()

@@ -1588,7 +1588,8 @@ func _draw_truck(sz: Vector2, c: Vector2, me, _now: float) -> void:
 			if String(info["horn"]) != "":
 				keys.append(["H", info["horn"]])
 		if truck.kind == "ride":
-			keys = [["E", "get off" if truck.open else "jump off"]]
+			if truck.place != 0 or me.seat != 0:
+				keys = [["E", "get up" if truck.ride == "train" else "get off" if truck.open else "jump off"]]
 		else:
 			if truck.seats.size() > 1:
 				keys.append(["C", "other seat"])

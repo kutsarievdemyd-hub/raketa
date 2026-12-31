@@ -27,6 +27,7 @@ const Skills = preload("res://scripts/skills.gd")
 const CarVehicle = preload("res://scripts/car_vehicle.gd")
 const Digger = preload("res://scripts/digger.gd")
 const Lifter = preload("res://scripts/lifter.gd")
+const RailTraffic = preload("res://scripts/rail_traffic.gd")
 const Cars = preload("res://scripts/cars.gd")
 ## Who's driven by a script of their own.
 const MACHINES := {"excavator": Digger, "forklift": Lifter}
@@ -377,7 +378,7 @@ func _build_level() -> void:
 	carriers.clear()
 	riding.clear()
 	Digger.forget()
-	for k in ["traffic", "air", "woods", "lift", "skiers", "park"]:
+	for k in ["traffic", "air", "woods", "lift", "skiers", "park", "trains"]:
 		if anchors.has(k):
 			anchors[k].world = self
 			if (anchors[k] as Node).has_method("carry"):
@@ -1014,7 +1015,7 @@ func _server_add_player(id: int) -> void:
 			b[6] = -1  # (no one yells twice)
 			_s_event.rpc_id(id, "hijack", b)
 		for r in riding:
-			_s_event.rpc_id(id, "seat", [r, 1, _index_of(riding[r])])
+			_s_event.rpc_id(id, "seat", [r, riding[r].place, _index_of(riding[r])])
 		street.catch_up(id)
 		police.catch_up(id)
 		garage.catch_up(id)
@@ -1183,10 +1184,10 @@ func _do_interact(id: int) -> void:
 		_event_all("sfx", ["door", best.door_position(best_i), -4.0, 1.0, 0.0])
 		return
 	if best == null and anchors.has("park"):
-		var s = anchors["park"].seat_near(pos)
+		var s = ride_near(pos)
 		if s != null:
 			p.release(false)
-			_event_all("seat", [id, 1, _index_of(s)])
+			_event_all("seat", [id, s.place, _index_of(s)])
 			_event_all("sfx", ["clink", s.door_position(1), -6.0, 0.8, 0.0])
 			return
 	if best != null:
@@ -1214,11 +1215,21 @@ func vehicle_of(id: int):
 	return riding.get(id)
 
 
+## The nearest free seat of a ride, or of a train to the islands.
+func ride_near(pos: Vector3) -> Node3D:
+	var s = anchors["trains"].seat_near(pos) if anchors.has("trains") else null
+	return s if s != null else anchors["park"].seat_near(pos)
+
+
 ## (the seats of the rides count from here on)
 const RIDES := 1000
 
 func _vehicle_at(i: int):
 	if i >= RIDES:
+		if i >= RIDES + RailTraffic.FROM:
+			var on: Array = anchors["trains"].seats if anchors.has("trains") else []
+			var k := i - RIDES - RailTraffic.FROM
+			return on[k] if k < on.size() else null
 		var all: Array = anchors["park"].seats if anchors.has("park") else []
 		return all[i - RIDES] if i - RIDES < all.size() else null
 	return vehicles[i] if i >= 0 and i < vehicles.size() else null
@@ -1714,6 +1725,8 @@ func _do_honk(id: int) -> void:
 		return        # (planes don't honk)
 	if v.kind == "car" and v.has_siren():
 		_event_all("siren", [vehicles.find(v), v.siren == null])
+		return
+	if v.kind == "ride" and v.ride != "train":
 		return
 	var big: bool = v.kind != "truck" and v.kind != "car"  # a ship's horn (a train's, a plane's) carries further
 	_event_all("sfx", [v.horn_sound, v.global_position + Vector3(0, 1.0, 0), 7.0 if big else 4.0, v.horn_pitch, 0.0])
@@ -2339,6 +2352,10 @@ func _s_event(ev: String, args: Array) -> void:
 					riding[int(args[0])] = sv
 				else:
 					riding.erase(int(args[0]))
+				if sv.ride == "train":
+					sv.taken(int(args[1]) >= 0)
+					if sv.place == 0:
+						anchors["trains"].manned(sv)
 			# (only for coming and going: whoever changes seats climbs over)
 			if sv != null and sv.kind == "car" and (was < 0) != (int(args[1]) < 0):
 				sv.model.use_door(was if was >= 0 else int(args[1]))
@@ -2358,6 +2375,9 @@ func _s_event(ev: String, args: Array) -> void:
 		"lift":
 			if anchors.has("lift"):
 				anchors["lift"].told(int(args[0]), float(args[1]), args.size() < 3)
+		"rail":
+			if anchors.has("trains"):
+				anchors["trains"].told(int(args[0]), args[1], args[2], args[3])
 		"timber":
 			if anchors.has("woods"):
 				anchors["woods"].timber(int(args[0]), int(args[1]), args[2], args[3], args.size() < 5)
@@ -2529,7 +2549,7 @@ func _send_snapshot() -> void:
 		var np: Vector3 = n.global_position
 		var nq: Quaternion = n.global_basis.get_rotation_quaternion()
 		ns.append_array([np.x, np.y, np.z, nq.x, nq.y, nq.z, nq.w])
-	var g := [state, time, rage, truck.snapshot(), HINTS.find(hint), _fleet_snapshot(), city_bill]
+	var g := [state, time, rage, truck.snapshot(), HINTS.find(hint), _fleet_snapshot(), city_bill, anchors["trains"].snapshot() if anchors.has("trains") else []]
 	for peer in _ready_peers:
 		_s_snapshot.rpc_id(peer, ps, its, ns, g)
 
@@ -2575,6 +2595,8 @@ func _s_snapshot(ps: Array, its: PackedFloat32Array, ns: PackedFloat32Array, g: 
 				fv.apply_snapshot(fl[k + 1])
 	if g.size() > 6:
 		city_bill = int(g[6])
+	if g.size() > 7 and not (g[7] as Array).is_empty() and anchors.has("trains"):
+		anchors["trains"].heard(g[7])
 	for it in items:
 		var ride = null
 		for v in vehicles:

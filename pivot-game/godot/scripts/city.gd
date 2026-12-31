@@ -12,6 +12,7 @@ const Roads = preload("res://scripts/roads.gd")
 const AirTraffic = preload("res://scripts/air_traffic.gd")
 const Woods = preload("res://scripts/woods.gd")
 const Lift = preload("res://scripts/lift.gd")
+const RailTraffic = preload("res://scripts/rail_traffic.gd")
 const Skiers = preload("res://scripts/skiers.gd")
 const Park = preload("res://scripts/park.gd")
 const People = preload("res://scripts/people.gd")
@@ -242,6 +243,9 @@ static func build(root: Node3D) -> Dictionary:
 	var park := Park.new()
 	root.add_child(park)
 	park.setup(c["park"])
+	var trains := RailTraffic.new()
+	root.add_child(trains)
+	trains.setup()
 	Net.step(0.849, "rides")
 	# newspapers blowing down the sidewalks
 	var lit := Litter.new()
@@ -312,7 +316,7 @@ static func build(root: Node3D) -> Dictionary:
 	for w in c["walks"]:
 		ppl.add_way(w, 9, prng3, "lava")
 	Net.step(0.86, "people")
-	return {"markers": c["markers"], "houses": c["houses"], "traffic": tr, "air": air, "woods": woods, "lift": lift, "skiers": skiers, "park": park, "people": ppl, "shops": c["shop_windows"],
+	return {"markers": c["markers"], "houses": c["houses"], "traffic": tr, "air": air, "woods": woods, "lift": lift, "skiers": skiers, "park": park, "trains": trains, "people": ppl, "shops": c["shop_windows"],
 		"buildings": c["buildings"], "landmarks": c["landmark_spots"], "transport": c["transport"], "isle_houses": c["isle_houses"], "main_houses": c["main_houses"],
 		"cell": c.get("cell", []), "garage": c.get("garage", {})}
 

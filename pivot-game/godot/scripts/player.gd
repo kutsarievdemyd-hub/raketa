@@ -608,7 +608,7 @@ func near_truck_prompt() -> String:
 		var t := Time.get_ticks_msec() * 0.001
 		if t - _ride_t > 0.1:
 			_ride_t = t
-			_ride = world.anchors["park"].seat_near(global_position)
+			_ride = world.ride_near(global_position)
 		if _ride != null and is_instance_valid(_ride) and _ride.vacant():
 			prompt_vehicle = _ride
 			return "enter_ride"
@@ -1041,7 +1041,7 @@ func _update_model(delta: float) -> void:
 		k = vehicle.rider_scale
 		var p: String = "ride" if vehicle.kind == "bike" else ("drive" if seat == 0 else "along")
 		if vehicle.kind == "ride":
-			p = "whee" if vehicle.speed > 11.0 else "sit"
+			p = "drive" if seat == 0 else "whee" if vehicle.speed > 11.0 and vehicle.ride != "train" else "sit"
 		model.act(p)
 		model.twist = 0.0
 		_aside = 0.0

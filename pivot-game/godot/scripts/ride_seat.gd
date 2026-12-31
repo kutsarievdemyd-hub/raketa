@@ -15,6 +15,7 @@ var park: Node = null
 var body: Node3D = null                  # what it's on
 var seats: Array = [-1, 0]               # (the first one's never free: there's no driver)
 var seat_spots: Array = [Vector3.ZERO, Vector3(0.0, EYES, 0.0)]
+var place := 1                           # which of its two seats is the one to sit in (0: somebody drives here)
 var out := Vector3(0.0, 0.0, -1.2)       # where one stands who gets out while it's standing (from the seat)
 var open := true                         # may one get in now?
 var speed := 0.0                         # how fast it's going (the view shakes and widens)
@@ -31,13 +32,20 @@ var hull_e := Vector3(0.5, 0.5, 0.5)
 var chase_back := 5.0
 var chase_high := 0.6
 var throttle := 0.0
+var gas := false
+var t_tank := 0.0
+var boosting := false
 var steer_input := 0.0
 var handbrake := false
 var _ray_exclude: Array = []
 
 
 func seat_of(id: int) -> int:
-	return 1 if int(seats[1]) == id else -1
+	return place if int(seats[place]) == id else -1
+
+
+func driver() -> int:
+	return maxi(int(seats[0]), 0)
 
 
 func vacant() -> bool:

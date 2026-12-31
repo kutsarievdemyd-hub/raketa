@@ -6298,7 +6298,21 @@ func _look_at() -> void:
 				sh.furnish()
 				while not sh.furnish_some():
 					pass
+		# (@palm:1:… from one of that line's cars)
+		var on: Node3D = null
+		if spec.begins_with("@"):
+			nums = spec.get_slice(":", 2)
+			for t in world.anchors["trains"].trains:
+				if t.line == spec.get_slice(":", 0).trim_prefix("@"):
+					on = world.anchors["trains"].cars[t.first + int(spec.get_slice(":", 1))][0]
 		var v := nums.trim_prefix("~").split_floats(",")
+		if v.size() > 7:
+			# (what the clock says then)
+			world.time = v[7]
+			await _ticks(2)
+			world.time = v[7]
+		if on != null:
+			F = on.global_transform
 		if spec.begins_with("~"):
 			# (both heights are above the ground there)
 			for i in [0, 3]:
@@ -8116,6 +8130,125 @@ func _look_rides() -> void:
 	var v1: float = p.velocity.length()
 	await _secs(9.0)
 	_check("coaster: jumping off at full speed", p.seat < 0 and v1 > 12.0 and p.is_on_floor() and p.global_position.y > -1.0, "%.0f m/s, thrown with %.0f, lies at %s" % [v0, v1, p.global_position])
+
+
+## The trains to the islands: nothing stands in their way, one can walk in in town and out on the island, and drive one.
+func _look_rails() -> void:
+	var p = world.local_player()
+	var r = world.anchors["trains"]
+	var Rails = load("res://scripts/rails.gd")
+	var only := OS.get_environment("PIVOT_LINE")
+	var space: PhysicsDirectSpaceState3D = p.get_world_3d().direct_space_state
+	await _ticks(3)
+	for t in r.trains:
+		print("RAILS %s: %.0f m, %.0f s out, %.0f s round, top %.1f m/s" % [t.line, t.hi - t.lo, t.trip, t.round, float(t.spec["top"])])
+	var box := BoxShape3D.new()
+	box.size = Vector3(2.96, 3.3, 3.2)
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = box
+	q.collision_mask = 1 | 2 | 16
+	var not_us: Array[RID] = []
+	for c in r.cars:
+		not_us.append((c[0] as PhysicsBody3D).get_rid())
+	q.exclude = not_us
+	for t in r.trains:
+		if only != "" and only != t.line:
+			continue
+		var bad := {}
+		var x: float = t.lo - t.long
+		while x < t.hi:
+			var a: Array = Rails.at(t.line, x)
+			var b: Array = Rails.at(t.line, x + 1.0)
+			var dir := ((b[0] as Vector3) - (a[0] as Vector3)).normalized()
+			q.transform = Transform3D(Basis.looking_at(dir), (a[0] as Vector3) + Vector3(0, 0.32 + 0.75 + 1.65, 0))
+			for h in space.intersect_shape(q, 8):
+				var n: String = "%s/%s" % [h["collider"].get_parent().name, h["collider"].name]
+				if not bad.has(n):
+					bad[n] = [x, a[0]]
+			x += 2.5
+		for n in bad:
+			print("   in the way of %s: %s at %.0f m %s" % [t.line, n, bad[n][0], bad[n][1]])
+		_check("%s: the line is clear" % t.line, bad.is_empty(), "%d things" % bad.size())
+	for t in r.trains:
+		if only != "" and only != t.line:
+			continue
+		# it's just come in in town
+		world.time = 4000.0 + fposmod(-(4000.0 + t.shift), t.round) + 2.5
+		await _ticks(2)
+		var i: int = t.first + (1 if t.line in ["volcano", "cove"] else 0)
+		var car: Node3D = r.cars[i][0]
+		var side: float = t.spec["side"][0] * t.ways[i - t.first]
+		var z := 0.0
+		for e in r.CarModel.book_of(t.spec["cars"][i - t.first][0]).notes["doors"]:
+			if float(e[0]) == side:
+				z = e[1]
+		_put(p, car.transform * Vector3(side * 2.4, 1.3, z), null)
+		await _ticks(20)
+		var before: Vector3 = p.global_position
+		var go := func(to: Vector3, most: int) -> void:
+			for k in most:
+				var d: Vector3 = car.transform * to - p.global_position
+				d.y = 0.0
+				if d.length() < 0.2:
+					break
+				p.yaw = atan2(-d.x, -d.z)
+				p.test_move = Vector2(0, -1)
+				await get_tree().physics_frame
+			p.test_move = Vector2.ZERO
+		await go.call(Vector3(0.0, 1.2, z), 120)
+		await _ticks(20)
+		var rel: Vector3 = car.transform.affine_inverse() * p.global_position
+		_check("%s: one can walk in from the platform" % t.line, absf(rel.x) < 0.6 and absf(rel.z - z) < 0.6 and rel.y > 1.1 and rel.y < 1.35, "from %.2f up, now at %s" % [before.y, rel])
+		var worst := 0.0
+		var most := 0.0
+		var side2: float = t.spec["side"][1] * t.ways[i - t.first]
+		var n := 0
+		while n < 60 * 200:
+			await get_tree().physics_frame
+			n += 1
+			most = maxf(most, absf(t.v))
+			var now: Vector3 = car.transform.affine_inverse() * p.global_position
+			worst = maxf(worst, (now - rel).length())
+			if t.at == 2 and t.open > 0.95:
+				break
+		_check("%s: it takes you along to the island" % t.line, t.at == 2 and worst < 0.4, "%.0f s, %.1f m/s at most, slipped %.2f m" % [n / 60.0, most, worst])
+		await go.call(Vector3(side2 * 2.7, 1.2, z), 160)
+		await _ticks(30)
+		rel = car.transform.affine_inverse() * p.global_position
+		_check("%s: out on the platform there" % t.line, rel.x * side2 > 2.0 and p.is_on_floor() and p.global_position.y > 1.2, "%s, at %s" % [rel, p.global_position])
+	if only == "" or only == "palm":
+		# into the driver's seat
+		var t = r.trains[0]
+		world.time = 8000.0 + fposmod(-(8000.0 + t.shift), t.round) + 3.0
+		await _ticks(3)
+		var s = t.pilots[0]
+		var car: Node3D = s.body
+		_put(p, car.transform * (s.aisle + Vector3(0, 0.1, 0)), null)
+		await _ticks(10)
+		p.test_interact = true
+		await _ticks(6)
+		_check("one can sit down in the driver's seat", p.vehicle == s and p.seat == 0, "%s, seat %d, %s" % [p.vehicle, p.seat, p.near_truck_prompt()])
+		p.test_drive = Vector3(1, 0, 0)
+		await _secs(14.0)
+		var v0: float = t.v
+		_check("and drive it", t.s > t.lo + 20.0 and v0 > 6.0 and t.open == 0.0, "%.0f m along, %.1f m/s" % [t.s - t.lo, v0])
+		p.test_drive = Vector3(0, 0, 1)
+		await _secs(6.0)
+		_check("it brakes", absf(t.v) < 0.1, "%.1f m/s" % t.v)
+		p.test_drive = Vector3(-1, 0, 0)
+		await _secs(3.0)
+		p.test_drive = Vector3.ZERO
+		_check("and goes back", t.v < -1.0, "%.1f m/s" % t.v)
+		p.test_interact = true
+		await _ticks(4)
+		_check("up again, and still aboard", p.vehicle == null and r.carry(p.global_position + Vector3(0, 0.3, 0)) != null, "%s" % (car.transform.affine_inverse() * p.global_position))
+		var n := 0
+		while n < 60 * 90 and t.mode != 0:
+			await get_tree().physics_frame
+			n += 1
+		_check("it finds its way back into the timetable", t.mode == 0, "after %.0f s, at %.0f m, station %d" % [n / 60.0, t.s, t.at])
+		await _secs(4.0)
+		_check("and opens its doors", t.open > 0.9 and t.at != 0, "%.2f" % t.open)
 
 
 func _look_lift() -> void:

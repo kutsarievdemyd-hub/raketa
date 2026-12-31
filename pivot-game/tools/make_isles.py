@@ -22,17 +22,21 @@ PREVIEW = os.environ.get("ISLE_PREVIEW")
 SORTS = ["grass", "litter", "sand", "rock", "snow", "dirt", "gravel", "ash"]
 
 # ---------------------------------------------------------------------------- the railways
-# Five lines from Pivot Central, none crossing another: [corners], [radii of the bends], and the
-# heights: [(metres along it, how high)] (nothing steeper than 1 in 40).
+# Five lines from Pivot Central, none crossing another: the corners, the radii of the bends, and how high the rails'
+# bed lies: [metres along it (less than nothing: from the far end), how high], level between two that are the same.
+# (Over the roads there has to be room for a truck, and somewhere over the water for the ferry's mast. make_rails.py
+# builds them, scripts/rail_lines.gd is written from this.)
 RAILS = {
-    "palm": {"pts": [(304, 91.8), (492, 91.8), (492, -430), (-85, -430), (-85, -704)], "r": [120, 160, 130]},
-    "snow": {"pts": [(304, 101.1), (512, 101.1), (512, -512), (772, -512)], "r": [140, 130]},
-    "crate": {"pts": [(304, 105.3), (655, 105.3)], "r": []},
-    "volcano": {"pts": [(304, 114.6), (522, 114.6), (522, 618), (772, 618)], "r": [140, 140]},
-    "cove": {"pts": [(304, 118.8), (500, 118.8), (500, 880), (212, 880)], "r": [130, 150]},
+    "palm": {"pts": [(304, 91.0), (492, 91.0), (492, -430), (-85, -430), (-85, -704)], "r": [120, 160, 130],
+             "high": [(80, 0), (330, 8.6), (880, 8.6), (-190, 0)]},
+    "snow": {"pts": [(304, 100.3), (512, 100.3), (512, -512), (716, -512)], "r": [140, 130],
+             "high": [(80, 0), (340, 9.2), (520, 9.2), (-118, 0)]},
+    "crate": {"pts": [(304, 105.3), (655, 105.3)], "r": [], "high": []},
+    "volcano": {"pts": [(304, 114.6), (505.5, 114.6), (505.5, 618), (792, 618)], "r": [120, 140],
+                "high": [(74, 0), (304, 10.4), (450, 14.4), (478, 14.4), (-82, 0)]},
+    "cove": {"pts": [(304, 118.8), (497, 118.8), (497, 880), (212, 880)], "r": [140, 150],
+             "high": [(54, 0), (278, 10.6), (430, 13.7), (462, 13.7), (690, 9.4), (-150, 0)]},
 }
-STATION_OUT = {"palm": 150.0, "snow": 150.0, "volcano": 150.0, "cove": 140.0, "crate": 90.0}
-DECK = {"palm": 8.0, "snow": 9.0, "volcano": 9.0, "cove": 8.0, "crate": 0.0}
 
 
 def rail(name):
@@ -40,13 +44,48 @@ def rail(name):
     r = RAILS[name]
     p = fillet(r["pts"], r["r"], 2.0) if len(r["pts"]) > 2 else even(np.array(r["pts"], float), 2.0)
     s = lengths(p)
+    # (it doesn't go into a bend all at once)
+    n = int(14 / (s[1] - s[0]))
+    w = np.hanning(2 * n + 3)[1:-1]
+    k = np.arange(n, 0, -1)[:, None]
+    q = np.vstack([p[0] - (p[1] - p[0]) * k, p, p[-1] + (p[-1] - p[-2]) * k[::-1]])
+    p = np.column_stack([np.convolve(q[:, i], w / w.sum(), "valid") for i in (0, 1)])
+    s = lengths(p)
     y = np.zeros(len(p))
-    top = DECK[name]
-    if top > 0:
-        a, b = 76.0, s[-1] - STATION_OUT[name] - 14.0          # (level in the station and on the island's edge)
-        up = top / 0.026
-        y = top * smooth(a, a + up * 1.25, s) * (1 - smooth(b - up * 1.25, b, s))
+    if r["high"]:
+        k = np.array([[q[0] if q[0] >= 0 else s[-1] + q[0], q[1]] for q in r["high"]], float)
+        y = np.interp(s, k[:, 0], k[:, 1])
+        n = int(24 / (s[1] - s[0]))              # (no kinks: it rounds off over some 50 m)
+        w = np.hanning(2 * n + 3)[1:-1]
+        y = np.convolve(np.pad(y, n, "edge"), w / w.sum(), "valid")
     return np.column_stack([p[:, 0], y, p[:, 1]])
+
+
+def lean(p):
+    """How far the track leans into its bends (radians, to the right), at each point of the line."""
+    d = np.gradient(p[:, [0, 2]], axis=0)
+    a = np.unwrap(np.arctan2(d[:, 1], d[:, 0]))
+    k = np.gradient(a) / np.maximum(np.hypot(d[:, 0], d[:, 1]), 1e-6)       # (to the right: more than nothing)
+    w = np.hanning(17)[1:-1]
+    return np.convolve(np.pad(k, 7, "edge"), w / w.sum(), "valid") * 120 * 0.06
+
+
+def tracks():
+    """What make_rails.py builds along, and scripts/rail_lines.gd, which the trains go by."""
+    out = {}
+    t = ["## Where the railways run: written by tools/make_isles.py (\"rails\"), don't change it by hand.", "## A line is [x, how high its bed is, z, how far it leans] every 4 metres.", "extends RefCounted", "", "const STEP := 4.0", "const LINES := {"]
+    for name in RAILS:
+        p = rail(name)
+        c = lean(p)
+        out[name] = [[round(float(v), 4) for v in q] + [round(float(l), 5)] for q, l in zip(p, c)]
+        s = lengths(p[:, [0, 2]])
+        n = int(s[-1] // 4) + 1
+        at = np.append(np.arange(n) * 4.0, s[-1])
+        rows = np.column_stack([np.interp(at, s, v) for v in (p[:, 0], p[:, 1], p[:, 2], c)])
+        t.append('\t"%s": [%.3f, [%s]],' % (name, s[-1], ", ".join("%.3f,%.3f,%.3f,%.4f" % tuple(r) for r in rows)))
+        print("RAILS %s %.0f m, steepest %.3f" % (name, s[-1], np.abs(np.gradient(p[:, 1], s)).max()))
+    json.dump(out, open(os.path.join(RAW, "rails.json"), "w"))
+    open(os.path.join(HERE, "..", "godot", "scripts", "rail_lines.gd"), "w").write("\n".join(t + ["}"]) + "\n")
 
 
 # ---------------------------------------------------------------------------- the country
@@ -604,6 +643,7 @@ def lots(a):
     W, D = 29.0, 27.0                       # a plot's front, and how deep it is
     lines = [r for r in a.roads if r["name"] in ("Upper Crust Dr", "Sourdough Ln", "Rolling Dough Rd")]
     every = [np.vstack([r["line"][:, [0, 2]]]) for r in a.roads]
+    lines_ = [rail("cove"), rail("volcano")]
     u, v = np.meshgrid(np.linspace(-0.5, 0.5, 8), np.linspace(-0.5, 0.5, 8))
     found = []
     for k, r in enumerate(lines):
@@ -623,8 +663,8 @@ def lots(a):
                 h = a.at(a.H, x, z)
                 if a.at(a.d, x, z).min() < 13 or x.min() < 352 or a.at(np.maximum(np.maximum(a.mown, a.bunker), smooth(4, 0, a.pond)), x, z).max() > 0.02:
                     continue
-                if np.abs(x - 500).min() < 8 or np.abs(x - 522).min() < 8 or np.hypot(x - CLUB[0], z - CLUB[1]).min() < 19:
-                    continue          # (the railway's going to come through there; and there's the club)
+                if min(np.hypot(q_[:, 0][:, None] - x.ravel(), q_[:, 2][:, None] - z.ravel()).min() for q_ in lines_) < 7 or np.hypot(x - CLUB[0], z - CLUB[1]).min() < 19:
+                    continue          # (the railway comes through there; and there's the club)
                 near = min(np.hypot(q_[:, 0][:, None] - x.ravel(), q_[:, 1][:, None] - z.ravel()).min() for q_ in every)
                 if near < r["wide"] + 1.6:
                     continue
@@ -658,6 +698,10 @@ def lots(a):
         a.keep = np.maximum(a.keep, _box(a, x, z, w + 3, deep + 3, yaw, 2.0))
     for x, z, w, deep, yaw in ((347, 304.4, 50, 14, 1.745), (337, -238, 12, 14, 0.0), (706, 300, 30, 22, 0.0), (854, 45, 50, 30, math.pi / 2), (-90, -176, 5, 80, 0.0)):
         a.keep = np.maximum(a.keep, _box(a, x, z, w, deep, yaw, 3.0))
+    # nothing tall under the railways
+    for p in lines_:
+        dd, _, _ = a.near(p[:, [0, 2]], 40)
+        a.keep = np.maximum(a.keep, smooth(7.5, 5.0, dd))
     # (what was levelled mustn't bury the roads)
     for r in a.roads:
         a.lay(r["line"][:, [0, 2]], r["line"][:, 1], r["wide"], 1.2)
@@ -909,9 +953,12 @@ def coast():
 ISLES = {"country": country, "snow": snow, "volcano": volcano, "cove": cove, "palm": palm, "home": home}
 
 if __name__ == "__main__":
-    for k in (sys.argv[1].split(",") if len(sys.argv) > 1 else list(ISLES) + ["coast"]):
+    for k in (sys.argv[1].split(",") if len(sys.argv) > 1 else ["rails"] + list(ISLES) + ["coast"]):
         if k == "coast":
             coast()
+            continue
+        if k == "rails":
+            tracks()
             continue
         a = ISLES[k]()
         for r in RAILS:

@@ -25,7 +25,8 @@ const Police = preload("res://scripts/police.gd")
 const Tuning = preload("res://scripts/tuning.gd")
 
 ## What the streets and the walk-up are made of: wanted straight away, for the town behind the menu.
-const RAIL := ["rail_engine", "rail_boxcar", "rail_caboose", "rail_railcar", "rail_tank", "rail_hopper", "rail_flat", "rail_steam", "truck_movers"]
+const RAIL := ["rail_engine", "rail_boxcar", "rail_caboose", "rail_railcar", "rail_tank", "rail_hopper", "rail_flat", "rail_steam", "rail_alpine", "rail_bullet",
+	"rail_bulletm", "rail_coach", "truck_movers"]
 const TOWN := ["traffic_light", "pigeon", "tree", "bench", "trash_can", "street_lamp", "hydrant", "bicycle", "mailbox_blue", "trash_bags",
 	"shop_awning", "water_tank", "ac_unit", "news_box", "dumpster", "bus_stop", "picket_fence", "fountain", "sign_park", "crane",
 	"porta_potty", "container_blue", "cement_mixer", "pallet_boxes", "cone", "barrier", "shopping_cart", "wall_clock",
