@@ -3,6 +3,7 @@
 ## the way round. Everybody has a clock of their own, and nobody's ever beaten Granny.
 extends Node
 
+const Achievements = preload("res://scripts/achievements.gd")
 const Airport = preload("res://scripts/airport.gd")
 const Arch = preload("res://scripts/arch.gd")
 const Career = preload("res://scripts/career.gd")
@@ -186,6 +187,8 @@ func _done() -> void:
 	last = time
 	ago = 0.0
 	var was := best()
+	if time < GRANNY:
+		Achievements.unlock("sorry_granny")
 	var say := ""
 	if was <= 0.0 or time < was:
 		Career.data["lap"] = time

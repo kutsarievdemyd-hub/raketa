@@ -4315,6 +4315,7 @@ func _look_lido() -> void:
 				break
 		p.test_drive = Vector3.ZERO
 		await _ticks(120)
+		_check("a trophy for that", preload("res://scripts/achievements.gd").has("deep_end"), "")
 		_check("the lorry takes the ramp and gets three tens", card.call() == "10 10 10" and v.global_position.y < 1.2, "%s, %.1f m/s at the most, cards %s" % [str(v.global_position), most, card.call()])
 
 

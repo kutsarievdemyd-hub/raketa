@@ -41,6 +41,10 @@ const LIST := {
 	"goose_chase": ["Wild Goose Chase", "Get pecked by a goose."],
 	"extra_seating": ["Extra Seating", "Bolt a couch to the roof of a car."],
 	"overqualified": ["Overqualified", "Reach level 10 in anything at all."],
+	"sorry_granny": ["Sorry, Granny", "Beat Granny's lap at the kart track."],
+	"drive_through": ["Drive-Through Cinema", "Drive through the screen of the drive-in. It was a good film, too."],
+	"deep_end": ["Off The Deep End", "Deliver a vehicle to the municipal pool."],
+	"granny_claps": ["Even Granny Clapped", "Get five points or more from Granny for a dive."],
 }
 
 

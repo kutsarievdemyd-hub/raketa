@@ -44,6 +44,10 @@ ICONS = {
     "goose_chase": (("WILD GOOSE", "CHASE"), (59, 167, 255), "✌"),
     "extra_seating": (("EXTRA", "SEATING"), (43, 179, 163), "⚒"),
     "overqualified": (("OVER-", "QUALIFIED"), (245, 183, 0), "10"),
+    "sorry_granny": (("SORRY,", "GRANNY"), (238, 108, 150), "⚑"),
+    "drive_through": (("DRIVE-THROUGH", "CINEMA"), (90, 98, 112), "►"),
+    "deep_end": (("OFF THE", "DEEP END"), (46, 134, 171), "≈"),
+    "granny_claps": (("EVEN GRANNY", "CLAPPED"), (126, 217, 87), "5"),
 }
 
 

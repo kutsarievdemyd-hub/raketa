@@ -4,6 +4,7 @@
 ## screen, no film on that sheet.
 extends Node
 
+const Achievements = preload("res://scripts/achievements.gd")
 const Airport = preload("res://scripts/airport.gd")
 const Arch = preload("res://scripts/arch.gd")
 const Art = preload("res://scripts/art.gd")
@@ -36,6 +37,7 @@ const ROWS := [
 	[-8.0, ["forklift", "", "", "car_van", "", "car_suv", ""]],
 ]
 
+var _gone := 0                    # which bits of the screen were missing the last time
 var world: Node = null
 var frame := -1
 var _all := 0.0
@@ -213,6 +215,11 @@ func _check(far: float) -> void:
 	for i in _sheets.size():
 		if _sheets[i] >= 0 and Smash.items[_sheets[i]]["broken"]:
 			gone |= 1 << i
+	if gone & ~_gone:
+		var me = world.local_player()
+		if me != null and me.vehicle != null and me.seat == 0 and me.vehicle.global_position.distance_to(AT + SCREEN) < 16.0:
+			Achievements.unlock("drive_through")
+	_gone = gone
 	_screen.visible = on and gone != 255
 	_look.set_shader_parameter("gone", gone)
 	_look.set_shader_parameter("night", 1.0 if Arch._night else 0.0)

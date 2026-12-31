@@ -181,11 +181,12 @@ Karen from 4B blocks the hallway. Drill Guy shakes everything you carry. There i
 - **A railway with a line, a bridge, a station and a different train for every island**: ride along, or take the train yourself
 - **Four ways to deliver**: the truck, a cargo boat, a freight train and a twin-prop freighter
 - **Free roam**: take any car, bike, plane, train or excavator; a depot of your own with a garage and a tuning shop; skills that grow by doing; police with doughnuts
+- **Things to do when you ought to be working**: a kart track with Granny's lap to beat, a drive-in with a silent film of its own, and a lido with a slide, a ten-metre board and a jury (a truck gets three tens)
 - **HD textures and a long draw distance**: sharp up close, islands on the horizon
 - **Detailed models**: cars with see-through windows and seats behind them, trees with branches and leafy crowns, passers-by in shoes with briefcases and coffee, movers with boots and a tool belt, cast-iron lamp posts and traffic lights with visors
 - **Breakable everything:** cargo, cars, shop windows, walls, trees, lamp posts, bus stops, fences, fountains, school buses, garden gnomes, and your own truck
 - **Comic speech bubbles**: the dispatcher radios in, clients phone you, passers-by yell at your driving
-- **32 achievements**, including *Insurance Fraud*, *Frequent Flyer*, *Holy Cow* and *Glug Glug*
+- **36 achievements**, including *Insurance Fraud*, *Frequent Flyer*, *Holy Cow* and *Glug Glug*
 - **Photo mode** for your worst moments
 
 **Fragile Movers**: because "lift with your legs" is just a suggestion.
@@ -230,5 +231,6 @@ Co-op · Physics · Funny · Party Game · Local Co-Op · Online Co-Op · Casual
 - [x] Free roam, depot, garage, tuning, skills, police
 - [x] A railway line and a train of its own for every island; jobs by rail to all of them
 - [x] A map on M, fields and plantations on every island, twelve kinds of animals
+- [x] A kart track, a drive-in cinema and a lido on the edge of town
 - [ ] Animated characters (walk cycle, ragdoll on banana slip)
 - [ ] More levels (piano, flat-pack wardrobe boss), instant replay, Steam lobbies

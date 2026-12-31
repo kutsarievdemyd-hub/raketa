@@ -3,6 +3,7 @@
 ## high enough gets their points from the jury. Everybody sees the same points. (Granny's never happy. With a lorry she is.)
 extends Node
 
+const Achievements = preload("res://scripts/achievements.gd")
 const Airport = preload("res://scripts/airport.gd")
 const Arch = preload("res://scripts/arch.gd")
 const City = preload("res://scripts/city.gd")
@@ -369,5 +370,11 @@ func judged(where: Vector3, a: float, b: float, c: float, who: int) -> void:
 	_until = world.time + 9.0
 	if _water != null:
 		_water.set_shader_parameter("ring", Vector4(where.x, where.z, Time.get_ticks_msec() * 0.001, clampf((a + b) / 14.0, 0.2, 1.4)))
-	if who != 0 and who == multiplayer.get_unique_id() and world.get("voice") != null:
+	if who == 0:
+		var me = world.local_player()
+		if me != null and me.vehicle != null and me.seat == 0 and me.vehicle.global_position.distance_to(where) < 9.0:
+			Achievements.unlock("deep_end")
+	elif who == multiplayer.get_unique_id():
 		world.voice.note("%s, %s, and %s from Granny." % say, 4.0)
+		if c >= 5.0:
+			Achievements.unlock("granny_claps")
