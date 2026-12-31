@@ -50,6 +50,7 @@ static func build(root: Node3D) -> Dictionary:
 		"dark": Art.flat(Color("#2B2F36"), 0.6),
 	}
 	var t0 := Time.get_ticks_msec()
+	Art.tidy()
 	var city := City.build(root)
 	if Net.has_arg("--autotest"):
 		print("CITY_BUILD_MS %d" % (Time.get_ticks_msec() - t0))
@@ -108,7 +109,7 @@ static func build(root: Node3D) -> Dictionary:
 		"dropoff": City.DROPOFF,
 		"markers": city["markers"],
 		"traffic": city["traffic"],
-		"air": city["air"], "woods": city["woods"], "lift": city["lift"], "skiers": city["skiers"], "park": city["park"], "trains": city["trains"], "herds": city["herds"], "laps": city["laps"], "film": city["film"], "lido": city["lido"], "market": city["market"], "crates": city["crates"], "resort": city["resort"], "fishing": city["fishing"], "headland": city["headland"], "treasure": city["treasure"], "boats": city["boats"], "races": city["races"], "dodgems": city["dodgems"], "strikers": city["strikers"], "fireworks": city["fireworks"],
+		"air": city["air"], "woods": city["woods"], "lift": city["lift"], "skiers": city["skiers"], "park": city["park"], "trains": city["trains"], "herds": city["herds"], "laps": city["laps"], "film": city["film"], "lido": city["lido"], "market": city["market"], "crates": city["crates"], "resort": city["resort"], "fishing": city["fishing"], "headland": city["headland"], "treasure": city["treasure"], "boats": city["boats"], "races": city["races"], "favours": city["favours"], "dodgems": city["dodgems"], "strikers": city["strikers"], "fireworks": city["fireworks"],
 		"people": city["people"],
 		"shops": city["shops"],
 		"buildings": city["buildings"],

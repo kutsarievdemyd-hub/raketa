@@ -191,7 +191,9 @@ func _nearby(at: Vector2) -> Array:
 
 
 func _badged(e: Array) -> bool:
-	return not e[0] in ["star", "race"] or k > float(e[4]) * 0.6
+	if e[0] == "favour" and world.anchors["favours"].state[e[5]] == 2:
+		return false
+	return not e[0] in ["star", "race", "favour"] or k > float(e[4]) * 0.6
 
 
 ## All there is on it: the places, and on a day off where the races start (races.gd).
@@ -205,6 +207,10 @@ func _places() -> Array:
 			var at: Vector3 = r.start(i)[0]
 			var b: Array = r.book(i)
 			_all.append(["race", r.COURSES[i][1], at.x, at.z, 0.5, i, b[1]])
+		var f = world.anchors.get("favours")
+		if f != null:
+			for i in f.LIST.size():
+				_all.append(["favour", f.LIST[i]["title"], f.LIST[i]["at"][0], f.LIST[i]["at"][1], 0.7, i])
 	return _all
 
 
@@ -242,6 +248,9 @@ func _process(delta: float) -> void:
 func _goal() -> Vector3:
 	if world.hud.mark != Vector3.INF:
 		return world.hud.mark
+	if world.free_roam and world.anchors.get("favours") != null:
+		var on: Array = world.anchors["favours"].aim()
+		return on[1] if not on.is_empty() else Vector3.INF
 	if world.free_roam or world.truck == null or not world.anchors.has("dropoff"):
 		return Vector3.INF
 	return world.stops[world.next_stop()]["at"]
@@ -365,6 +374,8 @@ func _draw_places() -> void:
 			if on:
 				_draw_course(int(e[5]))
 			_badge(p, "race", world.anchors["races"].PAINT[e[6]], 14.0 if on else 10.0)
+		elif e[0] == "favour":
+			_badge(p, "favour", UI.YELLOW if world.anchors["favours"].state[e[5]] == 1 else UI.CREAM, 14.0 if on else 9.0)
 		else:
 			_badge(p, e[0], PAINT[e[0]], 14.0 if on else 11.0)
 		if on or k > maxf(float(e[4]), 0.45):
@@ -496,6 +507,11 @@ func _badge(at: Vector2, sort: String, col: Color, r: float) -> void:
 			for i in 12:
 				if (i % 4 + i / 4) % 2 == 0:
 					_box(m, -3.9 + 2.5 * (i % 4), -7 + 2.5 * (i / 4), 2.5, 2.5, ink)
+		"favour":
+			_box(m, -6.5, -6.0, 13, 8.5, ink)
+			draw_colored_polygon(m * PackedVector2Array([Vector2(-3.5, 2.4), Vector2(1.5, 2.4), Vector2(-4.0, 6.5)]), ink)
+			_box(m, -1.0, -4.8, 2, 3.6, col)
+			_box(m, -1.0, -0.4, 2, 1.8, col)
 		"flag":
 			_box(m, -3.5, -7, 1.6, 13.5, ink)
 			draw_colored_polygon(m * PackedVector2Array([Vector2(-2, -7), Vector2(6, -4), Vector2(-2, -1)]), ink)
@@ -559,6 +575,9 @@ func _what(at: Vector2, w: Vector2) -> String:
 			var r = world.anchors["races"]
 			var b: Array = r.book(p[5])
 			return "%s  (%s, %.1f km%s)" % [p[1], {"road": "a race", "sea": "a race for boats", "air": "a race for planes"}[r.COURSES[p[5]][2]], float(r.way(p[5]).get("long", 0.0)) / 1000.0, ", best %s" % r.clock(b[0]) if b[0] > 0.0 else ""]
+		if p[0] == "favour":
+			var f: Dictionary = world.anchors["favours"].LIST[p[5]]
+			return "%s  (%s wants a favour, $%d)" % [p[1], f["name"] if f["name"] != "" else "Somebody", f["pay"]]
 		return p[1]
 	if Rect2(-172.0, -124.7, 460.0, 460.0).has_point(w):
 		for i in City.ROAD_Z.size():

@@ -875,6 +875,31 @@ static var _round_cache: Dictionary = {}
 static var _arrays: Dictionary = {}     # mesh id -> [its surfaces' arrays]
 static var _kept: Array = []            # (those meshes: an id must not come round again)
 
+## Before a town is built: whatever only we still hold on to from the last one can go (on the card, too). Without
+## this every job left some seven thousand meshes behind.
+static func tidy() -> void:
+	# (what somebody else has counts for more than one that's only in a list)
+	var alone: Array = [ArrayMesh.new()]
+	var only_us := 0
+	for m in alone:
+		only_us = m.get_reference_count()
+	alone.clear()
+	var still: Array = []
+	var gone: Array = []
+	for m in _kept:
+		if m.get_reference_count() > only_us:
+			still.append(m)
+		else:
+			gone.append(m.get_instance_id())
+	for id in gone:
+		_arrays.erase(id)
+	_kept = still
+	for notes: Dictionary in [_shadow_meshes, load("res://scripts/tiles.gd")._shapes, Skins._codes]:
+		for id in notes.keys():
+			if not is_instance_id_valid(id):
+				notes.erase(id)
+
+
 static func arrays_of(mesh: Mesh, s: int) -> Array:
 	var id := mesh.get_instance_id()
 	if not _arrays.has(id):

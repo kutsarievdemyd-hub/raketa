@@ -33,6 +33,7 @@ const Resort = preload("res://scripts/resort.gd")
 const Arch = preload("res://scripts/arch.gd")
 const Fishing = preload("res://scripts/fishing.gd")
 const Headland = preload("res://scripts/headland.gd")
+const Favours = preload("res://scripts/favours.gd")
 const Treasure = preload("res://scripts/treasure.gd")
 const Boats = preload("res://scripts/boats.gd")
 const Races = preload("res://scripts/races.gd")
@@ -145,6 +146,7 @@ static func build(c: Dictionary) -> void:
 	Treasure.build(c)
 	Boats.build(c)
 	Races.build(c)
+	Favours.build(c)
 	for k in keep:
 		if keep[k] == null:
 			c.erase(k)

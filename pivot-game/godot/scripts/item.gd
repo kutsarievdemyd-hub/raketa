@@ -290,6 +290,8 @@ func _physics_process(_delta: float) -> void:
 		if hit_world:
 			_last_hit = world.time
 			var dmg := minf(45.0, (dv - HIT_SPEED) * 5.0 * fragility)
+			# (dropped from a roof or a plane: no matter what it's made of, that's that)
+			dmg += maxf(0.0, -was.y - 13.0) * 15.0 * minf(1.0, fragility * 2.0)
 			var by: Array = world.holders_of(self)
 			if not by.is_empty():
 				dmg *= 1.0 - 0.4 * world.skill(int(by[0]), "hands")

@@ -394,7 +394,7 @@ func _build_level() -> void:
 				carriers.append(anchors[k])
 	if anchors.has("people"):
 		anchors["people"].world = self
-	for k in ["laps", "film", "lido", "market", "crates", "resort", "fishing", "headland", "treasure", "boats", "races", "dodgems", "strikers", "fireworks"]:
+	for k in ["laps", "film", "lido", "market", "crates", "resort", "fishing", "headland", "treasure", "boats", "races", "favours", "dodgems", "strikers", "fireworks"]:
 		if anchors.get(k) != null:
 			anchors[k].world = self
 	if get_node_or_null("Deep") == null:
@@ -1959,6 +1959,24 @@ func _do_race(what: String, k: int, secs: float, id: int) -> void:
 		anchors["races"].asked(id, what, k, secs)
 
 
+## A word with somebody who wants a favour (favours.gd).
+func request_favour(k: int) -> void:
+	if multiplayer.is_server():
+		_do_favour(k, multiplayer.get_unique_id())
+	else:
+		_c_favour.rpc_id(1, k)
+
+
+@rpc("any_peer", "reliable")
+func _c_favour(k: int) -> void:
+	_do_favour(k, multiplayer.get_remote_sender_id())
+
+
+func _do_favour(k: int, id: int) -> void:
+	if anchors.get("favours") != null:
+		anchors["favours"].asked(id, k)
+
+
 ## The bell at the resort's reception (resort.gd).
 func request_bell() -> void:
 	if multiplayer.is_server():
@@ -2837,6 +2855,9 @@ func _s_event(ev: String, args: Array) -> void:
 		"spade":
 			if anchors.get("treasure") != null:
 				anchors["treasure"].told(int(args[0]), int(args[1]), int(args[2]), args[3])
+		"favour":
+			if anchors.get("favours") != null:
+				anchors["favours"].told(String(args[0]), int(args[1]), int(args[2]), int(args[3]), float(args[4]), args[5] if args.size() > 5 else [])
 		"race":
 			if anchors.get("races") != null:
 				anchors["races"].told(String(args[0]), int(args[1]), int(args[2]), float(args[3]))

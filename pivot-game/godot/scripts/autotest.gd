@@ -78,6 +78,11 @@ func _ready() -> void:
 				await _boat_host()
 			else:
 				await _boat_guest()
+		elif OS.get_environment("PIVOT_NET") == "favour":
+			if multiplayer.is_server():
+				await _favour_host()
+			else:
+				await _favour_guest()
 		elif OS.get_environment("PIVOT_NET") == "spade":
 			if multiplayer.is_server():
 				await _spade_host()
@@ -1805,6 +1810,91 @@ func _spade_guest() -> void:
 		said["crosses"] = T._x.filter(func(x): return x.visible).size()
 		said["holes"] = T._holes.filter(func(x): return x != null and x.visible).size()
 		_t_report.rpc_id(1, said)
+	_check("guest: stayed till the end", _phase == "done", "%.0f s" % t)
+	_done()
+
+
+## Online: one favour's been done and one's on before the guest comes. The guest has a word with somebody, both are on to it,
+## it gets there, and both are told and paid.
+func _favour_host() -> void:
+	var F = world.anchors["favours"]
+	var at := func(key: String) -> int:
+		for i in F.LIST.size():
+			if F.LIST[i]["key"] == key:
+				return i
+		return -1
+	F.told("all", -1, 0, 0, 0.0, [at.call("cones")])
+	F.told("go", at.call("throne"), 0, -1, 0.0)
+	_check("favour: the guest joins", await _wait_players(2, 90.0), "%d players" % world.players.size())
+	await _rsecs(2.0)
+	var a: int = _guests()[0]
+	var k: int = at.call("parcels")
+	_reports.erase(a)
+	_t_phase.rpc_id(a, "ask")
+	var t := 0.0
+	while t < 40.0 and F.state[k] == 0:
+		await _rsecs(0.05)
+		t += 0.05
+	var it = F.thing(k)
+	_check("favour: the guest gets the parcels", F.state[k] == 1 and it != null and F.mine == k, "%.1f s" % t)
+	if it == null:
+		_done()
+		return
+	await _rsecs(3.0)
+	_check("favour: ...and has them beside them", _reports.get(a, {}).get("near", 99.0) < 2.5 and _reports[a].get("was", []) == [2, 1], str(_reports.get(a)))
+	var had: int = load("res://scripts/career.gd").data.get("money", 0)
+	it.global_transform = Transform3D(Basis(), F.goal(k) + Vector3(0, it.half_extents.y + 0.1, 0))
+	it.linear_velocity = Vector3.ZERO
+	it.reset_physics_interpolation()
+	_reports.erase(a)
+	while t < 80.0 and F.state[k] != 2:
+		await _rsecs(0.1)
+		t += 0.1
+	_check("favour: it's done", F.state[k] == 2 and F.mine == at.call("throne"), "%.1f s, now on to %d" % [t, F.mine])
+	_t_phase.rpc_id(a, "tell")
+	while t < 100.0 and not _reports.has(a):
+		await _rsecs(0.1)
+		t += 0.1
+	var r: Dictionary = _reports.get(a, {})
+	_check("favour: the guest knows, and is paid as well", r.get("state", 0) == 2 and r.get("done", 0) == 2 and r.get("paid", 0) == F.LIST[k]["pay"] and int(load("res://scripts/career.gd").data.get("money", 0)) - had == F.LIST[k]["pay"], str(r))
+	_t_phase.rpc_id(a, "done")
+	await _rsecs(1.5)
+	_done()
+
+
+func _favour_guest() -> void:
+	var t := 0.0
+	var had := 0
+	var k := -1
+	while is_instance_valid(world) and _phase != "done" and t < 160.0:
+		await _rsecs(0.05)
+		t += 0.05
+		if not is_instance_valid(world):
+			break
+		var p = world.local_player()
+		if not _phase in ["ask", "tell"] or p == null:
+			continue
+		var F = world.anchors["favours"]
+		if _phase == "ask":
+			_phase = ""
+			var said := {"was": []}
+			for i in F.LIST.size():
+				if F.LIST[i]["key"] in ["cones", "throne"]:
+					said["was"].append(F.state[i])
+				elif F.LIST[i]["key"] == "parcels":
+					k = i
+			had = load("res://scripts/career.gd").data.get("money", 0)
+			_put(p, F._at[k] + Vector3(1.6, 0.3, 0), F._at[k] + Vector3(0, 1.3, 0))
+			await _rsecs(1.5)
+			world.request_favour(k)
+			await _rsecs(2.0)
+			var it = F.thing(k)
+			said["near"] = it.global_position.distance_to(F.beside(k)) if it != null else 99.0
+			_t_report.rpc_id(1, said)
+		else:
+			_phase = ""
+			await _rsecs(1.0)
+			_t_report.rpc_id(1, {"state": F.state[k], "done": F.done(), "paid": int(load("res://scripts/career.gd").data.get("money", 0)) - had})
 	_check("guest: stayed till the end", _phase == "done", "%.0f s" % t)
 	_done()
 
@@ -16305,3 +16395,196 @@ func _look_lanes() -> void:
 			bad += 1
 			print("LANE %d %s at %v: %s, %s, %v high %.1f..%.1f %s" % [w.no, w.name if w.name != "" else w.town if w.get("town") != null else "", (hits[idx] as Vector3).snapped(Vector3.ONE), e.get("kind", ""), str(e.get("made", "")), (e["pos"] as Vector3).snapped(Vector3.ONE * 0.1) if e.has("pos") else Vector3.ZERO, e["y0"], e["y1"], str(Smash.spec_of(e)).left(50)])
 	print("LANES done %d, %d bad" % [Roads.ways.size(), bad])
+
+
+## PIVOT_LOOK=favours (--freeroam). PIVOT_PART=spots: is there room where they stand, for what they've got beside them and
+## for it where it goes (PIVOT_NEAR=8: ...or else somewhere that near there is)? play: every one of them, from the first
+## word to the last. pics: some of them, as they're seen.
+func _look_favours() -> void:
+	await _secs(1.0)
+	var F = world.anchors.get("favours")
+	if F == null:
+		_check("there are favours", false, "")
+		return
+	match OS.get_environment("PIVOT_PART"):
+		"play":
+			await _favours_play(F)
+		"pics":
+			await _favours_pics(F)
+		_:
+			_favours_spots(F)
+
+
+## What's in a ball of `r` at `p`, standing on the ground there (but for the ground).
+func _in_way(p: Vector3, r: float, people := false) -> String:
+	var q := PhysicsShapeQueryParameters3D.new()
+	var ball := SphereShape3D.new()
+	ball.radius = r
+	q.shape = ball
+	q.collision_mask = 1 | 2 | 16
+	q.transform.origin = p + Vector3(0, r + 0.22, 0)
+	for hit in world.get_world_3d().direct_space_state.intersect_shape(q, 12):
+		var o: Node = hit["collider"]
+		return String(o.name) + (" " + str(o.get_meta("kind")) if o.has_meta("kind") else "")
+	for t in world.anchors.get("people").walkers if people else []:
+		if not t.path and t.spot.distance_to(p) < r + 0.3 and t.spot.distance_to(p) > 0.05:
+			return "somebody (%s)" % t.kind
+	return ""
+
+
+func _favours_spots(F) -> void:
+	var Roads = load("res://scripts/roads.gd")
+	var Land = load("res://scripts/isle.gd")
+	var bad := 0
+	# (people stand on it, off the road, with nothing in the way and it's more or less level)
+	var fits := func(p: Vector3, r: float) -> String:
+		var g := 0.0
+		for a in 7:
+			var q := p + Vector3(cos(a), 0, sin(a)) * (r if a < 6 else 0.0)
+			var hit: Dictionary = world.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(q + Vector3(0, 1.2, 0), q + Vector3(0, -2.0, 0), 1))
+			if hit.is_empty():
+				return "nothing to stand on"
+			g = maxf(g, absf(hit["position"].y - p.y))
+		if g > 0.35:
+			return "slopes by %.2f" % g
+		for w in Roads.ways:
+			if w.name == "" and w.get("town") == null:
+				continue
+			for i in range(0, w.line.size() - 1):
+				var c := Geometry3D.get_closest_point_to_segment(p, w.line[i], w.line[i + 1])
+				if absf(c.y - p.y) < 2.0 and c.distance_to(p) < 2.6 + r * 0.5:
+					return "on the road (%s)" % w.name
+		return _in_way(p, r)
+	var near := float(OS.get_environment("PIVOT_NEAR")) if OS.has_environment("PIVOT_NEAR") else 0.0
+	for k in F.LIST.size():
+		var e: Dictionary = F.LIST[k]
+		var out := ""
+		var a: Array = e["at"]
+		var say := func(what: String, why: String, p: Vector3, r: float) -> String:
+			if why == "":
+				return ""
+			var hint := ""
+			for ring in range(1, int(near / 0.8) + 1):
+				for s in 16:
+					var q: Vector3 = F.ground(p.x + cos(s * TAU / 16) * ring * 0.8, p.z + sin(s * TAU / 16) * ring * 0.8)
+					if fits.call(q, r) == "":
+						return "  %s: %s, but (%.1f, %.1f)" % [what, why, q.x, q.z]
+			return "  %s: %s" % [what, why]
+		out += say.call("they", fits.call(F._at[k], 0.45), F._at[k], 0.45)
+		if F.person(k) == null:
+			out += "  nobody there"
+		if e["sort"] != "want":
+			out += say.call("it", fits.call(F.beside(k), 0.7), F.beside(k), 0.7)
+		if e["sort"] == "take":
+			var g: Vector3 = F.goal(k)
+			out += say.call("there", fits.call(g, 1.2), g, 1.2)
+		if e["sort"] == "sink":
+			out += "" if Land.height(F.goal(k).x, F.goal(k).z) < -2.3 else "  no sea there (%.1f)" % Land.height(F.goal(k).x, F.goal(k).z)
+		bad += 0 if out == "" else 1
+		print("FAVOUR %-10s (%.1f, %.1f, %.1f)%s" % [e["key"], a[0], F._at[k].y, a[1], out])
+	print("FAVOURS %d, %d bad" % [F.LIST.size(), bad])
+
+
+func _favours_play(F) -> void:
+	var me = world.local_player()
+	var earned := 0
+	for k in F.LIST.size():
+		var e: Dictionary = F.LIST[k]
+		_put(me, F._at[k] + Vector3(0, 0.3, 0) - Basis(Vector3.UP, float(e["at"][2])).z * 1.6, F._at[k] + Vector3(0, 1.3, 0))
+		await _ticks(30)
+		F._look_round()
+		if F.near != k:
+			_check("%s: a word with them" % e["key"], false, "near %d, person %s" % [F.near, str(F.person(k))])
+			continue
+		world.request_favour(k)
+		await _ticks(6)
+		if e["sort"] != "want":
+			var it = F.thing(k)
+			_check("%s: it's beside them" % e["key"], F.state[k] == 1 and it != null and it.global_position.distance_to(F.beside(k)) < 2.0, "%s" % str(it.global_position if it != null else null))
+			if it == null:
+				continue
+			await _ticks(60)
+			var tilt: float = it.global_basis.y.dot(Vector3.UP)
+			_check("%s: standing up, whole" % e["key"], tilt > 0.8 and not it.is_broken(), "%.2f, condition %d" % [tilt, it.condition])
+			var g: Vector3 = F.goal(k)
+			match e["sort"]:
+				"take":
+					it.global_transform = Transform3D(Basis(), g + Vector3(0, it.half_extents.y + 0.1, 0))
+				"sink":
+					it.global_transform = Transform3D(Basis(), Vector3(g.x, 0.5, g.z))
+				"drop":
+					it.global_transform = Transform3D(Basis(), Vector3(g.x, 55.0, g.z))
+			it.linear_velocity = Vector3.ZERO
+			it.reset_physics_interpolation()
+		else:
+			for i in int(e.get("n", 1)):
+				world.picks.fished(e["what"][0], 10.0, Transform3D(Basis(), F._at[k] + Basis(Vector3.UP, float(e["at"][2])) * Vector3(1.6, 0.9 + i * 0.9, -1.4)), Vector3.ZERO, Vector3.ZERO)
+		var t := 0
+		while F.state[k] == 1 and t < 1200:
+			await _ticks(10)
+			t += 10
+		_check("%s: done" % e["key"], F.state[k] == 2, "state %d after %.1f s" % [F.state[k], t / 60.0])
+		earned += int(e["pay"])
+	print("FAVOURS played, %d done, pays %d" % [F.done(), earned])
+
+
+func _favours_pics(F) -> void:
+	var me = world.local_player()
+	world.hud.visible = true
+	for key in OS.get_environment("PIVOT_KEYS").split(",", false):
+		var k := -1
+		for i in F.LIST.size():
+			if F.LIST[i]["key"] == key:
+				k = i
+		var e: Dictionary = F.LIST[k]
+		_blind(true)
+		var b := Basis(Vector3.UP, float(e["at"][2]))
+		_put(me, F._at[k] + Vector3(0, 0.1, 0) - b.z * 2.2 + b.x * 0.7, F._at[k] + Vector3(0, 1.35, 0) + b.x * 0.4)
+		await _secs(1.0)
+		_fp(true)
+		_blind(false)
+		await _shot("%s_0.png" % key)
+		await _shot("%s_0.png" % key)
+		F._look_round()
+		world.request_favour(k)
+		await _frames(3)
+		await _shot("%s_1.png" % key)
+
+
+## PIVOT_LOOK=again: one job after the other (PIVOT_N of them): what's left behind each time?
+func _look_again() -> void:
+	var n := int(OS.get_environment("PIVOT_N")) if OS.has_environment("PIVOT_N") else 5
+	for i in n:
+		world.load_job(i % 4)
+		await _secs(2.0)
+		print("AGAIN %d: %d objects, %d resources, %d nodes, %d orphans, %d MB static" % [i, Performance.get_monitor(Performance.OBJECT_COUNT), Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT),
+			Performance.get_monitor(Performance.OBJECT_NODE_COUNT), Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT), OS.get_static_memory_usage() >> 20])
+
+
+## PIVOT_LOOK=soak (--freeroam): an evening in the town, in minutes (PIVOT_N of them): driving round and round, with
+## something set off every minute. What piles up?
+func _look_soak() -> void:
+	var n := int(OS.get_environment("PIVOT_N")) if OS.has_environment("PIVOT_N") else 6
+	var v = world.truck
+	var me = world.local_player()
+	_put(me, v.door_position(0) + Vector3(0, 0.1, 0), null)
+	await _secs(0.5)
+	me.test_interact = true
+	await _secs(1.0)
+	_blind(true)
+	var corners := [Vector3(20, 0, 9.3), Vector3(154, 0, 9.3), Vector3(154, 0, 201.3), Vector3(-38, 0, 201.3), Vector3(-38, 0, 9.3)]
+	var to := 0
+	for m in n:
+		for s in 120:
+			var p: Vector3 = v.global_position
+			if Vector2(p.x - corners[to].x, p.z - corners[to].z).length() < 14.0:
+				to = (to + 1) % corners.size()
+			var turn := _steer_to(v, corners[to], 1.6)
+			# (stuck? back out of it)
+			me.test_drive = Vector3(0.7 if absf(turn) < 0.5 else 0.45, turn, 0) if v.linear_velocity.length() > 0.7 or s % 8 < 5 else Vector3(-0.8, -turn, 0)
+			await _secs(0.5)
+		world.boom.set_off("", v.global_position + v.global_basis.z * 22.0 + Vector3(0, 0.6, 0), 0.8)
+		await _secs(1.0)
+		print("SOAK %d min: %d objects, %d resources, %d nodes, %d orphans, %d MB, at %s, script %.2f ms, physics %.2f ms, %d bodies" % [m + 1, Performance.get_monitor(Performance.OBJECT_COUNT), Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT),
+			Performance.get_monitor(Performance.OBJECT_NODE_COUNT), Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT), OS.get_static_memory_usage() >> 20, str(v.global_position.snapped(Vector3.ONE)),
+			Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, Performance.get_monitor(Performance.PHYSICS_3D_ACTIVE_OBJECTS)])
