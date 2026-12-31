@@ -326,7 +326,7 @@ func _solo() -> void:
 	await _secs(2.5)
 	# it may roll on over onto its roof first: give it time to come to rest
 	for i in 14:
-		if truck.flipped:
+		if truck.flipped and truck.linear_velocity.length() < 0.5:
 			break
 		await _secs(0.25)
 	_check("truck can tip over", truck.flipped, "up.y %.2f, %.1f m/s" % [truck.global_basis.y.y, truck.linear_velocity.length()])
@@ -6534,6 +6534,74 @@ func _look_at() -> void:
 		await _frames(5)
 		await _shot("at_%02d.png" % k)
 		k += 1
+
+
+## PIVOT_LOOK=chart: the whole map from straight above, for the map on M (tools/make_chart.py puts it together).
+## PIVOT_CHART="x0,z0,x1,z1" (the world), PIVOT_TILE=240 (metres a picture, square window), PIVOT_PART=0/1 (every n-th);
+## chart_<x>_<z>.png, and with PIVOT_PART=ground only chart_ground.bin: what's highest there, every 2 m (float32).
+func _look_chart() -> void:
+	var w := OS.get_environment("PIVOT_CHART").split_floats(",") if OS.has_environment("PIVOT_CHART") else PackedFloat64Array([-1780.0, -1240.0, 1220.0, 1280.0])
+	var dir := OS.get_environment("PIVOT_SHOTS_DIR")
+	var space: PhysicsDirectSpaceState3D = world.get_world_3d().direct_space_state
+	var top := func(x: float, z: float) -> float:
+		var q := PhysicsRayQueryParameters3D.create(Vector3(x, 400.0, z), Vector3(x, -9.5, z), 1)
+		var hit := space.intersect_ray(q)
+		return hit["position"].y if not hit.is_empty() else -9.0
+	await _ticks(4)
+	var part := OS.get_environment("PIVOT_PART") if OS.has_environment("PIVOT_PART") else "0/1"
+	if part == "ground":
+		var nx := int((w[2] - w[0]) / 2.0)
+		var nz := int((w[3] - w[1]) / 2.0)
+		var out := PackedFloat32Array()
+		out.resize(nx * nz)
+		for k in nz:
+			for i in nx:
+				out[k * nx + i] = top.call(w[0] + i * 2.0 + 1.0, w[1] + k * 2.0 + 1.0)
+			if k % 100 == 99:
+				await get_tree().process_frame
+				print("CHART row %d of %d" % [k + 1, nz])
+		var f := FileAccess.open(dir.path_join("chart_ground.bin"), FileAccess.WRITE)
+		f.store_buffer(out.to_byte_array())
+		f.close()
+		print("CHART %d x %d" % [nx, nz])
+		return
+	world.hud.visible = false
+	world.local_player().visible = false
+	world._env.fog_enabled = false
+	world._env.volumetric_fog_enabled = false
+	for v in world.vehicles:
+		if v != null and is_instance_valid(v):
+			v.visible = false
+	for k in ["traffic", "air", "trains", "skiers"]:
+		if world.anchors.get(k) is Node3D:
+			world.anchors[k].visible = false
+	for n in ["people", "birds"]:
+		if n in world and world.get(n) is Node3D:
+			world.get(n).visible = false
+	var side := float(OS.get_environment("PIVOT_TILE")) if OS.has_environment("PIVOT_TILE") else 240.0
+	_scam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	_scam.size = side
+	_scam.near = 0.5
+	_scam.far = 700.0
+	var no := 0
+	var z := w[1]
+	while z < w[3]:
+		var x := w[0]
+		while x < w[2]:
+			var high := -9.0
+			for a in 13:
+				for b in 13:
+					high = maxf(high, top.call(x + side * (a + 0.5) / 13.0, z + side * (b + 0.5) / 13.0))
+			if high > -2.5:
+				no += 1
+				if no % int(part.get_slice("/", 1)) == int(part.get_slice("/", 0)):
+					_scam.global_transform = Transform3D(Basis(Vector3.RIGHT, -PI / 2), Vector3(x + side * 0.5, high + 60.0, z + side * 0.5))
+					_scam.make_current()
+					await _frames(4)
+					await _shot("chart_%d_%d.png" % [int(x), int(z)])
+			x += side
+		z += side
+	print("CHART %d pictures" % no)
 
 
 ## PIVOT_LOOK=load: posed scenes for the pictures behind the loading card (assets/ui/load/1.jpg...).
