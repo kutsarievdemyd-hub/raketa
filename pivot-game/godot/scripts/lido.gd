@@ -26,6 +26,7 @@ var _cards: Array[Label3D] = []
 var _until := 0.0
 var _wet := {}                    # who (or what) is in the water: their number -> true
 var _fell := 0.0                  # how fast the local mover was falling
+var _ring := Vector4(0, 0, 100, 0)  # the last splash on the water: where, how long ago, how big
 var _spun := 0.0                  # how far they've turned since they left the ground
 var _yaw := 0.0
 var _way := PackedVector3Array()  # down the slide
@@ -238,6 +239,9 @@ func _physics_process(delta: float) -> void:
 	var me = world.local_player()
 	if me != null:
 		_mover(me, delta)
+	if _ring.z < 8.0 and _water != null:
+		_ring.z += delta
+		_water.set_shader_parameter("ring", _ring)
 	_wait -= delta
 	if _wait > 0.0:
 		return
@@ -369,7 +373,8 @@ func judged(where: Vector3, a: float, b: float, c: float, who: int) -> void:
 		_cards[i].text = say[i]
 	_until = world.time + 9.0
 	if _water != null:
-		_water.set_shader_parameter("ring", Vector4(where.x, where.z, Time.get_ticks_msec() * 0.001, clampf((a + b) / 14.0, 0.2, 1.4)))
+		_ring = Vector4(where.x, where.z, 0.0, clampf((a + b) / 14.0, 0.2, 1.4))
+		_water.set_shader_parameter("ring", _ring)
 	if who == 0:
 		var me = world.local_player()
 		if me != null and me.vehicle != null and me.seat == 0 and me.vehicle.global_position.distance_to(where) < 9.0:

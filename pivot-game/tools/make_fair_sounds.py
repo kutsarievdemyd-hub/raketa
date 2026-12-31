@@ -56,6 +56,27 @@ def bell():
     save("sfx/bell_0.wav", x / np.abs(x).max() * 0.85, rate)
 
 
+def glug():
+    """Going under: a rush of bubbles, big ones first, then fewer and smaller."""
+    r = np.random.default_rng(11)
+    n, rate = int(44100 * 2.6), 44100
+    t = np.arange(n) / rate
+    x = low(r.normal(0, 1, n), 60) * 5.0 * np.exp(-t * 3.2) * (1 - np.exp(-t * 60))
+    at = 0.02
+    while at < 2.35:
+        m = int(rate * r.uniform(0.05, 0.16))
+        k = np.arange(m) / rate
+        f0 = r.uniform(150, 420) * (1 + 0.5 * at)
+        f = f0 * (1 + r.uniform(0.5, 1.6) * k / k[-1])          # (a bubble's note goes up as it comes off)
+        b = np.sin(2 * np.pi * np.cumsum(f) / rate) * np.exp(-k * r.uniform(18, 40)) * np.minimum(1, k / 0.004)
+        i = int(at * rate)
+        b = b[:n - i]
+        x[i:i + len(b)] += b * r.uniform(0.3, 1.0) * np.exp(-at * 0.75)
+        at += r.exponential(0.022 + 0.05 * at)
+    x *= np.minimum(1, (t[-1] - t) / 0.3)
+    save("sfx/glug_0.wav", x / np.abs(x).max() * 0.85, rate)
+
+
 def hum(rpm):
     """An electric motor that's seen a lot of children: a whole number of turns, so that it loops."""
     rate = 22050
@@ -81,5 +102,6 @@ def hum(rpm):
 for s in range(3):
     boing(s)
 bell()
+glug()
 for q in (60, 95, 150, 220):
     hum(q)

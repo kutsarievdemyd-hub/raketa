@@ -21,6 +21,7 @@ const Crumple = preload("res://scripts/crumple.gd")
 const Boom = preload("res://scripts/boom.gd")
 const Engine_ = preload("res://scripts/engine_sound.gd")
 const Digger = preload("res://scripts/digger.gd")
+const Deep = preload("res://scripts/deep.gd")
 const Police = preload("res://scripts/police.gd")
 const Tuning = preload("res://scripts/tuning.gd")
 
@@ -236,3 +237,12 @@ func _parade(root: Node3D, at: Vector3) -> void:
 	fire.material_override = fm
 	root.add_child(fire)
 	fire.global_position = at + Vector3(1.0, -1.0, 0)
+	var deep := MeshInstance3D.new()                   # (the view from under water: it covers the lot, so it's only a corner here)
+	deep.mesh = QuadMesh.new()
+	deep.mesh.size = Vector2(0.2, 0.2)
+	var dm := ShaderMaterial.new()
+	Deep.sheet(dm)
+	deep.material_override = dm
+	deep.extra_cull_margin = 16000.0
+	root.add_child(deep)
+	deep.global_position = at

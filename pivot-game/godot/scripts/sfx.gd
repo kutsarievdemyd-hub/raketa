@@ -11,7 +11,7 @@ const TAKES := {"crash": 3, "crunch": 4, "shatter": 3, "clang": 3, "clink": 3, "
 	"ambience": 1, "boom": 3, "fire": 1, "punch": 3, "woof": 3, "siren": 1, "chimes": 1, "burner": 1, "rustle": 3,
 	"hydraulic": 1, "beeper": 1, "screech": 3, "spray": 1, "whistle": 3,
 	"ahooga": 1, "cucaracha": 1, "haircut": 1, "moo": 1, "goat": 1, "ghost": 1, "quack": 1, "doorbell": 1, "trombone": 1,
-	"baa": 3, "oink": 3, "neigh": 2, "cluck": 4, "goose": 3, "gull": 3, "penguin": 3, "boing": 3, "bell": 1}
+	"baa": 3, "oink": 3, "neigh": 2, "cluck": 4, "goose": 3, "gull": 3, "penguin": 3, "boing": 3, "bell": 1, "glug": 1}
 
 var _sounds: Dictionary = {}
 var _players2d: Array = []
@@ -27,6 +27,13 @@ func _ready() -> void:
 		var lim := AudioEffectHardLimiter.new()
 		lim.ceiling_db = -0.5
 		AudioServer.add_bus_effect(0, lim)
+		# (with your head under water)
+		var dull := AudioEffectLowPassFilter.new()
+		dull.cutoff_hz = 620.0
+		dull.resonance = 0.4
+		dull.db = AudioEffectFilter.FILTER_12DB
+		AudioServer.add_bus_effect(0, dull)
+		AudioServer.set_bus_effect_enabled(0, 1, false)
 	for i in 8:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
@@ -157,6 +164,11 @@ func ambience(indoors: bool, delta: float) -> void:
 		_amb.play()
 	var target := -26.0 if indoors else -13.0
 	_amb.volume_db = move_toward(_amb.volume_db, target, delta * 12.0)
+
+
+func muffle(on: bool) -> void:
+	if AudioServer.get_bus_effect_count(0) > 1:
+		AudioServer.set_bus_effect_enabled(0, 1, on)
 
 
 func stream(id: String) -> AudioStream:
