@@ -51,6 +51,8 @@ const HIT_SPEED := 2.6
 
 # a broken extinguisher flies around under its own power for a while
 var _rocket_t := 0.0
+var _flies := 0.0              # s: it's been blown away by something, and is allowed to be that fast
+var _damp := 0.3
 
 
 func setup(w: Node, id: int, nm: String, model_name: String, kg: float, worth: float, fragile: float, extents: Vector3) -> void:
@@ -227,8 +229,15 @@ func _physics_process(_delta: float) -> void:
 	if ride != Vector3.ZERO:
 		apply_central_force(ride * (linear_damp + AIR) * mass)
 	# safety: depenetration glitches (item squeezed by a player) must not launch it into orbit
-	if (v - ride).length() > 18.0:
-		v = ride + (v - ride).limit_length(18.0)
+	# (unless something meant to: headland.gd's foghorn)
+	var most := 18.0
+	if _flies > 0.0:
+		_flies -= _delta
+		most = 36.0
+		# (a mattress catches more air than a safe)
+		linear_damp = clampf(0.03 + 2.4 * half_extents.length_squared() / mass, 0.03, 0.9) if _flies > 0.0 else _damp
+	if (v - ride).length() > most:
+		v = ride + (v - ride).limit_length(most)
 		linear_velocity = v
 	# damage comes from losing speed in an impact, not from being shoved from rest
 	var dv := minf((v - _prev_vel).length(), _prev_vel.length() * 1.6)
@@ -287,6 +296,16 @@ func _physics_process(_delta: float) -> void:
 			condition = maxf(0.0, condition - dmg)
 			biggest_hit = maxf(biggest_hit, dv)
 			world.on_item_hit(self, dmg, dv)
+
+
+## Host: off it goes, at `vel` more than it had.
+func blown(vel: Vector3, spin: Vector3) -> void:
+	if _flies <= 0.0:
+		_damp = linear_damp
+	_flies = 5.0
+	sleeping = false
+	linear_velocity += vel
+	angular_velocity += spin
 
 
 ## Host: back to where it was picked up, whatever has become of it.

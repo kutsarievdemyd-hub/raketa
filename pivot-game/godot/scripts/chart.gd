@@ -37,7 +37,8 @@ const PLACES := [
 	["star", "The observatory", -1290, -400, 0.0], ["star", "The square", 742, -575, 0.8], ["star", "The ski lift", 787, -630, 0.7],
 	["star", "The summit", 866, -942, 0.0], ["star", "The igloos", 934, -655, 0.6], ["star", "The crater", 948, 946, 0.0],
 	["star", "The jungle temple", 1070, 736, 0.0], ["star", "The lighthouse", 321, 721, 0.0], ["star", "The lookout", -535, -700, 0.5],
-	["star", "Barnacle Row", -52, 735, 0.5]]
+	["star", "Barnacle Row", -52, 735, 0.5],
+	["star", "Stoolhenge", -155, 836, 0.5], ["star", "The foghorn", 139, 1055, 0.5], ["star", "The Uninsured", 22, 1101, 0.6]]
 const PAINT := {"depot": Color("#FFD23F"), "police": Color("#3FA9F5"), "train": Color("#2BB3A3"), "plane": Color("#5B8DEF"), "boat": Color("#2E6FBF"),
 	"wheel": Color("#F0504A"), "flag": Color("#5FCB6B"), "star": Color("#FFF6E5")}
 

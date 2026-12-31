@@ -1698,6 +1698,9 @@ func _draw_truck(sz: Vector2, c: Vector2, me, _now: float) -> void:
 	var resort = world.anchors.get("resort")
 	if resort != null and resort.near_bell and not labels.has(pr) and me.hover_item() == null:
 		_key_row(Vector2(c.x, c.y + 52), [["E", "ring the bell"]])
+	var cape = world.anchors.get("headland")
+	if cape != null and cape.near_lever and cape.full() and not labels.has(pr) and me.hover_item() == null:
+		_key_row(Vector2(c.x, c.y + 52), [["E", "pull the lever"]])
 	if labels.has(pr) and me.hover_item() == null:
 		_key_row(Vector2(c.x, c.y + 52), [["E", labels[pr]]])
 	if me.seat < 0:

@@ -462,6 +462,13 @@ func _local_physics(delta: float) -> void:
 		speed *= lerpf(0.85, 0.42, wade)
 	var target_vel := dir * speed
 	var a := (ACCEL if not _on_ice() else ICE_ACCEL) if is_on_floor() else AIR_ACCEL
+	if _flung >= 0.0:
+		_flung += delta
+		if is_on_floor() and _flung > 0.3 or _flung > 9.0:
+			_flung = -1.0
+		else:
+			a = 0.0
+			stun_left = maxf(stun_left, 0.5)
 	velocity.x = move_toward(velocity.x, target_vel.x, a * speed * delta)
 	velocity.z = move_toward(velocity.z, target_vel.z, a * speed * delta)
 	if is_on_floor():
@@ -595,6 +602,7 @@ func _mind_the_sea(truck) -> void:
 	global_position = to + Vector3(0, 0.2, 0)
 	reset_physics_interpolation()
 	velocity = Vector3.ZERO
+	_flung = -1.0
 	shake = maxf(shake, 0.35)
 
 
@@ -844,6 +852,15 @@ func bonk(push: Vector3, seconds: float) -> void:
 	stunned = true
 	velocity = push + Vector3(0, 3.0, 0)
 	shake = maxf(shake, 0.6)
+
+
+## Blown off their feet: through the air as fast as they left, until there's something under them again.
+var _flung := -1.0
+
+func fling(push: Vector3) -> void:
+	bonk(push, 1.6)
+	velocity = push
+	_flung = 0.0
 
 
 ## Stood there with nothing to do about it, for so many seconds.

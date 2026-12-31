@@ -68,6 +68,11 @@ func _ready() -> void:
 				await _fish_host()
 			else:
 				await _fish_guest()
+		elif OS.get_environment("PIVOT_NET") == "horn":
+			if multiplayer.is_server():
+				await _horn_host()
+			else:
+				await _horn_guest()
 		elif OS.get_environment("PIVOT_NET") == "garage":
 			if multiplayer.is_server():
 				await _garage_host()
@@ -1713,6 +1718,93 @@ func _fish_guest() -> void:
 	_done()
 
 
+## PIVOT_NET=horn: the guest pulls the foghorn's lever while the host stands in front of it, with a gnome; then the other
+## way round. Does each see the other go, and do both boards say the same?
+func _horn_host() -> void:
+	_check("horn: the guest joins", await _wait_players(2, 90.0), "%d players" % world.players.size())
+	await _rsecs(2.0)
+	var a: int = _guests()[0]
+	var H = world.anchors["headland"]
+	var f: Transform3D = H.frame
+	var me = world.local_player()
+	_put(me, f * Vector3(0.7, 0.2, -4.4), f * Vector3(0.7, 1.6, -30.0))
+	var i: int = world.picks.fished("gnome", 4.0, Transform3D(f.basis, f * Vector3(-0.9, 0.5, -5.2)), Vector3.ZERO, Vector3.ZERO)
+	world.items[i].spawn = Transform3D(Basis(), f * Vector3(9.0, 1.0, 4.0))
+	_reports.erase(a)
+	_t_phase.rpc_id(a, "pull")
+	var far := 0.0
+	var t := 0.0
+	while t < 20.0 and not _reports.has(a):
+		await _rsecs(0.05)
+		t += 0.05
+		far = maxf(far, me.global_position.distance_to(H.HORN))
+	var r: Dictionary = _reports.get(a, {})
+	_check("horn: the guest pulls, the host goes", far > 50.0, "%.0f m" % far)
+	_check("horn: ...and the guest sees it go, the gnome too", float(r.get("other", 0.0)) > 50.0 and float(r.get("gnome", 0.0)) > 40.0, str(r))
+	_check("horn: both boards say the same", r.get("board", "") == H._board.text and float(H.last[1]) > 50.0, "%s / %s" % [H._board.text.replace("\n", " "), String(r.get("board", "")).replace("\n", " ")])
+	_check("horn: whoever pulled it got the prize", int(r.get("money", 0)) > 0 and int(load("res://scripts/career.gd").data.get("blown_prizes", 0)) == 0, "$%d" % int(r.get("money", 0)))
+	# the other way round
+	_reports.erase(a)
+	_t_phase.rpc_id(a, "stand")
+	_put(me, f * Vector3(2.1, 0.1, 3.5), f * Vector3(2.1, 1.2, 0.0))
+	while t < 45.0 and (world.players[a].global_position.distance_to(f * Vector3(0, 0, -4.85)) > 0.8 or not H.full()):
+		await _rsecs(0.1)
+		t += 0.1
+	await _rsecs(1.0)
+	world.request_horn()
+	far = 0.0
+	for k in 200:
+		await _rsecs(0.05)
+		far = maxf(far, world.players[a].global_position.distance_to(H.HORN))
+		if _reports.has(a):
+			break
+	r = _reports.get(a, {})
+	_check("horn: and off goes the guest", far > 50.0 and float(r.get("self", 0.0)) > 50.0 and H.last[0] == world.players[a].pname, "%.0f m seen, %s; %s" % [far, str(r.get("self")), H.last])
+	_t_phase.rpc_id(a, "done")
+	await _rsecs(1.5)
+	_done()
+
+
+func _horn_guest() -> void:
+	var t := 0.0
+	while is_instance_valid(world) and _phase != "done" and t < 160.0:
+		await _rsecs(0.05)
+		t += 0.05
+		if not is_instance_valid(world):
+			break
+		var p = world.local_player()
+		if not _phase in ["pull", "stand"] or p == null:
+			continue
+		var ph := _phase
+		_phase = ""
+		var H = world.anchors["headland"]
+		var f: Transform3D = H.frame
+		var said := {"other": 0.0, "gnome": 0.0, "self": 0.0}
+		if ph == "pull":
+			_put(p, f * Vector3(2.1, 0.1, 3.5), f * Vector3(2.1, 1.2, 0.0))
+			await _rsecs(1.0)
+			world.request_horn()
+		else:
+			_put(p, f * Vector3(0, 0.2, -4.85), f * Vector3(0, 1.6, -30.0))
+		var w := 0.0
+		while w < (11.0 if ph == "pull" else 30.0):
+			await _rsecs(0.05)
+			w += 0.05
+			said["other"] = maxf(said["other"], world.players[1].global_position.distance_to(H.HORN))
+			said["self"] = maxf(said["self"], p.global_position.distance_to(H.HORN))
+			for x in world.items:
+				if x.kind == "gnome" and not x.sold:
+					said["gnome"] = maxf(said["gnome"], x.global_position.distance_to(H.HORN))
+			if ph == "stand" and float(said["self"]) > 50.0 and p.global_position.distance_to(H.HORN) < 12.0:
+				break
+		await _rsecs(1.0)
+		said["board"] = H._board.text
+		said["money"] = int(load("res://scripts/career.gd").data.get("blown_prizes", 0))
+		_t_report.rpc_id(1, said)
+	_check("guest: stayed till the end", _phase == "done", "%.0f s" % t)
+	_done()
+
+
 func _picks_guest() -> void:
 	var Picks = load("res://scripts/picks.gd")
 	var t := 0.0
@@ -2928,7 +3020,8 @@ func _look_perf() -> void:
 		["islands", Vector3(1350.0, 760.0, -980.0), Vector3(180.0, 0.0, 40.0), 50.0],
 		["market", Vector3(313.0, 2.2, 34.5), Vector3(313.0, 2.0, 66.0), 75.0],
 		["boxtown", Vector3(646.0, 1.8, 16.0), Vector3(612.0, 3.0, 8.0), 75.0], ["claw", Vector3(605.0, 1.8, 139.5), Vector3(615.0, 4.0, 160.0), 75.0], ["docks", Vector3(655.0, 14.0, 34.0), Vector3(610.0, 2.0, 110.0), 70.0],
-		["row", Vector3(-51.5, 2.2, 772.0), Vector3(-51.5, 1.5, 700.0), 75.0], ["cove", Vector3(-20.0, 14.0, 700.0), Vector3(-40.0, 2.0, 800.0), 70.0],
+		["row", Vector3(-51.5, 2.2, 772.0), Vector3(-51.5, 1.5, 700.0), 75.0], ["cots", Vector3(-126.0, 13.0, 764.0), Vector3(-60.0, 3.0, 806.0), 75.0], ["stools", Vector3(-155.0, 27.9, 819.0), Vector3(-155.0, 27.4, 840.0), 75.0],
+		["horn", Vector3(130.0, 20.2, 1050.0), Vector3(139.0, 19.6, 1057.0), 75.0], ["wreck", Vector3(8.0, 4.5, 1089.0), Vector3(24.0, 3.0, 1102.0), 75.0], ["cove", Vector3(-20.0, 14.0, 700.0), Vector3(-40.0, 2.0, 800.0), 70.0],
 		["resort", Vector3(-58.0, 2.2, -800.0), Vector3(0.0, 1.5, -800.0), 75.0], ["beds", Vector3(-46.0, 3.4, -790.0), Vector3(-62.0, 0.6, -770.0), 75.0],
 		["plots", Vector3(292.0, 2.2, 172.5), Vector3(312.0, 1.0, 172.0), 75.0],
 		["kart", Vector3(305.0, 2.0, 275.0), Vector3(327.0, 3.0, 262.0), 75.0],
@@ -4862,6 +4955,139 @@ func _look_angler() -> void:
 	_shoot_cam(r["at"] + Vector3(4.5, 1.6, 6.0), r["at"] + Vector3(-0.8, 1.4, -0.5), 65.0)
 	await _snap("a7_lands.png")
 	print("ANGLER done")
+
+
+## Pictures of the foghorn being used: from beside it, and from the point of view of who stood on the plate.
+func _look_blown() -> void:
+	var p = world.local_player()
+	var H = world.anchors["headland"]
+	_blind(true)
+	p.test_look_at = null
+	var f: Transform3D = H.frame
+	_put(p, f * Vector3(2.0, 0.1, 3.4), f * Vector3(0.6, 1.7, -2.0))
+	await _ticks(40)
+	_fp(true)
+	await _snap("b0_lever.png")
+	for e: Array in [["couch", 45.0, -0.9], ["piano", 160.0, 0.9], ["cow", 90.0, 0.0]]:
+		if ResourceLoader.exists("res://assets/models/%s.glb" % e[0]):
+			world.picks.fished(e[0], e[1], Transform3D(f.basis, f * Vector3(e[2], 0.7, -4.6)), Vector3.ZERO, Vector3.ZERO)
+	await _ticks(60)
+	_fp(false)
+	_shoot_cam(f * Vector3(9.0, 2.2, -3.0), f * Vector3(0.0, 3.0, -7.0), 78.0)
+	world.request_horn()
+	await _ticks(int(H.WIND_UP * 60.0) + 6)
+	for i in 5:
+		await _snap("b%d_blow.png" % (i + 1))
+		await _ticks([4, 6, 10, 20, 30][i])
+	await _ticks(420)
+	_put(p, f * Vector3(2.0, 0.1, 3.4), f * Vector3(0.6, 1.7, -2.0))
+	await _ticks(20)
+	H._ready_t = 0.0
+	world.request_horn()
+	_put(p, f * Vector3(0, 0.2, -4.85), f * Vector3(0, 1.6, -40.0))
+	_fp(true)
+	await _ticks(int(H.WIND_UP * 60.0) + 14)
+	await _snap("b6_me.png")
+	await _ticks(50)
+	await _snap("b7_me.png")
+	await _ticks(400)
+	_put(p, f * Vector3(3.4, 0.1, 2.4), f * Vector3(-4.1, 1.9, -2.9))
+	await _ticks(30)
+	await _snap("b8_board.png")
+
+
+## The Cove outside its town (headland.gd): cottages one can walk into, the wreck one can walk onto, and the foghorn.
+func _look_headland() -> void:
+	var p = world.local_player()
+	var H = world.anchors.get("headland")
+	_check("the headland's there", H != null and H.whole() and H.horn_no >= 0 and H.post_no >= 0, "horn %d, post %d" % [H.horn_no if H != null else -1, H.post_no if H != null else -1])
+	if H == null:
+		return
+	_blind(true)
+	p.test_look_at = null
+	var walk := func(from: Vector3, look: Vector3, ticks: int) -> void:
+		_put(p, from, look)
+		await _ticks(15)
+		p.test_move = Vector2(0, -1)
+		await _ticks(ticks)
+		p.test_move = Vector2.ZERO
+		await _ticks(5)
+	var part := OS.get_environment("PIVOT_PART")
+	if part in ["", "walk"]:
+		for e: Array in H.COTS:
+			var b := Basis(Vector3.UP, e[3])
+			var o := Vector3(e[1], e[4], e[2]) + b * Vector3(0, 0, 2.2)
+			await walk.call(o + b * Vector3(0, 0.3, -9.0), o + b * Vector3(0, 1.4, 6.0), 150)
+			var l: Vector3 = b.inverse() * (p.global_position - o)
+			_check("into %s through its garden" % e[0], l.z > -2.2 and absf(l.x) < 1.6 and absf(l.y - 0.16) < 0.12, "%v" % l)
+		var w := Transform3D(Basis(Vector3.UP, -PI / 2), H.WRECK)
+		await walk.call(w * Vector3(-8.6, 0.3, 2.0), w * Vector3(3.0, 1.6, 2.0), 190)
+		var l: Vector3 = w.affine_inverse() * p.global_position
+		_check("up the gangplank, onto the wreck", l.x > -2.6 and l.y > 0.9, "%v" % l)
+		await walk.call(w * Vector3(0.0, 2.4, 4.0), w * Vector3(0.0, 2.6, 12.0), 170)
+		l = w.affine_inverse() * p.global_position
+		_check("into the captain's cabin", l.z > 7.0 and l.y > 1.0, "%v" % l)
+		var chest := false
+		for b in world.level_root.get_children():
+			chest = chest or b is RigidBody3D and b.get_meta("kind", "") == "treasure_chest" and b.global_position.distance_to(p.global_position) < 6.0
+		_check("...where the chest is", chest)
+		await walk.call(w * Vector3(2.2, 1.6, 2.2), w * Vector3(2.2, 5.0, 9.0), 190)
+		l = w.affine_inverse() * p.global_position
+		_check("up the steps to the poop", l.y > 3.9, "%v" % l)
+		await walk.call(Vector3(-184.0, H.STOOLS.y - 6.0, 856.0), Vector3(-177, 20, 868), 10)
+		_check("Stoolhenge stands on level ground", absf(preload("res://scripts/isle.gd").height(H.STOOLS.x, H.STOOLS.z) - H.STOOLS.y) < 0.25 and absf(preload("res://scripts/isle.gd").height(H.STOOLS.x + 9.0, H.STOOLS.z - 9.0) - H.STOOLS.y) < 0.4)
+	if part in ["", "horn"]:
+		H._ready_t = 0.0
+		var f: Transform3D = H.frame
+		_put(p, f * Vector3(2.1, 0.1, 3.6), f * Vector3(2.1, 1.2, 2.0))
+		await _ticks(30)
+		_check("one can pull the lever", H.near_lever and H.full(), "%v" % (f.affine_inverse() * p.global_position))
+		# a sofa on the plate
+		var kinds := ["couch", "piano", "gnome", "bathtub", "cone"]
+		for k in kinds:
+			var i: int = world.picks.fished(k, {"couch": 45.0, "piano": 160.0, "gnome": 4.0, "bathtub": 90.0, "cone": 3.0}[k], Transform3D(f.basis, f * Vector3(0, 0.6, -4.85)), Vector3.ZERO, Vector3.ZERO)
+			var it = world.items[i]
+			it.spawn = Transform3D(Basis(), f * Vector3(9.0, 1.0, 4.0 - 2.0 * kinds.find(k)))      # (not back onto the plate)
+			await _ticks(60)
+			H._ready_t = 0.0
+			world.request_horn()
+			await _ticks(12)
+			var again: bool = H.full()
+			await _ticks(700)
+			_check("off goes the %s" % k, H.last[0] == it.item_name and H.last[1] > (30.0 if k == "piano" else 45.0) and not again, "%s, %.1f m; %s" % [H.last[0], H.last[1], H._board.text.replace("\n", " / ")])
+		# somebody
+		H._ready_t = 0.0
+		world.request_horn()
+		_put(p, f * Vector3(0, 0.2, -4.85), f * Vector3(0, 1.6, -20.0))
+		var fast := 0.0
+		var high := 0.0
+		var far := 0.0
+		for i in 700:
+			await _ticks(1)
+			fast = maxf(fast, p.velocity.length())
+			high = maxf(high, p.global_position.y - H.HORN.y)
+			far = maxf(far, Vector2(p.global_position.x - H.HORN.x, p.global_position.z - H.HORN.z).length())
+		_check("off goes the mover", fast > 25.0 and high > 8.0 and far > 50.0 and H.last[0] == p.pname, "%.1f m/s, %.1f m up, %.1f m away; %s" % [fast, high, far, H.last])
+		_check("and is fished out again", not p.stunned and p._flung < 0.0 and p.global_position.y > 0.0, "%v" % p.global_position)
+		# a car
+		var car = preload("res://scripts/cars.gd").parked(world.level_root, "sedan", Color.RED, f * Vector3(0, 0.1, -4.9), 0.0)
+		await _ticks(60)
+		var was: Vector3 = car.global_position
+		_put(p, f * Vector3(2.1, 0.1, 3.6), f * Vector3(2.1, 1.2, 2.0))
+		await _ticks(5)
+		H._ready_t = 0.0
+		world.request_horn()
+		await _ticks(500)
+		_check("one's enough for one car", H.whole())
+		_check("off goes a car", car.global_position.distance_to(was) > 12.0, "%.1f m" % car.global_position.distance_to(was))
+		# no lever, no horn
+		preload("res://scripts/smash.gd").smash(world, H.post_no, Vector3(0, 0, 9))
+		await _ticks(30)
+		H._ready_t = 0.0
+		world.request_horn()
+		await _ticks(10)
+		_check("without its lever it's only a horn", not H.whole() and H._wind < 0.0)
+	print("HEADLAND done")
 
 
 func _look_resort() -> void:

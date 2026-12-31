@@ -109,7 +109,7 @@ def cottage(name, skin, roof, trim, door, title, dorm=False, lean=None, seed=1, 
     a.part("Lamp", [cyl(0.01, 0.4, (0.7, 0, z0 + H - 0.2), DARK, verts=4), cone(0.2, 0.06, 0.16, (0.7, 0, z0 + H - 0.42), trim, verts=12), ball(0.07, (0.7, 0, z0 + H - 0.5), LAMP, seg=8, rings=6)], on=w[:1], ghost=True, made="glass")
     a.light(0.7, 0.0, z0 + H - 0.6, "#FFDFAE", 1.1, 6.0, night=True)
     # the door stands open (it doesn't shut), shutters, a lantern, a name
-    a.part("Door", [bx(-0.56, -0.5, 2.7, 3.62, z0 + 0.02, z0 + 1.95, door, bevel=0.01), bx(-0.6, -0.5, 2.75, 3.57, z0 + 0.4, z0 + 0.52, trim), bx(-0.6, -0.5, 2.75, 3.57, z0 + 1.45, z0 + 1.57, trim), ball(0.04, (-0.62, 3.5, z0 + 1.0), GOLD, seg=8, rings=6)], col=[(-0.53, 3.16, z0 + 1.0, 0.09, 0.92, 1.95)], made="wood", on=[w[0]], spec=["fall", 2.5, 25])
+    a.part("Door", [bx(-0.56, -0.5, 2.7, 3.62, z0 + 0.02, z0 + 1.95, door, bevel=0.01), bx(-0.585, -0.475, 2.75, 3.57, z0 + 0.4, z0 + 0.52, trim), bx(-0.585, -0.475, 2.75, 3.57, z0 + 1.45, z0 + 1.57, trim), ball(0.04, (-0.6, 3.5, z0 + 1.0), GOLD, seg=8, rings=6), ball(0.04, (-0.46, 3.5, z0 + 1.0), GOLD, seg=8, rings=6)], col=[(-0.53, 3.16, z0 + 1.0, 0.09, 0.92, 1.95)], made="wood", on=[w[0]], spec=["fall", 2.5, 25])
     sh = []
     for x0, x1 in ((-2.9, -1.6), (1.6, 2.9)):
         for x in (x0 - 0.3, x1 + 0.3):
@@ -159,7 +159,10 @@ def cottage(name, skin, roof, trim, door, title, dorm=False, lean=None, seed=1, 
     a.spot("p:stove", -0.6, -2.0, z0, (0, 1))
     a.spot("p:bookshelf", 0.35, -2.2, z0, (0, 1))
     a.spot("p:cat_bed", -2.2, -0.9, z0, (1, 0))
-    a.spot("p:stool", 1.8, 1.7, z0, (0, 1))
+    a.spot("p:dining_table", 2.0, 0.95, z0, (0, 1))
+    a.spot("p:dining_chair", 2.0, 1.85, z0, (0, -1))
+    a.spot("p:dining_chair", 2.0, 0.05, z0, (0, 1))
+    a.spot("p:grandfather_clock", -1.7, -2.25, z0, (0, 1))
     a.spot("who:%s:%s" % (who, "till|lean|akimbo"), 0.6, 0.4, z0, (0, 1))
     if extra:
         extra(a, w)
@@ -256,7 +259,7 @@ def hd_stools():
     r = random.Random(4)
     a.part("Bits", [box((r.uniform(0.4, 1.1), r.uniform(0.4, 0.8), r.uniform(0.25, 0.5)), (q[0], q[1], 0.05), r.choice([MOSSY, MOSS2]), bevel=0.1, segments=1, rot=(r.uniform(-0.3, 0.3), r.uniform(-0.3, 0.3), r.uniform(0, 3))) for q in [(R * k * math.cos(rad(t)), R * k * math.sin(rad(t))) for k, t in ((0.55, 20), (0.62, 160), (1.28, 95), (1.2, 210), (0.5, 285), (1.3, 330), (0.75, 65))]], ghost=True, made="stone")
     # what's known about it
-    a.part("Board", [cyl(0.07, 1.5, (x, 12.4, 0.6), TAR, verts=7) for x in (-1.0, 1.0)] + [box((2.7, 0.07, 1.25), (0, 12.42, 1.35), F("#3D5A46", 0.6), bevel=0.02, rot=(-0.2, 0, 0))]
+    a.part("Board", [cyl(0.07, 1.7, (x, 12.2, 0.55), TAR, verts=7) for x in (-1.0, 1.0)] + [box((2.7, 0.07, 1.25), (0, 12.42, 1.35), F("#3D5A46", 0.6), bevel=0.02, rot=(-0.2, 0, 0))]
            + [turned_words(s, z, q, m) for s, z, q, m in (("STOOLHENGE", 1.75, 0.27, SUN), ("BUILT c. 3000 BC BY PERSONS UNKNOWN", 1.52, 0.115, WHITE), ("WHO SAT HERE?  WHY SO HIGH?", 1.36, 0.115, WHITE), ("WHERE IS THE BAR?", 1.2, 0.115, WHITE), ("PLEASE DO NOT ASSEMBLE THE STONES", 0.99, 0.10, SUN))], col=[(0, 12.42, 0.9, 2.6, 0.3, 1.9)], made="wood", spec=["topple", 2.5, 50])
     a.spot("who:ped_tourist:film", 2.2, 13.6, 0.0, (-0.3, -1))
     a.spot("who:ped_teacher:point", -4.2, 3.8, 0.0, (0.8, -1))
@@ -282,7 +285,7 @@ def hd_horn():
     a = v.a
     r = (-2.4, 2.4, -7.6, -3.4)
     v.base((-2.6, 2.6, -7.8, -3.2), 0.14, CONC, front=[])
-    w = v.walls("W", r, 0.14, 2.7, [("r", -6.0, -4.9, 0.0, 2.05, "d"), ("b", -0.7, 0.7, 0.95, 1.85, "w", 2, 1), ("l", -6.2, -5.0, 0.95, 1.85, "w", 2, 1)], made="stone", mass=170.0)
+    w = v.walls("W", r, 0.14, 2.76, [("r", -6.0, -4.9, 0.0, 2.05, "d"), ("b", -0.7, 0.7, 0.95, 1.85, "w", 2, 1), ("l", -6.2, -5.0, 0.95, 1.85, "w", 2, 1)], made="stone", mass=170.0)
     a.part("Top", [bx(-2.65, 2.65, -7.85, -3.15, 2.84, 3.05, WHITE, bevel=0.03), bx(-2.5, 2.5, -7.7, -3.3, 3.05, 3.16, RED, bevel=0.02), cyl(0.05, 2.2, (-1.9, -7.2, 4.1), WHITE, verts=6), bx(-1.88, -0.9, -7.21, -7.19, 4.6, 5.15, RED)], col=[(0, -5.5, 2.98, 5.3, 4.7, 0.34)], made="stone", on=w, spec=["burst", 5.0, 2600, [3, 3, 1]])
     a.part("Band", [bx(s * 2.41 - 0.02, s * 2.41 + 0.02, -7.6, -6.05 if s > 0 else -3.4, 0.5, 1.0, RED) for s in (-1, 1)] + [bx(-2.42, 2.42, -7.63, -7.6, 0.5, 0.95, RED)], on=w, ghost=True, made="stone")
     # the horn itself: five metres of it, on a cradle
@@ -299,7 +302,9 @@ def hd_horn():
     # the lever, where everybody can reach it, and no other instructions
     a.part("Post", [bx(1.75, 2.45, -2.7, -2.2, 0.0, 1.0, F("#3A4650", 0.5), bevel=0.03), bx(1.8, 2.4, -2.72, -2.7, 0.62, 0.92, SUN), words("PULL", (2.1, -2.725, 0.68), 0.2, INK, face=(0, -1)), beam((2.1, -2.45, 1.0), (2.1, -2.85, 1.55), 0.06, CHROME), ball(0.11, (2.1, -2.9, 1.6), RED, seg=12, rings=8)], col=[(2.1, -2.45, 0.6, 0.75, 0.6, 1.25)], made="metal", spec=["topple", 4.0, 120])
     a.spot("lever", 2.1, -3.0, 0.0, (0, 1))
-    a.part("Sign", [cyl(0.06, 2.2, (x, -0.9, 1.0), TAR, verts=7) for x in (2.75, 4.65)] + [bx(2.5, 4.9, -0.98, -0.92, 1.1, 2.25, WHITE, bevel=0.015), letters("FOGHORN", (3.7, -0.985, 1.93), 0.32, RED, face=(0, -1), extrude=0.008), words("IN CASE OF FOG: PULL", (3.7, -0.985, 1.70), 0.13, INK, face=(0, -1)), words("IN CASE OF NO FOG:", (3.7, -0.985, 1.50), 0.13, INK, face=(0, -1)), words("OH, GO ON THEN", (3.7, -0.985, 1.31), 0.13, INK, face=(0, -1))], col=[(3.7, -0.95, 1.2, 2.4, 0.14, 2.2)], made="wood", spec=["topple", 2.5, 40])
+    sg = [cyl(0.06, 2.2, (x, 0.05, 1.0), TAR, verts=7) for x in (-0.95, 0.95)] + [bx(-1.2, 1.2, -0.03, 0.03, 1.1, 2.25, WHITE, bevel=0.015), letters("FOGHORN", (0, -0.035, 1.93), 0.32, RED, face=(0, -1), extrude=0.008), words("IN CASE OF FOG: PULL", (0, -0.035, 1.70), 0.13, INK, face=(0, -1)), words("IN CASE OF NO FOG:", (0, -0.035, 1.50), 0.13, INK, face=(0, -1)), words("OH, GO ON THEN", (0, -0.035, 1.31), 0.13, INK, face=(0, -1))]
+    moved(sg, Matrix.Translation((5.7, -1.7, 0)) @ Matrix.Rotation(rad(42), 4, "Z"))
+    a.part("Sign", sg, col=[(5.7, -1.7, 1.2, 2.4, 0.14, 2.2, (0, 0, rad(42)))], made="wood", spec=["topple", 2.5, 40])
     # the plate: whatever stands on it is about to travel
     p = [bx(-1.9, 1.9, 3.1, 6.6, -0.2, 0.06, STEEL, bevel=0.02)] + [ring(q0, q1, 0.06, 0.075, m, n=36) for q0, q1, m in ((1.15, 1.45, RED), (0.55, 0.85, RED), (0.0, 0.22, RED))]
     for q in p[1:]:
@@ -310,8 +315,8 @@ def hd_horn():
     a.spot("plate", 0, 4.85, 0.06, (0, 1))
     a.spot("mouth", 0, 2.5, 1.7, (0, 1))
     # how far the last lot went
-    a.part("Meter", [cyl(0.08, 3.0, (x, 3.0, 1.4), TAR, verts=7) for x in (-5.4, -2.9)] + [bx(-5.7, -2.6, 2.86, 2.94, 1.2, 2.95, F("#24405C", 0.6), bevel=0.02), bx(-5.55, -2.75, 2.84, 2.86, 1.3, 2.38, F("#16202B", 0.7)), letters("BLOW-O-METER", (-4.15, 2.855, 2.62), 0.27, SUN, face=(0, -1), extrude=0.008)], col=[(-4.15, 2.95, 1.6, 3.0, 0.2, 2.7)], made="wood", spec=["topple", 3.0, 70])
-    a.spot("meter", -4.15, 2.82, 1.86, (0, -1))
+    a.part("Meter", [cyl(0.08, 3.4, (x, 3.4, 1.6), TAR, verts=7) for x in (2.75, 5.25)] + [bx(2.45, 5.55, 3.26, 3.34, 1.5, 3.25, F("#24405C", 0.6), bevel=0.02), bx(2.6, 5.4, 3.24, 3.26, 1.6, 2.68, F("#16202B", 0.7)), letters("BLOW-O-METER", (4.0, 3.255, 2.92), 0.27, SUN, face=(0, -1), extrude=0.008)], col=[(4.0, 3.35, 1.8, 3.0, 0.2, 3.1)], made="wood", spec=["topple", 3.0, 70])
+    a.spot("meter", 4.0, 3.22, 2.16, (0, -1))
     a.light(0, 3.4, 2.4, "#FFD9A0", 1.2, 9.0, night=True)
     v.rail([(-3.6, 9.6), (-1.95, 9.6)], 0.0, TAR, [], h=1.0, step=0.9)
     v.rail([(1.95, 9.6), (3.6, 9.6)], 0.0, TAR, [], h=1.0, step=0.9)
@@ -354,8 +359,9 @@ def slab_between(p, thick, m, n):
     return raw([tuple(c) for c in list(p) + q], [(0, 1, 2, 3), (7, 6, 5, 4), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)], m, "Plank")
 
 
-def side_of(a, name, s0, s1, side, M, rng, hurt, ns=6, nu=11, on=None):
-    """One side of a piece of the ship: planks (some gone, more of them near the break at `hurt`), ribs behind them."""
+def side_of(a, name, s0, s1, side, M, rng, hurt, ns=6, nu=11, on=None, gap=None):
+    """One side of a piece of the ship: planks (some gone, more of them near the break at `hurt`), ribs behind them.
+    `gap`: (from, to, above what height) there's nothing, for whoever comes aboard."""
     o, ribs, cols = [], [], []
     for i in range(ns):
         a0, a1 = s0 + (s1 - s0) * i / ns, s0 + (s1 - s0) * (i + 1) / ns
@@ -365,7 +371,7 @@ def side_of(a, name, s0, s1, side, M, rng, hurt, ns=6, nu=11, on=None):
             if mid.z < -1.0:
                 continue
             near = max(0.0, 1.0 - abs((a0 + a1) / 2 - hurt) / 0.11)
-            if rng.random() < 0.05 + 0.62 * near:
+            if rng.random() < 0.05 + 0.62 * near or gap and a1 > gap[0] and a0 < gap[1] and mid.z > gap[2]:
                 continue
             # (planks split, too: they don't all end at the same rib)
             e0 = a0
@@ -397,6 +403,8 @@ def side_of(a, name, s0, s1, side, M, rng, hurt, ns=6, nu=11, on=None):
         s = s0 + (s1 - s0) * i / (ns * 2)
         near = max(0.0, 1.0 - abs(s - hurt) / 0.11)
         umax = 1.0 if near < 0.3 else rng.uniform(0.72, 1.0)
+        if gap and gap[0] < s < gap[1]:
+            umax = min(umax, (gap[2] - keel(s)) / (top(s) - keel(s)))
         pts = [skinpt(s, u * umax, side) - Vector((side * 0.15, 0, 0)) for u in [k / 8 for k in range(9)]]
         for p, q in zip(pts, pts[1:]):
             if q.z > -1.0:
@@ -450,7 +458,7 @@ def hd_wreck():
     A = Matrix.Translation((0, 0, 0)) @ Matrix.Rotation(rad(7), 4, "Y") @ Matrix.Rotation(rad(-1.5), 4, "X")
     B = Matrix.Translation((1.2, 2.6, -0.2)) @ Matrix.Rotation(rad(-9), 4, "Z") @ Matrix.Rotation(rad(-15), 4, "Y") @ Matrix.Rotation(rad(3), 4, "X")
     # ---- the stern half
-    side_of(a, "SternPort", 0.0, 0.46, -1, A, rng, 0.46)
+    side_of(a, "SternPort", 0.0, 0.46, -1, A, rng, 0.46, gap=(0.384, 0.459, 1.5))
     side_of(a, "SternStar", 0.0, 0.46, 1, A, rng, 0.46)
     # its back: windows where the captain waved goodbye, the name
     w0 = half(0) * 0.98
@@ -472,18 +480,20 @@ def hd_wreck():
     p = deckplate(0.0, 0.245, zp, rng)
     wb = half(0.245) * 0.86
     p += [bx(-wb, -0.55, y_of(0.243) - 0.05, y_of(0.243) + 0.05, zd, zp - 0.09, OLD2), bx(0.55, wb, y_of(0.243) - 0.05, y_of(0.243) + 0.05, zd, zp - 0.09, OLD2), bx(-0.55, 0.55, y_of(0.243) - 0.05, y_of(0.243) + 0.05, zd + 2.05, zp - 0.09, OLD2), bx(-0.65, -0.52, y_of(0.243) + 0.04, y_of(0.243) + 0.09, zd, zd + 2.15, OCHRE), bx(0.52, 0.65, y_of(0.243) + 0.04, y_of(0.243) + 0.09, zd, zd + 2.15, OCHRE), bx(-0.65, 0.65, y_of(0.243) + 0.04, y_of(0.243) + 0.09, zd + 2.05, zd + 2.2, OCHRE)]
-    p += bars([(-wb, y_of(0.24), zp), (wb, y_of(0.24), zp)], 0.05, 0.85, OCHRE, r=0.045, rails=(1.0, 0.1), step=0.55)
+    for x0, x1 in ((-wb, 1.62), (2.78, wb)):
+        p += bars([(x0, y_of(0.24), zp), (x1, y_of(0.24), zp)], 0.05, 0.85, OCHRE, r=0.045, rails=(1.0, 0.1), step=0.55 if x0 < 0 else 0.2)
     moved(p, A)
-    a.part("Poop", p, col=[rot_col(A, (0, y_of(0.122), zp - 0.06, BEAM * 0.84, LONG * 0.245, 0.14)), rot_col(A, (-(wb + 0.55) / 2, y_of(0.243), (zd + zp) / 2, wb - 0.55, 0.12, zp - zd)), rot_col(A, ((wb + 0.55) / 2, y_of(0.243), (zd + zp) / 2, wb - 0.55, 0.12, zp - zd)), rot_col(A, (0, y_of(0.24), zp + 0.45, 2 * wb, 0.1, 0.9))], made="wood", on=["SternPort", "SternStar"], spec=["burst", 6.0, 1100, [4, 3, 1]])
+    a.part("Poop", p, col=[rot_col(A, (0, y_of(0.122), zp - 0.06, BEAM * 0.84, LONG * 0.245, 0.14)), rot_col(A, (-(wb + 0.55) / 2, y_of(0.243), (zd + zp) / 2, wb - 0.55, 0.12, zp - zd)), rot_col(A, ((wb + 0.55) / 2, y_of(0.243), (zd + zp) / 2, wb - 0.55, 0.12, zp - zd)), rot_col(A, ((1.62 - wb) / 2, y_of(0.24), zp + 0.45, 1.62 + wb, 0.1, 0.9))], made="wood", on=["SternPort", "SternStar"], spec=["burst", 6.0, 1100, [4, 3, 1]])
     # up to it, on both sides of the door
     st = []
-    for k in range(9):
-        st.append(bx(1.75, 2.65, y_of(0.25) + 0.12 + 0.26 * (8 - k), y_of(0.25) + 0.38 + 0.26 * (8 - k), zd + 0.306 * k + 0.2, zd + 0.306 * k + 0.27, OAK))
-    st += [beam((x, y_of(0.25) + 2.5, zd + 0.05), (x, y_of(0.25) + 0.1, zp - 0.05), 0.09, OLD3) for x in (1.75, 2.65)]
+    run = 3.3
+    for k in range(11):
+        st.append(bx(1.75, 2.65, y_of(0.245) + run * (10 - k) / 11, y_of(0.245) + run * (11 - k) / 11 + 0.03, zd + (zp - zd) * (k + 1) / 11 - 0.07, zd + (zp - zd) * (k + 1) / 11, OAK))
+    st += [beam((x, y_of(0.245) + run, zd + 0.05), (x, y_of(0.245) + 0.05, zp - 0.1), 0.09, OLD3) for x in (1.75, 2.65)]
     moved(st, A)
-    ang = math.atan2(zp - zd, 2.4)
-    M = A @ Matrix.Translation((2.2, y_of(0.25) + 1.3, (zd + zp) / 2 - 0.02)) @ Matrix.Rotation(-ang, 4, "X")
-    a.part("Steps", st, col=[(M.translation.x, M.translation.y, M.translation.z, 0.95, math.hypot(zp - zd, 2.4) + 0.1, 0.12, tuple(M.to_euler()))], made="wood", spec=["burst", 4.0, 120, [1, 4, 1]])
+    ang = math.atan2(zp - zd, run)
+    M = A @ Matrix.Translation((2.2, y_of(0.245) + run / 2, (zd + zp) / 2 + 0.03)) @ Matrix.Rotation(-ang, 4, "X")
+    a.part("Steps", st, col=[(M.translation.x, M.translation.y, M.translation.z, 0.95, math.hypot(zp - zd, run) + 0.1, 0.12, tuple(M.to_euler()))], made="wood", spec=["burst", 4.0, 120, [1, 4, 1]])
     # the wheel, and the mast that's still thinking about it
     wh = [cyl(0.07, 0.9, (0, y_of(0.17), zp + 0.4), OAK, verts=8), torus(0.5, 0.045, (0, y_of(0.17) - 0.12, zp + 0.95), OAK, rot=(R90, 0, 0)), torus(0.16, 0.05, (0, y_of(0.17) - 0.12, zp + 0.95), GOLD, rot=(R90, 0, 0))] + [beam((0, y_of(0.17) - 0.12, zp + 0.95), (0.7 * math.cos(rad(k * 45)), y_of(0.17) - 0.12, zp + 0.95 + 0.7 * math.sin(rad(k * 45))), 0.05, OAK) for k in range(8)]
     moved(wh, A)
@@ -536,7 +546,7 @@ def hd_wreck():
     ce = B @ Vector((0, y_of(1.0) + 2.35, 3.3))
     a.part("Stem", st, col=[(ce.x, ce.y, ce.z, 1.2, 1.5, 1.7), rot_col(B, (0, y_of(1.0) + 1.0, 1.0, 0.35, 1.4, 5.0))], made="wood", spec=["burst", 6.0, 700, [1, 3, 3]])
     # ---- the way in: a gangplank somebody's put there, boards all over the place
-    q0, q1 = Vector((-6.4, y_of(0.40), -0.1)), A @ Vector((-half(0.4) * 0.72, y_of(0.40), zd + 0.02))
+    q0, q1 = Vector((-7.4, y_of(0.42), -0.12)), A @ Vector((-3.05, y_of(0.42), zd + 0.05))
     dd = q1 - q0
     M = Matrix.Translation((q0 + q1) / 2) @ Matrix.Rotation(math.atan2(dd.y, dd.x), 4, "Z") @ Matrix.Rotation(-math.asin(dd.z / dd.length), 4, "Y")
     gp = [box((dd.length + 0.6, 0.42, 0.06), (0, y, 0), OAK if y else BOARDS, bevel=0.01) for y in (-0.44, 0.0, 0.44)] + [box((0.09, 1.34, 0.05), (-dd.length / 2 + 0.3 + k * 0.42, 0, 0.05), OLD2, bevel=0.0) for k in range(int(dd.length / 0.42))]
@@ -592,7 +602,7 @@ def hd_seals():
         o = []
         path = [(0, -0.95, 0.12), (0, -0.55, 0.2), (0, 0.0, 0.32), (0, 0.42, 0.45), (0, 0.62, 0.75), (0, 0.7, 0.98)]
         for (p, q), (r0, r1) in zip(zip(path, path[1:]), ((0.10, 0.22), (0.22, 0.33), (0.33, 0.30), (0.30, 0.22), (0.22, 0.2))):
-            for t in (0.0, 0.33, 0.66):
+            for t in [q_ / 7 for q_ in range(7)]:
                 o.append(ball(r0 + (r1 - r0) * t, tuple(p[i] + (q[i] - p[i]) * t for i in range(3)), m, seg=12, rings=8))
         o += [ball(0.21, (0, 0.74, 1.02), m, seg=14, rings=9), ball(0.12, (0, 0.92, 0.97), CREAM, seg=10, rings=7), ball(0.045, (0, 1.03, 1.01), INK, seg=8, rings=5), ball(0.04, (-0.1, 0.89, 1.1), INK, seg=7, rings=5), ball(0.04, (0.1, 0.89, 1.1), INK, seg=7, rings=5)]
         for s in (-1, 1):
@@ -622,10 +632,44 @@ def hd_sign_a():
 
 
 def hd_sign_b():
-    finger("hd_sign_b", [("FOGHORN", 1, CREAM), ("WHAT?", 1, SUN), ("THE WRECK", 1, CREAM), ("INSURANCE", -1, CREAM)])
+    finger("hd_sign_b", [("FOGHORN", 1, CREAM), ("WHAT?", 1, SUN), ("PEACE & QUIET", -1, CREAM)])
 
 
-ALL = {f.__name__: f for f in (hd_cot_a, hd_cot_b, hd_cot_c, hd_cot_d, hd_cot_e, hd_stools, hd_horn, hd_wreck, hd_seals, hd_sign_a, hd_sign_b)}
+def hd_sign_c():
+    finger("hd_sign_c", [("THE UNINSURED", 1, CREAM), ("FINDERS KEEPERS", 1, SUN), ("INSURANCE", -1, CREAM)])
+
+
+def hd_cot_f():
+    def more(a, w):
+        a.spot("sit:ped_grandpa:coffee|sit:0.47", 2.0, 3.6, 0.0, (0, 1))
+        a.spot("p:lobster_pot", -1.6, 3.5, 0.0, (0, 1))
+        a.spot("p:lobster_pot", -2.6, 3.6, 0.0, (0.2, 1))
+    cottage("hd_cot_f", T("plaster", 2.0, "#F6F1E4", grime=0.35), SLATE, WHITE, F("#24507E", 0.5), "BUOY OH BUOY", dorm=True, lean=T("planks", 2.0, "#7FA3B8", grime=0.5), seed=21, who="ped_granny", extra=more)
+
+
+def hd_cot_g():
+    def more(a, w):
+        a.spot("who:ped_jogger:lean", -1.7, 3.6, 0.0, (0, 1))
+        a.spot("p:umbrella_stand", 1.2, 3.2, 0.0, (0, 1))
+    cottage("hd_cot_g", T("plaster", 2.0, "#BFD9A6", grime=0.35), THATCH, WHITE, F("#B8392E", 0.5), "KNOT FOR SALE", seed=24, who="ped_biker", extra=more)
+
+
+def hd_cot_h():
+    def more(a, w):
+        a.spot("sit:ped_teacher:sit:0.47", 2.5, 3.6, 0.0, (0, 1))
+        a.spot("p:flamingo", -4.6, 6.6, 0.0, (0, 1))
+        a.spot("p:flamingo", 4.6, 6.6, 0.0, (0, 1))
+    cottage("hd_cot_h", T("plaster", 2.0, "#F4C27C", grime=0.35), SLATE, WHITE, F("#2AA79B", 0.5), "SHORE THING", seed=27, who="ped_lady", extra=more)
+
+
+def hd_cot_i():
+    def more(a, w):
+        a.spot("who:ped_fisher:work", 3.6, 6.4, 0.0, (0, -1))
+        a.spot("p:cod", 1.6, 3.4, 0.0, (1, 0))
+    cottage("hd_cot_i", ROCK, THATCH, WHITE, F("#C8352E", 0.5), "THE PLAICE TO BE", lean=T("planks", 2.0, "#B98A72", grime=0.5), seed=30, who="ped_grandpa", extra=more)
+
+
+ALL = {f.__name__: f for f in (hd_cot_a, hd_cot_b, hd_cot_c, hd_cot_d, hd_cot_e, hd_stools, hd_horn, hd_wreck, hd_seals, hd_sign_a, hd_sign_b, hd_sign_c, hd_cot_f, hd_cot_g, hd_cot_h, hd_cot_i)}
 
 if __name__ == "__main__":
     main(ALL)

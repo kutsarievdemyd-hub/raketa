@@ -108,7 +108,7 @@ static func build(root: Node3D) -> Dictionary:
 		"dropoff": City.DROPOFF,
 		"markers": city["markers"],
 		"traffic": city["traffic"],
-		"air": city["air"], "woods": city["woods"], "lift": city["lift"], "skiers": city["skiers"], "park": city["park"], "trains": city["trains"], "herds": city["herds"], "laps": city["laps"], "film": city["film"], "lido": city["lido"], "market": city["market"], "crates": city["crates"], "resort": city["resort"], "fishing": city["fishing"], "dodgems": city["dodgems"], "strikers": city["strikers"], "fireworks": city["fireworks"],
+		"air": city["air"], "woods": city["woods"], "lift": city["lift"], "skiers": city["skiers"], "park": city["park"], "trains": city["trains"], "herds": city["herds"], "laps": city["laps"], "film": city["film"], "lido": city["lido"], "market": city["market"], "crates": city["crates"], "resort": city["resort"], "fishing": city["fishing"], "headland": city["headland"], "dodgems": city["dodgems"], "strikers": city["strikers"], "fireworks": city["fireworks"],
 		"people": city["people"],
 		"shops": city["shops"],
 		"buildings": city["buildings"],

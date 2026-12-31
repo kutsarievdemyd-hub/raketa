@@ -32,6 +32,7 @@ const Crates = preload("res://scripts/crates.gd")
 const Resort = preload("res://scripts/resort.gd")
 const Arch = preload("res://scripts/arch.gd")
 const Fishing = preload("res://scripts/fishing.gd")
+const Headland = preload("res://scripts/headland.gd")
 const Lido = preload("res://scripts/lido.gd")
 
 const SEA_Y := -1.2        # the water's surface (quays and streets are at 0)
@@ -137,6 +138,7 @@ static func build(c: Dictionary) -> void:
 	Crates.build(c)
 	Resort.build(c)
 	Fishing.build(c)
+	Headland.build(c)
 	for k in keep:
 		if keep[k] == null:
 			c.erase(k)

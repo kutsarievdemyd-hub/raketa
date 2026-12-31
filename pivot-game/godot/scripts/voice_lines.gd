@@ -588,6 +588,36 @@ const LINES := {
 		"Deliver that one first. I'll buy it off THEM."
 	],
 	# whoever buys what's been fished up, on the pier at Clamshell Cove (scales.gd, fishing.gd)
+	"horn_hello": [
+		"WHAT?",
+		"SPEAK UP!",
+		"YES, IT WORKS. I CAN'T HEAR IT, BUT IT WORKS.",
+		"STAND ON THE PLATE. NO, THE PLATE. PLATE!",
+		"FORTY YEARS I'VE LOOKED AFTER IT. LOVELY AND QUIET UP HERE.",
+		"NO THANK YOU, I'VE JUST HAD SOUP."
+	],
+	"horn_after": [
+		"DID SOMEBODY SAY SOMETHING?",
+		"BLESS YOU!",
+		"WAS THAT THE KETTLE?",
+		"IS IT FOGGY? IT'S NOT FOGGY.",
+		"I'LL HAVE TO WRITE THAT IN THE BOOK. WHAT WAS IT?",
+		"HALF PAST FOUR!"
+	],
+	"wreck_hello": [
+		"Is that the removal van? I ordered it in 1742.",
+		"They said between eight and twelve. They didn't say which year.",
+		"Careful with the chest. Everything else has already been dropped.",
+		"The captain said: turn left at the lighthouse. There was no lighthouse. Yet.",
+		"I'd have taken out insurance, but we'd already painted the name."
+	],
+	"stools_hello": [
+		"Five thousand years old. And not one of them has a backrest.",
+		"Some say giants. Some say a very ambitious pub.",
+		"At midsummer the sun sets exactly where the bar must have been.",
+		"Nobody knows how they moved the stones. No receipt was ever found.",
+		"Please don't sit on the exhibits. You'd need a ladder, but still."
+	],
 	"quay_hello": [
 		"Whatever it is, put it on the plate. If it's still moving, twice.",
 		"Rods are at the end. Hold, let go, pray.",

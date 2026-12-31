@@ -392,7 +392,7 @@ func _build_level() -> void:
 				carriers.append(anchors[k])
 	if anchors.has("people"):
 		anchors["people"].world = self
-	for k in ["laps", "film", "lido", "market", "crates", "resort", "fishing", "dodgems", "strikers", "fireworks"]:
+	for k in ["laps", "film", "lido", "market", "crates", "resort", "fishing", "headland", "dodgems", "strikers", "fireworks"]:
 		if anchors.get(k) != null:
 			anchors[k].world = self
 	if get_node_or_null("Deep") == null:
@@ -1847,6 +1847,24 @@ func _do_fish(k: int, id: int, what: String, arg) -> void:
 		anchors["fishing"].asked(k, id, what, arg)
 
 
+## The foghorn's lever (headland.gd).
+func request_horn() -> void:
+	if multiplayer.is_server():
+		_do_horn(multiplayer.get_unique_id())
+	else:
+		_c_horn.rpc_id(1)
+
+
+@rpc("any_peer", "reliable")
+func _c_horn() -> void:
+	_do_horn(multiplayer.get_remote_sender_id())
+
+
+func _do_horn(id: int) -> void:
+	if anchors.get("headland") != null:
+		anchors["headland"].asked(id)
+
+
 ## The bell at the resort's reception (resort.gd).
 func request_bell() -> void:
 	if multiplayer.is_server():
@@ -2710,6 +2728,9 @@ func _s_event(ev: String, args: Array) -> void:
 		"fish":
 			if anchors.get("fishing") != null:
 				anchors["fishing"].told(int(args[0]), int(args[1]), String(args[2]), args[3])
+		"horn":
+			if anchors.get("headland") != null:
+				anchors["headland"].told(int(args[0]), int(args[1]), String(args[2]), float(args[3]))
 		"bell":
 			if anchors.get("resort") != null:
 				anchors["resort"].rang(int(args[0]))
