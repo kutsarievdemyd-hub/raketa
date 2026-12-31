@@ -80,6 +80,7 @@ static func build(c: Dictionary) -> void:
 	me._claw(c, rng)
 	_quay(c, rng)
 	_academy(c, rng)
+	_toll(c)
 
 
 ## A model with whoever and whatever belongs to it.
@@ -313,6 +314,24 @@ static func _quay(c: Dictionary, rng: RandomNumberGenerator) -> void:
 		Precinct._put(c, "stool", Vector3(e[1], 0, e[2]), float(e[3]) + PI, 5.0)
 		Airport._who(c, crowd, e[0], Vector3(e[1], 0, e[2]), float(e[3]) + PI, "slouch", rng, 0.46)
 	_loose(c, [["couch", 598.4, 224.6, 0.0, 45.0], ["lamp", 600.6, 224.4, 0.0, 5.0], ["coffee_table", 598.4, 222.8, 0.0, 14.0], ["cooker", 594.8, 220.2, PI / 2, 50.0], ["fridge", 594.8, 218.8, PI / 2, 60.0], ["umbrella_stand", 601.8, 224.0, 0.0, 5.0], ["mailbox_blue", 602.6, 220.0, -PI / 2, 40.0]])
+
+
+## The bridge to the mainland (its road: tools/make_isles.py): a sign where it begins, a toll booth where it ends, and
+## what people have paid with so far.
+static func _toll(c: Dictionary) -> void:
+	if not Arch.has("cr_toll"):
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4141
+	var line: PackedVector3Array = load("res://scripts/isle.gd").way("home", "Long Haul Rd")
+	if line.is_empty():
+		return
+	var at := line[5]
+	var on := (line[6] - line[4]).normalized()
+	Arch.put(c, "cr_over", at, atan2(on.x, on.z))
+	_put(c, "cr_toll", 601.0, 187.6, PI, rng)
+	_loose(c, [["couch", 605.8, 188.0, PI, 45.0], ["couch", 608.4, 187.6, PI - 0.2, 45.0], ["couch", 606.8, 185.6, PI + 0.1, 45.0], ["armchair", 610.8, 188.2, PI + 0.4, 18.0],
+		["couch", 609.4, 185.2, -PI / 2, 45.0], ["lamp", 604.4, 186.6, 0.0, 5.0]])
 
 
 ## East: where one learns to drive them.

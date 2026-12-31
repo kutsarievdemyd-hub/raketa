@@ -19,8 +19,11 @@ const CELL := 32.0
 ## Roads over land that are fit for cars: [island, name, m/s].
 const LAND := [["country", "Route 66 and a half", 21.0], ["country", "Lower Backache Rd", 14.0], ["country", "Lakeside Dr", 15.0],
 	["country", "Windy Lane", 8.0], ["country", "Splinter Track", 8.0], ["country", "Stargazer Track", 7.5],
-	["snow", "Black Ice Rd", 10.5], ["volcano", "Hot Foot Rd", 12.0], ["cove", "Lighthouse Rd", 9.5], ["cove", "Gull Loop", 7.5], ["palm", "Sunburn Blvd", 14.0],
-	["home", "Upper Crust Dr", 11.0], ["home", "Sourdough Ln", 8.5], ["home", "Rolling Dough Rd", 8.0], ["home", "Hitchhiker Rd", 10.5]]
+	["snow", "Black Ice Rd", 10.5], ["volcano", "Hot Foot Rd", 12.0], ["cove", "Lighthouse Rd", 9.5], ["cove", "Gull Loop", 7.5],
+	# (these lead to one place only: no traffic ever takes them, but whoever asks for the way there is told)
+	["cove", "Foghorn Path", 7.0], ["cove", "Wreckers' Way", 7.0], ["cove", "Stool Trail", 5.0],
+	 ["palm", "Sunburn Blvd", 14.0],
+	["home", "Upper Crust Dr", 11.0], ["home", "Sourdough Ln", 8.5], ["home", "Rolling Dough Rd", 8.0], ["home", "Hitchhiker Rd", 10.5], ["home", "Long Haul Rd", 11.0]]
 
 
 class Cross extends RefCounted:

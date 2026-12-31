@@ -462,7 +462,11 @@ def cove():
     a.pad((306, 706, 336, 736), float(a.at(a.H, 321, 721)), 18)
     a.road([(158, 850), (212, 846), (262, 826), (296, 786), (312, 744)], "Lighthouse Rd", 3.2, 0.10, ends=(0.02, None), soft=14)
     a.road([(-46, 914), (-100, 926), (-150, 900), (-186, 850), (-176, 790), (-128, 766), (-84, 786), (-46, 800)], "Gull Loop", 3.0, 0.12, "dirt", ends=(0.02, 0.02), soft=14)
-    a.road([(88, 920), (90, 960), (60, 1000), (76, 1040), (130, 1052)], "Foghorn Path", 2.4, 0.15, "dirt", ends=(0.02, None), soft=12)
+    # (the foghorn's lawn, and somewhere to leave a truck at the end of the path)
+    a.plot(120, 1047, 18, 16, 0.0, 17.7, 8.0)
+    a.plot(139, 1055, 16, 21, math.pi, 17.7, 9.0)
+    up = a.road([(88, 920), (90, 960), (60, 1000), (76, 1040), (108, 1048)], "Foghorn Path", 2.4, 0.15, "dirt", ends=(0.02, 17.7), soft=12)
+    a.road([tuple(up[-1, [0, 2]]), (118, 1049.6), (130, 1052)], "", 2.4, 0.15, "dirt", ends=(17.7, 17.7), high=None, soft=2)
     # what stands along them (godot/scripts/headland.gd): cottages, Stoolhenge, the foghorn, the wreck on its beach
     a.plot(22, 1099, 38, 21, 0.0, 0.7, 14.0)
     a.road([(-92, 926.1), (-88, 950), (-66, 982), (-36, 1010), (-10, 1042), (4, 1068), (12, 1088)], "Wreckers' Way", 2.4, 0.14, "dirt", ends=(None, 0.7), soft=12)
@@ -470,9 +474,8 @@ def cove():
         a.plot(x, z, 16, 17, yaw, y, 8.0)
         a.keep = np.maximum(a.keep, _box(a, x, z, 16, 17, yaw, 2.0))
     a.plot(-155, 836, 25, 27, 0.0, 26.0, 17.0)
-    a.road([(-184.5, 854), (-177, 868), (-163, 866), (-155, 851)], "", 1.7, 0.24, "dirt", ends=(None, 26.0), soft=7)
-    a.plot(139, 1055, 16, 21, math.pi, 17.7, 9.0)
-    for r in ((-168, 822, -142, 851), (130, 1043, 148, 1072), (126, 1066, 152, 1130), (0, 1087, 46, 1116)):
+    a.road([(-184.5, 854), (-177, 868), (-163, 866), (-155, 851)], "Stool Trail", 1.7, 0.24, "dirt", ends=(None, 26.0), soft=7)
+    for r in ((-168, 822, -142, 851), (110, 1038, 148, 1072), (126, 1066, 152, 1130), (0, 1087, 46, 1116)):
         a.keep = np.maximum(a.keep, (a.off(r) < 0.5).astype(float))
     a.lawn(town, [(-46, 780, 158, 920), (-60, 770, 200, 781)], "n", [(180, 770, 200, 796), (196, 862, 210, 902)])
     a.spots.update({"light": [321, float(a.at(a.H, 321, 721)), 721], "bench": [130, 0, 1052]})
@@ -645,6 +648,9 @@ def home():
     for u, v0, v1, V in ((Z - TOWN[3], TOWN[0], 346, X), (X - TOWN[2], 36, 186, Z), (CRATE[0] - X, CRATE[1], CRATE[3], Z), (Z - CRATE[3], CRATE[0], 806, X)):
         # (behind the wall the ground drops away too, where nobody sees it)
         a.H = mix(a.H, np.minimum(a.H, -7.5), (u > -3.5) * smooth(60, 34, u) * smooth(-2, 12, np.minimum(V - v0, v1 - V)))
+    # over the strait to the docks: off the hill, across the water, and between two bollards to the first corner
+    a.road([(546, 305), (554, 290), (559, 270), (560, 248), (560, 226), (565, 207), (576, 196.5), (588, 194.5), (610, 194.5), (640, 191), (664, 186)], "Long Haul Rd", 3.6, 0.11,
+           ends=(None, 0.03), soft=9, high=(None, 4.0, 5.0, 6.0, 5.6, 3.9, 1.7, 0.03, 0.03, 0.03, 0.03), over=True)
     seam(a)
     links(a)
     lots(a)
@@ -785,7 +791,7 @@ def lots(a):
         a.keep = np.maximum(a.keep, smooth(7.5, 5.0, dd))
     # (what was levelled mustn't bury the roads)
     for r in a.roads:
-        a.lay(r["line"][:, [0, 2]], r["line"][:, 1], r["wide"], 1.2)
+        a.lay(r["line"][:, [0, 2]], r["line"][:, 1], r["wide"], 1.2, off=r.get("off"))
 
 
 def _box(a, x, z, w, deep, yaw, soft):

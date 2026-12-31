@@ -14880,6 +14880,104 @@ func _look_downhill() -> void:
 	print("DOWN %s after %.0f s: %d of %d, top %.1f m/s, least upright %.2f, at %s, the piano %d%%" % ["DONE" if k >= line.size() else "STUCK", t, k, line.size(), top, tilt, v.global_position.snapped(Vector3.ONE), int(world.items[0].condition)])
 
 
+## PIVOT_LOOK=drives: the truck is driven all the way of the jobs PIVOT_JOBS=74,80,... (all that go by road, without it),
+## along the roads the arrow shows. Does it get there, on its wheels?
+func _look_drives() -> void:
+	const Roads = preload("res://scripts/roads.gd")
+	var ids: Array = []
+	if OS.has_environment("PIVOT_JOBS"):
+		for s in OS.get_environment("PIVOT_JOBS").split(","):
+			ids.append(int(s))
+	else:
+		ids = range(world.Jobs.count())
+	var want := float(OS.get_environment("PIVOT_V")) if OS.has_environment("PIVOT_V") else 12.0
+	var bad := 0
+	var n := 0
+	for id: int in ids:
+		if world.Jobs.get_job(id).has("transport"):
+			continue
+		n += 1
+		world.load_job(id)
+		await _secs(0.6)
+		var v = world.truck
+		var p = world.local_player()
+		# (it's the way there that counts: nobody else on the road, and nothing in the back)
+		_put(p, v.door_position(0) + Vector3(0, 0.1, 0), null)
+		await _secs(0.3)
+		p.test_interact = true
+		await _secs(0.4)
+		var said := ""
+		var helped := ""
+		for stop: Dictionary in world.stops:
+			var goal: Vector3 = stop["at"]
+			var line := Roads.path(v.global_position, goal, -v.global_basis.z)
+			if line.is_empty():
+				said += " NO ROAD"
+				break
+			var near := line[line.size() - 1].distance_to(goal)
+			var k := 1
+			var t := 0.0
+			var still := 0.0
+			var back := 0.0
+			var tries := 0
+			var limit := 60.0
+			for i in line.size() - 1:
+				limit += line[i].distance_to(line[i + 1]) / 5.0
+			while k < line.size() and t < limit and said == "":
+				var at := Vector2(v.global_position.x, v.global_position.z)
+				while k < line.size() and at.distance_to(Vector2(line[k].x, line[k].z)) < 6.0:
+					k += 1
+				if k >= line.size() or at.distance_to(Vector2(goal.x, goal.z)) < 14.0 or k >= line.size() - 2 and at.distance_to(Vector2(line[k].x, line[k].z)) < 10.0:
+					break
+				# (slower into a bend)
+				var f: Vector3 = -v.global_basis.z
+				var off := 0.0
+				var ahead := 0.0
+				for i in range(k, mini(k + 12, line.size())):
+					var to: Vector3 = line[i] - v.global_position
+					off = maxf(off, absf(wrapf(atan2(-to.x, -to.z) - atan2(-f.x, -f.z), -PI, PI)))
+					ahead += line[i].distance_to(line[i - 1])
+					if ahead > 16.0:
+						break
+				var pace := want * clampf(1.15 - off * 1.0, 0.22, 1.0)
+				if back > 0.0:
+					back -= 1.0 / 60.0
+					p.test_drive = Vector3(-0.8, -_steer_to(v, line[k]), 0)
+				else:
+					p.test_drive = Vector3(clampf((pace - v.speed) * 0.6, -1.0, 1.0), _steer_to(v, line[k]), 0)
+				if fmod(t, 0.5) < 0.017:
+					world.anchors["traffic"].clear(v.global_position - v.global_basis.z * 14.0, 32.0)
+				await get_tree().physics_frame
+				t += 1.0 / 60.0
+				still = still + 1.0 / 60.0 if absf(v.speed) < 0.7 else 0.0
+				if still > 2.5 and back <= 0.0:
+					back = 2.0
+					still = -2.0
+					tries += 1
+					if tries > 3:
+						# (the test's driver isn't much of one: back on the road, and on. But where was that?)
+						helped += " (%d,%d)" % [v.global_position.x, v.global_position.z]
+						var e: Vector3 = line[mini(k + 1, line.size() - 1)] - line[k]
+						v.place(line[k] + Vector3(0, 0.4, 0), atan2(-e.x, -e.z))
+						tries = 0
+						back = 0.0
+						still = 0.0
+				if v.global_basis.y.y < 0.3:
+					said = " ON ITS SIDE at %v" % v.global_position.snapped(Vector3.ONE)
+				elif v.global_position.y < -2.5:
+					said = " IN THE SEA at %v" % v.global_position.snapped(Vector3.ONE)
+			if said == "" and t >= limit:
+				said = " NOT THERE after %.0f s: at %v, wants to %v" % [t, v.global_position.snapped(Vector3.ONE), line[mini(k, line.size() - 1)].snapped(Vector3.ONE)]
+			if said != "":
+				break
+			print("DRIVE   %d to %s: %.0f s, %.0f m short of it (the road ends %.0f m from it)" % [id, stop.get("name", "?"), t, v.global_position.distance_to(goal), near])
+		p.test_drive = Vector3(0, 0, 1)
+		if said != "":
+			bad += 1
+		print("DRIVE %d %s:%s" % [id, world.Jobs.get_job(id)["title"], (said if said != "" else " there") + (" STUCK at" + helped if helped != "" else "")])
+	print("DRIVES DONE %d, %d bad" % [n, bad])
+
+
 ## PIVOT_LOOK=voyage: she's sailed from the port to the volcano and from there to the snow island, round everything
 ## that's in the way, and ties up at both.
 func _look_voyage() -> void:

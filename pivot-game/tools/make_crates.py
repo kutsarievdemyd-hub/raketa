@@ -1003,6 +1003,62 @@ def cr_zero():
     a.save()
 
 
+def cr_over():
+    """The way onto the bridge: BRIDGE OVER TROUBLED CARGO, and some of that."""
+    a = Arch("cr_over")
+    BL, SG = F("#2F6FA8", 0.5, 0.3), T("siding", 2.4, "#24507C", grime=0.4)
+    for s in (-1, 1):
+        x = s * 5.35
+        o = [bx(x - 0.42, x + 0.42, -0.5, 0.5, -3.0, 0.5, CONC)] + [bx(x + u - 0.09, x + u + 0.09, v - 0.09, v + 0.09, 0.5, 6.5, BL) for u in (-0.26, 0.26) for v in (-0.3, 0.3)]
+        for i in range(6):
+            z = 0.7 + i
+            o += [beam((x - 0.26, v, z), (x + 0.26, v, z + 0.9), 0.05, BL) for v in (-0.3, 0.3)] + [beam((x + u, -0.3, z + 0.9), (x + u, 0.3, z), 0.05, BL) for u in (-0.26, 0.26)]
+        o += [bx(x - 0.44, x + 0.44, -0.52, 0.52, 0.5 + i * 0.36, 0.68 + i * 0.36, YEL if i % 2 == 0 else BLACK) for i in range(3)]
+        a.part("Post%d" % (s > 0), o, col=[(x, 0, 1.75, 0.84, 1.0, 9.5)], made="metal", spec=["topple", 9.0, 900])
+    o = [bx(-6.1, 6.1, -0.36, 0.36, 6.5, 6.64, BL), bx(-6.1, 6.1, -0.36, 0.36, 5.3, 5.42, BL), bx(-5.9, 5.9, 0.36, 0.44, 5.1, 6.9, SG), bx(-5.9, 5.9, -0.44, -0.36, 5.1, 6.9, SG)]
+    for s in (-1, 1):
+        o += [bx(-5.98, 5.98, min(s * 0.36, s * 0.48), max(s * 0.36, s * 0.48), z, z + 0.09, CREAM) for z in (5.03, 6.88)]
+    o += [words("BRIDGE OVER", (0, 0.445, 6.56), 0.42, SUN, face=(0, 1), extrude=0.02), letters("TROUBLED CARGO", (0, 0.445, 5.98), 0.92, CREAM, face=(0, 1), extrude=0.05), words("please hold on to your couch", (0, 0.445, 5.36), 0.27, CREAM, face=(0, 1), extrude=0.01),
+          letters("GOODBYE, CRATE ISLAND", (0, -0.445, 6.2), 0.72, CREAM, face=(0, -1), extrude=0.04), words("you've been unpacked", (0, -0.445, 5.52), 0.34, SUN, face=(0, -1), extrude=0.02)]
+    a.part("Sign", o, col=[(0, 0, 5.95, 12.2, 0.9, 1.9)], made="metal", on=["Post0", "Post1"], spec=["fall", 5.0, 1300])
+
+    def small(s, at, tilt, m, txt):
+        q = [bx(-s / 2, s / 2, -s / 2, s / 2, 0.02, s, m)] + [bx(x - 0.05, x + 0.05, y - 0.05, y + 0.05, 0.0, s + 0.02, PINE2) for x in (-s / 2, s / 2) for y in (-s / 2, s / 2)]
+        q += [bx(-s / 2 - 0.04, s / 2 + 0.04, min(k * s / 2, k * (s / 2 + 0.05)), max(k * s / 2, k * (s / 2 + 0.05)), z, z + 0.12, PINE2) for k in (-1, 1) for z in (0.0, s - 0.12)] + [words(txt, (0, k * (s / 2 + 0.012), s / 2), s * 0.24, RED, face=(0, k)) for k in (-1, 1)]
+        return moved(q, Matrix.Translation(at) @ Matrix.Rotation(rad(tilt[1]), 4, "Y") @ Matrix.Rotation(rad(tilt[0]), 4, "Z"))
+    for n, s, at, tilt, m, txt in (("A", 1.0, (-4.3, 0, 6.97), (8, 0), PINE, "FRAGILE"), ("B", 0.8, (-3.2, 0, 6.97), (-14, 0), PINE, "THIS WAY UP"), ("C", 0.72, (-3.9, 0.05, 7.99), (24, 0), PINE, "OOPS"), ("D", 1.1, (4.9, 0, 6.97), (-6, 7), PINE, "PIANO")):
+        a.part("Box" + n, small(s, at, tilt, m, txt), col=[(at[0], at[1], at[2] + s / 2, s, s, s)], made="wood", on=["BoxA"] if n == "C" else ["Sign"], spec=["burst", 4.0, 30 + 90 * (n == "D"), [2, 2, 2]])
+    # (and one that didn't make it)
+    a.part("Rope", [beam((2.2, 0.2, 5.1), (2.2, 0.2, 4.35), 0.03, OLDWOOD)] + small(0.5, (2.2, 0.2, 3.84), (30, 12), PINE, "HELP"), ghost=True, made="wood", on=["Sign"])
+    for s in (-1, 1):
+        a.light(s * 3.0, 1.6, 6.0, "#FFE9C4", 1.6, 7.0, night=True)
+    a.save()
+
+
+def cr_toll():
+    """The toll booth at the end of the bridge. The toll is one couch. They have a few by now."""
+    a = Arch("cr_toll")
+    WL, RF = T("siding", 1.6, "#F0EADB", grime=0.4), F("#C8433A", 0.5)
+    a.part("Floor", [bx(-1.6, 1.6, -1.5, 1.5, 0.0, 0.14, CONC)] + [bx(-1.6 + i * 0.4, -1.2 + i * 0.4, 1.5, 1.52, 0.0, 0.14, YEL if i % 2 else BLACK) for i in range(8)], col=[(0, 0, 0.07, 3.2, 3.0, 0.14)], made="stone", fixed=True)
+    o = [bx(-1.2, 1.2, 0.9, 1.0, 0.14, 1.05, WL), bx(-1.2, -1.1, -1.0, 0.9, 0.14, 1.05, WL), bx(1.1, 1.2, -1.0, 0.9, 0.14, 1.05, WL), bx(-1.2, 0.1, -1.1, -1.0, 0.14, 2.4, WL)]
+    o += [bx(x - 0.06, x + 0.06, y - 0.06, y + 0.06, 0.14, 2.4, RF) for x in (-1.15, 1.15) for y in (-1.05, 0.95)] + [bx(-1.3, 1.3, 0.85, 1.3, 1.05, 1.11, BOARDS)]
+    o += [words("EXACT COUCH ONLY", (0, 1.005, 0.62), 0.26, RED, face=(0, 1), extrude=0.01)]
+    a.part("Booth", o, col=[(0, 0.95, 0.6, 2.4, 0.12, 0.92), (-1.15, -0.05, 0.6, 0.12, 2.0, 0.92), (1.15, -0.05, 0.6, 0.12, 2.0, 0.92), (-0.55, -1.05, 1.27, 1.3, 0.12, 2.26), (0, 1.08, 1.08, 2.6, 0.45, 0.06)], made="wood", spec=["burst", 4.5, 260, [3, 2, 2]])
+    r = [bx(-1.7 + i * 0.4, -1.3 + i * 0.4, -1.5, 1.6, 2.4, 2.5, RF if i % 2 == 0 else CREAM) for i in range(9)] + [cyl(0.2, 0.42, (-1.5 + i * 0.4 + 0.0, 1.6, 2.4), RF if i % 2 == 0 else CREAM, verts=12, rot=(0, R90, 0)) for i in range(9)]
+    r += [bx(-1.6, 1.6, 0.3, 0.42, 2.5, 3.5, WL), bx(-1.66, 1.66, 0.28, 0.44, 2.5, 2.56, RF), bx(-1.66, 1.66, 0.28, 0.44, 3.46, 3.52, RF),
+          letters("TOLL: 1 COUCH", (0, 0.425, 3.1), 0.42, INK, face=(0, 1), extrude=0.02), words("armchairs half price", (0, 0.425, 2.74), 0.2, RED, face=(0, 1)), words("NO CHANGE GIVEN", (0, 0.295, 3.0), 0.3, INK, face=(0, -1))]
+    a.part("Roof", r, col=[(0, 0.05, 2.48, 3.6, 3.2, 0.22), (0, 0.36, 3.0, 3.2, 0.14, 1.0)], made="wood", on=["Booth"], spec=["burst", 3.5, 120, [3, 2, 1]])
+    a.part("Bell", [cyl(0.09, 0.05, (0.7, 1.1, 1.14), CHROME, verts=14, r2=0.03), cyl(0.02, 0.05, (0.7, 1.1, 1.18), CHROME, verts=8)], ghost=True, made="metal", on=["Booth"])
+    # the barrier. It's up. It's been up since the first lorry
+    x0 = 2.0
+    a.part("Stump", [bx(x0 - 0.17, x0 + 0.17, 1.05, 1.4, 0.0, 1.05, YEL)], col=[(x0, 1.22, 0.52, 0.34, 0.35, 1.05)], made="metal", spec=["topple", 4.0, 40])
+    M = Matrix.Translation((x0, 1.46, 0.95)) @ Matrix.Rotation(rad(78), 4, "X")
+    a.part("Arm", moved([bx(-0.06, 0.06, 0.1 + i * 0.6, 0.7 + i * 0.6, -0.04, 0.04, RED if i % 2 else CREAM) for i in range(7)], M), made="wood", on=["Stump"], spec=["burst", 1.2, 7, [1, 3, 1]], ghost=True)
+    a.light(0, 0, 2.2, "#FFE2B0", 1.3, 5.0, night=True)
+    a.spot("who:ped_guard|ped_grandpa:slouch|cross", 0.0, 0.35, 0.14, (0, 1))
+    a.save()
+
+
 def cr_pallets():
     """The leaning tower of pallets. Nobody remembers who put down the first one."""
     a = Arch("cr_pallets")
@@ -1046,7 +1102,7 @@ def cr_den():
     a.save()
 
 
-ALL = {f.__name__: f for f in (cr_home_a, cr_home_b, cr_hotel, cr_food_a, cr_food_b, cr_stage, cr_arch, cr_planter, cr_rtg, cr_reach, cr_gate, cr_mast, cr_ducks, cr_raft, cr_big, cr_gift, cr_claw, cr_bridge, cr_trolley, cr_head, cr_finger,
+ALL = {f.__name__: f for f in (cr_home_a, cr_home_b, cr_hotel, cr_food_a, cr_food_b, cr_stage, cr_arch, cr_planter, cr_rtg, cr_reach, cr_gate, cr_mast, cr_ducks, cr_raft, cr_big, cr_gift, cr_claw, cr_bridge, cr_over, cr_toll, cr_trolley, cr_head, cr_finger,
                                cr_academy, cr_zero, cr_pallets, cr_den)}
 
 if __name__ == "__main__":

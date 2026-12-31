@@ -346,9 +346,10 @@ class Isle:
         _lib.along(x, z, np.ascontiguousarray(s), len(p), np.ascontiguousarray(self.X.ravel()), np.ascontiguousarray(self.Z.ravel()), self.X.size, reach, d, t, o)
         return d.reshape(self.X.shape), t.reshape(self.X.shape), o.reshape(self.X.shape)
 
-    def road(self, points, name="", wide=3.6, grade=0.11, sort="road", closed=False, ends=(None, None), soft=26.0, bank=9.0, sink=0.28, line=None, high=None):
+    def road(self, points, name="", wide=3.6, grade=0.11, sort="road", closed=False, ends=(None, None), soft=26.0, bank=9.0, sink=0.28, line=None, high=None, over=False):
         """A road through the points: its own slope, cuttings and banks. `wide`: half of it. `ends`: heights it has
-        to have where it starts and stops. `high`: heights at each point (None: the ground's)."""
+        to have where it starts and stops. `high`: heights at each point (None: the ground's). `over`: where the
+        ground lies far below it, it stays there (that's a bridge, isle_bake.gd)."""
         p = line if line is not None else even(spline(points, closed, 3.0), 3.0)
         if closed:
             p = np.vstack([p, p[:1]])
@@ -358,7 +359,11 @@ class Isle:
         for k in (0, -1):
             if ends[k] is None and not closed:
                 ends[k] = self.level(p[k, 0], p[k, 1])
-        y = np.maximum(self.at(self.H, p[:, 0], p[:, 1]), 0.35)
+        low = self.at(self.H, p[:, 0], p[:, 1])
+        y = np.maximum(low, 0.35)
+        if high is not None:
+            q = [(s[int(np.argmin(np.hypot(p[:, 0] - x, p[:, 1] - z)))], h) for (x, z), h in zip(points, high) if h is not None]
+            y = np.interp(s, [e[0] for e in q], [e[1] for e in q])
         for k in (0, -1):
             if ends[k] is not None:
                 w = 1 - smooth(0.0, 70.0, s if k == 0 else s[-1] - s)
@@ -371,8 +376,9 @@ class Isle:
             f = np.linspace(0, 1, len(y))
             y = y + (y[0] - y[-1]) * (f - 0.5) * smooth(0.6, 1.0, np.abs(f - 0.5) * 2)
             y[-1] = y[0]
-        self.lay(p, y, wide, bank, sink)
-        self.roads.append({"name": name, "sort": sort, "wide": wide, "closed": closed, "line": np.column_stack([p[:, 0], y, p[:, 1]])})
+        off = (low < y - 2.2) if over else None
+        self.lay(p, y, wide, bank, sink, off=off)
+        self.roads.append({"name": name, "sort": sort, "wide": wide, "closed": closed, "line": np.column_stack([p[:, 0], y, p[:, 1]]), "off": off})
         return np.column_stack([p[:, 0], y, p[:, 1]])
 
     def level(self, x, z):
@@ -392,7 +398,7 @@ class Isle:
                 best, high = d[i], float(c[i, 1])
         return high
 
-    def lay(self, p, y, wide, bank=9.0, sink=0.28, grow=2.5):
+    def lay(self, p, y, wide, bank=9.0, sink=0.28, grow=2.5, off=None):
         """The ground follows the line's height, flat for `wide` metres each way, then eases back into the hill."""
         s = lengths(p)
         reach = wide + 3.0 + bank * 4.0
@@ -401,8 +407,12 @@ class Isle:
         gap = np.abs(self.H - at)
         ease_ = np.clip(bank * 0.6 + gap * 1.5, 4.0, bank * 4.0)
         k = 1 - smooth(wide + 1.4, wide + 1.4 + ease_, d)
+        on = d < wide + 0.3
+        if off is not None:
+            air = np.interp(t, s, off.astype(float)) > 0.5
+            k, on = np.where(air, 0.0, k), on & ~air
         self.H = mix(self.H, at, k)
-        self.H = np.where(d < wide + 0.3, at - sink, self.H)
+        self.H = np.where(on, at - sink, self.H)
         self.keep = np.maximum(self.keep, 1 - smooth(wide + grow * 0.6, wide + grow + 0.8, d))
         self.paved = np.maximum(getattr(self, "paved", np.zeros(self.X.shape)), 1 - smooth(wide - 0.5, wide + 2.6, d))
 
