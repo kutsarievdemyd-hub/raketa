@@ -58,6 +58,11 @@ func _ready() -> void:
 				await _freight_host()
 			else:
 				await _freight_guest()
+		elif OS.get_environment("PIVOT_NET") == "picks":
+			if multiplayer.is_server():
+				await _picks_host()
+			else:
+				await _picks_guest()
 		elif OS.get_environment("PIVOT_NET") == "garage":
 			if multiplayer.is_server():
 				await _garage_host()
@@ -1270,8 +1275,11 @@ func _town_host() -> void:
 	_check("town: the guest takes a car", sv != null and sv.kind == "car", str(sv.get("car_kind")) if sv != null else "none")
 	if sv != null:
 		var from: Vector3 = sv.global_position
-		await _rsecs(4.0)
-		_check("town: ...and drives it", sv.global_position.distance_to(from) > 8.0, "%.1f m" % sv.global_position.distance_to(from))
+		var off := 0.0          # (three seconds on, then back again)
+		for k in 40:
+			await _rsecs(0.1)
+			off = maxf(off, sv.global_position.distance_to(from))
+		_check("town: ...and drives it", off > 8.0, "%.1f m" % off)
 	t = 0.0
 	while t < 25.0 and (world.vehicle_of(a) == null or world.vehicle_of(a).kind != "bike"):
 		await _rsecs(0.1)
@@ -1500,6 +1508,108 @@ func _rail_guest() -> void:
 				await _rsecs(3.0)
 				var c: Node3D = r.cars[tr.first][0]
 				_t_report.rpc_id(1, {"aboard": p.vehicle == null and r.carry(p.global_position + Vector3(0, 0.3, 0)) != null, "rel": c.transform.affine_inverse() * p.global_position, "v": tr.v})
+	_check("guest: stayed till the end", _phase == "done", "%.0f s" % t)
+	_done()
+
+
+## PIVOT_NET=picks (--freeroam on the host, one guest, and another who comes in late): a guest picks a gnome up at the
+## market and it's the same gnome for everybody; it's sold, and everybody's a little richer; the late one's told.
+func _picks_seen(kind := "gnome") -> Dictionary:
+	var Picks = load("res://scripts/picks.gd")
+	var M = world.anchors["market"]
+	var its: Array = []
+	for it in world.items.slice(world.picks.first if world.picks.first >= 0 else world.items.size()):
+		its.append([it.item_id, it.kind, it.global_position, it.sold, it.visible])
+	return {"items": its, "money": int(load("res://scripts/career.gd").all()["money"]), "hand": M._hand_to,
+		"loose": world.level_root.get_children().filter(func(b): return Picks.can(b) and b.get_meta("kind") == kind).size()}
+
+
+func _picks_host() -> void:
+	_check("picks: the guest joins", await _wait_players(2, 90.0), "%d players" % world.players.size())
+	await _rsecs(2.0)
+	var a: int = _guests()[0]
+	var ask := func(who: int, what: String, secs: float) -> Dictionary:
+		_reports.erase(who)
+		_t_phase.rpc_id(who, what)
+		var t := 0.0
+		while t < secs and not _reports.has(who):
+			await _rsecs(0.1)
+			t += 0.1
+		return _reports.get(who, {})
+	var was: Dictionary = await ask.call(a, "look", 20.0)
+	var had := _picks_seen()
+	_check("picks: as many gnomes on both", was.get("loose", -1) == had["loose"], "%s, %d" % [str(was.get("loose")), had["loose"]])
+	var r: Dictionary = await ask.call(a, "take", 40.0)
+	await _rsecs(0.3)
+	var here := _picks_seen()
+	_check("picks: the guest has a gnome in their hands", bool(r.get("held", false)) and (here["items"] as Array).size() == 1 and int(world.players[a].grab_item) == int(here["items"][0][0]), "%s, %d" % [r.get("held"), world.players[a].grab_item])
+	_check("picks: ...one less stands about, on both", int(r.get("loose", -1)) == int(was["loose"]) - 1 and int(here["loose"]) == int(had["loose"]) - 1)
+	_check("picks: ...it's in the same place", (r["items"] as Array).size() == 1 and (r["items"][0][2] as Vector3).distance_to(here["items"][0][2]) < 0.35, "%.2f m" % (r["items"][0][2] as Vector3).distance_to(here["items"][0][2]))
+	r = await ask.call(a, "drop", 20.0)
+	await _rsecs(1.0)
+	var it = world.items[world.picks.first]
+	it.sleeping = false
+	it.global_transform = Transform3D(Basis(), world.anchors["market"].plate + Vector3(0.3, 0.5, 0.2))
+	it.linear_velocity = Vector3.ZERO
+	await _rsecs(4.0)
+	here = _picks_seen()
+	r = await ask.call(a, "look", 20.0)
+	_check("picks: sold, on both", bool(here["items"][0][3]) and bool(r["items"][0][3]) and not bool(r["items"][0][4]), "%s, %s" % [here["items"], r["items"]])
+	_check("picks: ...and both got paid", int(here["money"]) - int(had["money"]) > 0 and int(here["money"]) - int(had["money"]) == int(r["money"]) - int(was["money"]), "$%d, $%d" % [int(here["money"]) - int(had["money"]), int(r["money"]) - int(was["money"])])
+	# another one, left lying; then somebody comes in
+	r = await ask.call(a, "take", 40.0)
+	r = await ask.call(a, "drop", 20.0)
+	_check("picks: the number's used again", _picks_seen()["items"].size() == 1 and not bool(_picks_seen()["items"][0][3]))
+	_check("picks: the second guest joins", await _wait_players(3, 90.0), "%d players" % world.players.size())
+	await _rsecs(3.0)
+	var b: int = _guests().filter(func(g): return g != a)[0]
+	r = await ask.call(b, "look", 30.0)
+	here = _picks_seen()
+	_check("picks: whoever comes late sees the same", int(r.get("loose", -1)) == int(here["loose"]) and (r["items"] as Array).size() == 1 and r["items"][0][1] == "gnome" and not bool(r["items"][0][3]) \
+		and (r["items"][0][2] as Vector3).distance_to(here["items"][0][2]) < 0.35, "%s, %s; %s, %s loose" % [r.get("items"), here["items"], r.get("loose"), here["loose"]])
+	for g in _guests():
+		_t_phase.rpc_id(g, "done")
+	await _rsecs(1.5)
+	_done()
+
+
+func _picks_guest() -> void:
+	var Picks = load("res://scripts/picks.gd")
+	var t := 0.0
+	while is_instance_valid(world) and _phase != "done" and t < 220.0:
+		await _rsecs(0.05)
+		t += 0.05
+		if not is_instance_valid(world):
+			break
+		var p = world.local_player()
+		if not _phase in ["look", "take", "drop"] or p == null:
+			continue
+		var ph := _phase
+		_phase = ""
+		if ph == "take":
+			var M = world.anchors["market"]
+			var them: Array = world.level_root.get_children().filter(func(b): return Picks.can(b) and b.get_meta("kind") == "gnome" and b.global_position.distance_to(M.plate) < 40.0)
+			var g: RigidBody3D = them[0]
+			for from: Vector3 in [Vector3(0, 0.1, 1.1), Vector3(1.1, 0.1, 0), Vector3(0, 0.1, -1.1), Vector3(-1.1, 0.1, 0)]:
+				_put(p, g.global_position + from, g.global_position + Vector3(0, 0.25, 0))
+				await _rsecs(1.0)
+				if p.hover_loose() == g:
+					break
+			p.test_grab = true
+			var w := 0.0
+			while w < 5.0 and p.grab_item < 0:
+				await _rsecs(0.05)
+				w += 0.05
+			print("PICKS it took %.2f s" % w)
+			await _rsecs(1.5)
+			var r := _picks_seen()
+			r["held"] = p.grab_item >= 0
+			_t_report.rpc_id(1, r)
+			continue
+		if ph == "drop":
+			p.test_grab = false
+			await _rsecs(1.0)
+		_t_report.rpc_id(1, _picks_seen())
 	_check("guest: stayed till the end", _phase == "done", "%.0f s" % t)
 	_done()
 
@@ -2656,6 +2766,11 @@ func _look_perf() -> void:
 		["palm_street", Vector3(-268.0, 2.2, -688.0), Vector3(-220.0, 3.0, -745.0), 70.0],
 		["cove_street", Vector3(24.0, 2.2, 790.0), Vector3(90.0, 3.0, 850.0), 70.0],
 		["islands", Vector3(1350.0, 760.0, -980.0), Vector3(180.0, 0.0, 40.0), 50.0],
+		["market", Vector3(313.0, 2.2, 34.5), Vector3(313.0, 2.0, 66.0), 75.0],
+		["plots", Vector3(292.0, 2.2, 172.5), Vector3(312.0, 1.0, 172.0), 75.0],
+		["kart", Vector3(305.0, 2.0, 275.0), Vector3(327.0, 3.0, 262.0), 75.0],
+		["film", Vector3(-200.0, 2.4, 284.0), Vector3(-200.0, 6.0, 322.0), 75.0],
+		["lido", Vector3(316.0, 3.6, -99.0), Vector3(316.0, 1.5, -70.0), 80.0],
 	]
 	const Land = preload("res://scripts/isle.gd")
 	for e: Array in [["fields", -592.0, 330.0, -640.0, 250.0], ["corn", -700.0, 250.0, -780.0, 330.0], ["groves", -120.0, -540.0, -190.0, -580.0], ["walls", -66.0, 925.0, -110.0, 935.0]]:

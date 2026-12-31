@@ -72,7 +72,7 @@ godot --headless --script ../tools/town_bake.gd    # assets/textures/town_*.res
 godot --headless --script ../tools/prop_bake.gd    # assets/props.res
 ```
 
-Зібрати `.exe` самому: в Godot відкрий проєкт і зроби Project → Export → Windows Desktop (пресет уже є в `godot/export_presets.cfg`; Godot попросить один раз завантажити export templates). Пресет «Windows (surfaces apart)» робить менший `.exe` без текстур міста, а `tools/surfaces_pack.gd` складає їх в окремий `.pck`. Або з командного рядка:
+Зібрати `.exe` самому: в Godot відкрий проєкт і зроби Project → Export → Windows Desktop (пресет уже є в `godot/export_presets.cfg`; Godot попросить один раз завантажити export templates). Пресет «Windows (surfaces apart)» робить менший `.exe` без текстур міста, а `tools/surfaces_pack.gd` складає їх в окремий `.pck`. Перед релізом `tools/repack.gd` перепаковує запечені моделі в копії проєкту: вони стають на третину меншими й швидше вантажаться. Або з командного рядка:
 
 ```
 godot --headless --path pivot-game/godot --export-release "Windows Desktop" FragileMovers.exe
@@ -210,7 +210,9 @@ pivot-game/
       crash.gd, ragdoll.gd, boom.gd  зіткнення, люди, яких збило, вибухи
       pace.gd, warm.gd  вибір якості під відеокарту, завантаження всього заздалегідь
       park.gd, lift.gd, skiers.gd, lavaland.gd, alps.gd, sites.gd  атракціони, канатка, місця на островах
-      karting.gd, cinema.gd, lido.gd  картинг, автокіно, басейн
+      karting.gd, cinema.gd, lido.gd, market.gd, allotments.gd  картинг, автокіно, басейн, барахолка, городи
+      picks.gd          будь-яку річ можна взяти в руки, повезти й продати
+      deep.gd           вигляд з-під води
       level.gd          будинок Higgins і деталі
       jobs.gd, career.gd  замовлення, зірки, збереження
       people.gd, cars.gd, car_body.gd  перехожі, машини (м'ються й ламаються)
