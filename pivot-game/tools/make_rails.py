@@ -43,6 +43,7 @@ TIEC = T("concrete", 2.0, "#A8A5A0")
 STEEL = F("#B9BEC4", 0.22, 0.9)
 RUSTY = F("#6A4A38", 0.85, 0.2)
 RED = F("#93342B", 0.55, 0.2)
+NAVYB = F("#1F3558", 0.5)
 REDD = F("#74271F", 0.6, 0.2)
 EARTH = T("dirt", 3.0, "#8C7A5C")
 GLOWR = L("#FF4326", 3.0, "#C7402B")
@@ -487,6 +488,8 @@ def volcano(run, k):
                 if z0 < SEA - 1:
                     round_post(run, P, 1.35, 1.75, SEA - 0.6, SEA + 0.5, CONCD, w, flare=[(0.0, 0.02, 0.02), (0.02, 1.35, 1.75)], n=12)
         t += VOLC_PITCH
+    if a <= sum(VOLC_GAP) / 2 < b:
+        board(run, sum(VOLC_GAP) / 2, 2.72, -0.1)
     # the last bit on the island comes down between two walls
     if b > VOLC_WALL > a or a >= VOLC_WALL:
         f = max(a, VOLC_WALL)
@@ -571,6 +574,28 @@ def cove(run, k):
             truss(run, s0, s1)
 
 
+def board(run, t, out, top):
+    """What it says over a gap that ships go through, on either side: they aren't good at guessing."""
+    P, R, U, D = run.frame(t)
+    d = Vector((D.x, D.y, 0)).normalized()
+    r = Vector((d.y, -d.x, 0))
+    for e in (-1, 1):
+        c = Vector((P.x, P.y, P.z + top)) + r * (e * out)
+        f = (r.x * e, r.y * e)
+        run.bar(c - d * 5.0 + Vector((0, 0, -0.95)), c + d * 5.0 + Vector((0, 0, -0.95)), 0.08, 1.9, WHITEB)
+        for z, h in ((-0.04, 0.14), (-1.86, 0.14)):
+            run.bar(c - d * 5.06 + Vector((0, 0, z)), c + d * 5.06 + Vector((0, 0, z)), 0.14, h, NAVYB)
+        o = c + r * (e * 0.05)
+        run.objs.append(words("SHIPS UNDER, TRAINS OVER", (o.x, o.y, o.z - 0.66), 0.66, NAVYB, face=f))
+        run.objs.append(words("PLEASE DON'T SWAP", (o.x, o.y, o.z - 1.38), 0.42, NAVYB, face=f))
+        for q in (-1, 1):
+            # (and an arrow at either end: down here)
+            a = o + d * (q * 4.5)
+            run.objs.append(raw([a + d * -0.34 + Vector((0, 0, -0.9)), a + d * 0.34 + Vector((0, 0, -0.9)), a + Vector((0, 0, -1.5))], [(0, 1, 2), (2, 1, 0)], NAVYB, "Arrow", out=False))
+            run.bar(a + Vector((0, 0, -0.4)), a + Vector((0, 0, -0.95)), 0.24, 0.02, NAVYB, up=r)
+        run.solid(e * out - 0.06, e * out + 0.06, top - 1.9, top, t - 5.0, t + 5.0)
+
+
 def bent(run, t, after):
     """A row of posts under the line, leaning on each other, crossed with boards."""
     P, R, U, D = run.frame(t)
@@ -638,6 +663,7 @@ def truss(run, s0, s1):
             run.bar(b, c, 0.09, 0.09, REDD, cap=False)
     for i in range(n + 1):
         run.bar(run.pt(at(i), -w, -0.8), run.pt(at(i), w, -0.8), 0.26, 0.4, REDD)
+    board(run, (s0 + s1) / 2, w + 0.3, -0.75)
     # what it stands on
     for t in (s0 + 0.2, s1 - 0.2):
         P, R, U, D = run.frame(t)

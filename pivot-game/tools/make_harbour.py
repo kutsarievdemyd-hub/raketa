@@ -228,6 +228,33 @@ def hy_sunk():
     v.save()
 
 
+def buoy(name, m, glow, tall):
+    """Something round that floats, with a light on it, so that ships know where the gap is."""
+    v = Villa(name, m)
+    o = [spin([(0.0, -0.75), (0.55, -0.7), (0.98, -0.3), (1.02, 0.12), (0.9, 0.34), (0.5, 0.42), (0.0, 0.42)], m, axis="z", steps=26, smooth=50), torus(1.02, 0.07, (0, 0, -0.02), DARK), torus(0.98, 0.05, (0, 0, 0.2), WHITE)]
+    for i in range(4):
+        a = math.pi / 4 + i * math.pi / 2
+        o.append(beam((0.62 * math.cos(a), 0.62 * math.sin(a), 0.36), (0.2 * math.cos(a), 0.2 * math.sin(a), 2.5), 0.05, m))
+    for z, r in ((1.1, 0.47), (1.8, 0.33)):
+        o.append(torus(r, 0.022, (0, 0, z), m))
+    o += [cyl(0.28, 0.06, (0, 0, 2.52), m, verts=16), cyl(0.07, 0.16, (0, 0, 2.63), DARK, verts=12), sphere(0.15, (0, 0, 2.80), glow, segs=14, rings=10)]
+    # what it's shaped like at the top tells them which side it's on
+    o += [cyl(0.2, 0.44, (0, 0, 3.24), m, verts=16)] if tall else [cyl(0.24, 0.46, (0, 0, 3.24), m, verts=16, r2=0.0)]
+    o.append(cyl(0.025, 0.3, (0, 0, 3.0), DARK, verts=8))
+    for s in (-1, 1):
+        o += [box((0.62, 0.02, 0.3), (0, s * 0.43, 1.45), WHITE, bevel=0.0), words("KEEP LEFT" if tall else "NOT THAT LEFT", (0, s * 0.442, 1.45), 0.105 if tall else 0.075, INK, face=(0, s))]
+    v.part("Buoy", o, col=[(0, 0, -0.1, 1.8, 1.8, 1.1), (0, 0, 1.6, 0.7, 0.7, 2.4)], made="metal", spec=["shove", 1.5, 420])
+    v.save()
+
+
+def hy_buoy_r():
+    buoy("hy_buoy_r", RED, L("#FF3B30", 3.0, "#D8402F"), True)
+
+
+def hy_buoy_g():
+    buoy("hy_buoy_g", F("#2C8F57", 0.4), L("#3BFF8A", 3.0, "#37B56A"), False)
+
+
 def hy_jetty():
     """Boards over the water, fingers either side for the boats (between them, at y = 12.5, 21.5, 30.5 ...)."""
     v = Villa("hy_jetty", GREYB)
@@ -544,7 +571,7 @@ def hm_mount():
     v.save()
 
 
-ALL = {"hy_m1": hy_m1, "hy_m2": hy_m2, "hy_m3": hy_m3, "hy_s1": hy_s1, "hy_s2": hy_s2, "hy_s3": hy_s3, "hy_s4": hy_s4, "hy_m4": hy_m4, "hy_sunk": hy_sunk, "hy_jetty": hy_jetty, "hy_club": hy_club, "hy_ship": hy_ship, "hf_fort": hf_fort, "hm_mount": hm_mount}
+ALL = {"hy_buoy_r": hy_buoy_r, "hy_buoy_g": hy_buoy_g, "hy_m1": hy_m1, "hy_m2": hy_m2, "hy_m3": hy_m3, "hy_s1": hy_s1, "hy_s2": hy_s2, "hy_s3": hy_s3, "hy_s4": hy_s4, "hy_m4": hy_m4, "hy_sunk": hy_sunk, "hy_jetty": hy_jetty, "hy_club": hy_club, "hy_ship": hy_ship, "hf_fort": hf_fort, "hm_mount": hm_mount}
 
 if __name__ == "__main__":
     main(ALL)

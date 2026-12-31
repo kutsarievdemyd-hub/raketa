@@ -9,6 +9,8 @@ const Lines = preload("res://scripts/rail_lines.gd")
 const Sites = preload("res://scripts/sites.gd")
 const Places = preload("res://scripts/places.gd")
 
+const Isle = preload("res://scripts/isle.gd")
+const SEA := -1.2
 const RAIL := 0.32                      # the rails' top, over the line
 const CENTRAL := Vector3(318.0, 0.0, 107.0)
 ## line -> its station on the island: [which way it's turned, how many pieces its bridges are]
@@ -42,6 +44,7 @@ static func build(c: Dictionary) -> void:
 				var e: Array = Arch.book(n).spots["at"][0]
 				Arch.put(c, n, Vector3(e[0], e[1], e[2]))
 	_docks(c)
+	_channels(c)
 	_station(c, "rs_central", CENTRAL, 0.0, rng, 60.0)
 	for k: String in ENDS:
 		var end: Vector3 = at(k, length(k))[0]
@@ -66,6 +69,25 @@ static func _docks(c: Dictionary) -> void:
 		var b := stand(k, length(k) - float(ISLE_DOCK[k]), -1.0, -3.0, 3.0)
 		var out: Vector3 = b.basis.x * (1.0 if ISLE_SIDE[k] < 0.0 else -1.0)
 		c["transport"]["r_" + k] = {"pos": b.origin, "yaw": atan2(b.basis.z.x, b.basis.z.z), "line": k, "away": out.normalized(), "name": e[3]}
+
+
+## Where ships get through under a line: a red one on the left of it, a green one on the right, before and behind.
+static func _channels(c: Dictionary) -> void:
+	const GAPS := [["cove", 582.0, 16.0], ["cove", 628.0, 16.0], ["volcano", 589.0, 16.0]]
+	for g: Array in GAPS:
+		var e := at(g[0], g[1])
+		var on: Vector3 = (at(g[0], float(g[1]) + 2.0)[0] - e[0])
+		on.y = 0.0
+		on = on.normalized()
+		var over := Vector3(-on.z, 0, on.x)
+		for far: float in [-30.0, -13.0, 13.0, 30.0]:
+			for s: float in [-1.0, 1.0]:
+				# (seen from the city on their way out)
+				var p: Vector3 = e[0] + over * far + on * s * float(g[2])
+				if Isle.height(p.x, p.z) > -4.0:
+					continue
+				p.y = SEA
+				Arch.put(c, "hy_buoy_r" if s * signf(over.x) < 0.0 else "hy_buoy_g", p, atan2(over.x, over.z))
 
 
 static func _station(c: Dictionary, n: String, p: Vector3, yaw: float, rng: RandomNumberGenerator, reach: float) -> void:

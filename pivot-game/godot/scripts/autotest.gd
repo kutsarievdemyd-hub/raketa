@@ -13376,7 +13376,7 @@ func _look_voyage() -> void:
 			id = i
 	var v = await _pilot_in(id)
 	var p = world.local_player()
-	var legs := [[Vector3(140, 0, 430), Vector3(300, 0, 445), Vector3(380, 0, 520), Vector3(470, 0, 700), Vector3(505, 0, 780), Vector3(540, 0, 770)],
+	var legs := [[Vector3(140, 0, 430), Vector3(300, 0, 445), Vector3(380, 0, 520), Vector3(462, 0, 605), Vector3(518, 0, 607), Vector3(518, 0, 700), Vector3(512, 0, 770), Vector3(540, 0, 780)],
 		[Vector3(545, 0, 620), Vector3(620, 0, 538), Vector3(700, 0, 524), Vector3(780, 0, 512), Vector3(850, 0, 400), Vector3(920, 0, 280), Vector3(1000, 0, 180), Vector3(1000, 0, -60), Vector3(860, 0, -290), Vector3(790, 0, -400)]]
 	for k in 2:
 		if OS.has_environment("PIVOT_LEG") and k != int(OS.get_environment("PIVOT_LEG")):
