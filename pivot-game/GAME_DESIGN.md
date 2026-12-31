@@ -236,5 +236,6 @@ Co-op · Physics · Funny · Party Game · Local Co-Op · Online Co-Op · Casual
 - [x] A kart track, a drive-in cinema and a lido on the edge of town
 - [x] Every loose thing can be carried, thrown, loaded and sold; a flea market round the Unknown Mover, and allotments with a war of gnomes
 - [x] The view from under water
+- [x] The docks of Crate Island: Box Town, the Claw (a claw machine the size of a house), the Biggest Crate in the World, the Forklift Academy, a jetty, ducks
 - [ ] Animated characters (walk cycle, ragdoll on banana slip)
 - [ ] More levels (piano, flat-pack wardrobe boss), instant replay, Steam lobbies

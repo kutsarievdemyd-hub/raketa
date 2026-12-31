@@ -24,7 +24,7 @@ const LIST := {
 	"police": ["the police station", Vector3(-176.0, 0.00, 148.0), 1.57, Vector3(-169.1, 0.00, 151.4), -3.14],
 	"depot": ["the depot", Vector3(-178.0, 0.00, 201.0), 0.81, Vector3(-169.1, 0.00, 209.5), -3.14],
 	"beach": ["the Pier Pressure", Vector3(150.0, 0.00, -130.0), -0.45, Vector3(146.0, 0.00, -121.8), 1.57],
-	"yacht": ["the Yacht Sea Club", Vector3(318.0, 0.00, 154.0), -1.57, Vector3(289.0, 0.00, 154.0), 1.57],
+	"yacht": ["the Yacht Sea Club", Vector3(304.0, 0.00, 139.0), -1.11, Vector3(285.1, 0.00, 148.3), 0.0],
 	"ship": ["the Ever Given Up", Vector3(650.0, 0.00, 210.0), 2.33, Vector3(672.0, 0.00, 189.1), -1.57],
 	"mount": ["Mount Returnmore", Vector3(828.0, 0.00, 42.0), -1.57, Vector3(799.0, 0.00, 42.0), 1.57],
 	"golf": ["the Crusty Country Club", Vector3(538.0, 2.72, 321.0), 2.75, Vector3(542.6, 2.36, 309.9), -0.79],

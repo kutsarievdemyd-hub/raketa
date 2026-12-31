@@ -1520,8 +1520,12 @@ func _picks_seen(kind := "gnome") -> Dictionary:
 	var its: Array = []
 	for it in world.items.slice(world.picks.first if world.picks.first >= 0 else world.items.size()):
 		its.append([it.item_id, it.kind, it.global_position, it.sold, it.visible])
-	return {"items": its, "money": int(load("res://scripts/career.gd").all()["money"]), "hand": M._hand_to,
+	return {"items": its, "money": int(load("res://scripts/career.gd").all()["money"]), "hand": M._hand_to, "claw": world.anchors["crates"]._where(),
 		"loose": world.level_root.get_children().filter(func(b): return Picks.can(b) and b.get_meta("kind") == kind).size()}
+
+
+func Picks_can(b) -> bool:
+	return load("res://scripts/picks.gd").can(b)
 
 
 func _picks_host() -> void:
@@ -1556,16 +1560,50 @@ func _picks_host() -> void:
 	r = await ask.call(a, "look", 20.0)
 	_check("picks: sold, on both", bool(here["items"][0][3]) and bool(r["items"][0][3]) and not bool(r["items"][0][4]), "%s, %s" % [here["items"], r["items"]])
 	_check("picks: ...and both got paid", int(here["money"]) - int(had["money"]) > 0 and int(here["money"]) - int(had["money"]) == int(r["money"]) - int(was["money"]), "$%d, $%d" % [int(here["money"]) - int(had["money"]), int(r["money"]) - int(was["money"])])
+	# the Claw: the guest stands on the arrows, the host runs it, both see the same
+	var C = world.anchors["crates"]
+	var c0: Vector3 = C._where()
+	r = await ask.call(a, "claw_right", 30.0)
+	_check("picks: the guest sends the Claw to the right", (C._where() as Vector3).x < c0.x - 1.5 and (r["claw"] as Vector3).distance_to(C._where()) < 0.25, "%v from %v; %v over there" % [C._where(), c0, r["claw"]])
+	for b in world.level_root.get_children():
+		var q: Vector3 = C.xf.affine_inverse() * (b as Node3D).global_position if b is RigidBody3D else Vector3(99, 0, 0)
+		if absf(q.x) < 2.6 and q.z > 1.2 and q.z < 8.0 and q.y > -0.2 and q.y < 2.5 and Picks_can(b) and b.has_meta("base") and b.mass < 60.0:
+			C._tell(C.IDLE, Vector2(q.x, q.z))
+			break
+	await _rsecs(0.6)
+	_reports.erase(a)
+	_t_phase.rpc_id(a, "claw_drop")
+	var seen: Array = []
+	var tc := 0.0
+	while tc < 30.0 and not _reports.has(a):
+		await _rsecs(0.03)
+		tc += 0.03
+		if C.state == C.LIFT:
+			C.slips = -1.0
+		if C.got >= 0:
+			seen.append([world.time, world.items[C.got].global_position])
+	r = _reports.get(a, {})
+	var near := 99.0
+	for s: Array in seen:
+		if absf(float(s[0]) - float(r.get("when", -9.0))) < 0.25 and r.get("thing") != null:
+			near = minf(near, (s[1] as Vector3).distance_to(r["thing"]))
+	_check("picks: it takes something, and it hangs there on both", near < 0.4, "%.2f m apart, %s" % [near, r.get("what", "?")])
+	await _rsecs(9.0)
+	# (what it won goes back to where it's nobody's: the rest of this is about gnomes)
+	for i in range(world.picks.first, world.items.size()):
+		if not world.items[i].sold and world.items[i].kind != "gnome":
+			world._event_all("sold", [i, 0, "fence_junk"])
+	await _rsecs(0.5)
 	# another one, left lying; then somebody comes in
 	r = await ask.call(a, "take", 40.0)
 	r = await ask.call(a, "drop", 20.0)
-	_check("picks: the number's used again", _picks_seen()["items"].size() == 1 and not bool(_picks_seen()["items"][0][3]))
+	_check("picks: the number's used again", not bool(_picks_seen()["items"][0][3]), "%s" % [_picks_seen()["items"]])
 	_check("picks: the second guest joins", await _wait_players(3, 90.0), "%d players" % world.players.size())
 	await _rsecs(3.0)
 	var b: int = _guests().filter(func(g): return g != a)[0]
 	r = await ask.call(b, "look", 30.0)
 	here = _picks_seen()
-	_check("picks: whoever comes late sees the same", int(r.get("loose", -1)) == int(here["loose"]) and (r["items"] as Array).size() == 1 and r["items"][0][1] == "gnome" and not bool(r["items"][0][3]) \
+	_check("picks: whoever comes late sees the same", int(r.get("loose", -1)) == int(here["loose"]) and (r["items"] as Array).size() == (here["items"] as Array).size() and (r["claw"] as Vector3).distance_to(here["claw"]) < 0.3 and r["items"][0][1] == "gnome" and not bool(r["items"][0][3]) \
 		and (r["items"][0][2] as Vector3).distance_to(here["items"][0][2]) < 0.35, "%s, %s; %s, %s loose" % [r.get("items"), here["items"], r.get("loose"), here["loose"]])
 	for g in _guests():
 		_t_phase.rpc_id(g, "done")
@@ -1582,10 +1620,30 @@ func _picks_guest() -> void:
 		if not is_instance_valid(world):
 			break
 		var p = world.local_player()
-		if not _phase in ["look", "take", "drop"] or p == null:
+		if not _phase in ["look", "take", "drop", "claw_right", "claw_drop"] or p == null:
 			continue
 		var ph := _phase
 		_phase = ""
+		if ph.begins_with("claw"):
+			var C = world.anchors["crates"]
+			_put(p, C.pads[ph.trim_prefix("claw_")] + Vector3(0, 0.05, 0), C.CLAW)
+			await _rsecs(1.6 if ph == "claw_right" else 0.7)
+			_put(p, C.CLAW + Vector3(-1.2, 0.05, -7.6), C.CLAW)
+			await _rsecs(0.5)
+			var seen := _picks_seen()
+			if ph == "claw_drop":
+				var w := 0.0
+				while w < 8.0 and not (C.state in [C.LIFT, C.CARRY] and C.got >= 0):
+					await _rsecs(0.03)
+					w += 0.03
+				await _rsecs(1.2)
+				seen = _picks_seen()
+				seen["when"] = world.time
+				if C.got >= 0:
+					seen["thing"] = world.items[C.got].global_position
+					seen["what"] = world.items[C.got].item_name
+			_t_report.rpc_id(1, seen)
+			continue
 		if ph == "take":
 			var M = world.anchors["market"]
 			var them: Array = world.level_root.get_children().filter(func(b): return Picks.can(b) and b.get_meta("kind") == "gnome" and b.global_position.distance_to(M.plate) < 40.0)
@@ -2767,6 +2825,7 @@ func _look_perf() -> void:
 		["cove_street", Vector3(24.0, 2.2, 790.0), Vector3(90.0, 3.0, 850.0), 70.0],
 		["islands", Vector3(1350.0, 760.0, -980.0), Vector3(180.0, 0.0, 40.0), 50.0],
 		["market", Vector3(313.0, 2.2, 34.5), Vector3(313.0, 2.0, 66.0), 75.0],
+		["boxtown", Vector3(646.0, 1.8, 16.0), Vector3(612.0, 3.0, 8.0), 75.0], ["claw", Vector3(605.0, 1.8, 139.5), Vector3(615.0, 4.0, 160.0), 75.0], ["docks", Vector3(655.0, 14.0, 34.0), Vector3(610.0, 2.0, 110.0), 70.0],
 		["plots", Vector3(292.0, 2.2, 172.5), Vector3(312.0, 1.0, 172.0), 75.0],
 		["kart", Vector3(305.0, 2.0, 275.0), Vector3(327.0, 3.0, 262.0), 75.0],
 		["film", Vector3(-200.0, 2.4, 284.0), Vector3(-200.0, 6.0, 322.0), 75.0],
@@ -4496,6 +4555,105 @@ func _look_striker() -> void:
 		for i in 4:
 			await _secs(0.55)
 			await _snap("fire_%d.png" % i)
+
+
+## PIVOT_LOOK=claw (--freeroam): stood on, the arrows send the Claw about; it comes down, it takes something, it brings it to the
+## chute and it comes out at the front; it lets go of things now and then; it takes a mover as well.
+func _look_claw() -> void:
+	var p = world.local_player()
+	var C = world.anchors["crates"]
+	_check("the Claw's there", C != null and C.pads.size() == 5 and C.tower.size() == 6 and C.stands(), "%s, %d posts and rails" % [C.pads.keys(), C.tower.size()])
+	p.test_look_at = null
+	var stand := func(n: String, secs: float) -> void:
+		p.global_position = C.pads[n] + Vector3(0, 0.05, 0)
+		p.velocity = Vector3.ZERO
+		await _secs(secs)
+	var off := func(secs: float) -> void:
+		p.global_position = C.CLAW + Vector3(-1.2, 0.05, -7.5)
+		await _secs(secs)
+	await off.call(0.5)
+	var was: Vector3 = C._where()
+	await stand.call("right", 1.5)
+	var w: Vector3 = C._where()
+	_check("RIGHT sends it to the right", w.x < was.x - 2.0 and absf(w.z - was.z) < 0.1, "%v to %v" % [was, w])
+	await stand.call("far", 1.6)
+	var w2: Vector3 = C._where()
+	_check("and AWAY away", w2.z > w.z + 2.0, "%v" % w2)
+	await off.call(0.4)
+	var w3: Vector3 = C._where()
+	await _secs(0.5)
+	_check("nobody on them: it stands still", (C._where() as Vector3).distance_to(w3) < 0.05, "%v" % C._where())
+	# over something, and down (as often as it takes: it does let go)
+	var won := 0
+	var dropped := 0
+	var seen := 0
+	for k in 9:
+		if won > 0 and dropped > 0:
+			break
+		# (the nearest thing to where it is, by hand)
+		var best: Node3D = null
+		for b in world.level_root.get_children():
+			if b is RigidBody3D and world.picks.can(b) and b.has_meta("base"):
+				var q: Vector3 = C.xf.affine_inverse() * b.global_position
+				if absf(q.x) < 5.0 and q.z > 1.2 and q.z < 8.0 and q.y < 2.5 and q.y > -0.2 and not (q.x > 2.8 and q.z < 4.3) and (best == null or b.mass < best.mass):
+					best = b
+		if best == null:
+			break
+		var kind: String = best.get_meta("kind")
+		var to: Vector3 = C.xf.affine_inverse() * best.global_position
+		C._tell(C.IDLE, Vector2(to.x, to.z))
+		await _secs(0.2)
+		await stand.call("drop", 0.3)
+		await off.call(0.2)
+		var t := 0.0
+		var had := false
+		while C.state != C.IDLE and t < 30.0:
+			await _secs(0.1)
+			t += 0.1
+			if C.state in [C.LIFT, C.CARRY] and C.got >= 0:
+				had = true
+		seen += int(had)
+		if not had:
+			print("CLAW %s: nothing" % kind)
+			best.free()
+			continue
+		await _secs(2.5)
+		var it = world.items[world.items.size() - 1]
+		var out: Vector3 = C.xf.affine_inverse() * it.global_position
+		var home: bool = out.z < 0.6 and out.x > 2.0
+		won += int(home)
+		dropped += int(not home)
+		print("CLAW %s: %s at %v, %s" % [kind, "won" if home else "dropped", out, it.item_name])
+		if home and won == 1:
+			_check("what it brings home comes out at the front", out.z < -0.2 and out.y < 1.6, "%v" % out)
+	_check("it gets hold of things", seen >= 2, "%d times" % seen)
+	_check("some come home, some don't", won > 0 and dropped > 0, "%d won, %d dropped" % [won, dropped])
+	# a mover in the pit
+	var me_at := Vector2(-3.0, 6.0)
+	for b in world.level_root.get_children():
+		if b is RigidBody3D and b.has_meta("base"):
+			var q: Vector3 = C.xf.affine_inverse() * b.global_position
+			if Vector2(q.x, q.z).distance_to(me_at) < 1.6:
+				b.free()
+	p.global_position = C.xf * Vector3(me_at.x, 0.12, me_at.y)
+	C._tell(C.IDLE, me_at)
+	await _secs(0.3)
+	C.low = C._bottom(me_at)
+	C.got = -1
+	C.who = 0
+	C._tell(C.DROP, me_at)
+	var high := 0.0
+	var t2 := 0.0
+	while t2 < 14.0:
+		await _secs(0.1)
+		t2 += 0.1
+		high = maxf(high, p.global_position.y)
+		if C.state == C.LIFT and C.slips >= 0.0:
+			C.slips = -1.0
+	var end: Vector3 = C.xf.affine_inverse() * p.global_position
+	_check("it takes movers as well", high > 3.0, "%.1f m up" % high)
+	_check("and drops them down the chute", end.x > 2.0 and end.z < 3.4, "%v" % end)
+	print("CLAW done")
 
 
 ## PIVOT_LOOK=market (--freeroam): something from the street is sold at the flea market, something broken, and cargo isn't.

@@ -163,6 +163,8 @@ func catch_up(id: int) -> void:
 	if world.anchors.has("air"):
 		for e in world.anchors["air"].news():
 			world._s_event.rpc_id(id, "air", e)
+	if world.anchors.get("crates") != null:
+		world._event_to(id, "claw", world.anchors["crates"].tidings())
 	if world.anchors.has("trains"):
 		for e in world.anchors["trains"].news():
 			world._s_event.rpc_id(id, "rail", e)

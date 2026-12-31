@@ -391,7 +391,7 @@ func _build_level() -> void:
 				carriers.append(anchors[k])
 	if anchors.has("people"):
 		anchors["people"].world = self
-	for k in ["laps", "film", "lido", "market", "dodgems", "strikers", "fireworks"]:
+	for k in ["laps", "film", "lido", "market", "crates", "dodgems", "strikers", "fireworks"]:
 		if anchors.get(k) != null:
 			anchors[k].world = self
 	if get_node_or_null("Deep") == null:
@@ -2662,6 +2662,9 @@ func _s_event(ev: String, args: Array) -> void:
 		"splash":
 			Fx.splash(level_root, args[0], args[1])
 			sfx.play_at("splash", args[0], -4.0 + 4.0 * float(args[1]), randf_range(0.85, 1.1))
+		"claw":
+			if anchors.get("crates") != null:
+				anchors["crates"].told(args)
 		"strike":
 			if anchors.get("strikers") != null:
 				anchors["strikers"].struck(int(args[0]), float(args[1]), int(args[2]), String(args[3]))

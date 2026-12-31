@@ -140,6 +140,26 @@ func grant(a: Array, id: int) -> void:
 		world.police.crime(id, "lift", at)
 
 
+## Host: nobody's hands on it, something else has got hold of `b` (the Claw: crates.gd). Its number, or -1.
+func claim(b: RigidBody3D, at: Vector3) -> int:
+	var a := about(b)
+	var key := str(a)
+	var slot := _slot()
+	if slot < 0 or a[0] != "near" and _taken.has(key):
+		return -1
+	if a[0] != "near":
+		_taken[key] = true
+	var was = null
+	if slot < world.items.size():
+		var old = world.items[slot]
+		if not old.sold:
+			was = [old.kind, old.model.global_transform, old.mass, old.is_broken()]
+	_held[slot] = world.time
+	var xf := _model_at(b)
+	world._event_all("pick", [slot, a, b.get_meta("kind"), Transform3D(xf.basis.orthonormalized(), xf.origin), b.mass, at, 0, was])
+	return slot
+
+
 ## A number for one more: a new one, or that of the one nobody's touched for longest.
 func _slot() -> int:
 	var items: Array = world.items
