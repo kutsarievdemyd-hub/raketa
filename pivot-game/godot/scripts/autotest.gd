@@ -2654,6 +2654,10 @@ func _look_perf() -> void:
 		["cove_street", Vector3(24.0, 2.2, 790.0), Vector3(90.0, 3.0, 850.0), 70.0],
 		["islands", Vector3(1350.0, 760.0, -980.0), Vector3(180.0, 0.0, 40.0), 50.0],
 	]
+	const Land = preload("res://scripts/isle.gd")
+	for e: Array in [["fields", -592.0, 330.0, -640.0, 250.0], ["corn", -700.0, 250.0, -780.0, 330.0], ["groves", -120.0, -540.0, -190.0, -580.0], ["walls", -66.0, 925.0, -110.0, 935.0]]:
+		var a := Vector3(e[1], Land.height(e[1], e[2]) + 2.3, e[2])
+		spots.append([e[0], a, Vector3(e[3], a.y - 1.0, e[4]), 75.0])
 	var only := OS.get_environment("PIVOT_PERF_ONLY")
 	if OS.get_environment("PIVOT_PERF_AS") != "":
 		# (a small picture, but as detailed in its meshes as one this many lines high)
@@ -2823,6 +2827,10 @@ func _look_tris() -> void:
 			"snow": [Vector3(738.0, 2.0, -560.0), Vector3(720.0, 4.0, -620.0), 75.0],
 			"street": [Vector3(90.0, 1.7, -52.0), Vector3(120.0, 0.2, -54.7), 75.0],
 		}
+		const Land = preload("res://scripts/isle.gd")
+		for e: Array in [["fields", -592.0, 330.0, -640.0, 250.0], ["corn", -700.0, 250.0, -780.0, 330.0], ["groves", -120.0, -540.0, -190.0, -580.0], ["walls", -66.0, 925.0, -110.0, 935.0]]:
+			var a := Vector3(e[1], Land.height(e[1], e[2]) + 2.3, e[2])
+			spots[e[0]] = [a, Vector3(e[3], a.y - 1.0, e[4]), 75.0]
 	var groups := {}
 	var full := {}
 	var stack: Array = [world]
@@ -6572,6 +6580,10 @@ func _look_herds() -> void:
 						wet += 1
 					if absf(float(hs._ground(h, p.x + 0.7, p.y)) - float(hs._ground(h, p.x - 0.7, p.y))) > 1.1 or absf(float(hs._ground(h, p.x, p.y + 0.7)) - float(hs._ground(h, p.x, p.y - 0.7))) > 1.1:
 						steep += 1
+					if k == 0:
+						var on := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(p.x, y + 1.2, p.y), Vector3(p.x, y - 3.0, p.y), 1))
+						if h.land != "ray" and (on.is_empty() or absf(on["position"].y - y) > 0.35):
+							print("GAP %s %s at %.0f %.0f: %.2f, the ground's at %s, the book's %.2f" % [h.kind, h.land, p.x, p.y, y, "nowhere" if on.is_empty() else "%.2f" % on["position"].y, Isle.height(p.x, p.y)])
 					var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(p.x, y + 4.0, p.y), Vector3(p.x, y + 0.35, p.y), 1))
 					if not hit.is_empty():
 						under += 1
@@ -6581,6 +6593,30 @@ func _look_herds() -> void:
 				print("HERD %s %-8s %-8s at %.0f %.0f: %d of %d wet, %d under something, %d on a slope, ground %.1f to %.1f" % ["!!" if odd else "ok", h.kind, h.land, h.at.x, h.at.z, wet, n, under, steep, lo, hi])
 		_check("herds: everybody has somewhere to stand", bad == 0, "%d herds, %d animals, %d herds not" % [hs.herds.size(), many, bad])
 	if part == "list":
+		return
+	if part == "pics":
+		# (one of each, from close by: PIVOT_KEYS="cow,sheep@home,…")
+		var k := 0
+		for key in OS.get_environment("PIVOT_KEYS").split(","):
+			var w := key.split("@")
+			for h in hs.herds:
+				if h.kind != w[0] or (w.size() > 1 and h.land != w[1]):
+					continue
+				_put(me, h.at + Vector3(0, 1.0, 30), h.at)
+				me.global_position.y = maxf(Isle.height(me.global_position.x, me.global_position.z), -1.0) + 0.4
+				await _frames(6)
+				var b = h.beasts[0]
+				var far: float = {"cow": 6.0, "horse": 6.5, "deer": 6.0, "sheep": 4.5, "goat": 4.5, "pig": 4.0}.get(h.kind, 2.6)
+				var from: Vector3 = b.at + Vector3(far * 0.8, far * 0.32, far * 0.6)
+				from.y = maxf(from.y, Isle.height(from.x, from.z) + 0.5)
+				await _shoot_cam(from, b.at + Vector3(0, far * 0.14, 0), 60.0)
+				await _frames(8)
+				_shoot_cam(b.at + Vector3(far * 0.8, maxf(far * 0.32, Isle.height(from.x, from.z) + 0.5 - b.at.y), far * 0.6), b.at + Vector3(0, far * 0.14, 0), 60.0)
+				await _frames(3)
+				_snap("herds_%02d.png" % k)
+				print("PIC %d %s %s at %s, state %d, shown %s, cam %s, up %.2f, there %s, aabb %s" % [k, h.kind, h.land, b.at, b.state, h.node.visible, _scam.global_position, b.up, h.mm.get_instance_transform(0).origin, h.mm.custom_aabb])
+				k += 1
+				break
 		return
 	# walking up to the cows
 	var cows = hs.herds[0]

@@ -44,7 +44,7 @@ class Tile:                     # 64 metres
 	var grove: Grove
 	var at := Vector2.ZERO      # its corner
 	var groups: Array = []      # [kind, first row, how many]
-	var live: Array = []        # what's drawn: [the two multimeshes, the two instances] for each of them
+	var live: Array = []        # what's drawn, for each of them: [[[multimesh, which rows ([]: all)], …], [instances]]
 	var body: StaticBody3D = null
 	var hedge: StaticBody3D = null    # (only in the way of people)
 	var stems: Array = []       # [row, foot, radius, height, shape owner]: what's solid and can fall
@@ -290,36 +290,108 @@ func _multimesh(mesh: RID, isle: int, first: int, n: int) -> RID:
 	return mm
 
 
-## The square's plants, drawn for real.
+## Those rows of an island's plants (none given: all of the group's), as they are now.
+func _rows(isle: int, q: Array, some: PackedInt32Array) -> PackedFloat32Array:
+	var all: PackedFloat32Array = _isles[isle][1]
+	if some.is_empty():
+		return all.slice(q[1] * PER, (q[1] + q[2]) * PER)
+	var out := PackedFloat32Array()
+	for row in some:
+		out.append_array(all.slice(row * PER, (row + 1) * PER))
+	return out
+
+
+## The square's plants, drawn for real. The full ones, which are many times heavier than the simple ones, go into
+## quarters of a square of their own: the closer what's drawn fits round the player, the less of it is drawn for nothing.
+## Their shadows are the simple ones' (but for "Ultra"): nobody counts the leaves in a shadow, and it's drawn up to four times.
 func _raise(t: Tile) -> void:
 	var g := t.grove
-	var mat: ShaderMaterial = _isles[g.isle][2]
 	var b := plants()
 	for q in t.groups:
 		var r := reach_of(q[0])
-		var two: Array = []
-		for l in 2:
-			var mm := _multimesh((b.meshes[q[0]][l] as Mesh).get_rid(), g.isle, q[1], q[2])
-			var inst := RenderingServer.instance_create2(mm, get_world_3d().scenario)
-			RenderingServer.instance_set_transform(inst, Transform3D(Basis(), g.mid))
-			RenderingServer.instance_geometry_set_material_override(inst, mat.get_rid())
-			var from: float = -10.0 if l == 0 else float(r[0]) * _k
-			var to: float = float(r[l]) * _k if r[l] != REAL else REAL * _k
-			RenderingServer.instance_geometry_set_shader_parameter(inst, "reach", Vector4(from, to, 4.0 if l == 0 else 3.0, r[2]))
-			# (the square's middle is what's measured: it's seen while any corner of it could be)
-			RenderingServer.instance_geometry_set_visibility_range(inst, maxf(from - 52.0, 0.0), to + 50.0, 0.0, 0.0, RenderingServer.VISIBILITY_RANGE_FADE_DISABLED)
-			RenderingServer.instance_geometry_set_cast_shadows_setting(inst, RenderingServer.SHADOW_CASTING_SETTING_ON if r[3] else RenderingServer.SHADOW_CASTING_SETTING_OFF)
-			two.append(mm)
-			two.append(inst)
-		t.live.append(two)
+		var one: Array = [[], []]
+		var full: Mesh = b.meshes[q[0]][0]
+		var plain: Mesh = b.meshes[q[0]][1]
+		var n: int = q[2]
+		var heavy := _weight(full) >= 150 and n <= 600
+		var near: float = float(r[0]) * _k
+		var far: float = float(r[1]) * _k
+		var rich: bool = _gfx >= 3 or not heavy
+		if heavy:
+			var part: Array[PackedInt32Array] = [PackedInt32Array(), PackedInt32Array(), PackedInt32Array(), PackedInt32Array()]
+			var data: PackedFloat32Array = _isles[g.isle][1]
+			for row in range(int(q[1]), int(q[1]) + n):
+				var x := data[row * PER + 3] + g.mid.x - t.at.x
+				var z := data[row * PER + 11] + g.mid.z - t.at.y
+				part[(1 if x > TILE * 0.5 else 0) + (2 if z > TILE * 0.5 else 0)].append(row)
+			for p in part:
+				if not p.is_empty():
+					_stand(t, q, one, full, p, -10.0, near, 4.0, r, bool(r[3]) and rich)
+		else:
+			_stand(t, q, one, full, PackedInt32Array(), -10.0, near, 4.0, r, r[3])
+		var mm := _stand(t, q, one, plain, PackedInt32Array(), near, far, 3.0, r, bool(r[3]) and rich)
+		if r[3] and not rich:
+			_stand(t, q, one, plain, PackedInt32Array(), -10.0, far, 3.0, r, true, mm)
+		t.live.append(one)
+
+
+static var _weights := {}
+
+
+static func _weight(mesh: Mesh) -> int:
+	if not _weights.has(mesh):
+		var n := 0
+		for s in mesh.get_surface_count():
+			n += (mesh as ArrayMesh).surface_get_array_index_len(s) / 3
+		_weights[mesh] = n
+	return _weights[mesh]
+
+
+## One heap of plants on the screen, seen from `from` to `to` metres away. With `mm` given it's the same heap once more,
+## but only its shadow.
+func _stand(t: Tile, q: Array, one: Array, mesh: Mesh, some: PackedInt32Array, from: float, to: float, soft: float, r: Array, shadow: bool, mm := RID()) -> RID:
+	var g := t.grove
+	var only := mm.is_valid()
+	if not only:
+		mm = RenderingServer.multimesh_create()
+		RenderingServer.multimesh_allocate_data(mm, some.size() if not some.is_empty() else int(q[2]), RenderingServer.MULTIMESH_TRANSFORM_3D, false, true)
+		RenderingServer.multimesh_set_mesh(mm, mesh.get_rid())
+		RenderingServer.multimesh_set_buffer(mm, _rows(g.isle, q, some))
+		one[0].append([mm, some])
+	var inst := RenderingServer.instance_create2(mm, get_world_3d().scenario)
+	RenderingServer.instance_set_transform(inst, Transform3D(Basis(), g.mid))
+	RenderingServer.instance_geometry_set_material_override(inst, (_isles[g.isle][2] as ShaderMaterial).get_rid())
+	RenderingServer.instance_geometry_set_shader_parameter(inst, "reach", Vector4(from, to, soft, r[2]))
+	# (what's measured is how far the middle of it all is, so it has to be seen while any corner of it could be)
+	var slack := _slack(g.isle, q, some, mesh.get_aabb())
+	RenderingServer.instance_geometry_set_visibility_range(inst, maxf(from - soft - slack, 0.0), to + soft + slack, 0.0, 0.0, RenderingServer.VISIBILITY_RANGE_FADE_DISABLED)
+	RenderingServer.instance_geometry_set_cast_shadows_setting(inst, RenderingServer.SHADOW_CASTING_SETTING_SHADOWS_ONLY if only else (RenderingServer.SHADOW_CASTING_SETTING_ON if shadow else RenderingServer.SHADOW_CASTING_SETTING_OFF))
+	one[1].append(inst)
+	return mm
+
+
+## How far a plant of these can be from the middle of the box round all of them.
+func _slack(isle: int, q: Array, some: PackedInt32Array, ab: AABB) -> float:
+	var data: PackedFloat32Array = _isles[isle][1]
+	var n := some.size() if not some.is_empty() else int(q[2])
+	var lo := Vector3(INF, INF, INF)
+	var hi := -lo
+	# (a field of wheat: every so many of them will do)
+	var step := maxi(1, n / 150)
+	for i in range(0, n, step):
+		var o := (some[i] if not some.is_empty() else int(q[1]) + i) * PER
+		var p := Vector3(data[o + 3], data[o + 7], data[o + 11])
+		lo = lo.min(p)
+		hi = hi.max(p)
+	return (hi - lo).length() * 0.5 + ab.size.length() * 0.6 + (4.0 if step > 1 else 0.0)
 
 
 func _drop(t: Tile) -> void:
-	for two in t.live:
-		RenderingServer.free_rid(two[1])
-		RenderingServer.free_rid(two[0])
-		RenderingServer.free_rid(two[3])
-		RenderingServer.free_rid(two[2])
+	for one in t.live:
+		for inst: RID in one[1]:
+			RenderingServer.free_rid(inst)
+		for heap: Array in one[0]:
+			RenderingServer.free_rid(heap[0])
 	t.live.clear()
 	t.dirty.clear()
 
@@ -357,9 +429,8 @@ func _process(delta: float) -> void:
 			t.asked = _t
 			for i in t.dirty:
 				var q: Array = t.groups[i]
-				var part := (_isles[t.grove.isle][1] as PackedFloat32Array).slice(q[1] * PER, (q[1] + q[2]) * PER)
-				RenderingServer.multimesh_set_buffer(t.live[i][0], part)
-				RenderingServer.multimesh_set_buffer(t.live[i][2], part)
+				for heap: Array in t.live[i][0]:
+					RenderingServer.multimesh_set_buffer(heap[0], _rows(t.grove.isle, q, heap[1]))
 			t.dirty.clear()
 	_meadow.follow(eye, _k)
 	_let_see()

@@ -370,6 +370,7 @@ func _move(h: Herd, i: int, dt: float, near: bool, me: Node3D) -> void:
 			var want: Vector2 = c[0]
 			var y := b.y
 			var here := Vector2(b.at.x, b.at.z)
+			var moved := b.fresh
 			var off := here.distance_to(want)
 			if b.fresh:
 				b.fresh = false
@@ -396,7 +397,7 @@ func _move(h: Herd, i: int, dt: float, near: bool, me: Node3D) -> void:
 					b.goal.y = _under(h, to.x, to.y, h.at.y)
 				b.y = move_toward(b.y, b.goal.y, dt * 0.6)
 				y = b.y
-			elif near or pace > 0.0:
+			elif near or moved or pace > 0.0 or absf(here.x - b.at.x) + absf(here.y - b.at.z) > 0.01:
 				y = _ground(h, here.x, here.y)
 				b.y = y
 			b.at = Vector3(here.x, y, here.y)

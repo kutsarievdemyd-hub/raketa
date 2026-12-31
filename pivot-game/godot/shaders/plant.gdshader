@@ -26,8 +26,7 @@ varying float thin;
 void vertex() {
 	vec3 foot = MODEL_MATRIX[3].xyz;
 	vec3 eye = MAIN_CAM_INV_VIEW_MATRIX[3].xyz;
-	float dist = distance(foot.xz, eye.xz);
-	dist = max(dist, abs(foot.y - eye.y));
+	float dist = distance(foot, eye);
 	float own = fract(INSTANCE_CUSTOM.x);
 	tone = INSTANCE_CUSTOM.yzw;
 	ghost = clamp((dist - reach.y) / reach.z + 0.5, 0.0, 1.0) - clamp((reach.x - dist) / reach.z + 0.5, 0.0, 1.0);

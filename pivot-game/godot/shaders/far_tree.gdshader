@@ -20,7 +20,7 @@ void vertex() {
 	vec3 foot = MODEL_MATRIX[3].xyz;
 	float size = length(MODEL_MATRIX[1].xyz);
 	vec3 eye = MAIN_CAM_INV_VIEW_MATRIX[3].xyz;
-	float dist = max(distance(foot.xz, eye.xz), abs(foot.y - eye.y));
+	float dist = distance(foot, eye);
 	ghost = clamp((from - dist) / soft + 0.5, 0.0, 1.0);
 	tone = INSTANCE_CUSTOM.yzw;
 	vec3 mid = foot + vec3(0.0, body[row].x * size, 0.0);
