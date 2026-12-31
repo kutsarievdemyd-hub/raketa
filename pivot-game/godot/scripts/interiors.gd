@@ -904,7 +904,12 @@ static func _salon(root: Node3D, w: float, d: float, H: float, rng: RandomNumber
 			if at_side(root, "salon_station", side, z, w, 60.0) == null:
 				continue
 			var cx: float = side * (w * 0.5 - SIDE - 0.4 - 0.75)
-			put(root, "barber_chair", cx, z, PI / 2 if side < 0.0 else -PI / 2, 70.0)
+			var seat := put(root, "barber_chair", cx, z, PI / 2 if side < 0.0 else -PI / 2, 70.0)
+			# (whoever cuts it stands behind the chair, a little to one side: people.gd)
+			if seat != null and (cx > 0.0) == (side > 0.0):
+				var spots: Array = root.get_meta("spots", [])
+				spots.append(["snip", Vector3(seat.position.x - side * 0.66, 0.035, seat.position.z + 0.16), PI / 2 if side < 0.0 else -PI / 2])
+				root.set_meta("spots", spots)
 	var desk: RigidBody3D = null
 	if root.get_meta("again", false):
 		back_row(root, [["mirror", 15.0], ["shop_shelf", 60.0], ["mirror", 15.0]], w, d, 0.2)
@@ -914,6 +919,13 @@ static func _salon(root: Node3D, w: float, d: float, H: float, rng: RandomNumber
 	if kind in ["dog groomer", "groomer"] and desk != null:
 		on_top(desk, "cat_bed", Vector3(0.6, 1.0, 0.0), 0.3)
 		put(root, "cat_tree", rng.randf_range(-0.4, 0.4), -d * 0.5, rng.randf() * TAU, 9.0)
+	# in a deep one, where one waits (and hears everything about everybody)
+	if d >= 6.0:
+		var on := -1.0 if root.get_meta("open_r", false) else 1.0
+		var where := -d + 4.7
+		if at_side(root, "couch", on, where, w, 45.0, 0.6) != null:
+			put(root, "coffee_table", on * (w * 0.5 - SIDE - 1.55), where, PI / 2, 12.0)
+			put(root, "armchair", on * (w * 0.5 - SIDE - 2.75), where, -PI / 2 * on, 25.0, true)
 	# the waiting corner by the door
 	if d >= 3.6:
 		at_side(root, "coat_rack", 1.0, FRONT - 0.4, w, 6.0)

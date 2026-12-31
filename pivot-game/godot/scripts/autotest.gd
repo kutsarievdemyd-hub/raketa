@@ -7475,6 +7475,14 @@ func _look_at() -> void:
 	for spec in OS.get_environment("PIVOT_AT").split(";", false):
 		var F := Transform3D()
 		var nums: String = spec
+		# (#salon:… the first building with a room like that)
+		if spec.begins_with("#") and not spec.trim_prefix("#").get_slice(":", 0).is_valid_int():
+			var want := spec.trim_prefix("#").get_slice(":", 0)
+			var them := range(Shells.bs.size()).filter(func(i: int) -> bool: return str(Shells.bs[i].get("shop_kind", "")).contains(want))
+			print("AT %s: buildings %s" % [want, them])
+			if them.is_empty():
+				continue
+			spec = "#%d:%s" % [them[0], spec.get_slice(":", 1)]
 		if spec.begins_with("vent:"):      # vent:3:… as seen from beside the third steaming manhole
 			var i := int(spec.get_slice(":", 1))
 			nums = spec.get_slice(":", 2)
@@ -7535,6 +7543,30 @@ func _look_at() -> void:
 		await _frames(5)
 		await _shot("at_%02d.png" % k)
 		k += 1
+
+
+## PIVOT_LOOK=tired (headless, --fixed-fps 60): what every frame costs before and after a rampage, from the same spot;
+## then _look_cost() with the wrecks of it all still about.
+func _look_tired() -> void:
+	var p = world.local_player()
+	var home: Vector3 = p.global_position
+	await _secs(3.0)
+	var time := func(tag: String) -> void:
+		await _frames(20)
+		var t0 := Time.get_ticks_usec()
+		for i in 240:
+			await get_tree().process_frame
+		print("TIRED %-26s %6.2f ms   active bodies %d, pairs %d, nodes %d" % [tag, (Time.get_ticks_usec() - t0) / 240000.0, Performance.get_monitor(Performance.PHYSICS_3D_ACTIVE_OBJECTS),
+			Performance.get_monitor(Performance.PHYSICS_3D_COLLISION_PAIRS), get_tree().get_node_count()])
+	await time.call("fresh")
+	await _look_hitch()
+	await time.call("after it all")
+	_put(p, home, null)
+	p.test_look_at = null
+	for k in 3:
+		await _secs(6.0)
+		await time.call("home again, %d s" % (6 + 10 * k))
+	await _look_cost()
 
 
 ## PIVOT_LOOK=cost (--freeroam, headless, --fixed-fps 60): what a frame with one tick costs all in all, and what's left of

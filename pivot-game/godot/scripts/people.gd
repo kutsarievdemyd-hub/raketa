@@ -484,6 +484,16 @@ func move_in(c: Crowd, b: int, theme: String, root: Node3D, rng: RandomNumberGen
 		p.staff = not home
 		taken.append(s[1])
 		_settled(p)
+	# hair's cut by one or two of them, whether the customer likes it or not
+	var cuts := 0
+	for s in spots:
+		if s[0] != "snip" or cuts >= 2 or c.people.size() >= most - 1:
+			continue
+		cuts += 1
+		var p := add_at(c, "ped_hair", rng.randi(), xf * (s[1] as Vector3), turn + float(s[2]), "work", 0.0, "", INSIDE + b * 64 + c.people.size())
+		p.staff = true
+		taken.append(s[1])
+		_settled(p)
 	# then the chairs
 	var sit: Array = SITTING.get(theme, [0.3 if home else 0.0, "sit"])
 	for ch in root.get_children():
@@ -491,9 +501,10 @@ func move_in(c: Crowd, b: int, theme: String, root: Node3D, rng: RandomNumberGen
 		if not SEATS.has(model):
 			continue
 		for e in SEATS[model]:
-			if rng.randf() > float(sit[0]) or c.people.size() >= most:
-				continue
 			var q: Transform3D = (ch as Node3D).transform
+			var minded: bool = model == "barber_chair" and taken.any(func(o: Vector3) -> bool: return o.distance_to(q.origin) < 0.9)
+			if (rng.randf() > float(sit[0]) and not minded) or c.people.size() >= most:
+				continue
 			var at: Vector3 = q * Vector3(e[0], 0, e[1])
 			at.y = 0.035
 			var kind := _sitter(AT_HOME if home else DROP_IN.get(theme, ANYONE), rng)
