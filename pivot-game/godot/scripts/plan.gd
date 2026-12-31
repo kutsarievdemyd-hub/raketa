@@ -71,6 +71,9 @@ func _upstairs(c: Vector2) -> void:
 	if b["kind"] == "house":
 		_bedrooms()
 		return
+	if b.has("stalls"):
+		_parking()
+		return
 	if float(b["ring"]) < 2.2:
 		return                    # (right under the roof: nobody could stand up in there)
 	if w < 6.4 or d < 6.4:
@@ -315,7 +318,7 @@ func _clear_door(side: int, at: float, wide: float) -> float:
 ## Every building can be walked into: one without a door gets one.
 func _ways_in() -> void:
 	for g in b["gaps"]:
-		if g["kind"] in ["door", "gate"]:
+		if g["kind"] in ["door", "gate", "open"]:
 			return
 	for side in [FRONT, LEFT, RIGHT, BACK]:
 		if _way_out(side, 0.0 if side < 2 else d * 0.5, 1.1, "back"):

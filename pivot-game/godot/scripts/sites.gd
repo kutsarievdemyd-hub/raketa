@@ -263,7 +263,10 @@ static func _farms(c: Dictionary, rng: RandomNumberGenerator) -> void:
 	# hay: round ones out where they were made, square ones by the barns
 	var hrng := RandomNumberGenerator.new()
 	hrng.seed = 4412
-	for f: Array in Isle.book("country").things["fields"]:
+	var fields: Array = []
+	for land in ["country", "cove", "palm", "volcano", "home"]:
+		fields.append_array(Isle.book(land).things.get("fields", []))
+	for f: Array in fields:
 		var on := Vector2.from_angle(float(f[4]))
 		var spot := func(u: float, v: float) -> Vector2:
 			return Vector2(f[2], f[3]) + on * u * float(f[5]) + on.orthogonal() * v * float(f[6])

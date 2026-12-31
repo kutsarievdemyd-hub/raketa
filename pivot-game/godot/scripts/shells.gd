@@ -63,6 +63,13 @@ static func sort_out(c: Dictionary) -> void:
 			_take(node, (node as Node3D).transform)
 		elif node is Label3D:
 			_take_label(node, (node as Node3D).transform)
+		elif node.has_meta("upstairs"):
+			# (a car parked on one of a building's floors: when that opens, there's a real one in its place)
+			var on: Vector3 = (node as Node3D).transform.origin
+			for e in near(Vector2(on.x, on.z), 0.0):
+				for sub in node.find_children("*", "MeshInstance3D", true, false):
+					Storeys.take_inside(bs[e[0]], sub, node, on)
+				break
 		elif node.has_meta("house"):
 			var mid: Vector3 = (node as Node3D).transform * Vector3(0, 0, 3.5)
 			var own := -1
@@ -82,6 +89,32 @@ static func sort_out(c: Dictionary) -> void:
 			for i in xs.size():
 				_take_window(xs, key, i)
 	Storeys.gather(c)
+
+
+## For looking after the town (PIVOT_MISSED=1): what's up on the buildings but belongs to none of them, so nothing breaks it.
+static func tell_missed(root: Node) -> void:
+	var seen := {}
+	for node: Node in root.find_children("*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		if mi.mesh == null or mi.has_meta("bit") or mi.has_meta("smash") or mi.has_meta("wall") or mi.has_meta("street") or not mi.visible:
+			continue
+		var xf := mi.transform
+		var up := mi.get_parent()
+		while up != root and up is Node3D:
+			xf = (up as Node3D).transform * xf
+			up = up.get_parent()
+		var ab: AABB = xf * mi.mesh.get_aabb()
+		var at := ab.get_center()
+		for e in near(Vector2(at.x, at.z), 1.5):
+			var b: Dictionary = bs[e[0]]
+			if ab.end.y < float(b["ring"]) or ab.size.y < 0.06 and ab.position.y < 0.12 or at.y > float(b["h"]) + 40.0:
+				continue
+			var way := "%s %s%s of %s" % [mi.get_parent().get_class(), mi.mesh.get_class(), " upper" if mi.has_meta("upper") else "", b.get("landmark", b.get("interior", b["kind"]))]
+			var key := "%s %.0fx%.0fx%.0f" % [way, ab.size.x, ab.size.y, ab.size.z]
+			seen[key] = [int(seen[key][0]) + 1 if seen.has(key) else 1, at, ab.size, b["h"], e[0], str(mi.get_path()).right(60)]
+			break
+	for key: String in seen:
+		print("MISSED %d x %s  at %.1v size %.1v on a building %.1f high (#%d) %s" % ([seen[key][0], key] + (seen[key] as Array).slice(1)))
 
 
 ## Building number `i`, or the floor of one ({} if there's no such thing).
@@ -147,7 +180,7 @@ static func _know(b: Dictionary, i: int) -> void:
 	b["cuts"] = {}
 	b["lost"] = {}
 	b["levels"] = Storeys.levels(b)
-	b["top"] = (b["levels"] as Array).is_empty() and b["kind"] != "house" and b.get("layout", "") != "walkup" and b.get("interior", "") != "parking"
+	b["top"] = (b["levels"] as Array).is_empty() and b["kind"] != "house" and b.get("layout", "") != "walkup" and not b.has("roof")
 	b["open"] = {}         # its floors above this one that are
 	b["high"] = []         # what there is above this one,
 	b["steps"] = []
@@ -255,12 +288,14 @@ static func _take(mi: MeshInstance3D, xf: Transform3D, own := -1) -> void:
 		best = own             # (its porch as well)
 	for e in near(Vector2(at.x, at.z), 3.2) if own < 0 else []:
 		var b: Dictionary = bs[e[0]]
-		if not (b["rect"] as Rect2).grow(0.3).intersects(flat):
+		var high_up: bool = ab.position.y > float(b["ring"]) - 0.16 or at.y > float(b["ring"])
+		var round_it := (b["rect"] as Rect2).grow(float(mi.get_meta("juts", 0.7)) if high_up else 0.3)
+		if not round_it.intersects(flat):
 			continue
-		if ab.position.y > float(b["ring"]) - 0.16 or at.y > float(b["ring"]):
+		if high_up:
 			# (it's a floor up, or it's the roof, whose eaves hang down a bit)
-			var on := (b["rect"] as Rect2).grow(0.3).intersection(flat).get_area()
-			if at.y < float(b["h"]) + 2.5 and on > most:
+			var on := round_it.intersection(flat).get_area() * (1.0 if at.y < float(b["h"]) + 2.5 else 0.2)
+			if at.y < float(b["h"]) + 16.0 and on > most:
 				most = on
 				over = e[0]
 			continue
@@ -270,7 +305,10 @@ static func _take(mi: MeshInstance3D, xf: Transform3D, own := -1) -> void:
 			best = e[0]
 	if best < 0:
 		if over >= 0:
-			Storeys.take(bs[over], mi, xf, ab)
+			if mi.has_meta("roof") and bs[over].has("roof"):
+				Storeys.take_house(bs[over], mi, xf, ab)
+			else:
+				Storeys.take(bs[over], mi, xf, ab)
 		return
 	var b: Dictionary = bs[best]
 	var L: AABB = (b["F"] as Transform3D).affine_inverse() * ab
@@ -539,6 +577,11 @@ func _look_round() -> void:
 			sh.furnish()
 			_queue.append(sh)
 			break
+	# (a car park has no windows: whoever looks up sees at once if its cars are missing)
+	for i in opened:
+		if i >= STOREY and opened[i].b.has("stalls") and not opened[i].furnished:
+			opened[i].furnish()
+			_queue.append(opened[i])
 	# and what nobody's near any more
 	for i in opened.keys():
 		if want.has(i) or i == pick or keep.has(i):
@@ -554,7 +597,7 @@ func _look_round() -> void:
 			continue
 		var broken: bool = not b["cuts"].is_empty() or not b["lost"].is_empty()
 		if broken:
-			if far > 55.0 and opened[i].furnished:
+			if far > 55.0 and opened[i].furnished and not (i >= STOREY and b.has("stalls")):
 				_queue.erase(opened[i])
 				opened[i].unfurnish()
 		elif not world.anything_in(b["rect"], (b["F"] as Transform3D).origin.y - 1.0, (b["F"] as Transform3D).origin.y + float(b["ring"])):

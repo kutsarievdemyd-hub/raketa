@@ -199,6 +199,8 @@ static func build(root: Node3D) -> Dictionary:
 	Shells.sort_out(c)
 	Net.step(0.4, "shells")
 	Smash.claim(root, func(p: Vector2) -> bool: return not Shells.near(p, 0.25).is_empty())
+	if OS.get_environment("PIVOT_MISSED") != "":
+		Shells.tell_missed(root)
 	Net.step(0.45, "smash")
 	_flush(c)
 	Net.step(0.5, "flush")
@@ -2600,14 +2602,25 @@ static func _church(c: Dictionary, sr: RandomNumberGenerator, F: Transform3D, w:
 	var slate := Art.surface("shingles", 2.0, Color(0.52, 0.57, 0.66))
 	var nw := minf(w - 1.0, 12.0)
 	var nh := 8.5
-	var lreg := _lbuilding(c, F, -nw * 0.5, 4.6, nw * 0.5, d, nh, stone, Vector3(0, 0, -1), nh)
+	var nz := 6.0            # (the tower's this deep, the nave begins behind it)
+	var lreg := _lbuilding(c, F, -nw * 0.5, nz, nw * 0.5, d, nh, stone, Vector3(0, 0, -1), nh)
 	lreg.merge({"interior": "church", "layout": "hall", "floor": FLOOR_H,
 		"own_gaps": [{"side": 0, "a": -1.0, "b": 1.0, "y0": 0.0, "y1": 3.2, "kind": "door", "style": "arch"}]})
-	_prism(root, F * Vector3(0, nh + 2.1, (4.6 + d) * 0.5), Vector3(nw + 0.8, 4.2, d - 4.6 + 0.6), slate, F.basis)
+	# (a roof like a house's: it breaks like one)
+	var roof := {"kind": "gz", "rise": 4.0, "ov": 0.4, "wh": nh, "plan": "nave", "m": _shingle_mat(Color(0.52, 0.57, 0.66)), "gable": stone, "snow": 0.0}
+	var geo := _roof_geo("gz", nw, d - nz, roof["rise"], roof["ov"])
+	for k in 3:
+		var rmi := MeshInstance3D.new()
+		rmi.mesh = geo[k]
+		rmi.material_override = [roof["m"], Art.flat(Color("#EDE8DC"), 0.8), stone][k]
+		rmi.transform = F * Transform3D(Basis(), Vector3(0, nh, nz))
+		rmi.set_meta("roof", true)
+		root.add_child(rmi)
+	_pitched(lreg, roof, nw, d - nz, (lreg["body"] as Node3D).transform.affine_inverse() * F * Transform3D(Basis(), Vector3(0, 0, nz)))
 	# stained glass down both sides of the nave
 	var glass := ["#3F6FD8", "#D8453F", "#F2C14E", "#3FAE6A"].map(func(k: String) -> Material: return Art.lamp(Color(k), 0.9, Color(k).darkened(0.25)))
 	var lead := Art.flat(Color("#2B2F36"), 0.6)
-	var z := 6.6
+	var z := nz + 2.0
 	while z < d - 1.4:
 		for s in [-1.0, 1.0]:
 			var x: float = s * (nw * 0.5 + 0.03)
@@ -2618,10 +2631,9 @@ static func _church(c: Dictionary, sr: RandomNumberGenerator, F: Transform3D, w:
 			dia.basis = F.basis * Basis(Vector3.RIGHT, PI * 0.25)
 		z += 2.8
 	# the bell tower over the door
-	var lreg2 := _lbuilding(c, F, -2.3, 1.4, 2.3, 4.6, 15.5, stone, Vector3(0, 0, -1), 4.0)
+	var lreg2 := _lbuilding(c, F, -2.3, 1.4, 2.3, nz, 15.5, stone, Vector3(0, 0, -1), 4.0)
 	lreg2.merge({"interior": "porch", "layout": "porch", "floor": FLOOR_H,
 		"own_gaps": [{"side": 1, "a": -1.0, "b": 1.0, "y0": 0.0, "y1": 3.2, "kind": "door", "style": "arch"}]})
-	_lbox(c, F, Vector3(0, 11.0, 5.3), Vector3(4.6, 9.0, 1.4), stone, false)
 	var dark := Art.flat(Color("#2B2F36"), 0.7)
 	_lbox(c, F, Vector3(0, FLOOR_H * 0.5, 0.65), Vector3(3.8, FLOOR_H, 1.5), Art.flat(Color("#C9C2B4"), 0.85), false)
 	_low_at(c, F, Rect2(-1.9, -0.1, 3.8, 1.8), FLOOR_H)
@@ -2647,7 +2659,7 @@ static func _church(c: Dictionary, sr: RandomNumberGenerator, F: Transform3D, w:
 	for s in [-1.0, 1.0]:
 		var x0: float = s * 2.4
 		var x1: float = s * nw * 0.5
-		_flat(c, _lrect(F, minf(x0, x1), 0.3, maxf(x0, x1), 4.5), 0.02, c["grass"])
+		_flat(c, _lrect(F, minf(x0, x1), 0.3, maxf(x0, x1), nz - 0.1), 0.02, c["grass"])
 		_hedge(c, F * Vector3(minf(x0, x1) + 0.15, 0, 0.5), F * Vector3(maxf(x0, x1) - 0.15, 0, 0.5), 0.8)
 	var bx := -(nw * 0.5 + 2.4) * 0.5
 	_is(_lbox(c, F, Vector3(bx, 1.45, 1.6), Vector3(2.0, 1.1, 0.1), Art.flat(Color("#3B2A1E"), 0.6)), "wood", ["burst", 2.5, 24.0, Vector3i(3, 1, 1)])
@@ -2752,7 +2764,7 @@ static func _fire_station(c: Dictionary, sr: RandomNumberGenerator, F: Transform
 	var fs := _llabel(c, F, Vector3(0, 5.0, -0.13), "FIRE STATION No. %d" % num, 66, Color("#C62828"), Vector3(0, 0, -1), 0.005, 120.0)
 	fs.outline_size = 0
 	# the hose-drying tower at the back
-	_lbox(c, F, Vector3(w * 0.5 - 1.7, (hh + 15.0) * 0.5, d - 1.7), Vector3(3.4, 15.0 - hh, 3.4), wall)
+	_lbox(c, F, Vector3(w * 0.5 - 1.7, (hh + 15.0) * 0.5, d - 1.7), Vector3(3.4, 15.0 - hh, 3.4), wall, false).set_meta("upper", true)
 	_cyl(root, F * Vector3(w * 0.5 - 1.7, 15.0 + 1.0, d - 1.7), 0.0, 2.5, 2.0, Art.flat(Color("#8E2A2A"), 0.6), F.basis * Basis(Vector3.UP, PI * 0.25), 4)
 	_llabel(c, F, Vector3(w * 0.5 - 1.7, 13.0, d - 3.42), str(num), 120, Color("#F4F1EA"), Vector3(0, 0, -1), 0.005, 160.0)
 	# KEEP CLEAR painted on the pavement in front
@@ -2799,6 +2811,8 @@ static func _hotel(c: Dictionary, sr: RandomNumberGenerator, F: Transform3D, rec
 		var flag_cols := [Color("#E63946"), Color("#3D5A80"), Color("#2A9D8F"), Color("#FFC93C")]
 		var fg := _lbox(c, F, Vector3.ZERO, Vector3(0.02, 1.2, 0.8), Art.flat(flag_cols[(k + sr.randi() % 4) % flag_cols.size()], 0.8), false)
 		fg.transform = Transform3D(pole, base + pole * Vector3(0, 2.0, -0.42))
+		pl.set_meta("juts", 2.4)      # (they go with the wall they're on)
+		fg.set_meta("juts", 2.4)
 	# glass doors, and a blade sign up the corner
 	_gap(_lpane(c, F, Vector3(0, 1.3, -0.04), Vector3(2.6, 2.6, 0.05), 1, 1.3, 3.6, 6.0), "door", "lobby")
 	for dx in [-1.28, 0.0, 1.28]:
@@ -2908,45 +2922,70 @@ static func _diner(c: Dictionary, sr: RandomNumberGenerator, F: Transform3D, w: 
 static func _garage(c: Dictionary, sr: RandomNumberGenerator, F: Transform3D, rect: Rect2, w: float, d: float, h: float) -> void:
 	var root: Node3D = c["root"]
 	var conc := Art.surface("concrete", 3.0, Color(0.86, 0.86, 0.84))
-	var hh := clampf(h, 10.5, 13.5)
-	var levels := int(hh / 3.0)
+	var levels := int(clampf(h, 10.5, 13.5) / 3.0)
+	var hh := levels * 3.0
 	var body := Art.solid(root, _v(rect.get_center(), hh * 0.5), Vector3(rect.size.x, hh, rect.size.y), null, Basis(), false)
 	var lreg := _register(c, body, rect, hh, "city", conc, F.basis * Vector3(0, 0, -1))
-	lreg.merge({"interior": "parking", "layout": "parking", "ring": 3.0, "no_wall": [0]})
+	lreg.merge({"interior": "parking", "layout": "parking", "ring": 3.0, "own_gaps": [], "high_gaps": [], "stalls": {}})
+	# (the ground floor's sides and back, and a piece each for all that's above it)
 	for up in [[0.0, 3.0], [3.0, hh]]:
 		var low: bool = up[0] == 0.0
 		var bits: Array = [_lbox(c, F, Vector3(0, (up[0] + up[1]) * 0.5 - (0.0 if low else 0.01), d - 0.28), Vector3(w - 0.04, up[1] - up[0], 0.6), Art.flat(Color("#6A6E74"), 0.9), false)]
 		for s in [-1.0, 1.0]:
 			bits.append(_lbox(c, F, Vector3(s * (w * 0.5 - 0.2), (up[0] + up[1]) * 0.5, d * 0.5), Vector3(0.4, up[1] - up[0], d), conc, false))
-		if low:
-			bits.map(_shut)
+		for bit: Node in bits:
+			if low:
+				_shut(bit)
+			else:
+				bit.set_meta("upper", true)
+	# the front: posts, with a low wall between them from the first floor up. (What's open of it is an opening in a wall
+	# like any other as soon as somebody runs into it.)
 	var ncol := maxi(3, int(w / 5.0) + 1)
-	for lv in levels + 1:
+	var post := func(k: int) -> float: return -w * 0.5 + 0.6 + k * (w - 1.2) / (ncol - 1)
+	for lv in levels:
 		var y := lv * 3.0
+		_lbox(c, F, Vector3(0, y + 2.82, d * 0.5), Vector3(w, 0.36, d), conc, false)
 		if lv > 0:
-			_lbox(c, F, Vector3(0, y - 0.18, d * 0.5), Vector3(w, 0.36, d), conc, false)
-			_lbox(c, F, Vector3(0, y + 0.5, 0.15), Vector3(w, 1.0, 0.3), conc, false)
-			c["line"].append(Transform3D(F.basis * Basis.from_scale(Vector3(w - 1.0, 1, 0.12)), F * Vector3(0, y + 0.01, 1.0)))
-		if lv < levels:
-			for k in ncol:
-				_lbox(c, F, Vector3(-w * 0.5 + 0.6 + k * (w - 1.2) / (ncol - 1), y + 1.5, 0.35), Vector3(0.45, 3.0, 0.45), conc, false)
-			# cars parked inside, nose in
-			if lv > 0:
-				var x := -w * 0.5 + 2.0
-				while x < w * 0.5 - 2.0:
-					if sr.randf() < 0.7:
-						var kind := Cars.pick(sr)
-						var car := Cars.proxy(kind, Color(Cars.COLORS[sr.randi() % Cars.COLORS.size()]))
-						car.transform = Transform3D(F.basis * Basis(Vector3.UP, PI + sr.randf_range(-0.05, 0.05)), F * Vector3(x, y + 0.01, 3.4))
-						root.add_child(car)
-						_fade(car, 120.0)
-					x += 2.7
+			_shut(_lbox(c, F, Vector3(0, y + 0.5, 0.15), Vector3(w - 0.02, 1.0, 0.3), conc, false))
+		for k in ncol:
+			_shut(_lbox(c, F, Vector3(post.call(k), y + 1.5, 0.35), Vector3(0.45, 3.0, 0.45), conc, false))
+			if k > 0:
+				(lreg["own_gaps"] if lv == 0 else lreg["high_gaps"]).append({"side": 0, "a": post.call(k - 1) + 0.22, "b": post.call(k) - 0.22,
+					"y0": 0.0 if lv == 0 else 1.0, "y1": 2.64, "kind": "open", "s": lv})
+		# cars parked inside, nose in
+		if lv > 0:
+			lreg["stalls"][lv] = []
+			var x := -w * 0.5 + 2.0
+			while x < w * 0.5 - 2.0:
+				if sr.randf() < 0.7:
+					var kind := Cars.pick(sr)
+					var car := Cars.proxy(kind, Color(Cars.COLORS[sr.randi() % Cars.COLORS.size()]))
+					var yaw := PI + sr.randf_range(-0.05, 0.05)
+					car.transform = Transform3D(F.basis * Basis(Vector3.UP, yaw), F * Vector3(x, y + 0.01, 3.4))
+					car.set_meta("upstairs", true)
+					root.add_child(car)
+					_fade(car, 120.0)
+					lreg["stalls"][lv].append([x, 3.4, yaw, kind, car.get_meta("color")])
+				x += 2.7
+	# up on the roof: a low wall all round in lengths, and whoever couldn't find anything better
+	_flat(c, _lrect(F, -w * 0.5 + 0.02, 0.02, w * 0.5 - 0.02, d - 0.02), hh + 0.02, conc)
+	for e in [[Vector3(0, 0, 0.17), w, true], [Vector3(0, 0, d - 0.17), w, true], [Vector3(-w * 0.5 + 0.17, 0, d * 0.5), d - 0.9, false], [Vector3(w * 0.5 - 0.17, 0, d * 0.5), d - 0.9, false]]:
+		var n := maxi(2, roundi(e[1] / 4.5))
+		var l: float = e[1] / n
+		for k in n:
+			var along := (k + 0.5) * l - float(e[1]) * 0.5
+			var at: Vector3 = e[0] + (Vector3(along, 0, 0) if e[2] else Vector3(0, 0, along)) + Vector3(0, hh + 0.52, 0)
+			_lbox(c, F, at, Vector3(l - 0.14, 1.0, 0.3) if e[2] else Vector3(0.3, 1.0, l - 0.14), conc, false).set_meta("on_top", true)
+	for k in 2:
+		var x := (-w * 0.25 if k == 0 else w * 0.25) + sr.randf_range(-0.8, 0.8)
+		Cars.parked(root, ["car_muscle", "car_pickup", "car_sedan", "car_wagon"][sr.randi() % 4], Color(Cars.COLORS[sr.randi() % Cars.COLORS.size()]),
+			F * Vector3(x, hh + 0.04, d - 3.2), F.basis.get_euler().y + PI * k)
 	# the entrance: a barrier and the big blue P
 	_is(_street(_lbox(c, F, Vector3(-w * 0.5 + 2.4, 1.0, -0.2), Vector3(3.0, 0.1, 0.1), Art.flat(Color("#E63946"), 0.5))), "wood", ["burst", 1.8, 8.0, Vector3i(3, 1, 1)])
 	_is(_street(_lbox(c, F, Vector3(-w * 0.5 + 0.8, 0.55, -0.2), Vector3(0.3, 1.1, 0.3), Art.flat(Color("#FFC93C"), 0.5))), "metal", ["shove", 3.0, 60.0])
 	var blue := Art.glow(Color("#2E6FD8"), 1.2)
-	_lbox(c, F, Vector3(w * 0.5 - 1.0, hh - 1.2, -0.12), Vector3(1.6, 1.6, 0.16), blue, false)
-	var pl := _llabel(c, F, Vector3(w * 0.5 - 1.0, hh - 1.2, -0.22), "P", 240, Color("#FFFFFF"), Vector3(0, 0, -1), 0.005, 220.0)
+	_lbox(c, F, Vector3(w * 0.5 - 1.0, hh - 0.6, -0.12), Vector3(1.6, 1.6, 0.16), blue, false)
+	var pl := _llabel(c, F, Vector3(w * 0.5 - 1.0, hh - 0.6, -0.22), "P", 240, Color("#FFFFFF"), Vector3(0, 0, -1), 0.005, 220.0)
 	pl.outline_size = 0
 	_llabel(c, F, Vector3(0, 2.4, -0.05), "PARKING · $9/HR (OR ONE SOFA)", 46, Color("#FFC93C"), Vector3(0, 0, -1), 0.005, 70.0)
 
@@ -3348,11 +3387,16 @@ static func _suburb(c: Dictionary, r: Rect2, has_pickup: bool) -> void:
 static func _as_house(reg: Dictionary, roof: Dictionary, xf: Transform3D) -> void:
 	reg["ring"] = 3.0
 	reg["floor"] = 0.12
+	_pitched(reg, roof, 8.0, 7.0, xf)
+
+
+## Building `reg`, `w` by `d`, has a pitched roof (`xf`: from its own frame to its collider's).
+static func _pitched(reg: Dictionary, roof: Dictionary, w: float, d: float, xf: Transform3D) -> void:
 	reg["roof"] = roof
 	# its roof is solid as well (from a bit above the eaves of a low house: a lorry's higher than those)
 	var cs := CollisionShape3D.new()
 	var sh := ConvexPolygonShape3D.new()
-	sh.points = xf * Shells.Storeys.roof_hull(roof, 8.0, 7.0)
+	sh.points = xf * Shells.Storeys.roof_hull(roof, w, d)
 	cs.shape = sh
 	(reg["body"] as Node).add_child(cs)
 	reg["roof_shape"] = cs

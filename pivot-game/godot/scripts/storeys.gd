@@ -43,7 +43,7 @@ static func levels(b: Dictionary) -> Array:
 	var h: float = b["h"]
 	if b["kind"] == "house":
 		return [ring, h] if h - ring > 2.0 else []
-	if b.get("layout", "") == "walkup" or b.get("interior", "") == "parking" or h - ring < 0.35:
+	if b.get("layout", "") == "walkup" or h - ring < 0.35:
 		return []
 	var out: Array = [ring]
 	var y := 7.5 if b.get("style", "") == "glass" and ring < 5.0 else ring + HIGH
@@ -214,6 +214,10 @@ static func take(b: Dictionary, mi: MeshInstance3D, xf: Transform3D, ab: AABB) -
 	var tall: bool = not (b["levels"] as Array).is_empty()
 	var role := "trim"
 	var step: Array = []
+	if mi.has_meta("on_top") or L.position.y > h - 0.05 and ab.size.y > 1.0 and not corners(mi.mesh).is_empty():
+		# (a spire, a tank)
+		_on_top(b, mi, xf, L)
+		return
 	if mi.has_meta("upper"):
 		role = "hull"
 		if L.position.y > h - 0.05:
@@ -229,6 +233,7 @@ static func take(b: Dictionary, mi: MeshInstance3D, xf: Transform3D, ab: AABB) -
 		role = "band" if L.end.y < float(step[1]) + 0.05 else "roof"
 	elif L.size.x > w - 0.9 and L.size.z > d - 0.9 and L.position.y > h - 0.05:
 		if L.position.y > h + 0.8:
+			_on_top(b, mi, xf, L)
 			return
 		role = "roof"
 	elif L.size.y < 0.05 and L.size.x * L.size.z > 4.0:
@@ -250,6 +255,8 @@ static func take(b: Dictionary, mi: MeshInstance3D, xf: Transform3D, ab: AABB) -
 		return
 	elif tall and L.size.y > 3.2 and _is_box(mi.mesh, F.basis.inverse() * xf.basis):
 		role = "tall"
+	if mi.has_meta("closed"):
+		role = "closed"
 	if not tall and role != "roof":
 		return
 	var bit := {"mesh": mi.mesh, "xf": xf, "m": mi.material_override, "role": role, "L": L, "side": Shells.side_of(b, L.get_center()),
@@ -260,13 +267,56 @@ static func take(b: Dictionary, mi: MeshInstance3D, xf: Transform3D, ab: AABB) -
 	b["high"].append(bit)
 
 
+## Part of something that stands on one of the floors of `b` for as long as that's shut.
+static func take_inside(b: Dictionary, mi: MeshInstance3D, node: Node3D, at: Vector3) -> void:
+	var xf := mi.transform
+	var up := mi.get_parent()
+	while up != node:
+		xf = (up as Node3D).transform * xf
+		up = up.get_parent()
+	xf = node.transform * xf
+	var bit := {"mesh": mi.mesh, "xf": xf, "m": mi.material_override, "role": "closed", "side": 0, "far": mi.visibility_range_end, "node": mi,
+		"L": AABB((b["F"] as Transform3D).affine_inverse() * (at + Vector3(0, 0.5, 0)), Vector3.ONE * 0.1)}
+	mi.set_meta("bit", bit)
+	b["high"].append(bit)
+
+
 ## It stands on the roof: a hut, a pipe, a skylight, the frame of a billboard.
 static func _on_top(b: Dictionary, mi: MeshInstance3D, xf: Transform3D, L: AABB) -> void:
 	if (b["levels"] as Array).is_empty() and not b["top"] or mi.has_meta("bit") or L.position.y > float(b["h"]) + 16.0:
 		return
 	var bit := {"mesh": mi.mesh, "xf": xf, "m": mi.material_override, "L": L, "node": mi}
+	var pts := corners(mi.mesh)
+	if not pts.is_empty():
+		bit["corners"] = pts
+		bit["L"] = around((b["F"] as Transform3D).affine_inverse() * xf * pts)
 	mi.set_meta("bit", bit)
 	b["on_roof"].append(bit)
+
+
+## The corners of something that isn't a box: a spire, a tank, a gable.
+static func corners(mesh: Mesh) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	if mesh is CylinderMesh:
+		var cm := mesh as CylinderMesh
+		var n := mini(cm.radial_segments, 12)
+		for e in [[cm.bottom_radius, -0.5], [cm.top_radius, 0.5]]:
+			for k in n if e[0] > 0.01 else 1:
+				# (its first corner points to +z, like the engine's)
+				out.append(Vector3(sin(TAU * k / n) * e[0], cm.height * e[1], cos(TAU * k / n) * e[0]))
+	elif mesh is PrismMesh:
+		var s := (mesh as PrismMesh).size * 0.5
+		for z in [-s.z, s.z]:
+			out.append_array(PackedVector3Array([Vector3(-s.x, -s.y, z), Vector3(s.x, -s.y, z), Vector3(0, s.y, z)]))
+	return out
+
+
+## The box round some points.
+static func around(pts: PackedVector3Array) -> AABB:
+	var out := AABB(pts[0], Vector3.ZERO)
+	for p in pts:
+		out = out.expand(p)
+	return out
 
 
 ## The lettering on a building's upper floors, or on what stands on its roof.
@@ -382,6 +432,13 @@ static func _harden(b: Dictionary) -> void:
 			for bit: Dictionary in th["bits"]:
 				if bit.has("label") or bit["mesh"] == null:
 					continue
+				if bit.has("corners"):
+					var one := CollisionShape3D.new()
+					one.shape = ConvexPolygonShape3D.new()
+					(one.shape as ConvexPolygonShape3D).points = body.transform.affine_inverse() * (bit["xf"] as Transform3D) * (bit["corners"] as PackedVector3Array)
+					body.add_child(one)
+					shapes.append(one)
+					continue
 				var L: AABB = bit["L"]
 				shapes.append(Art.shape_box(body, to * L.get_center(), L.size.max(Vector3.ONE * 0.06), to.basis))
 		b["hard"][s] = shapes
@@ -484,7 +541,14 @@ static func _floor(b: Dictionary, s: int, y0: float, y1: float, r: Rect2, top: b
 		e["over"] = _things(b, s, shift)
 	walls.sort_custom(func(p: Dictionary, q: Dictionary) -> bool: return p["b"] < q["b"])
 	e["walls"] = walls
-	if not walls.is_empty():
+	if b.has("stalls"):
+		# (a car park: posts and low walls in front)
+		e["walls"] = [{"a": -w * 0.5, "b": w * 0.5, "m": b["wall"]}]
+		e["stalls"] = b["stalls"].get(s, [])
+		for g: Dictionary in b["high_gaps"]:
+			if g["s"] == s:
+				e["gaps"].append(g.duplicate())
+	elif not walls.is_empty():
 		e["wall"] = walls[0]["m"]
 	var inv := G.affine_inverse()
 	for key: String in b["rows"].get(s, {}):

@@ -507,7 +507,8 @@ func _raise_floor(fl: float) -> void:
 
 func _fit_out() -> void:
 	for g in b["gaps"]:
-		_fit(g["side"], _rect_of(g), g)
+		if g["kind"] != "open":         # (there's nothing in it)
+			_fit(g["side"], _rect_of(g), g)
 	var k := 4
 	for e in b["plan"]["walls"]:
 		var i := 0
@@ -632,6 +633,12 @@ func _stand() -> void:
 			body.add_child(cs)
 		for bit: Dictionary in th["bits"] if hull.is_empty() else []:
 			if bit.has("label") or bit["mesh"] == null:
+				continue
+			if bit.has("corners"):
+				var one := CollisionShape3D.new()
+				one.shape = ConvexPolygonShape3D.new()
+				(one.shape as ConvexPolygonShape3D).points = inv * (bit["xf"] as Transform3D) * (bit["corners"] as PackedVector3Array)
+				body.add_child(one)
 				continue
 			var ab: AABB = inv * ((bit["xf"] as Transform3D) * (bit["mesh"] as Mesh).get_aabb())
 			Art.shape_box(body, ab.get_center(), ab.size.max(Vector3.ONE * 0.06))
@@ -957,6 +964,14 @@ func _furnish(k: int, bay: int, bays: int) -> void:
 	root.set_meta("again", bay > 0)
 	root.set_meta("theme", rm["theme"])
 	_keep_clear(root, bw, d, H)
+	if b.has("stalls") and b.has("storey"):
+		var to := root.transform.affine_inverse() * Transform3D(Basis(), -position) * F
+		var mine: Array = []
+		for t: Array in b["stalls"]:
+			var p := to * Vector3(t[0], 0, t[1])
+			if absf(p.x) <= bw * 0.5:
+				mine.append([p.x, p.z, to.basis.get_euler().y + float(t[2]), t[3], t[4]])
+		root.set_meta("stalls", mine)
 	Interiors.fixtures(root, looks[k], bw, d, H)
 	Interiors.furnish(root, rm["theme"], bw, d, H, rng, rm["kind"])
 	Art.inside_only(root)

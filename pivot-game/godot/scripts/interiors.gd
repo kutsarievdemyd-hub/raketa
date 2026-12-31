@@ -1219,6 +1219,13 @@ static func _storage(root: Node3D, w: float, d: float, H: float, rng: RandomNumb
 
 
 static func _parking(root: Node3D, w: float, d: float, H: float, rng: RandomNumberGenerator) -> void:
+	if root.has_meta("stalls"):
+		# (further up: the same cars as were to be seen from down in the street)
+		var cars = load("res://scripts/cars.gd")
+		for t: Array in root.get_meta("stalls"):
+			var car: RigidBody3D = cars.parked(root, t[3], t[4], Vector3(t[0], 0.0, t[1]), t[2])
+			car.set_meta("base", car.global_position - Vector3(0, 0.02, 0))
+		return
 	var paint := Art.flat(Color("#F4F1EA"), 0.6)
 	for sx in [-1.0, 1.0]:
 		_flat(root, Vector3(sx * 1.35, 0.04, (FRONT - d) * 0.5), Vector3(0.1, 0.006, d + FRONT), paint)
