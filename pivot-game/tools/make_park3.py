@@ -339,7 +339,7 @@ def vp_dodgem():
     a.part("Roof", o, col=[(0, 0, 3.95, 2 * X + 1.2, 2 * Y + 1.2, 0.24), (0, Y + 0.6, 4.2, 2 * X, 0.16, 1.1), (0, -Y - 0.6, 4.2, 2 * X, 0.16, 1.1)], made="metal", on=posts)
     sign_box(a, "Sign", "DODGY PARKING", (0, Y + 0.85, 5.75), 11.5, 1.7, 1.25, BLUE, on="Roof", double=True, sub="NO LICENCE? NO PROBLEM.")
     rng = rnd_(12)
-    for i, (x, y, f) in enumerate(((-9, -5.6, 20), (-5.5, -5.8, -10), (-1.5, -5.6, 5), (3, -5.8, -15), (7.5, -5.4, 12), (-9.6, 1.0, 80), (9.6, 0.5, -85), (-5.5, 4.8, 170))):
+    for i, (x, y, f) in enumerate(((-9, -5.6, 20), (-5.5, -5.8, -10), (-1.5, -5.6, 5), (3, -5.8, -15), (7.5, -5.4, 12), (-9.6, 1.0, 80), (9.6, 0.5, -85), (-9.0, 5.2, 165))):
         a.spot("car", x, y, H, face=(math.sin(math.radians(f)), math.cos(math.radians(f))))
     for x, f in ((-6.4, 190), (3.2, 172), (6.6, 185)):
         a.spot("free", x + 1.2, 5.6, H, face=(math.sin(math.radians(f)), math.cos(math.radians(f))))

@@ -185,7 +185,7 @@ def country():
     a.wet = np.maximum(smooth(10, 0, ld), smooth(8, 0, e))
     a.shore = np.minimum(ld, e)
     # (where there'll be fields it's smoother)
-    open_ = smooth(-1010, -960, X) * smooth(-320, -290, Z) * smooth(780, 740, Z)
+    open_ = smooth(-1010, -960, X) * smooth(-320, -290, Z) * smooth(780, 740, Z) * smooth(8, 34, a.d)      # (on land, that is)
     a.H = mix(a.H, np.maximum(blur(a.H, 14), 0.4), open_ * smooth(14, 26, a.shore) * smooth(3, 14, a.off((-676, 0, -508, 232))) * smooth(0.05, 0.0, a.keep))
     a.slab((airport[0], airport[1], -224.0, airport[3]))
     a.streets((-662, 14, -522, 218))
