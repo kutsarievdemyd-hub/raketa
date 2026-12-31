@@ -842,13 +842,17 @@ func _fall(delta: float) -> void:
 ## to get through: gives how many kilos of them it had to push over.)
 func _trample(v) -> float:
 	var p: Vector3 = v.global_position
-	var t: Tile = null
-	for o: Tile in _solid:
-		if p.x >= o.at.x and p.x < o.at.x + TILE and p.z >= o.at.y and p.z < o.at.y + TILE:
-			t = o
-			break
-	if t == null:
-		return 0.0
+	var heavy := 0.0
+	# (its nose may well be in the next square already)
+	var r := maxf(absf(v.sweep_lo.z), absf(v.sweep_hi.z)) + 1.0
+	for t: Tile in _solid:
+		if p.x > t.at.x - r and p.x < t.at.x + TILE + r and p.z > t.at.y - r and p.z < t.at.y + TILE + r:
+			heavy += _trample_in(t, v)
+	return heavy
+
+
+func _trample_in(t: Tile, v) -> float:
+	var p: Vector3 = v.global_position
 	_read(t)
 	var xf: Transform3D = v.global_transform
 	var inv := xf.affine_inverse()

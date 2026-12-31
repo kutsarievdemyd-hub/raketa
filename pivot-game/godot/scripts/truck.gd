@@ -660,6 +660,11 @@ static func _press(b: RigidBody3D, f: Vector3, p: Vector3) -> void:
 
 
 ## The truck's driving: springs and tyres on six raycast wheels, engine, brakes, steering.
+## Slowly up something steep: that's what the first gear's for. (`up`: how the nose points.)
+func uphill(up: float) -> float:
+	return 1.0 + 0.8 * clampf(up * 5.0 - 0.4, 0.0, 1.0) * clampf(1.5 - speed / 5.0, 0.0, 1.0)
+
+
 func _drive(state: PhysicsDirectBodyState3D) -> void:
 	var dt := state.step
 	var xf := state.transform
@@ -730,7 +735,7 @@ func _drive(state: PhysicsDirectBodyState3D) -> void:
 		var share := t_front if front else 1.0 - t_front
 		if share > 0.0:
 			if throttle > 0.0 and speed < top * (1.0 - limp * 0.5):
-				f_long += throttle * ENGINE * 0.5 * push * share * (1.0 - limp) * (1.0 if _rough <= 0.0 or t_studs else 0.15)
+				f_long += throttle * ENGINE * 0.5 * push * share * (1.0 - limp) * uphill(fwd_body.y) * (1.0 if _rough <= 0.0 or t_studs else 0.15)
 			elif throttle < 0.0 and speed > -MAX_REVERSE and speed < 1.0:
 				f_long += throttle * ENGINE * 0.35
 		if (throttle < 0.0 and speed > 1.0) or (throttle > 0.0 and speed < -1.0):

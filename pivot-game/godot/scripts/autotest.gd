@@ -4165,6 +4165,118 @@ func _look_dig() -> void:
 	print("DIG DONE")
 
 
+## The tractor and the golf cart: how they go, turn, stop and back up; then through a hedge and a field wall, and
+## the removal truck after them. PIVOT_LOOK=farm PIVOT_WOODS=1 [PIVOT_KINDS=tractor]
+func _look_farm() -> void:
+	var p = world.local_player()
+	var env := OS.get_environment("PIVOT_KINDS")
+	var kinds: PackedStringArray = (env if env != "" else "tractor,golf_cart,truck").split(",")
+	const Farm := preload("res://scripts/isle.gd")
+	_blind(true)
+	var woods = world.anchors["woods"]
+	for kind in kinds:
+		var v = world.truck
+		if kind != "truck":
+			v = load("res://scripts/car_vehicle.gd").new()
+			v.configure(kind, Color("#C23B2E"))
+			v.setup(world, true)
+			world.level_root.add_child(v)
+			world.vehicles.append(v)
+		var yard := Vector3(-202, 0.1, 287)
+		if p.vehicle != null:
+			await _hop_out(p.vehicle)
+		v.place(yard, 0.0)
+		await _frames(10)
+		world._event_all("seat", [p.peer_id, 0, world.vehicles.find(v)])
+		v.seats[0] = p.peer_id
+		await _ticks(60)
+		_check("%s stands on its wheels" % kind, v.global_basis.y.y > 0.995 and v.linear_velocity.length() < 0.1, "%.3f m/s, %.2f up" % [v.linear_velocity.length(), v.global_position.y])
+		if kind != "truck":
+			var from: Vector3 = v.global_position
+			p.test_drive = Vector3(1, 0, 0)
+			await _ticks(210)
+			var went: Vector3 = v.global_position - from
+			_check("%s goes straight" % kind, went.z < -12.0 and absf(went.x) < 0.8, "%.1f m/s after 3.5 s, %s" % [v.speed, went])
+			p.test_drive = Vector3(1, 1, 0)
+			var least := 1.0
+			for i in 150:
+				await get_tree().physics_frame
+				least = minf(least, v.global_basis.y.y)
+			_check("%s turns without falling over" % kind, absf(v.rotation.y) > 0.8 and least > 0.9, "%.2f rad, leans %.3f, %.1f m/s" % [v.rotation.y, least, v.speed])
+			p.test_drive = Vector3(-1, 0, 0)
+			await _ticks(200)
+			_check("%s stops and backs up" % kind, v.speed < -1.5, "%.1f m/s" % v.speed)
+			p.test_drive = Vector3.ZERO
+		# where a hedge, and where a wall stands: across it at a run
+		for what in [&"hedge_a", &"wall_a"]:
+			var best: Array = []
+			for own: Array in woods._grid.values():
+				for t in own:
+					if t.grove.isle == woods.TOWN:
+						continue
+					for q in t.groups:
+						if q[0] != what or int(q[2]) < 6:
+							continue
+						var xf: Transform3D = woods._xf(t.grove.isle, int(q[1]) + int(q[2]) / 2, t.grove.mid)
+						var side := xf.basis.z.normalized()
+						# (level, dry, and nothing else on the way)
+						var a := xf.origin - side * 13.0
+						var b := xf.origin + side * 9.0
+						a.y = Farm.height(a.x, a.z)
+						b.y = Farm.height(b.x, b.z)
+						if a.y < 0.5 or b.y < 0.5 or absf(a.y - xf.origin.y) > 1.3 or absf(b.y - xf.origin.y) > 1.3 or woods.in_the_way(a, b + side * 5.0, 2.6):
+							continue
+						best.append([a, b, xf.origin, side, t.grove.isle, int(q[1]) + int(q[2]) / 2, t.grove.mid])
+			if best.is_empty():
+				print("FARM no %s to be found" % what)
+				continue
+			var e: Array = best[(best.size() / 2 + kinds.find(kind) * 8) % best.size()]
+			var d: Vector3 = e[3]
+			v.place(e[0] + Vector3(0, 0.3, 0), atan2(-d.x, -d.z))
+			await _secs(0.6)
+			p.test_drive = Vector3(1, 0, 0)
+			var top := 0.0
+			var after := 99.0
+			for i in 420:
+				await get_tree().physics_frame
+				var on: float = (v.global_position - e[2]).dot(d)
+				if i % 30 == 0 and OS.has_environment("PIVOT_TRACE"):
+					var hits: Array = []
+					for o in v.get_colliding_bodies():
+						hits.append("%s/%s" % [o.get_parent().name, o.name])
+						for t in woods._solid:
+							if t.body == o or t.hedge == o:
+								for g in t.groups:
+									for r in range(int(g[1]), int(g[1]) + int(g[2])):
+										var x: Transform3D = woods._xf(t.grove.isle, r, t.grove.mid)
+										if x.origin.distance_to(v.global_position) < 7.0 and not g[0] in woods.CROPS:
+											hits.append("%s %s %.1f" % [g[0], v.to_local(x.origin).snapped(Vector3.ONE * 0.1), x.basis.y.length()])
+					print("FARM %3d on %.1f v %.1f y %.2f nose %.2f ground %.2f %s" % [i, on, v.speed, v.global_position.y, v.global_basis.z.y, Farm.height(v.global_position.x, v.global_position.z), hits])
+				if on < -float(v.sweep_hi.z) - 0.6:
+					top = maxf(top, v.speed)
+				elif on < 3.5:
+					after = minf(after, v.speed)
+				if on > 6.0:
+					break
+			p.test_drive = Vector3.ZERO
+			var through: float = (v.global_position - e[2]).dot(d)
+			# (it may have slid a bit to the side on its way: any of the pieces round there)
+			var down := false
+			for r in range(e[5] - 2, e[5] + 3):
+				var lies: Transform3D = woods._xf(e[4], r, e[6])
+				if lies.origin.distance_to(e[2]) < 2.6:
+					down = down or (lies.basis.y.length() < 0.5 if what == &"wall_a" else lies.basis.y.normalized().y < 0.6)
+			if OS.has_environment("PIVOT_TRACE"):
+				var near := PackedStringArray()
+				for r in range(e[5] - 3, e[5] + 4):
+					var x: Transform3D = woods._xf(e[4], r, e[6])
+					near.append("%.1f:%.2f" % [x.origin.distance_to(e[2]), x.basis.y.length()])
+				print("FARM pieces ", near)
+			_check("%s through a %s" % [kind, what], through > 3.0 and v.global_basis.y.y > 0.8 and down, "%.1f m past it, %.1f m/s before, %.1f after, at %s, %d such places" % [through, top, after, e[2], best.size()])
+			await _secs(1.0)
+	print("FARM DONE")
+
+
 ## CHUCK at work. PIVOT_FORK=drive,crate,high,car,wall (all of them if there's nothing).
 func _look_fork() -> void:
 	var p = world.local_player()
