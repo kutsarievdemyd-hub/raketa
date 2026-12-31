@@ -40,6 +40,7 @@ const PAINT := {"depot": Color("#FFD23F"), "police": Color("#3FA9F5"), "train": 
 	"wheel": Color("#F0504A"), "flag": Color("#5FCB6B"), "star": Color("#FFF6E5")}
 
 var world: Node
+var is_map := true             # (hud.gd: Dot's cards stay where they are)
 var mid := Vector2.ZERO        # what's in the middle of it
 var k := 0.6                   # pixels a metre
 var _k := 0.6                  # ...on its way there

@@ -1384,7 +1384,7 @@ func _draw_cards(sz: Vector2, v) -> void:
 		if not v.cards.has(ch):
 			continue
 		var e: Dictionary = v.cards[ch]
-		var h := _draw_card(Vector2(24.0 if tuner == null else 618.0, y), e, now, sz)
+		var h := _draw_card(Vector2(618.0 if tuner != null and tuner.get("is_map") != true else 24.0, y), e, now, sz)
 		y -= h + 12.0
 
 

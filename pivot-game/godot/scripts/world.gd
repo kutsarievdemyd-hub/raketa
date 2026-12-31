@@ -1576,6 +1576,8 @@ func _learnt(delta: float) -> void:
 	_lesson = 0.0
 	for e: Array in Skills.count():
 		voice.note(Skills.said(e[0], e[1]), 5.0)
+		if int(e[1]) >= Skills.MOST:
+			Achievements.unlock("overqualified")
 		sfx.play("ding", -4.0, 0.9)
 		tell_good()
 
@@ -1981,6 +1983,8 @@ func on_beast_hit(at: Vector3, v: Node3D, speed: float, kg: float, kind: String)
 		return
 	if me != null and me.seat >= 0 and me.global_position.distance_squared_to(v.global_position) < 90.0:
 		_shake = maxf(_shake, clampf(speed * 0.035 * kg / (kg + 90.0), 0.02, 0.7))
+		if kind == "cow" and speed > 4.0 and v.driver() == me.peer_id:
+			Achievements.unlock("holy_cow")
 	if not multiplayer.is_server():
 		if me != null and v.driver() == me.peer_id:
 			_c_beast_hit.rpc_id(1, at, no, speed, kg, kind)

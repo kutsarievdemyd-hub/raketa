@@ -325,8 +325,8 @@ func _solo() -> void:
 	truck.global_transform = Transform3D(Basis(Vector3.FORWARD, 1.7) * truck.global_basis, truck.global_position + Vector3(0, 1.5, 0))
 	await _secs(2.5)
 	# it may roll on over onto its roof first: give it time to come to rest
-	for i in 14:
-		if truck.flipped and truck.linear_velocity.length() < 0.5:
+	for i in 40:
+		if truck.flipped and truck.linear_velocity.length() < 0.3:
 			break
 		await _secs(0.25)
 	_check("truck can tip over", truck.flipped, "up.y %.2f, %.1f m/s" % [truck.global_basis.y.y, truck.linear_velocity.length()])
@@ -6491,7 +6491,16 @@ func _look_at() -> void:
 	for spec in OS.get_environment("PIVOT_AT").split(";", false):
 		var F := Transform3D()
 		var nums: String = spec
-		if spec.begins_with("#"):
+		if spec.begins_with("vent:"):      # vent:3:… as seen from beside the third steaming manhole
+			var i := int(spec.get_slice(":", 1))
+			nums = spec.get_slice(":", 2)
+			for n: MeshInstance3D in world.find_children("*", "MeshInstance3D", true, false):
+				if n.material_override is ShaderMaterial and n.material_override.shader != null and n.material_override.shader.resource_path.ends_with("steam.gdshader"):
+					i -= 1
+					if i < 0:
+						F.origin = n.global_position
+						break
+		elif spec.begins_with("#"):
 			var i := int(spec.trim_prefix("#").get_slice(":", 0))
 			nums = spec.get_slice(":", 1)
 			F = Shells.bs[i]["F"]

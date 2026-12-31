@@ -176,6 +176,8 @@ Karen from 4B blocks the hallway. Drill Guy shakes everything you carry. There i
 - **1–4 player co-op** online, or solo
 - **A big open city**: 49 blocks with traffic, shops, parks, a lake, a fun fair, a skate park and the suburbs
 - **An archipelago**: a port, a beach, rich hills, an airport, a big stretch of countryside, and five islands of their own: docks (Crate Island), a fishing village (Clamshell Cove), a resort (Palm Isle), a snowed-in one with a cable car (Chillblaine) and a volcano with an amusement park on it (LAVALAND)
+- **A countryside with something in it**: over a hundred fields with hedges and dry-stone walls you can drive through, vineyards, pineapple plantations, and four hundred animals with opinions (the geese chase back)
+- **A map of all of it on M**, with the railways, your friends and a mark that shows you the way along the roads
 - **A railway with a line, a bridge, a station and a different train for every island**: ride along, or take the train yourself
 - **Four ways to deliver**: the truck, a cargo boat, a freight train and a twin-prop freighter
 - **Free roam**: take any car, bike, plane, train or excavator; a depot of your own with a garage and a tuning shop; skills that grow by doing; police with doughnuts
@@ -183,7 +185,7 @@ Karen from 4B blocks the hallway. Drill Guy shakes everything you carry. There i
 - **Detailed models**: cars with see-through windows and seats behind them, trees with branches and leafy crowns, passers-by in shoes with briefcases and coffee, movers with boots and a tool belt, cast-iron lamp posts and traffic lights with visors
 - **Breakable everything:** cargo, cars, shop windows, walls, trees, lamp posts, bus stops, fences, fountains, school buses, garden gnomes, and your own truck
 - **Comic speech bubbles**: the dispatcher radios in, clients phone you, passers-by yell at your driving
-- **28 achievements**, including *Insurance Fraud*, *Frequent Flyer* and *Glug Glug*
+- **32 achievements**, including *Insurance Fraud*, *Frequent Flyer*, *Holy Cow* and *Glug Glug*
 - **Photo mode** for your worst moments
 
 **Fragile Movers**: because "lift with your legs" is just a suggestion.
@@ -227,5 +229,6 @@ Co-op · Physics · Funny · Party Game · Local Co-Op · Online Co-Op · Casual
 - [x] Two more islands (snow, volcano with LAVALAND), the countryside, the hills of Upper Crust, 100 jobs all over the map
 - [x] Free roam, depot, garage, tuning, skills, police
 - [x] A railway line and a train of its own for every island; jobs by rail to all of them
+- [x] A map on M, fields and plantations on every island, twelve kinds of animals
 - [ ] Animated characters (walk cycle, ragdoll on banana slip)
 - [ ] More levels (piano, flat-pack wardrobe boss), instant replay, Steam lobbies

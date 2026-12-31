@@ -37,6 +37,10 @@ const LIST := {
 	"grand_theft": ["Grand Theft Moving", "Take somebody's car in free roam."],
 	"busted": ["Busted", "Get arrested. Smile for the camera."],
 	"getaway": ["Moved On", "Shake off the police with three stars or more."],
+	"holy_cow": ["Holy Cow", "Send a cow flying. She's fine. She's furious."],
+	"goose_chase": ["Wild Goose Chase", "Get pecked by a goose."],
+	"extra_seating": ["Extra Seating", "Bolt a couch to the roof of a car."],
+	"overqualified": ["Overqualified", "Reach level 10 in anything at all."],
 }
 
 

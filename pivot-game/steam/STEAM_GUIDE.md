@@ -65,7 +65,7 @@
 
 ### Досягнення Steam
 
-У грі вже є 15 трофеїв (`godot/scripts/achievements.gd`). У Steamworks → **Stats & Achievements** створи досягнення з тими самими API-назвами (`hired`, `banana`, `flip`, `modern_art`, `public_enemy`, `fired`, `five_star`, `not_a_scratch`, `speed`, `night_owl`, `regular`, `higgins_out`, `star_collector`, `small_business`, `career_mover`). Назви й описи бери з того ж файлу. Картинки 256×256 (кольорова й сіра) вже готові в `steam/achievements/` (`<id>.png` і `<id>_locked.png`, генерує `tools/make_achievement_icons.py`). Тоді з GodotSteam залишиться в `Achievements.unlock()` дописати один рядок `Steam.setAchievement(id)`.
+У грі вже є 32 трофеї (`godot/scripts/achievements.gd`). У Steamworks → **Stats & Achievements** створи досягнення з тими самими API-назвами (`hired`, `banana`, `flip`, `modern_art`, `public_enemy`, `fired`, `five_star`, `not_a_scratch`, `speed`, `night_owl`, `regular`, `higgins_out`, `star_collector`, `small_business`, `career_mover`, `post_round`, `ghosts`, `swan`, `hot_stuff`, `world_tour`, `sea_legs`, `all_aboard`, `frequent_flyer`, `glug`, `window_shopping`, `grand_theft`, `busted`, `getaway`, `holy_cow`, `goose_chase`, `extra_seating`, `overqualified`). Назви й описи бери з того ж файлу. Картинки 256×256 (кольорова й сіра) вже готові в `steam/achievements/` (`<id>.png` і `<id>_locked.png`, генерує `tools/make_achievement_icons.py`). Тоді з GodotSteam залишиться в `Achievements.unlock()` дописати один рядок `Steam.setAchievement(id)`.
 
 ## 5. Завантажити збірку (SteamPipe)
 

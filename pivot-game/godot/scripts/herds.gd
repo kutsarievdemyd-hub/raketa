@@ -8,6 +8,7 @@ extends Node3D
 const Art = preload("res://scripts/art.gd")
 const Fx = preload("res://scripts/fx.gd")
 const Isle = preload("res://scripts/isle.gd")
+const Achievements = preload("res://scripts/achievements.gd")
 
 enum {ON, FLEE, FLY, DOWN, BACK, UP, CHASE}
 
@@ -475,6 +476,8 @@ func _move(h: Herd, i: int, dt: float, near: bool, me: Node3D) -> void:
 						_say(h, b, -1.0)
 						me.velocity += d / maxf(l, 0.1) * 3.4 + Vector3(0, 1.6, 0)
 						world.sfx.play_at("punch", b.at, -10.0, 1.6)
+						if h.kind == "goose":
+							Achievements.unlock("goose_chase")
 		FLY:
 			if h.meta.has("flies") and b.goal != Vector3.ZERO:
 				_wheel(h, b, dt)

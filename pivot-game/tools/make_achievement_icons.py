@@ -15,22 +15,35 @@ ICONS = {
     "hired": (("YOU'RE", "HIRED!"), (43, 179, 163), "✔"),
     "banana": (("BANANA", "VICTIM"), (245, 183, 0), "✱"),
     "flip": (("INSURANCE", "FRAUD"), (229, 72, 77), "↻"),
-    "modern_art": (("MODERN", "ART"), (199, 125, 255), "✂"),
+    "modern_art": (("MODERN", "ART"), (238, 108, 150), "✂"),
     "public_enemy": (("PUBLIC", "ENEMY"), (229, 72, 77), "$"),
     "fired": (("FIRED.", ""), (90, 98, 112), "✘"),
     "five_star": (("GRANDMA'S", "FAVOURITE"), (245, 183, 0), "★"),
     "not_a_scratch": (("NOT A", "SCRATCH"), (43, 179, 163), "♥"),
-    "speed": (("SPEED", "DEMON"), (255, 122, 26), "»"),
+    "speed": (("SPEED", "DEMON"), (229, 72, 77), "»"),
     "night_owl": (("NIGHT", "OWL"), (59, 82, 160), "☾"),
     "regular": (("REGULAR", "CUSTOMER"), (59, 167, 255), "10"),
     "higgins_out": (("SHE MOVED", "OUT!"), (126, 217, 87), "9"),
     "star_collector": (("STAR", "COLLECTOR"), (245, 183, 0), "100"),
     "small_business": (("SMALL", "BUSINESS"), (43, 179, 163), "$$"),
-    "career_mover": (("CAREER", "MOVER"), (255, 122, 26), "♛"),
+    "career_mover": (("CAREER", "MOVER"), (245, 183, 0), "♛"),
     "sea_legs": (("SEA", "LEGS"), (46, 134, 171), "⚓"),
     "all_aboard": (("ALL", "ABOARD"), (59, 104, 192), "≡"),
     "frequent_flyer": (("FREQUENT", "FLYER"), (59, 167, 255), "✈"),
     "glug": (("GLUG", "GLUG"), (43, 179, 163), "~"),
+    "post_round": (("THE", "KNACK"), (43, 179, 163), "3"),
+    "ghosts": (("WHO YOU GONNA", "CALL? MOVERS."), (59, 82, 160), "☁"),
+    "swan": (("SWAN", "LAKE"), (59, 167, 255), "❄"),
+    "hot_stuff": (("FINDERS,", "KEEPERS"), (229, 72, 77), "☺"),
+    "world_tour": (("SEEN THE", "WORLD"), (46, 134, 171), "⚑"),
+    "window_shopping": (("WINDOW", "SHOPPING"), (245, 183, 0), "◫"),
+    "grand_theft": (("GRAND THEFT", "MOVING"), (90, 98, 112), "⚡"),
+    "busted": (("BUSTED", ""), (59, 104, 192), "☹"),
+    "getaway": (("MOVED", "ON"), (126, 217, 87), "➜"),
+    "holy_cow": (("HOLY", "COW"), (126, 217, 87), "♉"),
+    "goose_chase": (("WILD GOOSE", "CHASE"), (59, 167, 255), "✌"),
+    "extra_seating": (("EXTRA", "SEATING"), (43, 179, 163), "⚒"),
+    "overqualified": (("OVER-", "QUALIFIED"), (245, 183, 0), "10"),
 }
 
 
@@ -65,7 +78,7 @@ def badge(lines, col, sym):
 def main():
     out = sys.argv[1]
     os.makedirs(out, exist_ok=True)
-    sheet = Image.new("RGBA", (256 * 5, 256 * 6), (240, 236, 228, 255))
+    sheet = Image.new("RGBA", (256 * 6, 256 * 7), (240, 236, 228, 255))
     for i, (k, (lines, col, sym)) in enumerate(ICONS.items()):
         im = badge(lines, col, sym)
         im.save(os.path.join(out, f"{k}.png"))
@@ -74,9 +87,9 @@ def main():
         g = Image.blend(Image.new("RGBA", g.size, (40, 40, 40, 0)), g, 0.75)
         g.putalpha(im.split()[3])
         g.save(os.path.join(out, f"{k}_locked.png"))
-        sheet.alpha_composite(im, ((i % 5) * 256, (i // 5) * 256))
-        if i < 5:
-            sheet.alpha_composite(g, (i * 256, 3 * 256))
+        sheet.alpha_composite(im, ((i % 6) * 256, (i // 6) * 256))
+        if i < 6:
+            sheet.alpha_composite(g, (i * 256, 6 * 256))
     sheet.save(os.path.join(out, "_sheet.png"))
 
 

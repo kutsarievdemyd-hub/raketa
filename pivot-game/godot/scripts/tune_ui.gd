@@ -6,6 +6,7 @@ extends Control
 const SettingsUI = preload("res://scripts/settings_ui.gd")
 const UI = preload("res://scripts/ui.gd")
 const Tuning = preload("res://scripts/tuning.gd")
+const Achievements = preload("res://scripts/achievements.gd")
 const Cars = preload("res://scripts/cars.gd")
 
 const WIDE := 560.0
@@ -309,6 +310,8 @@ static func cash(n: int) -> String:
 
 ## Prices, buttons, marks: as things stand.
 func _refresh() -> void:
+	if String(Tuning.TOPS[clampi(Tuning.at(v.tune, "top"), 1, Tuning.TOPS.size() - 1)][0]) == "couch":
+		Achievements.unlock("extra_seating")
 	_money.text = "$" + cash(garage.bank())
 	var keep := _scroll.scroll_vertical
 	_fill()
