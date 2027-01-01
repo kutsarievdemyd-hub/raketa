@@ -3523,6 +3523,8 @@ func _look_passes() -> void:
 	var rd := RenderingServer.get_rendering_device()
 	var n := maxi(1, OS.get_environment("PIVOT_N").to_int())
 	var by: String = OS.get_environment("PIVOT_BY")
+	if OS.get_environment("PIVOT_PERF_AS") != "":
+		get_viewport().mesh_lod_threshold *= float(DisplayServer.window_get_size().y) / OS.get_environment("PIVOT_PERF_AS").to_float()
 	for at in OS.get_environment("PIVOT_AT").split(";", false):
 		var q := at.split_floats(",")
 		_shoot_cam(Vector3(q[0], q[1], q[2]), Vector3(q[3], q[4], q[5]), q[6] if q.size() > 6 else 70.0)
@@ -4228,9 +4230,23 @@ func _look_prof() -> void:
 	var frames := Engine.get_process_frames()
 	print("PROF begins")
 	EngineDebugger.profiler_enable("scripts", true)
+	var t0 := Time.get_ticks_usec()
+	var tp := 0.0
+	var tf := 0.0
+	var all: Array[float] = []
+	var was := t0
 	for k in n:
 		await get_tree().process_frame
+		tp += Performance.get_monitor(Performance.TIME_PROCESS)
+		tf += Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)
+		all.append((Time.get_ticks_usec() - was) / 1000.0)
+		was = Time.get_ticks_usec()
 	EngineDebugger.profiler_enable("scripts", false)
+	all.sort()
+	# (with --fixed-fps 60 and nothing drawn: one step of the physics and one of everything else a frame)
+	print("PROF wall %.2f ms a frame (middle %.2f, 99%% %.2f, longest %.2f); process %.2f, physics %.2f; %d bodies awake, %d pairs, %d islands" % [
+		(was - t0) / 1000.0 / n, all[n / 2], all[n * 99 / 100], all[n - 1], tp / n * 1000.0, tf / n * 1000.0,
+		Performance.get_monitor(Performance.PHYSICS_3D_ACTIVE_OBJECTS), Performance.get_monitor(Performance.PHYSICS_3D_COLLISION_PAIRS), Performance.get_monitor(Performance.PHYSICS_3D_ISLAND_COUNT)])
 	var Fk = load("res://scripts/folk.gd")
 	var kinds := {}
 	for f in Fk._close:
@@ -9165,6 +9181,46 @@ func _cam_flat(on: bool, size: float = 10.0) -> void:
 
 ## PIVOT_LOOK=at: pictures from anywhere: PIVOT_AT="x,y,z,to x,to y,to z[,fov];..." (building #i's own
 ## frame with "#i:x,y,z,..."). PIVOT_AT_OPEN=1 opens the buildings the frames are of.
+## PIVOT_LOOK=flick: what blinks as one flies over it? PIVOT_AT="x,y,z,tx,ty,tz[,fov[,m/s]];...": seven pictures
+## running from each, as close together as they come in the game (--fixed-fps 60). PIVOT_UP="fsr:0.5,fsr2:0.5,..."
+## how the picture's brought up to size, one after the other; PIVOT_N pictures before those that are kept.
+func _look_flick() -> void:
+	var ups := OS.get_environment("PIVOT_UP").split(",", false)
+	if ups.is_empty():
+		ups = PackedStringArray([""])
+	var warm := maxi(3, int(OS.get_environment("PIVOT_N")))
+	world.hud.visible = false
+	world.local_player().visible = false
+	var k := 0
+	for spec in OS.get_environment("PIVOT_AT").split(";", false):
+		var q := spec.split_floats(",")
+		var at := Vector3(q[0], q[1], q[2])
+		var to := Vector3(q[3], q[4], q[5])
+		var step := (to - at).slide(Vector3.UP).normalized() * (q[7] if q.size() > 7 else 60.0) / 60.0
+		for up in ups:
+			_blind(true)
+			_shoot_cam(at, to, q[6] if q.size() > 6 else 70.0)
+			await _frames(50)
+			var vp := get_viewport()
+			var smooth := up.begins_with("fsr2") or up.begins_with("taa")
+			if up != "":
+				vp.msaa_3d = Viewport.MSAA_DISABLED if smooth else Viewport.MSAA_2X
+				vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED if smooth else Viewport.SCREEN_SPACE_AA_SMAA
+				vp.use_taa = up.begins_with("taa")
+				vp.scaling_3d_mode = {"fsr": Viewport.SCALING_3D_MODE_FSR, "taafsr": Viewport.SCALING_3D_MODE_FSR, "fsr2": Viewport.SCALING_3D_MODE_FSR2}.get(up.get_slice(":", 0), Viewport.SCALING_3D_MODE_BILINEAR)
+				vp.scaling_3d_scale = float(up.get_slice(":", 1))
+				vp.fsr_sharpness = 0.35
+			_blind(false)
+			for i in warm + 7:
+				_scam.global_position = at + step * i
+				await RenderingServer.frame_post_draw
+				if i >= warm:
+					get_viewport().get_texture().get_image().save_png("%s/f%d_%d.png" % [OS.get_environment("PIVOT_SHOTS_DIR"), k, i - warm])
+			print("FLICK f%d: %s %s, a picture takes %d ms here" % [k, spec, up, Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0])
+			k += 1
+	print("FLICK done")
+
+
 func _look_at() -> void:
 	world.hud.visible = false
 	world.local_player().visible = false
@@ -10999,6 +11055,67 @@ func _look_fly() -> void:
 
 ## PIVOT_LOOK=land: coming in to land at the airport (or PIVOT_FROM="x,y,z,yaw") with the hud on, S held; a picture
 ## every PIVOT_EVERY seconds.
+## PIVOT_LOOK=reverse: every kind of plane, on the ground: S and it rolls back, W and it stops and goes again;
+## in the air S never makes it go backwards.
+func _look_reverse() -> void:
+	var p = world.local_player()
+	var kinds: Array = []
+	for k: String in world.PlaneScript.Planes.KINDS:
+		kinds.append(k)
+	var part := int(OS.get_environment("PIVOT_PART"))
+	kinds = kinds.filter(func(k: String) -> bool: return kinds.find(k) % 3 == part)
+	for kind: String in kinds:
+		var v = world.PlaneScript.new()
+		v.configure(kind)
+		v.setup(world, true)
+		world.level_root.add_child(v)
+		world.vehicles.append(v)
+		var vi: int = world.vehicles.size() - 1
+		v.place(YARD + Vector3(0, 0.1, 60.0), 0.0)
+		if v.floats and not v.spec.get("lands", false):
+			v.place(Vector3(20.0, -1.0, -680.0), 0.0)
+		world._event_all("seat", [p.peer_id, 0, vi])
+		v.seats[0] = p.peer_id
+		await _ticks(60)
+		var from: Vector3 = v.global_position
+		var ahead: Vector3 = -v.global_basis.z
+		p.test_drive = Vector3(-1.0, 0.0, 0.0)
+		await _ticks(300)
+		var back: float = (v.global_position - from).dot(ahead)
+		var vb: float = v.linear_velocity.dot(ahead)
+		p.test_drive = Vector3.ZERO
+		await _ticks(200)
+		var at2: Vector3 = v.global_position
+		p.test_lift = 1.0
+		await _ticks(150)
+		var arrow: float = (v.global_position - at2).dot(ahead)
+		p.test_lift = 0.0
+		p.test_drive = Vector3(-1.0, 1.0, 0.0)
+		var y0: float = v.global_rotation.y
+		await _ticks(180)
+		var round_ := rad_to_deg(wrapf(v.global_rotation.y - y0, -PI, PI))
+		ahead = -v.global_basis.z
+		p.test_drive = Vector3(1.0, 0.0, 0.0)
+		await _ticks(240)
+		var vf: float = v.linear_velocity.dot(-v.global_basis.z)
+		var way: String = v.spec.get("way", "")
+		_check("%s (%s) rolls back on the ground" % [kind, way], not (way in ["wing", "sea"]) or back < -12.0 and back > -40.0 and vf > 0.5 and arrow < -2.0, "back %.1f m, %.1f m/s, turned %.0f deg, then ahead %.1f m/s; arrow down %.1f m" % [back, vb, round_, vf, arrow])
+		if way == "wing" or way == "sea":
+			v.place(Vector3(-330.0, 120.0, -300.0), 0.0)
+			v.launch(-v.global_basis.z * v.v_cruise)
+			p.test_drive = Vector3(-1.0, 0.0, 0.0)
+			var least := 99.0
+			for i in 300:
+				await get_tree().physics_frame
+				least = minf(least, v.linear_velocity.dot(-v.global_basis.z))
+			_check("%s doesn't go backwards in the air" % kind, least > 0.0, "slowest %.1f m/s" % least)
+		_hands_off(p)
+		world._event_all("seat", [p.peer_id, -1, vi])
+		v.place(Vector3(-360.0 + 30.0 * (vi % 12), 0.5, -900.0 - 30.0 * (vi / 12)), 0.0)       # (out of the way)
+		v.freeze = true
+	print("REVERSE done")
+
+
 func _look_land() -> void:
 	var p = world.local_player()
 	var kind := OS.get_environment("PIVOT_AIR")

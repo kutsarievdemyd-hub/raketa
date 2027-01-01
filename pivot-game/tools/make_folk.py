@@ -970,6 +970,228 @@ def mover4(F):
     crew(F, Build(fat=-0.2), L, extra=lambda h: glasses(F, h, "square", "#22242A"))
 
 
+# ------------------------------------------------------------------ the story (STORY_CONCEPT.md)
+
+def tape_on(F, p, n, w, h, turn=0.0, c="#C9CED4", bone="Head"):
+    """A strip of sticky tape at `p`, flat against `n`."""
+    n = unit(n)
+    a = unit(np.cross((0, 1, 0), n))
+    b = np.cross(n, a)
+    R = np.stack([a, b, n], 1) @ rot((0, 0, 1), turn)
+    F.add(rbox(np.asarray(p, float) + n * 0.002, (w, h, 0.004), 0.0015, R, 1), c, PLAIN, bone, 0.35)
+
+
+@folk("ped_skimp", 1.05, hold="none", stride=0.9)
+def skimpton(F):
+    """Mayor Skimpton: a cheap suit, too short everywhere, and the price still on it."""
+    bd = Build(fat=-0.45, broad=0.35)
+    stance(bd)
+    L = Look(skin=PALE, hair="side", hair_c="#1E1A18", nose="long", smile=1.0, mood=0.1, jaw=0.22, chin=1.0, long=1.07, wide=0.95, cheek=0.1, eyes="#4C8A5A", brow_t=0.7, lashes=False)
+    h = face(F, L)
+    # (half a moustache: the other half would have cost extra)
+    p, _ = front_of(h, 0.018, 1.437)
+    F.add(strand([p + (-0.012, 0.0, -0.004), p + (0.012, 0.003, -0.005), p + (0.036, -0.004, 0.006)], 0.007, 0.004, 9, 8), "#1E1A18", HAIR, "Head", 0.8)
+    shirt(F, bd, "#F1EBDD", 0, buttons=None)
+    tie(F, bd, "#2F7A4A", DOTS, "#E8C24A", long=1.03)
+    jacket(F, bd, "#6F8F5A", 0, v=1.04, y0=0.83, buttons=1, lapel=0.042, pattern=PLAID, second="#8FAE74", flare=0.05, hanky="#F1EBDD")
+    trousers(F, bd, "#6F8F5A", 0, pattern=PLAID, second="#8FAE74", r0=0.074, r1=0.046, y1=0.24, crease=0.003)
+    socks(F, "#E8C24A", 0.27, stripe="#2F7A4A")
+    # the sash
+    ys = np.linspace(1.255, 0.875, 24)
+    xs = np.linspace(0.115, -0.115, 24)
+    an = [ang(bd, y, x) for y, x in zip(ys, xs)]
+    F.add(ribbon([surf(bd, y, a, 0.024) for y, a in zip(ys, an)], [nrm(bd, y, a) for y, a in zip(ys, an)], 0.080, 0.005), "#C9302C", CLOTH, body_w, 0.7)
+    a = ang(bd, 0.89, -0.10)
+    F.add(disc(surf(bd, 0.89, a, 0.036), nrm(bd, 0.89, a), 0.036, 0.010, 20), "#E8C24A", METAL, "Hips", 0.25)
+    # the price tag on his cuff
+    hands(F, L.skin, big=1.05)
+    path, _ = arm_path(1, ARM_U + ARM_F - 0.10, ARM_U + ARM_F - 0.05)
+    q = np.asarray(path[0], float)
+    F.add(loft(bezier([q + (0.045, 0.0, 0.0), q + (0.07, -0.02, 0.0), q + (0.075, -0.06, 0.0)], 8), 0.0015, 0.0015, 5), "#F4F1EA", CLOTH, "ForeR", 0.8)
+    F.add(rbox(q + (0.077, -0.10, 0.0), (0.006, 0.085, 0.055), 0.002, rot((0, 0, 1), 0.1)), "#F4E9C8", PLAIN, "ForeR", 0.9)
+    F.add(rbox(q + (0.0812, -0.105, 0.0), (0.002, 0.012, 0.038), 0.0008, rot((0, 0, 1), 0.1)), "#C9302C", PLAIN, "ForeR", 0.9)
+    shoes(F, "dress", "#5A3420", sole="#2A2420")
+
+
+@folk("ped_dot", 0.95, hold="none", stride=0.9)
+def dot(F):
+    """Dot, who answers the phones. All of them."""
+    bd = Build(fat=0.35, fem=0.9, chest=0.8)
+    stance(bd)
+    L = Look(skin=BROWN, hair="bun", hair_c="#241712", nose="button", smile=0.15, mood=-0.35, lashes=True, lips="#A8524A", eyes="#3B2415", eye=1.05, cheek=0.8, age=0.3)
+    h = face(F, L, "headphones", "#E8C24A", specs=("round", "#C9302C"))
+    p = np.array([0.19, HEAD_C[1] - 0.03, -0.01])
+    F.add(loft(bezier([p, p + (0.0, -0.05, -0.07), p + (-0.06, -0.085, -0.14), p + (-0.115, -0.08, -0.175)], 16), 0.0042, 0.0042, 7), "#22242A", PLAIN, "Head", 0.4)
+    F.add(ball(p + (-0.118, -0.08, -0.177), (0.016, 0.012, 0.012), 12, 8), "#22242A", KNIT, "Head", 0.95)
+    # a pencil in her hair
+    F.add(loft([(-0.13, HEAD_C[1] + 0.17, 0.10), (0.11, HEAD_C[1] + 0.25, 0.10)], 0.006, 0.006, 6), "#F0B429", PLAIN, "Head", 0.5)
+    shirt(F, bd, "#F4EFE4", 0, pattern=DOTS, second="#C9504A", buttons=None)
+    jacket(F, bd, "#D9973A", TOP, v=1.06, y0=0.80, buttons=3, lapel=0.0, stuff=KNIT, btn="#8A5A32", flare=0.27)
+    skirt(F, bd, "#3E5F7A", BOTTOM, y1=0.44, flare=0.20, waves=0, pleats=18)
+    tights(F, bd, "#33415A", r1=0.039)
+    lanyard(F, bd, "#C9302C")
+    hands(F, L.skin, big=0.95)
+    watch(F, -1, "#C9302C")
+    shoes(F, "slipper", "#F2A7B5", sole="#F4F1EA")
+
+
+@folk("ped_soldier", 1.03, hold="none", stride=1.0)
+def soldier(F):
+    bd = Build(fat=0.15, broad=1.0)
+    stance(bd)
+    L = Look(skin=TAN, hair="buzz", hair_c="#2A1912", nose="wide", beard="stubble", smile=0.1, mood=-0.3, chin=0.9, jaw=0.12, eyes="#3B2415", brow_t=1.3)
+    face(F, L, "hardhat", "#5F7048")
+    shirt(F, bd, "#7C8A5A", 0, pattern=CAMO, second="#5F6B42", sleeves="rolled", skin=L.skin, pock=True, buttons="#4A4A36")
+    for s in (-1, 1):
+        F.add(ribbon(*strap_over(bd, s * 0.095, 0.93, s * 0.07, 0.93, s * 0.098, out=0.012), 0.034, 0.005), "#4A4A36", CLOTH, body_w, 0.8)
+    trousers(F, bd, "#6B7750", 0, r0=0.092, r1=0.064, folds=0.006)
+    belt(F, torso(bd, 0.86, 0.01), "#4A4A36", "#8A8F7A", h=0.05)
+    for x in (0.12, 0.045, -0.06, -0.13):
+        a = ang(bd, 0.89, x, 0.02)
+        F.add(rbox(surf(bd, 0.885, a, 0.034), (0.058, 0.075, 0.042), 0.010, rot((0, 1, 0), -a)), "#5A6142", CLOTH, "Hips", 0.9)
+    backpack(F, bd, "#5A6142", 0, second="#4A4A36", big=1.1, roll="#8A8F6A")
+    hands(F, L.skin, big=1.05)
+    shoes(F, "boot", "#3A3024", sole="#22201C")
+
+
+@folk("ped_nerd", 0.98, hold="none", stride=0.95)
+def nerd(F):
+    """All of I.T."""
+    bd = Build(fat=-0.3, broad=-0.1)
+    stance(bd)
+    L = Look(skin=PALE, hair="curly", hair_c="#8A5A2E", nose="small", smile=0.3, mood=0.4, eyes="#4A6B8A", freckles=True, eye=1.06, jaw=0.2)
+    face(F, L, None, specs=("square", "#22242A"))
+    hoodie(F, bd, "#3B4A63", TOP, L=L)
+    jeans(F, bd, "#2C4264")
+    lanyard(F, bd, "#35C28A", out=0.02)
+    hands(F, L.skin)
+    watch(F, -1, "#22242A", "#35C28A")
+    shoes(F, "sneaker", "#F4F1EA", sole="#35C28A")
+
+
+@folk("ped_smith", 1.05, hold="none", stride=0.95)
+def smith(F):
+    """A perfectly ordinary man."""
+    bd = Build(fat=0.4, broad=1.2)
+    stance(bd)
+    L = Look(skin=FAIR, hair="buzz", hair_c="#5A3A22", nose="wide", beard="handlebar", smile=0.5, mood=0.2, chin=0.9, jaw=0.1, eyes="#4A6B8A", brow_t=1.5)
+    h = face(F, L, "fedora", "#A98F62", "#3A2A1E", specs=("sun", "#22242A", True))
+    # the moustache comes with sticky tape
+    for s, t in ((1, 0.35), (-1, -0.5)):
+        p, n = front_of(h, s * 0.062, 1.437)
+        tape_on(F, p + (0, 0, -0.016), (s * 0.5, 0.0, -1.0), 0.046, 0.017, t, "#E9EEF0")
+    jacket(F, bd, "#C2A777", 0, v=1.15, y0=0.50, buttons=3, lapel=0.062, long_=True, flare=0.16, stuff=CLOTH, btn="#5A4226")
+    shirt(F, bd, "#FFFFFF", 0, buttons=None)
+    tie(F, bd, "#22242A", NONE)
+    belt(F, torso(bd, 0.86, 0.026, flare=0.16), "#A98F62", "#5A4226", y=0.945, h=0.045)
+    trousers(F, bd, "#3A3A40", 0)
+    hands(F, L.skin, glove="#3A2A1E", big=1.1)
+    shoes(F, "dress", "#15161A", sole="#15161A")
+
+
+def smashed(F, bd, L, pot, padded="#B98554", shirt_c="#B8433A", trousers_c="#4A5A6B", second="#F4EFE4", pattern=STRIPES):
+    """What a soldier of Smithereens goes to war in: whatever was left."""
+    h = face(F, L)
+    top = HEAD_C[1]
+    n0 = len(F.v)
+    if pot == "pot":              # a saucepan, its handle sticking out behind
+        F.add(lathe([(0.184, top + 0.045), (0.19, top + 0.05), (0.19, top + 0.20), (0.184, top + 0.212), (0.0, top + 0.212)], n=40, oval=1.07), "#9AA3AB", METAL, "Head", 0.32)
+        F.add(ring((0, top + 0.046, 0), (0, 1, 0), 0.196, 0.007, 40, 8), "#8A929A", METAL, "Head", 0.3)
+        F.add(loft(bezier([(0.19, top + 0.17, 0.04), (0.27, top + 0.19, 0.06), (0.36, top + 0.185, 0.085)], 10), 0.016, 0.010, 10), "#22242A", PLAIN, "Head", 0.45)
+    elif pot == "colander":
+        F.add(lathe([(0.194, top + 0.04), (0.2, top + 0.046), (0.194, top + 0.10), (0.166, top + 0.18), (0.10, top + 0.236), (0.0, top + 0.25)], n=40, oval=1.07), "#C9302C", PLAIN, "Head", 0.3)
+        for s in (-1, 1):
+            F.add(ring((s * 0.212, top + 0.06, 0), (0, 1, 0.0), 0.028, 0.006, 18, 7), "#C9302C", PLAIN, "Head", 0.3)
+        for k in range(14):
+            a = 2 * math.pi * k / 14
+            F.add(disc((math.sin(a) * 0.187, top + 0.125, -math.cos(a) * 0.2), (math.sin(a), 0.5, -math.cos(a)), 0.010, 0.006, 8), "#3A1512", PLAIN, "Head", 0.9)
+    elif pot == "bucket":
+        F.add(lathe([(0.212, top + 0.03), (0.216, top + 0.036), (0.19, top + 0.24), (0.182, top + 0.246), (0.0, top + 0.246)], n=40, oval=1.05), "#4FA3C7", PLAIN, "Head", 0.4)
+        F.add(loft(bezier([(-0.215, top + 0.06, 0), (-0.20, top - 0.16, -0.05), (0, top - 0.27, -0.09), (0.20, top - 0.16, -0.05), (0.215, top + 0.06, 0)], 26), 0.0035, 0.0035, 7), "#C9CED4", METAL, "Head", 0.3)
+    # a plaster over one eyebrow
+    p, n = front_of(h, -0.06, 1.575)
+    tape_on(F, p + (0, 0, -0.004), (-0.3, 0.2, -1), 0.062, 0.020, 0.4, "#E3B58A")
+    shirt(F, bd, shirt_c, TOP, pattern, second, sleeves="rolled", skin=L.skin, buttons=None)
+    trousers(F, bd, trousers_c, BOTTOM, r0=0.09, r1=0.062, folds=0.006)
+    # cardboard, and a lot of tape
+    for z in (-1, 1):
+        ys = [1.19, 1.09, 0.99, 0.89]
+        for (y0, y1) in zip(ys[:-1], ys[1:]):
+            row = [surf(bd, (y0 + y1) / 2, a + (0 if z < 0 else math.pi), 0.030) for a in np.linspace(-0.72, 0.72, 15)]
+            nn = [nrm(bd, (y0 + y1) / 2, a + (0 if z < 0 else math.pi)) for a in np.linspace(-0.72, 0.72, 15)]
+            F.add(ribbon(row, nn, y0 - y1 + 0.002, 0.010), padded, CLOTH, body_w, 0.95)
+    for y in (1.13, 0.95):
+        pts = [surf(bd, y, a, 0.0385) for a in np.linspace(0, 2 * math.pi, 46)]
+        nn = [nrm(bd, y, a) for a in np.linspace(0, 2 * math.pi, 46)]
+        F.add(ribbon(pts, nn, 0.034, 0.004), "#C9CED4", PLAIN, body_w, 0.35)
+    # a knee pad of another sort on either side, and odd shoes
+    hands(F, L.skin, big=1.12)
+
+
+@folk("ped_smash", 1.04, hold="none", stride=1.15)
+def smash_a(F):
+    bd = Build(fat=0.5, broad=1.2)
+    stance(bd)
+    smashed(F, bd, Look(skin=FAIR, hair="short", hair_c="#C2622A", nose="wide", beard="full", smile=1.0, mood=0.6, eyes="#4C8A5A", brow_t=1.6, blush=0.9, jaw=0.08), "pot", shirt_c="#4FA3A0", second="#F4EFE4")
+    shoes(F, "boot", "#5A3420", sole="#22201C")
+
+
+@folk("ped_smash2", 0.98, hold="none", stride=1.2)
+def smash_b(F):
+    bd = Build(fat=0.1, fem=0.8, chest=0.6)
+    stance(bd)
+    smashed(F, bd, Look(skin=DARK, hair="curly", hair_c="#17110E", nose="button", smile=1.0, mood=0.7, lashes=True, lips="#A8524A", eyes="#2F1D12", eye=1.06), "colander", shirt_c="#E8B23A", trousers_c="#3F6B52", second="#C9504A", pattern=ZIGZAG)
+    shoes(F, "sneaker", "#F4F1EA", sole="#C9302C")
+
+
+@folk("ped_smash3", 1.08, hold="none", stride=1.0)
+def smash_c(F):
+    bd = Build(fat=1.0, broad=1.4)
+    stance(bd)
+    smashed(F, bd, Look(skin=OLIVE, hair="sides", hair_c="#22201E", nose="wide", beard="handlebar", smile=0.8, mood=0.3, eyes="#3B2415", brow_t=1.8, cheek=1.0, jaw=0.04), "bucket", shirt_c="#F1EBDD", trousers_c="#6B4A3A", second="#3E6FA8", pattern=STRIPES)
+    shoes(F, "slipper", "#4FA3C7", sole="#F4F1EA")
+
+
+@folk("ped_breakage", 1.08, hold="none", stride=0.85)
+def breakage(F):
+    """General Breakage: medals made of plates, epaulettes made of brushes, one cracked monocle."""
+    bd = Build(fat=1.3, broad=1.4)
+    stance(bd)
+    L = Look(skin=FAIR, hair="sides", hair_c="#D8D4CC", nose="wide", beard="handlebar", smile=0.5, mood=-0.7, chin=0.8, cheek=1.0, jaw=0.02, blush=1.0, eyes="#4A6B8A", brow="#C9C4BA", brow_t=2.0, wide=1.05)
+    h = face(F, L)
+    top = HEAD_C[1]
+    # a hat that's half a teapot
+    F.add(lathe([(0.18, top + 0.05), (0.205, top + 0.07), (0.235, top + 0.14), (0.225, top + 0.21), (0.16, top + 0.265), (0.07, top + 0.285), (0.06, top + 0.30), (0.0, top + 0.305)], n=44, oval=1.0), "#F4F1EA", PLAIN, "Head", 0.12)
+    F.add(ball((0, top + 0.325, 0), 0.028, 14, 10), "#E8C24A", METAL, "Head", 0.2)
+    F.add(loft(bezier([(0.20, top + 0.11, 0), (0.31, top + 0.12, 0), (0.33, top + 0.22, 0), (0.40, top + 0.27, 0)], 16), 0.022, 0.018, 12), "#F4F1EA", PLAIN, "Head", 0.12)
+    F.add(loft(bezier([(-0.21, top + 0.21, 0), (-0.33, top + 0.24, 0), (-0.34, top + 0.10, 0), (-0.21, top + 0.09, 0)], 18), 0.013, 0.013, 10), "#F4F1EA", PLAIN, "Head", 0.12)
+    F.add(loft([(0, top + 0.072, 0), (0, top + 0.10, 0)], [0.212, 0.222], [0.212, 0.222], 44, cap0=False, cap1=False), "#3E6FA8", PLAIN, "Head", 0.2)
+    p, _ = front_of(h, 0.0585, 1.507)
+    F.add(ring((0.0600, 1.507, p[2] - 0.036), unit((0.16, 0.02, -1)), 0.042, 0.005, 26, 8), "#E8C24A", METAL, "Head", 0.2)
+    F.add(loft([(0.035, 1.53, p[2] - 0.040), (0.062, 1.505, p[2] - 0.040), (0.058, 1.49, p[2] - 0.040), (0.085, 1.478, p[2] - 0.038)], 0.0016, 0.0016, 5), "#FFFFFF", PLAIN, "Head", 0.2)
+    jacket(F, bd, "#B3263A", 0, v=1.20, y0=0.74, buttons=4, lapel=0.0, neck=False, btn="#E8C24A", pockets=False, flare=0.16, cuffs="#E8C24A")
+    collar(F, "#E8C24A", "stand", size=1.1)
+    for s in (-1, 1):             # two nail brushes
+        F.add(rbox((s * 0.175, 1.272, 0.0), (0.12, 0.022, 0.085), 0.008, rot((0, 0, 1), -s * 0.30)), "#8A5A32", PLAIN, "Chest", 0.6)
+        for i in range(6):
+            for j in range(4):
+                q = np.array([s * (0.135 + i * 0.019), 1.266 - i * 0.0055, -0.030 + j * 0.02])
+                F.add(loft([q, q + (s * 0.006, -0.030, 0)], 0.006, 0.006, 5), "#F0DFA8", CLOTH, "Chest", 0.95)
+    k = 0
+    for (x, y, r, c) in ((0.085, 1.13, 0.040, "#FFFFFF"), (0.165, 1.11, 0.030, "#BFD9E8"), (0.10, 1.045, 0.030, "#F2D9A0"), (0.175, 1.035, 0.036, "#FFFFFF")):
+        a = ang(bd, y, x)
+        n = nrm(bd, y, a)
+        q = surf(bd, y, a, 0.030)
+        F.add(disc(q, n, r, 0.008, 22), c, PLAIN, "Chest", 0.12)
+        F.add(disc(q + n * 0.005, n, r * 0.62, 0.006, 18), shade(c, -0.10), PLAIN, "Chest", 0.12)
+        F.add(loft([q + n * 0.009 + (-r * 0.2, r * 0.9, 0), q + n * 0.0095 + (r * 0.1, r * 0.2, 0), q + n * 0.0095 + (-r * 0.15, -r * 0.3, 0)], 0.0013, 0.0013, 5), "#4A4640", PLAIN, "Chest", 0.6)
+        k += 1
+    belt(F, torso(bd, 0.86, 0.022, flare=0.16), "#22242A", "#E8C24A", y=0.93, h=0.055)
+    trousers(F, bd, "#F1EBDD", 0, r0=0.10, r1=0.07, stripe="#B3263A")
+    hands(F, L.skin, glove="#FFFFFF", big=1.1)
+    shoes(F, "boot", "#15161A", sole="#15161A")
+
+
 import folk_pets  # noqa: E402
 
 for _n, _f in folk_pets.PETS.items():

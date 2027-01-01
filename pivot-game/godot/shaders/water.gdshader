@@ -14,6 +14,8 @@ uniform vec3 deep : source_color = vec3(0.012, 0.13, 0.19);
 uniform vec3 lagoon : source_color = vec3(0.10, 0.52, 0.55);
 uniform vec3 sand : source_color = vec3(0.80, 0.71, 0.50);
 uniform float swell = 1.0;
+uniform vec3 eye;          // where the camera is. (Its own matrix would do, but for what moved since the last picture the engine works
+                           // all this out again as it was then, and the water would seem to come along with whoever looks: a smear.)
 
 // open boats: there's no sea inside them (sea.gd). Where the hull is (x, z) and which way it points (sin, cos); half as wide, half as
 // long, how blunt the bow is, and the stern
@@ -44,7 +46,7 @@ vec3 heave(vec2 p, float t, out vec2 slope) {
 }
 
 void vertex() {
-	vec2 at = VERTEX.xz + CAMERA_POSITION_WORLD.xz;
+	vec2 at = VERTEX.xz + eye.xz;
 	vec4 shore = textureLod(coast, (at - coast_box.xy) / coast_box.zw, 0.0);
 	float d = length(VERTEX.xz);
 	float calm = (1.0 - smoothstep(NEAR * 0.45, NEAR, d)) * mix(0.35, 1.0, smoothstep(0.0, 40.0, shore.x)) * swell * (1.0 - 0.85 * shore.a);

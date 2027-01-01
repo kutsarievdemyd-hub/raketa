@@ -305,10 +305,12 @@ func apply_gfx() -> void:
 	if vp != null:
 		# MSAA keeps edges clean; SMAA instead of FXAA, which smeared the textures. (Four samples
 		# and SMAA on top of them look the same as two and SMAA, and cost a third of the picture.)
-		vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_2X, Viewport.MSAA_2X][q]
-		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if q == 0 else Viewport.SCREEN_SPACE_AA_SMAA
+		# (FSR 2 does all that by itself, and better: nothing flickers in the distance)
+		var steadies: bool = Net.steadied()
+		vp.msaa_3d = Viewport.MSAA_DISABLED if steadies else [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_2X, Viewport.MSAA_2X][q]
+		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED if steadies else Viewport.SCREEN_SPACE_AA_FXAA if q == 0 else Viewport.SCREEN_SPACE_AA_SMAA
 		vp.anisotropic_filtering_level = [Viewport.ANISOTROPY_2X, Viewport.ANISOTROPY_4X, Viewport.ANISOTROPY_8X, Viewport.ANISOTROPY_16X][q]
-		Net.set_detail()
+		Net.set_scale(vp.scaling_3d_scale)
 	if vp != null and OS.has_environment("PIVOT_NO_MSAA"):
 		vp.msaa_3d = Viewport.MSAA_DISABLED      # (the software renderer works out hidden pixels too when it's on)
 	if OS.has_environment("PIVOT_FAST_FX"):

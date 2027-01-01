@@ -370,6 +370,14 @@ static func build(sfx: Node, in_game: bool, music: AudioStreamPlayer = null) -> 
 		Net.apply_video()
 		Net.save_settings())
 	hint(v, "Auto watches your graphics card and draws as many pixels as it can manage smoothly, sharpened back up (AMD FSR). Pick a number to fix it yourself.")
+	segmented(v, "Edges", ["Steady", "Crisp"], 0 if Net.steady else 1, sfx, func(i):
+		Net.steady = i == 0
+		Net.auto_step = -1
+		Net.save_settings()
+		Net.apply_video()
+		if Engine.get_main_loop() != null:
+			(Engine.get_main_loop() as SceneTree).call_group("world", "apply_gfx"))
+	hint(v, "Steady puts every picture together with the ones before it (AMD FSR 2): nothing flickers in the distance, and the game runs faster. Crisp draws each one by itself. (On Low it's always Crisp.)")
 	_speed(v)
 
 	v.add_child(label("Game", 24, TEXT, UI.title()))

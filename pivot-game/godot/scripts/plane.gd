@@ -354,6 +354,7 @@ func _stand(state: PhysicsDirectBodyState3D, braking: bool, skids := false) -> v
 	air_k = move_toward(air_k, 1.0 if _air_t > 0.25 else 0.0, dt * 2.0)
 
 
+const BACKS := 6.0         # m/s: how fast it goes backwards
 const CARRY := 0.14        # rad: how far above the way it's going the nose has to be, to carry its weight at v_fly
 const TEARS := 0.3         # rad: further than this and the air comes off the wing
 
@@ -374,6 +375,9 @@ func _fly(state: PhysicsDirectBodyState3D) -> void:
 	var pull := lift_input if pilot else 0.0
 	var turn := yaw_input if pilot else 0.0
 	var brake := handbrake and pilot
+	# S backs it up as soon as it stands, and so does pulling the stick: the arrow down is "back" to most people
+	var slow := speed < 2.5 and air_k < 0.5
+	var back := pilot and slow and (th < -0.05 or (pull > 0.3 and absf(th) < 0.05 and power < 0.1))
 	var wet := xf.origin.y < SEA_LEVEL + 0.3 and not floats
 	var home_dir := _turn_back(xf.origin, fwd)
 	if home_dir != 0.0:
@@ -383,7 +387,7 @@ func _fly(state: PhysicsDirectBodyState3D) -> void:
 	# --- on its wheels (or its hull)
 	var st := clampf(turn + roll, -1.0, 1.0)
 	steer = move_toward(steer, st * clampf(0.55 - absf(speed) * 0.018, 0.08, 0.55), dt * 1.8)
-	_stand(state, not pilot or ((brake or (th < 0.0 and speed > 0.5)) and air_k < 0.5))
+	_stand(state, not pilot or ((brake or ((th < 0.0 or back) and speed > 0.3)) and air_k < 0.5))
 	var swims := _swim(state, pilot, st) if floats else 0.0
 	if swims > 0.0:
 		_air_t = 0.0
@@ -401,7 +405,7 @@ func _fly(state: PhysicsDirectBodyState3D) -> void:
 	if pilot and not wet:
 		if air_k < 0.5 and (down or altitude < 1.5):
 			# (S on the way down the runway: the engines blow the other way; standing: it backs up)
-			want = th if th > 0.05 else ((-0.75 if speed > 9.0 else -0.25 if speed < 0.5 else 0.0) if th < -0.05 else 0.0)
+			want = th if th > 0.05 else ((-0.75 if speed > 9.0 else -0.25 if speed < 0.5 else 0.0) if th < -0.05 or back else 0.0)
 			lever = maxf(want, 0.0)
 		else:
 			lever = clampf(lever + th * dt * 0.55, 0.0, 1.0)
@@ -417,6 +421,9 @@ func _fly(state: PhysicsDirectBodyState3D) -> void:
 	# (the brakes on the wings go in again before it gets too slow to fly)
 	spoiler = move_toward(spoiler, spoil * clampf((fast / v_fly - 1.12) / 0.3, 0.0, 1.0), dt * 3.0)
 	var acc := fwd * power * push * _engines * (1.0 - limp * 0.6)
+	if back and down and speed < 0.5 and not brake:
+		# (at a good walking pace, and quickly: nobody waits for a plane to make up its mind)
+		acc = fwd * clampf((-BACKS - speed) * 1.6, -3.4, 1.0) * (0.0 if burnt else 1.0)
 
 	# --- the wings
 	var left: float = _wing[0]

@@ -64,7 +64,7 @@ var world = null
 var gone := {}                        # Vector2i(isle, row) -> [which way it fell, how fast]
 var hit_at := Vector3.INF             # where the last tree that fell was hit
 var hit_r := 0.3
-var _isles: Array = []                # [its book, its rows (our own copy, once something's changed), its material]
+var _isles: Array = []                # [its book, its rows (our own copy, once something's changed), its material, the one for the simple plants]
 var _groves: Array = []
 var _grid := {}                       # Vector2i -> tiles
 var _live: Array = []
@@ -91,11 +91,14 @@ static func reach_of(kind: StringName) -> Array:
 	return REACH.get(StringName(String(kind).get_slice("_", 0)), REACH[&""])
 
 
-## What the plants of an island are drawn with.
-static func near_mat(kind: String) -> ShaderMaterial:
-	if _near_mats.has(kind):
-		return _near_mats[kind]
+## What the plants of an island are drawn with. (The simple ones, further off, have one of their own: drawn later, when
+## what's in front of them is there already.)
+static func near_mat(kind: String, simple := false) -> ShaderMaterial:
+	var key := kind + ("-" if simple else "")
+	if _near_mats.has(key):
+		return _near_mats[key]
 	var m := ShaderMaterial.new()
+	m.render_priority = Art.SIMPLE if simple else Art.LEAVES
 	m.shader = load("res://shaders/plant.gdshader")
 	Skins.outfit(m)
 	m.set_shader_parameter("sheet", _sheet())
@@ -104,7 +107,7 @@ static func near_mat(kind: String) -> ShaderMaterial:
 	var rock: Array = (Isle.LOOKS.get(kind, {}) as Dictionary).get(7 if kind == "volcano" else 3, Isle.SORTS[7 if kind == "volcano" else 3])
 	m.set_shader_parameter("stone_tint", rock[2])
 	m.set_shader_parameter("cap", {"snow": Color(0.90, 0.94, 1.0, 1.0), "country": Color("#5D7038", 0.7), "cove": Color("#6B7747", 0.6), "volcano": Color("#4D6A2E", 0.35), "home": Color("#7A7A45", 0.35)}.get(kind, Color("#5D7038", 0.0)))
-	_near_mats[kind] = m
+	_near_mats[key] = m
 	return m
 
 
@@ -134,6 +137,7 @@ static func far_mat() -> ShaderMaterial:
 	var b := plants()
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/far_tree.gdshader")
+	m.render_priority = Art.FAR_TREES
 	m.set_shader_parameter("pictures", ImageTexture.create_from_image(b.far))
 	m.set_shader_parameter("ways", ImageTexture.create_from_image(b.far_way))
 	var bodies := PackedVector4Array()
@@ -151,7 +155,7 @@ func _init() -> void:
 	name = "Woods"
 	for i in Isle.KINDS.size():
 		var b := Isle.book(Isle.KINDS[i])
-		_isles.append([b, b.rows.duplicate(), null])
+		_isles.append([b, b.rows.duplicate(), null, null])
 		for g in b.groves:
 			var o := Grove.new()
 			o.isle = i
@@ -169,7 +173,7 @@ func _init() -> void:
 					_grid[key] = []
 				_grid[key].append(t)
 			_groves.append(o)
-	_isles.append([null, PackedFloat32Array(), null])
+	_isles.append([null, PackedFloat32Array(), null, null])
 
 
 ## The towns' trees are all there: they go into squares like the rest.
@@ -243,6 +247,7 @@ static func _key(x: float, z: float) -> Vector2i:
 
 func _show_grove(g: Grove) -> void:
 	_isles[g.isle][2] = near_mat("town" if g.isle == TOWN else Isle.KINDS[g.isle])
+	_isles[g.isle][3] = near_mat("town" if g.isle == TOWN else Isle.KINDS[g.isle], true)
 	if g.trees == 0:
 		return
 	g.mm = _multimesh(_quad.get_rid(), g.isle, g.first, g.trees)
@@ -368,7 +373,7 @@ func _stand(t: Tile, q: Array, one: Array, mesh: Mesh, some: PackedInt32Array, f
 	one[0].append([mm, some])
 	var inst := RenderingServer.instance_create2(mm, get_world_3d().scenario)
 	RenderingServer.instance_set_transform(inst, Transform3D(Basis(), g.mid))
-	RenderingServer.instance_geometry_set_material_override(inst, (shade_mat() if shade else _isles[g.isle][2] as ShaderMaterial).get_rid())
+	RenderingServer.instance_geometry_set_material_override(inst, (shade_mat() if shade else _isles[g.isle][3 if from > 0.0 else 2] as ShaderMaterial).get_rid())
 	RenderingServer.instance_geometry_set_shader_parameter(inst, "reach", Vector4(from, to, soft, r[2]))
 	# (what's measured is how far the middle of it all is, so it has to be seen while any corner of it could be)
 	var slack := _slack(g.isle, q, some, mesh.get_aabb())
@@ -500,8 +505,9 @@ func _make_room(eye: Vector3) -> void:
 	for q in who:
 		arr.append(q if q != null else Vector4.ZERO)
 	for s in _isles:
-		if s[2] != null:
-			(s[2] as ShaderMaterial).set_shader_parameter("bent", arr)
+		for k in [2, 3]:
+			if s[k] != null:
+				(s[k] as ShaderMaterial).set_shader_parameter("bent", arr)
 	_meadow.bend(arr)
 
 

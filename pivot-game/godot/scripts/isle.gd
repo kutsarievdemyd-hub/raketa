@@ -120,6 +120,7 @@ static func ground(kind: String) -> ShaderMaterial:
 	var b := book(kind)
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/isle.gdshader")
+	m.render_priority = Art.GROUND
 	Skins.outfit(m)
 	m.set_shader_parameter("lie", ImageTexture.create_from_image(b.lie))
 	m.set_shader_parameter("sorts_a", ImageTexture.create_from_image(b.sorts_a))
@@ -235,6 +236,7 @@ static func road(kind: String, track: bool, wide: float) -> ShaderMaterial:
 		return _looks[key]
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/road.gdshader")
+	m.render_priority = Art.GROUND
 	Skins.outfit(m)
 	for k in {"asphalt": "asphalt", "gravel": "gravel", "dirt": "dirt", "turf": "grass", "snow": "snow"}:
 		m.set_shader_parameter(k, float(Skins.layer("grass" if k == "turf" else k)))

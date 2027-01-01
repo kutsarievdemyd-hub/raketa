@@ -962,6 +962,20 @@ const LINES := {
 		"I need... a minute. And a sandwich.",
 		"Did you see a mover? About this tall? Guilty-looking?"
 	],
+	"cop_puff": [
+		"Hold on. Stitch. STITCH.",
+		"You run... I'll... supervise.",
+		"Two doughnuts... too many.",
+		"Could you... run... slower? Thanks.",
+		"Go on without me! Tell my desk I love it!",
+		"They don't pay me by the metre."
+	],
+	"cop_break": [
+		"One of them's turned back. It's their doughnut break, and it's in the contract.",
+		"Unit seven's going home: shift's over. Crime can wait till Monday.",
+		"A patrol car's given up on you. They said you weren't worth the petrol. Rude.",
+		"One less behind you. They stopped for ice cream. With the siren on."
+	],
 	"cop_throw": [
 		"HAVE A DOUGHNUT!",
 		"DOUGHNUT AWAY!",

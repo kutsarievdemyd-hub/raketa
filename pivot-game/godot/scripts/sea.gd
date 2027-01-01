@@ -29,6 +29,7 @@ static func keep_out(node: Node3D, kind: String) -> void:
 static func tend(eye: Vector3) -> void:
 	if last == null:
 		return
+	last.set_shader_parameter("eye", eye)
 	var near: Array = []
 	var stale := false
 	for e: Array in _open:

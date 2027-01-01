@@ -726,6 +726,11 @@ static func _merged_of(groups: Dictionary, order: Array, lods: bool, note := fal
 ## `tile`: how many metres one repeat of the texture covers. `more`: "grime" (how much weather and
 ## street it has seen: 0 indoors), "rough" (times the texture's own), "thin" (seen from both sides),
 ## "rides" (it's on something that moves), "own_uv" (the mesh says how it's laid on).
+## In which order the solid things of a picture are drawn. The engine sorts them by what they're made of, not by how
+## far away they are; so what hides a lot comes first, and what's mostly hidden, or costs a lot by the dot, last.
+enum { FIRST = 0, LEAVES = 20, GRASS = 24, GROUND = 30, SIMPLE = 40, FAR_TREES = 50 }
+
+
 static func surface(tex: String, tile: float = 2.0, tint: Color = Color.WHITE, more: Dictionary = {}) -> ShaderMaterial:
 	var key := "%s_%s_%s_%s" % [tex, tile, tint.to_html(), "" if more.is_empty() else str(more)]
 	if _mats.has(key):

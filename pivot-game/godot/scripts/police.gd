@@ -15,13 +15,13 @@ const Traffic = preload("res://scripts/traffic.gd")
 
 const COPS := 5000000        # the officers' numbers among the people (people.gd) begin here
 const ABOARD := -1           # in a vehicle's seat: an officer
-const MOST := [0, 1, 2, 3, 3, 4]
+const MOST := [0, 1, 1, 2, 3, 4]
 const ODD := ["ice_cream", "bus_school"]      # what else they come in when it's really serious
-const CARS := 6              # so many at once, whoever they're after
-const RUN := 5.7             # m/s (a mover walks at 4.3 and sprints at 6.6)
+const CARS := 5              # so many at once, whoever they're after
+const RUN := 5.2             # m/s (a mover walks at 4.3 and sprints at 6.6)
 const DAZED := ["dazed", "cower", "hurt", "kneel", "scared", "flail"]
-const FUEL := 80.0           # seconds the helicopter can stay with somebody...
-const TANK := 45.0           # ...and how long it's away after that
+const FUEL := 50.0           # seconds the helicopter can stay with somebody...
+const TANK := 80.0           # ...and how long it's away after that
 ## What there is to be had up for: [stars on a day off, stars at work, how it's put on the charge sheet, what it costs]
 const CRIMES := {
 	"punch": [0.5, 0.15, "Aggressive high-fiving", 40],
@@ -87,6 +87,7 @@ class Unit extends RefCounted:
 	var heading := Vector3.ZERO   # ...facing which way...
 	var from := Vector3.ZERO      # ...and which way whoever they're waiting for is going
 	var near := INF
+	var shift := 0.0              # how much longer they feel like it
 	var icing := Vector3.INF      # where the icing goes, if it's this one's job
 
 class Cop extends RefCounted:
@@ -107,6 +108,8 @@ class Cop extends RefCounted:
 	var say_t := 0.0
 	var lunge := 0.0
 	var tired := 0.0
+	var breath := 14.0            # seconds of running left in them
+	var puff := 0.0               # getting it back: hands on their knees for so long
 	var floored := false
 	var pace := RUN
 	var tick := 0
@@ -416,17 +419,17 @@ func _watch(s: Suspect, dt: float) -> void:
 			s.hid += dt
 		if now > s.tip:
 			# somebody's seen them go by, and rings up
-			s.tip = now + (15.0 - 2.0 * s.stars) * randf_range(0.8, 1.3)
-			if s.stars > 1 and at.distance_to(s.at) > 25.0 and at.y < 40.0 and _outdoors(at) and _noticed(at):
+			s.tip = now + (34.0 - 3.0 * s.stars) * randf_range(0.8, 1.3)
+			if s.stars > 2 and at.distance_to(s.at) > 25.0 and at.y < 40.0 and _outdoors(at) and _noticed(at):
 				s.at = at
 				s.vel = s.going
-				s.hid = maxf(0.0, s.hid - 6.0)
+				s.hid = maxf(0.0, s.hid - 3.0)
 				if s.blink:
 					_tell_stars(s)
 	if s.blink != (s.met and s.unseen > 1.2):
 		s.blink = not s.blink
 		_tell_stars(s)
-	if s.hid > 9.0 + 4.0 * s.stars:
+	if s.hid > 6.0 + 2.0 * s.stars:
 		world.dispatch("lost_cops", 5.0)
 		if now - s.since > 45.0:
 			world._event_to(s.id, "got_away", [s.most])
@@ -438,8 +441,8 @@ func _watch(s: Suspect, dt: float) -> void:
 		var mine := 0
 		for u in units:
 			mine += 1 if u.who == s and u.state != "leave" else 0
-		s.next = now + (randf_range(4.0, 7.0) if _call(s, mine) else 3.0)
-	if s.stars >= 4 and now > _block_next and (_n + s.id) % 30 == 0 and now - s.since > 10.0:
+		s.next = now + (randf_range(9.0, 14.0) if _call(s, mine) else 4.0)
+	if s.stars >= 5 and now > _block_next and (_n + s.id) % 30 == 0 and now - s.since > 10.0:
 		if _block(s):
 			_block_next = now + randf_range(38.0, 60.0)
 			world.dispatch("block", 20.0)
@@ -467,16 +470,16 @@ func _on_the_beat(s: Suspect) -> void:
 		mine += 1 if c.who == s and c.unit == null else 0
 	var space: PhysicsDirectSpaceState3D = world.get_world_3d().direct_space_state
 	for i in _beat:
-		if mine >= [0, 2, 3, 4, 6, 8][s.stars]:
+		if mine >= [0, 1, 2, 3, 4, 5][s.stars]:
 			return
 		var p = ppl.walkers[i]
 		if p.duty != 0 or p.state != 0 or p.leap_t > 0.0:
 			continue
 		var at: Vector3 = ppl.place_of(p)
 		var d := at.distance_to(s.here)
-		if d > 55.0 or absf(at.y - s.here.y) > 12.0:
+		if d > 32.0 or absf(at.y - s.here.y) > 12.0:
 			continue
-		if d > 8.0 and not _in_sight(space, at + Vector3(0, 1.55, 0), s.here + Vector3(0, 1.1, 0), 55.0):
+		if d > 8.0 and not _in_sight(space, at + Vector3(0, 1.55, 0), s.here + Vector3(0, 1.1, 0), 32.0):
 			continue
 		var n := _next
 		_next += 1
@@ -498,7 +501,7 @@ func _seen(s: Suspect, p, tv) -> bool:
 	if tv == null and s.going.length() < 0.8 and world.anchors.has("woods"):
 		bush = world.anchors["woods"].thick(p.global_position)
 	for c in cops:
-		c.sees = c.who == s and c.p.state == 0 and _in_sight(space, c.p.at + Vector3(0, 1.55, 0), at, 62.0 if bush < 0.3 else 5.0)
+		c.sees = c.who == s and c.p.state == 0 and _in_sight(space, c.p.at + Vector3(0, 1.55, 0), at, 44.0 if bush < 0.3 else 4.0)
 	var got := false
 	for c in cops:
 		got = got or c.sees
@@ -506,11 +509,11 @@ func _seen(s: Suspect, p, tv) -> bool:
 		return true
 	for u in units:
 		if u.who == s and is_instance_valid(u.v) and (u.v.seats[0] < 0 or u.v.seats.has(ABOARD)):
-			if _in_sight(space, u.v.global_position + Vector3(0, 1.35, 0), at, 85.0 if bush < 0.3 else 5.0):
+			if _in_sight(space, u.v.global_position + Vector3(0, 1.35, 0), at, 62.0 if bush < 0.3 else 4.0):
 				return true
 	if _heli == s.id and bush < 0.3:
 		var f = _copter()
-		if f != null and f.body.global_position.distance_to(at) < 115.0:
+		if f != null and f.body.global_position.distance_to(at) < 90.0:
 			var q := PhysicsRayQueryParameters3D.create(f.body.global_position, at, 1, [f.body.get_rid()])
 			return space.intersect_ray(q).is_empty()
 	return false
@@ -526,7 +529,7 @@ static func _in_sight(space: PhysicsDirectSpaceState3D, a: Vector3, b: Vector3, 
 func _collar(s: Suspect, p, tv, dt: float) -> void:
 	var by: Cop = null
 	for c in cops:
-		if c.who != s or c.wait > 0.0 or c.p.state != 0 or c.p.mood_t > 0.0 and c.p.mood in DAZED:
+		if c.who != s or c.wait > 0.0 or c.puff > 0.0 or c.p.state != 0 or c.p.mood_t > 0.0 and c.p.mood in DAZED:
 			continue
 		if tv == null:
 			var d: Vector3 = p.global_position - c.p.at
@@ -539,12 +542,12 @@ func _collar(s: Suspect, p, tv, dt: float) -> void:
 			if Vector2(a, b).length() < 1.15 and absf(q.y) < 2.6:
 				by = c
 	if by == null:
-		s.hold = maxf(0.0, s.hold - dt * 1.5)
+		s.hold = maxf(0.0, s.hold - dt * 2.5)
 		return
 	if s.hold == 0.0:
 		say(by, "cop_out" if tv != null else "cop_grab", true)
 	s.hold += dt
-	if s.hold > (0.6 if tv == null else 1.3):
+	if s.hold > (1.1 if tv == null else 2.2):
 		_caught(s, tv, by)
 
 
@@ -599,7 +602,7 @@ func _fly() -> void:
 		if f == null or now < _heli_next or not world.free_roam:
 			return
 		for s: Suspect in suspects.values():
-			if s.stars >= 3 and now - s.since > 8.0:
+			if s.stars >= 4 and now - s.since > 14.0:
 				_heli = s.id
 				_heli_till = now + FUEL + f.body.global_position.distance_to(s.here) / 36.0
 				_heli_say = now + 14.0
@@ -613,7 +616,7 @@ func _fly() -> void:
 		_heli = 0                 # (somebody's had it out of the sky)
 		_heli_next = now + 120.0
 		return
-	if s == null or s.stars < 3 or now > _heli_till:
+	if s == null or s.stars < 4 or now > _heli_till:
 		if now > _heli_till:
 			world.dispatch("heli_home", 5.0)
 		_heli = 0
@@ -762,6 +765,7 @@ func _enlist(xf: Transform3D, id: int, v: float, s: Suspect, kind := "car_police
 	u.car.body.name = "Seen%d" % no
 	add_child(u.car.body)
 	u.car.urgent = true
+	u.shift = randf_range(38.0, 70.0) + 6.0 * s.stars
 	units.append(u)
 	world._event_all("siren", [no, true])
 	return u
@@ -863,6 +867,17 @@ func _go(u: Unit, dt: float) -> void:
 		_send_off(u)
 		return
 	var v = u.v
+	u.shift -= dt
+	if u.shift <= 0.0 and v.seats[0] == ABOARD:
+		# (that's enough for today: there are doughnuts going cold somewhere)
+		s.next = maxf(s.next, world.time + randf_range(16.0, 26.0))
+		u.who = null
+		u.state = "leave"
+		u.t = 0.0
+		u.plan_t = 0.0
+		world._event_all("siren", [u.no, false])
+		world.dispatch("cop_break", 12.0)
+		return
 	var tv = world.vehicle_of(s.id)
 	var to := s.here if s.clear else s.at
 	var vel := _flat(s.vel)
@@ -871,7 +886,7 @@ func _go(u: Unit, dt: float) -> void:
 	var slow := vel.length() < 2.6
 	var half: float = tv.hull_e.z if tv != null else 0.4
 	var drv := u.drv
-	drv.most = minf(17.0 + 2.2 * s.stars, v.top_speed)
+	drv.most = minf(14.0 + 1.9 * s.stars, v.top_speed)       # (the movers' own truck does 19)
 	if u.n % 8 == 0:
 		u.line = d < 48.0 and absf(to.y - me.y) < 5.0 and _in_sight(world.get_world_3d().direct_space_state, me + Vector3(0, 0.9, 0), to + Vector3(0, 0.9, 0), 60.0)
 	if u.line and (d < 26.0 or not slow):
@@ -960,7 +975,8 @@ func _officer(n: int, s: Suspect) -> Cop:
 	if c.p == null:
 		return null
 	c.who = s
-	c.pace = RUN * randf_range(0.94, 1.05)
+	c.pace = RUN * randf_range(0.92, 1.06)
+	c.breath = randf_range(9.0, 15.0)
 	c.throw_t = randf_range(2.0, 5.0)
 	c.tick = n
 	c.body = CharacterBody3D.new()
@@ -1324,6 +1340,14 @@ func _cop(c: Cop, dt: float) -> void:
 	if p.mood_t > 0.0 and (p.mood in DAZED or p.mood == "punch"):
 		_walk(c, Vector3.ZERO, 0.0, dt)
 		return
+	if c.puff > 0.0:
+		c.puff -= dt
+		_walk(c, Vector3.ZERO, 0.0, dt)
+		p.mood = "hurt"
+		p.mood_t = 0.25
+		if c.puff <= 0.0:
+			c.breath = randf_range(7.0, 11.0)
+		return
 	var s := c.who
 	if s != null and s.stars == 0 and c.state == "run":
 		c.state = "look"
@@ -1343,6 +1367,11 @@ func _cop(c: Cop, dt: float) -> void:
 				return
 			if c.tick % 60 == 0:
 				_stands_there(c, s)
+			c.breath -= dt
+			if c.breath <= 0.0 and s != null and c.p.at.distance_to(s.here) > 2.5:
+				c.puff = randf_range(2.6, 4.2)
+				say(c, "cop_puff", true)
+				return
 			_after(c, s, dt)
 		"look":
 			# (this way? That way?)

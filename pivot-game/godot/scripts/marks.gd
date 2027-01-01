@@ -44,6 +44,7 @@ var _v := PackedVector3Array()
 var _c := PackedColorArray()
 var _uv := PackedVector2Array()
 var _i := PackedInt32Array()
+var _w := PackedFloat32Array()       # for each corner: which way it's wide, and half how much (paint.gdshader)
 var y := 0.045
 
 
@@ -70,9 +71,14 @@ func quad(a: Vector2, b: Vector2, c: Vector2, d: Vector2, col: Color, on: float)
 	var turn := (b - a).cross(c - a) + (c - a).cross(d - a)
 	if turn < 0.0:
 		ring = [b, a, d, c]
+	# (across whichever way it's narrower)
+	var short: bool = (ring[0] as Vector2).distance_squared_to(ring[1]) <= (ring[1] as Vector2).distance_squared_to(ring[2])
 	for k in 4:
 		_v.append(Vector3(ring[k].x, y, ring[k].y))
 		_c.append(q)
+		var o: Vector2 = ring[k] - ring[[1, 0, 3, 2][k] if short else [3, 2, 1, 0][k]]
+		var l := o.length()
+		_w.append_array([o.x / maxf(l, 0.001), o.y / maxf(l, 0.001), l * 0.5] if l < 1.3 else [0.0, 0.0, 0.0])
 	for e in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
 		_uv.append(e)
 	_i.append_array([n, n + 1, n + 2, n, n + 2, n + 3])
@@ -149,6 +155,7 @@ func poly(pts: PackedVector2Array, col: Color, on := ASPHALT) -> void:
 		_v.append(Vector3(p.x, y, p.y))
 		_c.append(q)
 		_uv.append(Vector2.ZERO)
+		_w.append_array([0.0, 0.0, 0.0])
 	for k in range(0, tri.size(), 3):
 		var a := pts[tri[k]]
 		if (pts[tri[k + 1]] - a).cross(pts[tri[k + 2]] - a) > 0.0:
@@ -215,6 +222,8 @@ func trail(pts: Array, w: float, on: float, k := 1.0) -> void:
 			_v.append(Vector3(c.x, y, c.y))
 			_c.append(q)
 			_uv.append(Vector2(-e, s / total * 2.0 - 1.0))
+			var l := side.length()
+			_w.append_array([side.x * e / l, side.y * e / l, l])
 	for i in n - 1:
 		var a := from + i * 2
 		var up := (Vector2(_v[a + 1].x, _v[a + 1].z) - Vector2(_v[a].x, _v[a].z)).cross(Vector2(_v[a + 2].x, _v[a + 2].z) - Vector2(_v[a].x, _v[a].z)) > 0.0
@@ -247,9 +256,10 @@ func commit(root: Node3D, far := 0.0, mat: Material = null) -> MeshInstance3D:
 	arr[Mesh.ARRAY_NORMAL] = n
 	arr[Mesh.ARRAY_COLOR] = _c
 	arr[Mesh.ARRAY_TEX_UV] = _uv
+	arr[Mesh.ARRAY_CUSTOM0] = _w
 	arr[Mesh.ARRAY_INDEX] = _i
 	var m := ArrayMesh.new()
-	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], {}, Mesh.ARRAY_CUSTOM_RGB_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
 	m.surface_set_material(0, mat if mat != null else material())
 	var mi := MeshInstance3D.new()
 	mi.name = "Marks"

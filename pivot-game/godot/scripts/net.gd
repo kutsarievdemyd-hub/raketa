@@ -43,6 +43,7 @@ var gfx_for := ""                # ... and this is the card it was picked for
 ## by itself (pace.gd) unless the player picks a size
 var auto_res: bool = true
 var auto_step: int = -1         # where pace.gd left off
+var steady := true              # every picture's put together with the ones before it (FSR 2): nothing flickers far off
 var render_scale: float = 1.0
 var pace: Node = null
 var meet: Node = null            # how friends find each other (meet.gd)
@@ -711,10 +712,11 @@ func _load_settings() -> void:
 		# (a file from before there was "Auto": the levels cost something else now, so it's measured once;
 		# whoever picks one from then on keeps it)
 		gfx_auto = bool(c.get_value("video", "quality_auto", true))
-		gfx_for = String(c.get_value("video", "quality_for", ""))
+		gfx_for = String(c.get_value("video", "quality_on", ""))
 		render_scale = clampf(float(c.get_value("video", "render_scale", render_scale)), 0.5, 1.0)
 		auto_res = bool(c.get_value("video", "auto_res", auto_res))
 		auto_step = int(c.get_value("video", "auto_step", auto_step))
+		steady = bool(c.get_value("video", "steady", steady))
 		vsync = bool(c.get_value("video", "vsync", vsync))
 		show_fps = bool(c.get_value("video", "show_fps", show_fps))
 		fullscreen = bool(c.get_value("video", "fullscreen", fullscreen))
@@ -738,7 +740,15 @@ func apply_audio() -> void:
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(0.0001, sfx_volume)))
 
 
-## V-Sync and the 3D resolution (FSR 1 sharpens a smaller picture back up to the window).
+## Is FSR 2 at work? Not on Low, nor on the little card that's built into a processor (there it costs more than it
+## saves), nor in tests, unless they ask for it.
+func steadied() -> bool:
+	if automated() and OS.get_environment("PIVOT_STEADY") == "":
+		return false
+	return steady and gfx > 0 and (automated() or not Pace.small_card())
+
+
+## V-Sync and the 3D resolution (FSR brings a smaller picture back up to the window).
 func apply_video() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
@@ -751,11 +761,13 @@ func apply_video() -> void:
 
 func set_scale(k: float) -> void:
 	var vp := get_tree().root
-	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if k < 0.99 else Viewport.SCALING_3D_MODE_BILINEAR
+	var steadies := steadied()
+	# (FSR 2 at full size too: there it only steadies the picture, and nothing new has to be got ready in between)
+	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2 if steadies else Viewport.SCALING_3D_MODE_FSR if k < 0.99 else Viewport.SCALING_3D_MODE_BILINEAR
 	vp.scaling_3d_scale = k
-	vp.fsr_sharpness = 0.35
-	# (the textures as sharp as at full size)
-	vp.texture_mipmap_bias = log(k) / log(2.0) * 0.75 if k < 0.99 else 0.0
+	vp.fsr_sharpness = 0.25 if steadies else 0.35
+	# (that a smaller picture needs sharper textures the engine knows by itself; any more, and far away they glitter)
+	vp.texture_mipmap_bias = -0.4 if steadies else 0.0
 	set_detail()
 
 
@@ -833,10 +845,11 @@ func save_settings() -> void:
 	c.set_value("video", "fullscreen", DisplayServer.window_get_mode() in [DisplayServer.WINDOW_MODE_FULLSCREEN, DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN])
 	c.set_value("video", "quality", gfx)
 	c.set_value("video", "quality_auto", gfx_auto)
-	c.set_value("video", "quality_for", gfx_for)
+	c.set_value("video", "quality_on", gfx_for)
 	c.set_value("video", "render_scale", render_scale)
 	c.set_value("video", "auto_res", auto_res)
 	c.set_value("video", "auto_step", auto_step)
+	c.set_value("video", "steady", steady)
 	c.set_value("video", "vsync", vsync)
 	c.set_value("video", "show_fps", show_fps)
 	c.save(SETTINGS)

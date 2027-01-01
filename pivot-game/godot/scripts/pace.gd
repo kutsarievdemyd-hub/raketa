@@ -10,6 +10,7 @@ const FIXED := 0.3            # the share of the card's work that doesn't depend
 const COST := [0.36, 0.62, 1.0, 1.4]        # what the levels cost the card, against High
 const DRAWS := [0.55, 0.75, 1.0, 1.25]      # and the processor, for telling the card what to draw
 const LEAST := [0.5, 0.58, 0.72, 1.0]       # any smaller, and the level below at more pixels looks better
+const LEAST_2 := [0.5, 0.5, 0.58, 0.67]     # (FSR 2 makes more of a small picture)
 
 var on := false
 var step := STEPS.size() - 1
@@ -77,7 +78,7 @@ static func budget_for(hz: float) -> float:
 ## Before anything is measured: about two and a half million pixels.
 static func first_guess(size: Vector2i) -> int:
 	var px := float(size.x) * float(size.y)
-	var k := sqrt(2.6e6 / maxf(px, 1.0))
+	var k := sqrt((1.3e6 if Net.steadied() else 2.6e6) / maxf(px, 1.0))
 	var best := 0
 	for i in STEPS.size():
 		if STEPS[i] <= k + 0.02:
@@ -105,7 +106,7 @@ func tune(world: Node) -> void:
 	g.sort()
 	c.sort()
 	if g[7] > 0.05:
-		Net.gfx = fits(g[7] / COST[was], c[7] / DRAWS[was], budget)
+		Net.gfx = fits(g[7] / COST[was], c[7] / DRAWS[was], budget, Net.steady and not small_card())
 		Net.gfx_for = RenderingServer.get_video_adapter_name()
 		Net.save_settings()
 		print("PACE %s: %.1f ms for a picture on %s (processor %.1f) -> %s" % [Net.gfx_for, g[7], Net.GFX_NAMES[was], c[7], Net.GFX_NAMES[Net.gfx]])
@@ -121,10 +122,10 @@ func tune(world: Node) -> void:
 
 ## The best level for a machine whose card takes `ms` for a picture on High at full size, and whose
 ## processor needs `draws` ms to tell it what to draw.
-static func fits(ms: float, draws: float, room: float) -> int:
+static func fits(ms: float, draws: float, room: float, steady := false) -> int:
 	for q in [3, 2, 1]:
-		var least: float = LEAST[q]
-		var may := room if least > 0.75 else maxf(room, 13.3)
+		var least: float = LEAST_2[q] if steady else LEAST[q]
+		var may := room if least > 0.75 or steady and q == 3 else maxf(room, 13.3)
 		if ms * COST[q] * (FIXED + (1.0 - FIXED) * least * least) <= may * 0.9 and draws * DRAWS[q] <= maxf(room, 13.3) * 0.7:
 			return q
 	return 0
@@ -209,8 +210,8 @@ func allowed(at: int) -> float:
 
 func _apply() -> void:
 	Net.set_scale(STEPS[step])
-	if tight != (step <= 1):
-		tight = step <= 1
+	if tight != (step <= (0 if Net.steadied() else 1)):
+		tight = not tight
 		get_tree().call_group("world", "apply_strain")
 
 

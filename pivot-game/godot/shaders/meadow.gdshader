@@ -75,12 +75,12 @@ void vertex() {
 		float far_ = texture(grunge, root.xz * 0.0083 + vec2(0.31, 0.77)).a;
 		tone = SAME * mix(green, yellow, dry) * (1.0 + (rough_ - 0.5) * 0.26 + (far_ - 0.5) * 0.34 + (wide_ - 0.5) * 0.2) * clamp(0.62 + ly.b * 0.76, 0.0, 1.2);
 		tone *= (0.9 + 0.3 * own) * tint;
-		VERTEX = (inverse(MODEL_MATRIX) * vec4(at, 1.0)).xyz;
+		VERTEX = transpose(mat3(MODEL_MATRIX)) * (at - MODEL_MATRIX[3].xyz);         // (the squares are only turned and moved)
 		vec4 c = dry > 0.72 && own > 0.5 ? STRAW : GRASS;
 		UV = c.xy + UV * c.zw;
 	}
 	up = normalize(vec3(ly.x * 2.0 - 1.0, 0.9, ly.y * 2.0 - 1.0));
-	NORMAL = normalize((inverse(MODEL_MATRIX) * vec4(up, 0.0)).xyz);
+	NORMAL = transpose(mat3(MODEL_MATRIX)) * up;
 }
 
 void fragment() {
