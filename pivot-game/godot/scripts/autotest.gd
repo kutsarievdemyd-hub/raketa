@@ -1201,7 +1201,9 @@ func _compare(label: String, at: Vector3, guests: Array) -> void:
 		var lost := 0
 		for no in mine["bodies"]:
 			if not r["bodies"].has(no):
-				lost += 1 if no >= 1000 else 0
+				if no >= 1000:
+					lost += 1
+					print("  LOST %d: %s at %s; still here %s; %s; there: %s" % [no, mine["notes"].get("b%d" % no), str(mine["bodies"][no]), world.street.body_no(no) != null, "in the log: %s" % str(world.street._log.filter(func(e): return e[1] is Array and not e[1].is_empty() and (e[1][0] is int and e[1][0] == no - 1000 or e[1][0] is int and e[1][0] == no)).map(func(e): return e[0])), str(r["bodies"].keys())])
 				continue
 			n += 1
 			var cd: float = (r["bodies"][no] as Vector3).distance_to(mine["bodies"][no])
@@ -1317,7 +1319,14 @@ func _town_host() -> void:
 	sv = world.vehicle_of(a)
 	_check("town: the guest hops on a bicycle", sv != null and sv.kind == "bike")
 	await _rsecs(5.0)
-	# somebody comes late
+	# a car that only came into the traffic later on (the police, an ambulance) is wrecked before somebody comes late:
+	# they've never heard of it
+	var like = tr.cars.filter(func(x): return not x["sent"] and x["kind"] == "car_sedan" and (x["body"] as Node3D).global_position.distance_to(here) < 250.0)[0]
+	world._event_all("sent", [580, "car_police", like["tour"], like["s"]])
+	await _rsecs(0.3)
+	_ram(tr.car_of(580), Vector3(8, 0, 2))
+	await _rsecs(2.0)
+	_check("town: the police car's a wreck", world.street.body_no(world.street.WRECK + 580) != null)
 	print("LATE please")
 	_check("town: the second guest joins", await _wait_players(3, 90.0), "%d players" % world.players.size())
 	await _rsecs(5.0)
@@ -4157,6 +4166,7 @@ func _look_prof() -> void:
 		var a := OS.get_environment("PIVOT_AT").split_floats(",")
 		_put(p, Vector3(a[0], a[1], a[2]), null)
 	var drives := OS.get_environment("PIVOT_DRIVE") != ""
+	_fp(true)        # (what's near the camera is what costs: it has to be where the player is)
 	if drives:
 		var v = world.truck
 		v.place(Vector3(City.ROAD_X[1] + 3.0, 0.1, City.ROAD_Z[6] - 40.0), 0.0)
@@ -4178,7 +4188,7 @@ func _look_prof() -> void:
 		var k := "%s%s%s" % ["seen " if f.is_visible_in_tree() else "hidden ", "still " if f.still else "", str(f.get_parent().name).rstrip("0123456789@")]
 		kinds[k] = kinds.get(k, 0) + 1
 	print("PROF people: %d, near %d: %s" % [Fk.all.size(), Fk._close.size(), kinds])
-	print("PROF ends: %d ticks, %d frames" % [Engine.get_physics_frames() - ticks, Engine.get_process_frames() - frames])
+	print("PROF ends: %d ticks, %d frames; camera %.0f m from the player, at %s" % [Engine.get_physics_frames() - ticks, Engine.get_process_frames() - frames, get_viewport().get_camera_3d().global_position.distance_to(p.global_position), p.global_position.round()])
 
 
 ## PIVOT_LOOK=smooth (headless, with --max-fps 144): does what's drawn glide? Speeds from one
@@ -12283,6 +12293,8 @@ func _look_police() -> void:
 	var tr = world.anchors["traffic"]
 	var me = world.local_player()
 	var which: String = OS.get_environment("PIVOT_POL") if OS.get_environment("PIVOT_POL") != "" else "jack,foot,run,car,hide,evict"
+	if OS.has_environment("PIVOT_CLOCK"):        # (another moment: whoever's on the beat is somewhere else)
+		world.time += float(OS.get_environment("PIVOT_CLOCK"))
 	var shots := DisplayServer.get_name() != "headless"
 	seed(int(OS.get_environment("PIVOT_SEED")) if OS.get_environment("PIVOT_SEED") != "" else 5)
 	tr._scenes.set("_next", INF)
@@ -12368,6 +12380,9 @@ func _look_police() -> void:
 				await _ticks(70)
 				me.test_drive = Vector3.ZERO
 				await _ticks(30)
+				if not is_instance_valid(pv):
+					print("  the car's gone: wanted %s, now in %s at %s" % [str(po.wanted.get(id)), str(world.vehicle_of(id)), str(me.global_position.round())])
+					continue
 				print("  drove %.0f m, stands at %s" % [pv.global_position.distance_to(at), str(pv.global_position.round())])
 				if what == "evict":
 					me.test_interact = true
@@ -12450,7 +12465,7 @@ func _look_police() -> void:
 				else:
 					drv.halt = true
 				drv.drive(get_physics_process_delta_time())
-			if what == "hide" and hidden < 0.0 and not po.cops.is_empty() and t > 8.0:
+			if what == "hide" and hidden < 0.0 and not po.cops.is_empty() and t > 2.5:     # (before whoever was on the beat round the corner has got hold of them)
 				hidden = t
 				print("  %.1f s: away" % t)
 				_put(me, Vector3(-640.0, load("res://scripts/isle.gd").height(-640.0, 160.0) + 0.3, 160.0), null)      # (out in the country; there's an officer at the drive-in)

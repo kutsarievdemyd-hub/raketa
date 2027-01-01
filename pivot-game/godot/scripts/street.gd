@@ -153,6 +153,8 @@ func catch_up(id: int) -> void:
 	for no in _bodies.keys():
 		var b = _bodies[no]
 		if no >= WRECK and is_instance_valid(b):
+			if b.has_meta("sent"):
+				world._s_event.rpc_id(id, "sent", b.get_meta("sent"))
 			world._s_event.rpc_id(id, "wreck", [no - WRECK, b.global_transform])
 	for e in _log:
 		if e[0] == "boom":

@@ -1453,6 +1453,8 @@ func wreck(id: int, xf: Transform3D, vel := Vector3.ZERO, spin := Vector3.ZERO, 
 	rb.setup(m, kind)
 	rb._counted = true  # billed below, once
 	rb.set_meta("color", car.color)
+	if car.sent:
+		rb.set_meta("sent", [id, kind, car.tour, car.s])      # (street.gd: whoever comes late has never heard of this one)
 	add_child(rb)
 	rb.global_transform = xf
 	Art.smooth(rb)

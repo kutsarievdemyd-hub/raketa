@@ -157,6 +157,7 @@ class Crowd:                     # the people round one block (or at one place)
 	var bend := PackedFloat32Array()   # metres the line gives way (every BEND metres), to the right
 	var people: Array = []
 	var shown := false
+	var nap := 1                 # it's enough to go through them in steps of so many (none of them has a turn more often)
 	var over: Array = []         # where it leads across a street: [from (m along it), to, do the cars there come along x?, the crossing (Roads.Cross)]
 
 const BEND := 1.0
@@ -166,6 +167,14 @@ var walkers: Array = []          # everybody (also those who only sit about), in
 var others: Dictionary = {}      # those who come and go (indoors, thrown out of cars): number -> Person
 var crowds: Array = []
 var _crossers: Array[Person] = []   # those whose way leads across a street
+var _on_road: Array[Person] = []    # ...and who's on it now
+var _about: Array[Crowd] = []       # the few groups near enough to matter (of over six hundred), looked up now and then
+var _about_n := -1                  # how many there were in all then
+var _about_eye := Vector3.INF
+var _about_far := 0.0
+var _about_age := 0
+var _by_me: Array = []              # who's within a few steps of our own mover (asked eight times a second)
+var _by_me_at := Vector3.INF
 var extras: Crowd = null         # who turns up in the course of things (drivers, thrown out)
 var _done: Array = []            # crowds that go when the last of them has left
 var shy := 0.0                   # nobody's drawn nearer to the camera than this (one that goes round something by itself)
@@ -277,12 +286,15 @@ func _may_cross(o: Array, secs: float, stood := 0.0) -> bool:
 func _at_kerb(p: Person) -> bool:
 	var c := p.crowd
 	var s := fposmod(p.s0 + (_clock * p.speed - p.lag) * p.dir, c.length)
+	if p.over:
+		_on_road.erase(p)
 	p.over = false
 	for o in c.over:
 		var wide: float = o[1] - o[0]
 		var d := fposmod(o[0] - s if p.dir > 0.0 else s - o[1], c.length)
 		if d > c.length - wide:
 			p.over = true
+			_on_road.append(p)
 		elif d < 0.3 + p.speed * 0.22:
 			if p.kerb <= 0.0:
 				p.kerb = _clock
@@ -306,8 +318,8 @@ func _off_the_road(p: Person) -> void:
 ## Those who are crossing a street just now: [[where, how fast], ...] (traffic.gd waits for them).
 func crossing() -> Array:
 	var out: Array = []
-	for p in _crossers:
-		if p.over and p.crowd.shown and not p.fresh and p.state == ON:
+	for p in _on_road:
+		if p.crowd.shown and not p.fresh and p.state == ON:
 			out.append([p.at, Vector3(-sin(p.yaw), 0, -cos(p.yaw)) * p.speed * p.go])
 	return out
 
@@ -793,7 +805,19 @@ func _do_process(delta: float) -> void:
 		if (_done[i] as Crowd).people.is_empty():
 			crowds.erase(_done[i])
 			_done.remove_at(i)
-	for c: Crowd in crowds:
+	_about_age += 1
+	if _about_age > 12 or _about_n != crowds.size() or _about_far != far or eye.distance_squared_to(_about_eye) > 64.0:
+		_about_age = 0
+		_about_n = crowds.size()
+		_about_far = far
+		_about_eye = eye
+		_about.clear()
+		for c: Crowd in crowds:
+			if Vector2(eye.x - c.center.x, eye.z - c.center.z).length() < far + c.reach + 9.0:
+				_about.append(c)
+			elif c.shown:
+				_hide(c)
+	for c: Crowd in _about:
 		var d := Vector2(eye.x - c.center.x, eye.z - c.center.z).length()
 		if d > far + c.reach:
 			if c.shown:
@@ -801,10 +825,19 @@ func _do_process(delta: float) -> void:
 			continue
 		if not c.shown:
 			c.shown = true
+			c.nap = 1
 			if c.length > 0.0 and c.bend.is_empty():
 				_feel(c)
-		for i in range(c.people.size() - 1, -1, -1):
+		# (where they're all far off, most of them have no turn anyhow: straight to those who have. Now and then all
+		# of them are asked how far off they are)
+		var step := c.nap if (_frame + int(c.center.x)) % 30 != 0 else 1
+		var i := c.people.size() - 1
+		i -= posmod(i + _frame, step)
+		c.nap = 99 if step == 1 else step
+		for i_ in range(i, -1, -step):
+			i = i_
 			var p: Person = c.people[i]
+			c.nap = mini(c.nap, p.every)
 			if p.duty > 0 and not _back_on_the_beat(p, eye, ahead):
 				continue
 			# those further off, and whoever's behind the camera, only take their turn now and then
@@ -1186,7 +1219,9 @@ func _nearest_vehicle(at: Vector3) -> Node3D:
 ## Everybody within `r` of a place who's being shown.
 func _near(pos: Vector3, r: float) -> Array:
 	var out: Array = []
-	for c: Crowd in crowds:
+	# (close to the camera the short list will do)
+	var among: Array = _about if r < 30.0 and pos.distance_squared_to(_about_eye) < 900.0 and _about_n == crowds.size() else crowds
+	for c: Crowd in among:
 		if not c.shown or Vector2(pos.x - c.center.x, pos.z - c.center.z).length() > c.reach + r + 12.0:
 			continue
 		for p: Person in c.people:
@@ -1333,6 +1368,7 @@ func knock(p: Person, vel: Vector3, spin: float, group := "ped_hit", limp := 1.6
 	if p.state == DOWN:
 		return
 	p.state = DOWN
+	p.crowd.nap = 1
 	p.down_t = 0.0
 	p.next = []
 	if not _floored.has(p):
@@ -1456,7 +1492,7 @@ func _do_physics_process(delta: float) -> void:
 	if _item_prev.size() > 4 * maxi(1, world.items.size()):
 		_item_prev.clear()       # a restart replaced the items
 	for it in world.items:
-		if not is_instance_valid(it):
+		if not is_instance_valid(it) or it.sleeping and not it.freeze:     # (a guest's are led by hand: always looked at)
 			continue
 		var pos: Vector3 = it.global_position
 		var prev: Vector3 = _item_prev.get(it, pos)
@@ -1478,13 +1514,18 @@ func _do_physics_process(delta: float) -> void:
 	var me: Node3D = world.local_player()
 	# (nothing on its way anywhere: a third of them a step is enough)
 	var calm := flying.is_empty() and danger.all(func(dg: Array) -> bool: return dg[4] < 1.0)
-	for c: Crowd in crowds:
+	for c: Crowd in _about:
 		if not c.shown or Vector2(eye.x - c.center.x, eye.z - c.center.z).length() > c.reach + 60.0:
 			continue
-		for i in c.people.size():
+		# (what's nowhere near these can't hit any of them)
+		var by := danger
+		if not calm:
+			by = danger.filter(func(dg: Array) -> bool:
+				var o: Vector3 = dg[0].origin
+				return Vector2(o.x - c.center.x, o.z - c.center.z).length() < c.reach + 6.0 + float(dg[2].z) + absf(dg[1].z) + float(dg[4]) * 0.9)
+		var quiet: bool = calm or flying.is_empty() and by.all(func(dg: Array) -> bool: return dg[4] < 1.0)
+		for i in range(posmod(-_tick, 3) if quiet else 0, c.people.size(), 3 if quiet else 1):
 			var turn := (_tick + i) % 3 == 0
-			if calm and not turn:
-				continue
 			var p: Person = c.people[i]
 			if p.state == DOWN or p.fresh or not p.node.visible:
 				continue
@@ -1500,7 +1541,7 @@ func _do_physics_process(delta: float) -> void:
 					break
 			if hit:
 				continue
-			for dg in danger:
+			for dg in (by if p.away.length_squared() < 25.0 else danger):       # (whoever's run off isn't where the others are)
 				if _run_over(p, dg):
 					hit = true
 					break
@@ -1835,8 +1876,11 @@ func _keep_off(me: Node3D) -> void:
 			_post_of.append(null)
 	var here := me.global_position
 	var close: Array = []
-	for p: Person in _near(here, 3.0):
-		if p.state != DOWN and p.node.visible:
+	if _tick % 8 == 0 or _by_me_at.distance_squared_to(here) > 1.0:
+		_by_me = _near(here, 6.0)
+		_by_me_at = here
+	for p: Person in _by_me:
+		if p.state != DOWN and not p.fresh and is_instance_valid(p.node) and p.node.visible and p.at.distance_squared_to(here) < 9.0:
 			close.append([p.at.distance_squared_to(here), p])
 	close.sort_custom(func(a, b): return a[0] < b[0])
 	var vel: Vector3 = me.velocity
@@ -1984,6 +2028,7 @@ func throw_out(id: int, kind: String, looks: int, xf: Transform3D, vel: Vector3,
 	p.node.act("drive")
 	p.node._apply(1.0, true)
 	p.state = DOWN
+	p.crowd.nap = 1
 	Ragdoll.drop(p.node, vel, 3.5, _up_again.bind(p), 0.8)
 	if group != "" and world.get("voice") != null:
 		world.voice.at(p.node, group, line, "Driver", Color("#FF9A8A"), true)
@@ -1996,6 +2041,7 @@ func hand_over(p: Person, to: Crowd, id: int) -> void:
 	p.crowd.people.erase(p)
 	p.crowd = to
 	to.people.append(p)
+	to.nap = 1
 	p.id = id
 	others[id] = p
 
@@ -2096,6 +2142,7 @@ func _join(p: Person) -> void:
 	p.crowd.people.erase(p)
 	p.crowd = best
 	best.people.append(p)
+	best.nap = 1
 	p.guest = true
 	p.path = true
 	p.errand = ""
