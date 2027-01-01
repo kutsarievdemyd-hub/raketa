@@ -6,6 +6,7 @@
 extends "res://scripts/ship.gd"
 
 const Arch = preload("res://scripts/arch.gd")
+const Sea = preload("res://scripts/sea.gd")
 const Folk = preload("res://scripts/folk.gd")
 
 ## w, l: how wide, how long; keel/floor/rim: heights over the waterline. seats: [where one sits (on what), pose].
@@ -88,6 +89,7 @@ func _build() -> void:
 		shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 		model.add_child(shade)
 	model.add_child(whole)
+	Sea.keep_out(whole, boat_kind)
 	var fine := Arch.fine(b)
 	if fine != null:
 		model.add_child(fine)
@@ -178,7 +180,7 @@ func door_distance(i: int, pos: Vector3) -> float:
 
 static func reach(xf: Transform3D, s: Dictionary, pos: Vector3) -> float:
 	var l := xf.affine_inverse() * pos
-	if l.y < -1.0 or l.y > 2.9:
+	if l.y < -1.9 or l.y > 2.9:            # (from the water one climbs in over the side)
 		return 99.0
 	return Vector2(maxf(0.0, absf(l.x) - float(s["w"]) * 0.5), maxf(0.0, absf(l.z) - float(s["l"]) * 0.5)).length() + 0.3 * maxf(0.0, l.y - 1.6)
 

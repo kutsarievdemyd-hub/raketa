@@ -5394,6 +5394,262 @@ func _look_blown() -> void:
 ## PIVOT_LOOK=treasure: every X there is (treasure.gd): is it lying on the ground where one can stand, and what comes up?
 ## Small boats (boats.gd, boat.gd): does every one lie free where it's tied up, can one get in and out, how do they go,
 ## and what happens when one meets a quay? PIVOT_PART=ties|sea|both
+var _leap := 0.0          # the longest jump from one step to the next
+var _leap_at := Vector3.ZERO
+
+## `n` steps, and how far the mover ever got in a single one (nobody's to be moved about).
+func _flow(p, secs: float, until := Callable()) -> void:
+	var was: Vector3 = p.global_position
+	for i in int(secs * 60.0):
+		await get_tree().physics_frame
+		var d: float = was.distance_to(p.global_position)
+		if d > _leap:
+			_leap = d
+			_leap_at = p.global_position
+		was = p.global_position
+		if until.is_valid() and until.call():
+			return
+
+
+## In the water: off the quay, along, under, up again, out; from the beach; a truck, a car and a plane that go in.
+func _look_swim() -> void:
+	var p = world.local_player()
+	_fp(true)
+	var part := OS.get_environment("PIVOT_PART")
+	var sea := -1.2
+	if part in ["", "self"]:
+		# off the south quay
+		_put(p, Vector3(-60.0, 0.1, 381.0), null)
+		await _secs(0.5)
+		p.yaw = PI
+		p.pitch = 0.0
+		p.test_move = Vector2(0, -1)
+		_leap = 0.0
+		await _flow(p, 2.5)
+		p.test_jump = true
+		await _flow(p, 4.0, func() -> bool: return p.swim.on)
+		await _flow(p, 2.0)
+		_check("off the quay one swims", p.swim.on and _leap < 0.6, "at %s, longest step %.2f at %s" % [p.global_position, _leap, _leap_at])
+		p.test_move = Vector2.ZERO
+		await _flow(p, 2.0)
+		_check("and floats, eyes out of the water", absf(p.global_position.y - (sea - 1.30)) < 0.12 and not p.swim.under, "y %.2f" % p.global_position.y)
+		var a: Vector3 = p.global_position
+		p.test_move = Vector2(0, -1)
+		await _flow(p, 5.0)
+		_check("gets along", a.distance_to(p.global_position) > 9.0 and absf(p.global_position.y - (sea - 1.30)) < 0.15, "%.1f m in 5 s, y %.2f" % [a.distance_to(p.global_position), p.global_position.y])
+		p.test_move = Vector2.ZERO
+		p.swim_down = true
+		await _flow(p, 3.0)
+		p.swim_down = false
+		var low: float = p.global_position.y
+		_check("dives", low < -5.0 and p.swim.under and p.swim.breath < 0.99, "down to %.1f, breath %.2f" % [low, p.swim.breath])
+		p.pitch = 0.0
+		p.test_move = Vector2(0, -1)
+		await _flow(p, 2.0)
+		_check("stays down while swimming level", absf(p.global_position.y - low) < 0.8, "%.1f" % p.global_position.y)
+		p.test_move = Vector2.ZERO
+		p.swim.breath = 0.01
+		await _flow(p, 6.0)
+		_check("out of breath: up by themselves", not p.swim.under and p.swim.breath > 0.1, "y %.2f breath %.2f" % [p.global_position.y, p.swim.breath])
+		# back and out over the edge
+		p.yaw = 0.0
+		p.test_move = Vector2(0, -1)
+		_leap = 0.0
+		await _flow(p, 25.0, func() -> bool: return not p.swim.on and p.is_on_floor())
+		_check("climbs out onto the quay", p.global_position.y > -0.2 and _leap < 0.6, "at %s, longest step %.2f" % [p.global_position, _leap])
+		p.test_move = Vector2.ZERO
+		# in from the beach, and out again
+		_put(p, Vector3(20.0, 2.0, -190.0), null)
+		await _secs(1.0)
+		p.yaw = 0.0
+		p.test_move = Vector2(0, -1)
+		_leap = 0.0
+		await _flow(p, 30.0, func() -> bool: return p.swim.on)
+		var off: float = p.global_position.z
+		await _flow(p, 3.0)
+		_check("in from the beach", p.swim.on and _leap < 0.3, "swims from z %.1f, at %s" % [off, p.global_position])
+		p.yaw = PI
+		await _flow(p, 25.0, func() -> bool: return not p.swim.on and p.global_position.y > -0.9)
+		_check("and out again", not p.swim.on and p.is_on_floor() and _leap < 0.3, "at %s, longest step %.2f" % [p.global_position, _leap])
+		p.test_move = Vector2.ZERO
+		# far out: a lift
+		_put(p, Vector3(-60.0, -2.4, 520.0), null)
+		await _secs(6.0)
+		_check("far out", p.swim.on and p.swim.far, "shore %s" % p.swim.shore)
+		world.lift_ashore(p)
+		await _secs(3.0)
+		_check("the coastguard brings them ashore", not p.swim.on and p.global_position.y > -1.0 and not world.hud.dipped(), "at %s" % p.global_position)
+	if part in ["", "car"]:
+		# the truck off the quay, somebody at the wheel
+		var v = world.truck
+		v.place(Vector3(-60.0, 0.3, 330.0), PI)
+		await _secs(0.5)
+		_put(p, v.door_position(0) + Vector3(0, 0.1, 0), null)
+		await _secs(0.3)
+		p.test_interact = true
+		await _secs(0.5)
+		p.test_drive = Vector3(1, 0, 0)
+		_leap = 0.0
+		await _flow(p, 14.0, func() -> bool: return v.global_position.y < -1.0)
+		p.test_drive = Vector3.ZERO
+		_check("the truck's in the sea", v.global_position.y < -0.9, "at %s" % v.global_position)
+		await _flow(p, 3.0)
+		_check("it floats to begin with", v.global_position.y > -3.4 and p.vehicle == v, "y %.1f, soaked %.2f, up %.2f" % [v.global_position.y, v._soaked, v.global_basis.y.y])
+		p.test_interact = true
+		await _flow(p, 1.0)
+		_check("out by the door, into the water", p.vehicle == null and p.swim.on and p.global_position.distance_to(v.global_position) < 6.0, "at %s, truck %s" % [p.global_position, v.global_position])
+		var t0: float = world.time
+		for i in 8:
+			await _flow(p, 3.0, func() -> bool: return v.global_position.y < -6.0)
+		var bed: float = load("res://scripts/isle.gd").height(v.global_position.x, v.global_position.z)
+		_check("it sinks", v.global_position.y < maxf(-6.0, bed + 0.8), "y %.1f after %.0f s, sea bed %.1f" % [v.global_position.y, world.time - t0, bed])
+		_check("nobody was moved about", _leap < 4.0 and p.swim.on, "longest step %.2f at %s" % [_leap, _leap_at])
+		_put(p, v.global_position + Vector3(25, 4, 0), null)
+		await _secs(20.0)
+		_check("the tow boat's put it back where it left the road", v.global_position.y > -0.5 and v.global_position.distance_to(Vector3(-60, 0, 372)) < 45.0 and v.is_upright(), "at %s" % v.global_position)
+		_check("without the mover", p.vehicle == null and p.swim.on, "at %s" % p.global_position)
+		# stays in it: let out at last
+		_put(p, v.door_position(0) + Vector3(0, 0.1, 0), null)
+		await _secs(0.4)
+		p.test_interact = true
+		await _secs(0.5)
+		v.place(Vector3(-60.0, 0.5, 398.0), PI)
+		await _flow(p, 30.0, func() -> bool: return p.vehicle == null)
+		_check("let out in the end", p.vehicle == null, "truck at %s" % v.global_position)
+		for i in 4:
+			await _flow(p, 2.0)
+		_check("and comes up", p.swim.on and not p.swim.under, "at %s breath %.2f" % [p.global_position, p.swim.breath])
+	if part in ["", "plane"]:
+		var v = null
+		for q in world.vehicles:
+			if q != null and q.kind == "plane":
+				v = q
+		_put(p, v.door_position(0) + Vector3(0, 0.1, 0), null)
+		await _secs(0.4)
+		p.test_interact = true
+		await _secs(0.5)
+		_check("at the controls", p.vehicle == v, "")
+		for hard: bool in [false, true]:
+			if p.vehicle != v:
+				v.seats[0] = p.peer_id
+				world._event_all("seat", [p.peer_id, 0, world.vehicles.find(v)])
+			v.place(Vector3(0.0, 9.0 if not hard else 60.0, 560.0), PI / 2)
+			await get_tree().physics_frame
+			v.launch(Vector3(-20.0, -1.0, 0) if not hard else Vector3(-34.0, -26.0, 0))
+			_leap = 0.0
+			p.test_drive = Vector3(-1, 0, 0)
+			p.test_lift = -0.5 if hard else 0.0
+			await _flow(p, 12.0, func() -> bool: return v._soaked > 0.0 or v.burnt)
+			p.test_drive = Vector3.ZERO
+			p.test_lift = 0.0
+			var wet: Vector3 = p.global_position
+			for i in 8:
+				await _flow(p, 0.5)
+			await _flow(p, 2.0)
+			p.test_interact = true
+			await _flow(p, 14.0)
+			_check("%s: in the sea and swimming" % ("a crash" if hard else "ditched"), p.vehicle == null and p.swim.on and wet.distance_to(p.global_position) < 40.0 and _leap < (5.0 if not hard else 9.0),
+				"%.0f m from where it went in, longest step %.2f at %s, burnt %s, plane %s" % [wet.distance_to(p.global_position), _leap, _leap_at, v.burnt, v.global_position])
+			await _secs(3.0)
+			if hard:
+				break
+			_put(p, Vector3(-60.0, -2.4, 520.0), null)
+			await _secs(30.0 if not v.burnt else 50.0)
+			_check("the plane's back at its airport", v.global_position.distance_to(v.home.origin) < 4.0 and not v.burnt, "at %s" % v.global_position)
+	if part in ["", "things"]:
+		var n := 0
+		for it in world.items:
+			if n >= 5 or it.strapped:
+				continue
+			n += 1
+			it.global_position = Vector3(-20.0 - n * 3.0, 0.5, 400.0)
+			it.linear_velocity = Vector3.ZERO
+			it.sleeping = false
+			it.set_meta("seen", n)
+		await _secs(6.0)
+		for it in world.items:
+			if it.has_meta("seen"):
+				print("FLOAT %s %.0f kg afloat %.0f s: y %.2f" % [it.item_name, it.mass, it.afloat(), it.global_position.y])
+	if part == "pics":
+		_blind(true)
+		_fp(true)
+		p.flip_view()
+		var q := Vector3(56.0, -2.5, -238.0)
+		_put(p, q, null)
+		p.yaw = 0.4
+		p.pitch = -0.1
+		p.test_move = Vector2(0, -1)
+		await _secs(3.0)
+		await _snap("0_own.png")
+		_fp(false)
+		p.visible = true
+		for sh: Array in [["1_crawl", Vector2(0, -1), 0.0, false], ["2_tread", Vector2.ZERO, 0.0, false], ["3_frog", Vector2(0, -1), -0.3, true]]:
+			p.test_move = sh[1]
+			p.pitch = sh[2]
+			p.swim_down = sh[3]
+			await _secs(2.6)
+			p.swim_down = false
+			await _ticks(3)
+			var b := Basis(Vector3.UP, p.yaw)
+			var e: Vector3 = p.global_position + Vector3(0, 1.4, 0)
+			_shoot_cam(e + b * Vector3(2.4, 0.9 if not sh[3] else 0.3, -1.6), e, 60.0)
+			await _ticks(1)
+			await _snap(sh[0] + "a.png")
+			await _ticks(14)
+			e = p.global_position + Vector3(0, 1.4, 0)
+			_shoot_cam(e + b * Vector3(2.4, 0.9 if not sh[3] else 0.3, -1.6), e, 60.0)
+			await _ticks(1)
+			await _snap(sh[0] + "b.png")
+		_fp(true)
+		await _ticks(4)
+		await _snap("4_under.png")
+		# out at the quay
+		_put(p, Vector3(-60.0, -2.4, 393.5), null)
+		p.yaw = 0.0
+		p.pitch = 0.0
+		await _secs(1.0)
+		await _snap("5_edge.png")
+		p.test_move = Vector2(0, -1)
+		for i in 300:
+			await _ticks(1)
+			if not p.swim.on or p.swim.get("climbs") == true:
+				break
+		_fp(false)
+		p.visible = true
+		_shoot_cam(p.global_position + Vector3(3.0, 2.0, 2.4), p.global_position + Vector3(0, 0.9, 0), 60.0)
+		await _ticks(12)
+		await _snap("6_out.png")
+		p.test_move = Vector2.ZERO
+		# the truck in it
+		var v = world.truck
+		v.place(Vector3(-60.0, 0.3, 398.0), PI)
+		await _secs(3.5)
+		_shoot_cam(v.global_position + Vector3(8.0, 3.0, 7.0), v.global_position, 60.0)
+		await _ticks(1)
+		await _snap("7_truck.png")
+		await _secs(9.0)
+		_shoot_cam(v.global_position + Vector3(7.0, 1.5, 6.0), v.global_position, 65.0)
+		await _ticks(1)
+		await _snap("8_truck.png")
+	if part == "people":
+		# somebody on the promenade is knocked into the harbour
+		_put(p, Vector3(-62.0, 0.1, 384.0), null)
+		await _secs(1.0)
+		var ppl = world.anchors["people"]
+		var next = ppl.walkers[0]
+		for w in ppl.walkers:
+			if w.at.distance_squared_to(p.global_position) < next.at.distance_squared_to(p.global_position):
+				next = w
+		var who = ppl.add_at(next.crowd, "ped_business", 3, Vector3(-60.0, 0.0, 386.0), PI, "stand")
+		await _secs(0.5)
+		ppl.knock(who, Vector3(0.5, 7.0, 9.0), 4.0)
+		for i in 14:
+			await _secs(1.5)
+			print("FALLS IN %s state %d wet %s away %.1f doing %s" % [who.node.global_position, who.state, who.wet, who.away.length(), who.node.doing])
+		_check("out again and back", not who.wet and who.node.global_position.y > -0.2 and who.node.global_position.distance_to(Vector3(-60, 0, 386)) < 3.0, "at %s" % who.node.global_position)
+	print("SWIM done")
+
+
 func _look_boats() -> void:
 	var B = world.anchors.get("boats")
 	_check("boats are tied up", B != null and B.size() == B.list().size(), "%d" % (B.size() if B != null else 0))

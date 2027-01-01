@@ -283,6 +283,8 @@ func _ready() -> void:
 
 
 func can_exit() -> bool:
+	if _soaked > 0.0 and global_position.y < SEA_LEVEL + 1.5:
+		return true
 	if way == "wing" or way == "sea":
 		return _air_t < 0.2 and absf(speed) < 8.0
 	return altitude < 2.2 and linear_velocity.length() < 6.0
@@ -980,7 +982,7 @@ func smash_up(dv: float, dvec: Vector3, at: Vector3, inside := false) -> bool:
 func _ditch(v: Vector3) -> void:
 	var hard := absf(v.y) * 1.35 + maxf(0.0, v.length() - v_fly * 1.15) * 0.55
 	world.on_splash.call_deferred(global_position, clampf(hard * 0.3, 1.5, 4.0))
-	if hard > 7.5 + 4.0 * tough:
+	if hard > 11.0 + 5.0 * tough:
 		_drowned.call_deferred(hard, v)
 
 

@@ -159,7 +159,6 @@ var nose_point := Vector3(0, 1.2, -4.4)   # the front (what it smashes shop wind
 var steam_spots: Array = [Vector3(0.3, 1.4, -4.0), Vector3(-0.4, 1.2, -4.0), Vector3(0, 2.4, -3.0)]
 ## The open ramp rests on whatever is under its far end (the ship's and the plane's do).
 var ramp_fits_ground := false
-var _sunk := 0.0
 var _steaming := 0
 
 ## What the workshop's done to it (tuning.gd). On one that's never been there everything's 1.
@@ -389,6 +388,8 @@ func _ramp_collider() -> void:
 
 
 func place(pos: Vector3, yaw: float) -> void:
+	_soaked = 0.0
+	_under_t = 0.0
 	global_transform = Transform3D(Basis(Vector3.UP, yaw), pos)
 	# straight to the physics server as well: the node's own update waits for the next
 	# transform flush, and a teleport made after a frame is drawn (a screenshot, say) would lose
@@ -486,6 +487,14 @@ func is_upright() -> bool:
 	return global_basis.y.dot(Vector3.UP) > 0.5
 
 
+## A swimmer at `p`: how far from its side (where a rope ladder would be)? Only ships have one.
+func ladder(p: Vector3) -> float:
+	if kind != "ship" or p.y > SEA_LEVEL or p.y < SEA_LEVEL - 2.5:
+		return INF
+	var l: Vector3 = global_transform.affine_inverse() * p - hull_c
+	return Vector2(maxf(0.0, absf(l.x) - hull_e.x), maxf(0.0, absf(l.z) - hull_e.z)).length()
+
+
 ## Is somebody standing at `p` standing on it (so that it takes them along)?
 func carries(p: Vector3) -> bool:
 	return local_cargo_point(p)
@@ -499,6 +508,100 @@ func local_cargo_point(p: Vector3) -> bool:
 func in_cargo(at: Transform3D, p: Vector3) -> bool:
 	var l: Vector3 = at.affine_inverse() * p
 	return l.x > cargo_lo.x and l.x < cargo_hi.x and l.z > cargo_lo.z and l.z < cargo_hi.z and l.y > cargo_lo.y and l.y < cargo_hi.y
+
+
+# ---------------------------------------------------------------- in the sea (host)
+
+var _soaked := 0.0          # how full of water it is, 0..1
+var _under_t := 0.0         # s since it was full
+var _dry: Array = []        # where it was on its wheels lately, the oldest first
+var _dry_t := 0.0
+var _inside_t := 0.0        # s with somebody still in it under water
+
+## How many seconds it stays afloat.
+func _buoyant() -> float:
+	return 1.2 if kind == "bike" else 10.0 if kind == "plane" else clampf(11.0 - mass / 1500.0, 6.0, 10.0)
+
+
+## It floats for a while, nose down where the engine is, fills up and sinks to the bottom. Whoever's in it can get out at
+## any time, and is let out at last. Once nobody's about, the tow boat has it (world.gd: on_vehicle_sunk).
+func _mind_the_sea(delta: float) -> void:
+	var c: Vector3 = global_transform * hull_c
+	if c.y - hull_e.y > SEA_LEVEL - 0.1:
+		_soaked = maxf(0.0, _soaked - delta * 0.2)
+		_under_t = 0.0
+		_dry_t += delta
+		if _dry_t > 1.0 and is_upright() and _on_wheels():
+			_dry_t = 0.0
+			if _dry.is_empty() or (_dry[-1] as Transform3D).origin.distance_to(global_position) > 2.5:
+				_dry.append(global_transform)
+				if _dry.size() > 7:
+					_dry.pop_front()
+		return
+	var tall := maxf(0.5, hull_e.y * 2.0)
+	var wet := clampf((SEA_LEVEL - c.y + hull_e.y) / tall, 0.0, 1.0)
+	if _soaked <= 0.0 and linear_velocity.length() > 2.0 and kind != "plane":
+		world.on_splash(Vector3(c.x, SEA_LEVEL, c.z), clampf(linear_velocity.length() * 0.2, 0.8, 3.0))
+	var before := _soaked
+	_soaked = minf(1.0, maxf(0.001, _soaked) + delta * (1.0 if wet > 0.2 else 0.3) / _buoyant())
+	var half := mass * 9.8 * 0.25
+	for sx: float in [-0.8, 0.8]:
+		for sz: float in [-0.8, 0.8]:
+			var p: Vector3 = global_transform * (hull_c + Vector3(hull_e.x * sx, -hull_e.y, hull_e.z * sz))
+			var d := clampf((SEA_LEVEL - p.y) / tall, 0.0, 1.0)
+			var full := clampf(_soaked * (1.35 if sz < 0.0 else 1.0), 0.0, 1.0)
+			apply_force(Vector3.UP * half * d * lerpf(2.4, 0.55, full), p - global_position)
+	linear_velocity *= exp(-delta * wet * (lerpf(1.5, 2.6, _soaked) + 0.10 * linear_velocity.length()))
+	angular_velocity *= exp(-delta * wet * lerpf(2.2, 1.3, _soaked))
+	if _soaked > 0.8:
+		apply_torque(global_basis.y.cross(Vector3.UP) * mass * 3.5 * hull_e.z * 0.5)      # (it settles on its wheels, not on its nose)
+	if before < 0.12 and _soaked >= 0.12:
+		world.boom.drench("v%d" % world.vehicles.find(self))
+	if before < 0.55 and _soaked >= 0.55 and not burnt:
+		world.on_vehicle_sinking(self)
+	# whoever's still in there when it's over their heads
+	var held := false
+	for k in seats.size():
+		if seats[k] > 0 and (global_transform * (seat_spots[k] as Vector3)).y < SEA_LEVEL - (0.8 if kind != "bike" else 0.1):
+			held = true
+	_inside_t = _inside_t + delta if held else 0.0
+	if _inside_t > (4.0 if kind != "bike" else 0.4):
+		_inside_t = 0.0
+		world.float_out(self)
+	if _soaked < 1.0:
+		return
+	_under_t += delta
+	if int(_under_t / 1.3) != int((_under_t - delta) / 1.3) and _under_t < 9.0:
+		world.on_splash(Vector3(c.x + randf_range(-0.8, 0.8), SEA_LEVEL, c.z + randf_range(-0.8, 0.8)), 0.25)      # (bubbles)
+	if _under_t < 12.0 or burnt or seats.any(func(id: int) -> bool: return id > 0):
+		return
+	for p in world.players.values():
+		if _under_t < 45.0 and is_instance_valid(p) and (p as Node3D).global_position.distance_to(global_position) < 9.0:
+			return
+	var back := _way_back()
+	_soaked = 0.0
+	_under_t = 0.0
+	_dry.clear()
+	world.on_vehicle_sunk(self, back)
+
+
+func _on_wheels() -> bool:
+	return kind in ["truck", "car", "bike"] and global_position.y > -0.9 and absf(linear_velocity.y) < 1.5
+
+
+## Where it left the road, if there's room there now.
+func _way_back() -> Transform3D:
+	var q := PhysicsShapeQueryParameters3D.new()
+	var box := BoxShape3D.new()
+	box.size = hull_e * 1.8
+	q.shape = box
+	q.collision_mask = 2 | 8
+	q.exclude = [get_rid()]
+	for t: Transform3D in _dry:
+		q.transform = t * Transform3D(Basis(), hull_c + Vector3(0, 0.3, 0))
+		if get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty():
+			return Transform3D(t.basis, t.origin + Vector3(0, 0.25, 0))
+	return Transform3D.IDENTITY
 
 
 # ---------------------------------------------------------------- physics (host)
@@ -574,17 +677,8 @@ func _do_physics_process(delta: float) -> void:
 			_pend_dv = 0.0
 			world.on_truck_crash(cdv, _pend_vel, _pend_dvec, _hit_obj if near else null, _hit_pos if near else Vector3.INF, self)
 			_prev_vel = linear_velocity  # it may have been sent on through a wall
-	if is_host and kind != "ship" and not (get("floats") == true and not burnt and is_upright()):
-		# in the sea: it sinks, slowly, and then the tow boat fishes it out
-		if global_position.y < SEA_LEVEL - 0.6:
-			_sunk += delta
-			linear_velocity *= 0.94
-			angular_velocity *= 0.9
-			if _sunk > 2.5:
-				_sunk = 0.0
-				world.on_vehicle_sunk(self)
-		else:
-			_sunk = 0.0
+	if is_host and not kind in ["ship", "boat", "train", "ride"] and not (get("floats") == true and not burnt and is_upright()):
+		_mind_the_sea(delta)
 	if ramp_fits_ground and _ramp_pivot != null and ramp_open:
 		_fit_ramp()
 	if _ramp_shape != null:

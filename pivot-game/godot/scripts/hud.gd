@@ -355,6 +355,8 @@ func _session_info() -> String:
 
 
 func _process(delta: float) -> void:
+	if _dip_t >= 0.0:
+		_tick_dip(delta)
 	if world != null:
 		_shown_rage = lerpf(_shown_rage, world.rage, minf(1.0, delta * 6.0))
 		var est := 0.0
@@ -982,12 +984,85 @@ func _draw() -> void:
 			draw_arc(c, 20.0, -PI / 2, -PI / 2 + TAU * f, 32, Color(UI.GREEN, 0.9), 4.0)
 
 	_draw_wanted(sz, me, now, free)
+	if me != null:
+		_draw_swim(sz, me, now)
 	_draw_speech(sz)
 	_draw_icing(sz, now)
 	_draw_sheet(sz, me, now)
 
+	_draw_dip(sz)
 	if not world.results.is_empty():
 		_draw_results(sz)
+
+
+# ---------------------------------------------------------------- in the water (swim.gd)
+
+var _air_seen := -9.0            # when the breath was last short of full
+var _swum := 0.0                 # s of swimming so far (the keys are shown to begin with)
+
+func _draw_swim(sz: Vector2, me, now: float) -> void:
+	var s = me.swim
+	if not s.on:
+		return
+	_swum += get_process_delta_time()
+	var c := Vector2(sz.x * 0.5, sz.y - 96.0)
+	if s.under or s.breath < 0.98:
+		_air_seen = now
+	if now - _air_seen < 0.8:
+		# a row of bubbles: they pop one after the other
+		var n := 9
+		for i in n:
+			var left: float = clampf(s.breath * n - i, 0.0, 1.0)
+			var at := c + Vector2((i - (n - 1) * 0.5) * 30.0, sin(now * 2.6 + i * 0.9) * 2.5)
+			draw_arc(at, 11.5, 0, TAU, 28, Color(INK, 0.35), 3.0)
+			if left <= 0.0:
+				continue
+			var r := 10.5 * (0.45 + 0.55 * left)
+			var col := Color("#7FD4F2") if s.breath > 0.28 or fmod(now, 0.4) < 0.2 else UI.RED
+			draw_circle(at, r + 2.5, INK)
+			draw_circle(at, r, col)
+			draw_circle(at + Vector2(-r * 0.32, -r * 0.34), r * 0.26, Color(1, 1, 1, 0.9))
+	if me.hover_item() != null or me.near_truck_prompt() != "":
+		return
+	if s.far and s.t > 5.0:
+		_key_row(Vector2(sz.x * 0.5, sz.y - 30), [["H", "whistle for the coastguard"]], _cards_right + 18.0)
+	elif _swum < 45.0:
+		_key_row(Vector2(sz.x * 0.5, sz.y - 30), [["Ctrl", "dive"], ["Space", "up, and out of it"], ["Shift", "faster"]], _cards_right + 18.0)
+
+
+# ---------------------------------------------------------------- a moment of black (somebody's brought somewhere)
+
+var _dip_t := -1.0
+var _dip_says := ""
+var _dip_do := Callable()
+
+## Everything goes dark, `what` is done, and it's light again. Nobody is ever moved without it.
+func dip(says: String, what: Callable) -> void:
+	_dip_t = 0.0
+	_dip_says = says
+	_dip_do = what
+
+
+func dipped() -> bool:
+	return _dip_t >= 0.0
+
+
+func _draw_dip(sz: Vector2) -> void:
+	if _dip_t < 0.0:
+		return
+	var k := smoothstep(0.0, 0.45, _dip_t) * (1.0 - smoothstep(1.7, 2.2, _dip_t))
+	draw_rect(Rect2(Vector2.ZERO, sz), Color(0.03, 0.04, 0.06, k))
+	_t(UI.title(), Vector2(0, sz.y * 0.5 + 10.0), _dip_says, 40, Color(CREAM, k), HORIZONTAL_ALIGNMENT_CENTER, sz.x, 0)
+
+
+func _tick_dip(delta: float) -> void:
+	_dip_t += minf(delta, 0.05)
+	if _dip_t > 0.5 and _dip_do.is_valid():
+		var go := _dip_do
+		_dip_do = Callable()
+		go.call()
+	if _dip_t > 2.2:
+		_dip_t = -1.0
 
 
 # ---------------------------------------------------------------- the law (police.gd)
@@ -1769,7 +1844,7 @@ func _draw_truck(sz: Vector2, c: Vector2, me, _now: float) -> void:
 	var info: Dictionary = truck.hud_info()
 	var bold := UI.bold()
 	var title := UI.title()
-	var labels := {"enter_driver": info["enter"], "enter_passenger": "ride along", "enter_ride": info["enter"], "flip": "flip it back",
+	var labels := {"enter_driver": info["enter"], "enter_passenger": "ride along", "aboard": "climb aboard", "enter_ride": info["enter"], "flip": "flip it back",
 		"steal": "take the car", "steal_bike": "ride the bike", "evict": "drag the officer out"}
 	if pr == "steal" and Planes.has(me._steal.get("kind", "")):
 		labels["steal"] = "take the " + String(Planes.KINDS[me._steal["kind"]]["name"])

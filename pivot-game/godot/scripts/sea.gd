@@ -10,6 +10,59 @@ static var _sheet: ArrayMesh = null
 static var last: ShaderMaterial = null      # (wake.gd lies on the same waves)
 
 
+## Open boats: half as wide and half as long as what's inside the hull, how blunt the bow is and the stern.
+const INSIDE := {"bt_speed": Vector4(0.90, 2.62, 2.2, 30.0), "bt_tub": Vector4(0.44, 0.92, 2.2, 2.2), "bt_swan": Vector4(0.74, 1.38, 2.0, 12.0),
+	"fv_skiff_a": Vector4(0.74, 2.1, 2.2, 14.0), "fv_skiff_b": Vector4(0.74, 2.1, 2.2, 14.0), "fv_skiff_c": Vector4(0.74, 2.1, 2.2, 14.0)}
+const HULLS := 8
+const NEAR := 90.0
+static var _open: Array = []                # [the node that floats there, its INSIDE]
+static var _shown := 0
+
+
+## `node` is an open boat of that kind: the sea keeps out of it from now on.
+static func keep_out(node: Node3D, kind: String) -> void:
+	if INSIDE.has(kind):
+		_open.append([node, INSIDE[kind]])
+
+
+## Every frame: the nearest open boats to the eye (deep.gd).
+static func tend(eye: Vector3) -> void:
+	if last == null:
+		return
+	var near: Array = []
+	var stale := false
+	for e: Array in _open:
+		if not is_instance_valid(e[0]):
+			stale = true
+			continue
+		var n: Node3D = e[0]
+		if not n.is_visible_in_tree():
+			continue
+		var d := n.global_position.distance_squared_to(eye)
+		if d < NEAR * NEAR:
+			near.append([d, n, e[1]])
+	if stale:
+		_open = _open.filter(func(e: Array) -> bool: return is_instance_valid(e[0]))
+	if near.is_empty() and _shown == 0:
+		return
+	if near.size() > HULLS:
+		near.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+		near.resize(HULLS)
+	var at := PackedVector4Array()
+	var is_ := PackedVector4Array()
+	for e: Array in near:
+		var xf := (e[1] as Node3D).get_global_transform_interpolated()
+		var back := Vector2(xf.basis.z.x, xf.basis.z.z).normalized()
+		at.append(Vector4(xf.origin.x, xf.origin.z, back.x, back.y))
+		is_.append(e[2])
+	at.resize(HULLS)
+	is_.resize(HULLS)
+	_shown = near.size()
+	last.set_shader_parameter("hull_at", at)
+	last.set_shader_parameter("hull_is", is_)
+	last.set_shader_parameter("hulls", _shown)
+
+
 static func material(chart: Image) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	var box: Rect2 = chart.get_meta("box")

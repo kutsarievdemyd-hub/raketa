@@ -126,6 +126,7 @@ class Person:
 	var then := ""               # ...and after that
 	var other: Node3D = null     # whom they have it out with
 	var guest := false           # only joined the others round the block: gone when nobody looks
+	var wet := false            # in the sea, and swimming back
 	var duty := 0                # (the police: 1 off their beat, after somebody; 2 on their way back to it)
 	var back_at := 0.0
 	var goal := Vector3.ZERO     # (the police: where the host has them, and how fast they're going)
@@ -1037,6 +1038,8 @@ func _move(p: Person, delta: float, dist: float, far: float, me: Node3D, cam: Ca
 		if p.mood_t <= 0.0:
 			_next_mood(p)
 	f.transform = Transform3D(Basis(Vector3.UP, p.yaw), to + Vector3(0, y, 0))
+	if p.wet:
+		_swims(p, f, to, v > 0.22)
 	if p.tool != null:
 		p.tool.visible = p.mood_t <= 0.0 and p.leap_t <= 0.0
 	if dist < 20.0:
@@ -1049,6 +1052,26 @@ func _move(p: Person, delta: float, dist: float, far: float, me: Node3D, cam: Ca
 		_walk_dog(p, delta, dist)
 	elif p.balloon != null:
 		_hold_balloon(p, delta, dist)
+
+
+const SEA := -1.2
+
+## Somebody on their way back out of the sea: the crawl, or treading water, till there's something to stand on.
+func _swims(p: Person, f: Node3D, to: Vector3, goes: bool) -> void:
+	var ray := PhysicsRayQueryParameters3D.create(Vector3(to.x, 2.5, to.z), Vector3(to.x, SEA - 1.0, to.z), 1)
+	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
+	if not hit.is_empty():
+		f.transform.origin.y = maxf(float(hit["position"].y), to.y) if float(hit["position"].y) > -0.3 else float(hit["position"].y)
+		if p.away.length_squared() < 0.1 or float(hit["position"].y) > -0.3:
+			p.wet = false
+			f.transform.origin.y = to.y
+		return
+	if goes:
+		f.walk("crawl", p.gone * 1.4)
+	else:
+		f.walk("tread", _clock * 0.8)
+	var b := Basis(Vector3.UP, p.yaw) * Basis(Vector3.RIGHT, -1.42 if goes else -0.12)
+	f.transform = Transform3D(b, Vector3(to.x, SEA + 0.08 + 0.04 * sin(_clock * 1.9 + p.yaw), to.z) - b * Vector3(0, 1.5 * f.size, 0))
 
 
 ## Indoors: the staff greet whoever walks in, the customers look at one thing after another, and
@@ -1431,8 +1454,10 @@ func _up_again(at: Vector3, yaw: float, p: Person) -> void:
 	var base := p.spot
 	if p.path:
 		base = _sample(p.crowd, p.s0 + (_clock * p.speed - p.lag) * p.dir, p.side * p.dir)
-	if at.y < -0.5 or at.distance_to(base) > 60.0:
-		at = base                # (fell off the quay: somebody fished them out)
+	if at.y < -0.9 and absf(base.y) < 3.0 and at.distance_to(base) < 90.0:
+		p.wet = true             # (fell off the quay: they swim for it)
+	elif at.y < -0.5 or at.distance_to(base) > 60.0:
+		at = base
 	p.away = at - base
 	p.away.y = 0.0
 	p.at = base + p.away

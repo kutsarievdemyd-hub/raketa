@@ -99,6 +99,32 @@ def hum(rpm):
     save("engine/hum_%d.wav" % rpm, x / np.abs(x).max() * 0.75, rate)
 
 
+def paddle(seed):
+    """An arm through the water: a swish with a few small bubbles in it."""
+    r = np.random.default_rng(300 + seed)
+    n, rate = int(44100 * 0.62), 44100
+    t = np.arange(n) / rate
+    noise = r.normal(0, 1, n)
+    x = (low(noise, 1900) - low(noise, 320)) * np.sin(np.pi * np.minimum(1, t / 0.50)) ** 2 * (0.7 + 0.3 * np.sin(2 * np.pi * (7 + seed) * t)) * 1.5
+    at = 0.06
+    while at < 0.42:
+        m = int(rate * r.uniform(0.02, 0.06))
+        k = np.arange(m) / rate
+        f = r.uniform(420, 1100) * (1 + r.uniform(0.4, 1.1) * k / k[-1])
+        b = np.sin(2 * np.pi * np.cumsum(f) / rate) * np.exp(-k * 60) * np.minimum(1, k / 0.002)
+        i = int(at * rate)
+        b = b[:n - i]
+        x[i:i + len(b)] += b * r.uniform(0.05, 0.22)
+        at += r.exponential(0.035)
+    x *= np.minimum(1, (t[-1] - t) / 0.08)
+    save("sfx/paddle_%d.wav" % seed, x / np.abs(x).max() * 0.7, rate)
+
+
+if __name__ == "__main__" and "paddle" in __import__("sys").argv:
+    for q in range(4):
+        paddle(q)
+    raise SystemExit
+
 for s in range(3):
     boing(s)
 bell()

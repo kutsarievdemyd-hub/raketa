@@ -10,6 +10,7 @@ const Ragdoll = preload("res://scripts/ragdoll.gd")
 const Skills = preload("res://scripts/skills.gd")
 const Woods = preload("res://scripts/woods.gd")
 const Picks = preload("res://scripts/picks.gd")
+const Swim = preload("res://scripts/swim.gd")
 const CREW := ["mover", "mover2", "mover3", "mover4"]
 
 const WALK := 4.3
@@ -105,8 +106,8 @@ var _tilt := 0.0
 var _was_stunned := false
 var _face_yaw := 0.0         # which way you look, on the screen this frame
 var _shake_t := 0.0
-var _small = null        # the small boat one was in last,
-var _small_t := -1.0    # and when that was
+var _wet := 0.0          # how far they're lying down in the water (0: upright)
+var _paddled := 0.0      # how far they've swum (the arms go round)
 var _carried := 0.0      # how far the vehicle we're standing in turned us in the last step
 var _jumped := false     # got in or out: the next place isn't on the way from the last one
 
@@ -366,9 +367,9 @@ func _local_physics(delta: float) -> void:
 	var truck = vehicle
 
 	# sitting in the truck: steer it instead of walking
-	if seat >= 0 and vehicle != null and vehicle.kind == "boat":
-		_small = vehicle
-		_small_t = world.time
+	if seat >= 0:
+		swim.leave()
+		swim.breath = 1.0
 	if seat >= 0 and truck != null:
 		# (you keep looking the same way out of it, whichever way it turns: also right over the top of a loop)
 		var off := wrapf(yaw - _ref, -PI, PI)
@@ -456,51 +457,27 @@ func _local_physics(delta: float) -> void:
 	var input := Vector2.ZERO
 	if can_act and not stunned:
 		input = test_move if world.test_mode else Input.get_vector("move_left", "move_right", "move_forward", "move_back")
-	var basis_yaw := Basis(Vector3.UP, yaw)
-	var dir := basis_yaw * Vector3(input.x, 0, input.y)
-	var runs: bool = Input.is_action_pressed("sprint") and can_act
-	var speed := SPRINT * (1.0 + 0.22 * _good("legs")) if runs else WALK
-	var load_ = world.item_by_id(grab_item) if grab_item >= 0 else null
-	if load_ != null and load_.heavy:
-		speed *= lerpf(0.6, 0.95, _good("back"))
-	if input != Vector2.ZERO:
-		speed *= _through_the_bushes(delta)
-	if wade > 0.0:
-		speed *= lerpf(0.85, 0.42, wade)
-	var target_vel := dir * speed
-	var a := (ACCEL if not _on_ice() else ICE_ACCEL) if is_on_floor() else AIR_ACCEL
-	if _flung >= 0.0:
-		_flung += delta
-		if is_on_floor() and _flung > 0.3 or _flung > 9.0:
-			_flung = -1.0
-		else:
-			a = 0.0
-			stun_left = maxf(stun_left, 0.5)
-	velocity.x = move_toward(velocity.x, target_vel.x, a * speed * delta)
-	velocity.z = move_toward(velocity.z, target_vel.z, a * speed * delta)
-	if is_on_floor():
-		_coyote = 0.12
-	else:
-		_coyote -= delta
-		velocity.y -= GRAVITY * delta
 	var jump_pressed := test_jump if world.test_mode else Input.is_action_just_pressed("jump")
 	test_jump = false
-	if can_act and not stunned and jump_pressed and _coyote > 0.0:
-		velocity.y = JUMP * (1.0 + 0.1 * _good("legs")) if wade <= 0.2 else 6.5     # (out of the pool, over the edge)
+	var runs: bool = Input.is_action_pressed("sprint") and can_act
+	var load_ = world.item_by_id(grab_item) if grab_item >= 0 else null
+	var jumps: bool = swim_up if world.test_mode else Input.is_action_pressed("jump")
+	var dives: bool = swim_down if world.test_mode else Input.is_action_pressed("dive")
+	var swims: bool = swim.step(delta, input, runs, can_act and not stunned, jumps, dives, jump_pressed)
+	if swims:
 		_coyote = 0.0
-		world.sfx.play("jump", -10.0, randf_range(0.9, 1.1))
-	elif can_act and not stunned and jump_pressed and wade > 0.2:
-		velocity.y = 6.5
-	move_and_slide()
-	_on_the_belt(delta)
-	_kick_props()
-	_mind_the_sea(truck)
+		_was_on_floor = true
+		if can_act and swim.on and swim.far and Input.is_action_just_pressed("honk"):
+			world.lift_ashore(self)
+	else:
+		_walk(delta, input, can_act, runs, load_, jump_pressed)
 
 	# landing + footsteps
 	if is_on_floor() and not _was_on_floor and velocity.y <= 0.0:
 		world.sfx.play("land", -8.0)
 		shake = maxf(shake, 0.05)
-	_was_on_floor = is_on_floor()
+	if not swims:
+		_was_on_floor = is_on_floor()
 	var hspeed := Vector2(velocity.x, velocity.z).length()
 	if is_on_floor() and hspeed > 0.5 and world.learning:
 		# (practice: metres run, and metres carried times what it weighs)
@@ -573,53 +550,55 @@ func _local_physics(delta: float) -> void:
 	world.send_player_state(self)
 
 
+## One step on foot: walking, running, jumping, falling.
+func _walk(delta: float, input: Vector2, can_act: bool, runs: bool, load_, jump_pressed: bool) -> void:
+	var basis_yaw := Basis(Vector3.UP, yaw)
+	var dir := basis_yaw * Vector3(input.x, 0, input.y)
+	var speed := SPRINT * (1.0 + 0.22 * _good("legs")) if runs else WALK
+	if load_ != null and load_.heavy:
+		speed *= lerpf(0.6, 0.95, _good("back"))
+	if input != Vector2.ZERO:
+		speed *= _through_the_bushes(delta)
+	if wade > 0.0:
+		speed *= lerpf(0.85, 0.42, wade)
+	elif global_position.y < SEA_Y - 0.2:
+		speed *= lerpf(0.9, 0.45, clampf((SEA_Y - global_position.y) / 1.1, 0.0, 1.0))     # (wading in, or out)
+	var target_vel := dir * speed
+	var a := (ACCEL if not _on_ice() else ICE_ACCEL) if is_on_floor() else AIR_ACCEL
+	if _flung >= 0.0:
+		_flung += delta
+		if is_on_floor() and _flung > 0.3 or _flung > 9.0:
+			_flung = -1.0
+		else:
+			a = 0.0
+			stun_left = maxf(stun_left, 0.5)
+	velocity.x = move_toward(velocity.x, target_vel.x, a * speed * delta)
+	velocity.z = move_toward(velocity.z, target_vel.z, a * speed * delta)
+	if is_on_floor():
+		_coyote = 0.12
+	else:
+		_coyote -= delta
+		velocity.y -= GRAVITY * delta
+	if can_act and not stunned and jump_pressed and _coyote > 0.0 and input.y < -0.3 and wade <= 0.2 and (load_ == null or load_.mass < 12.0) and swim.vault():
+		_coyote = 0.0
+		return
+	if can_act and not stunned and jump_pressed and _coyote > 0.0:
+		velocity.y = JUMP * (1.0 + 0.1 * _good("legs")) if wade <= 0.2 else 6.5     # (out of the pool, over the edge)
+		_coyote = 0.0
+		world.sfx.play("jump", -10.0, randf_range(0.9, 1.1))
+	elif can_act and not stunned and jump_pressed and wade > 0.2:
+		velocity.y = 6.5
+	move_and_slide()
+	_on_the_belt(delta)
+	_kick_props()
+
+
 const SEA_Y := -1.2
-var _last_ground := Vector3.INF
 var wade := 0.0          # up to where they stand in the lido's water: 0 not at all, 1 chest (lido.gd)
 var chute := false       # on their way down its slide
-var _boat_t := -100.0
-
-
-## Remembers the last bit of dry land you stood on (not a boat, nothing that moves); if you
-## end up in the sea, you splash, drop what you had and climb out there (or, fresh off the
-## boat, back onto its deck).
-func _mind_the_sea(truck) -> void:
-	for v in world.vehicles:
-		if v != null and v.kind == "boat" and v.carries(global_position + Vector3(0, 0.3, 0)):
-			_small = v
-			_small_t = world.time
-	if is_on_floor() and global_position.y > -0.6:
-		var aboard: bool = truck != null and truck.local_cargo_point(global_position + Vector3(0, 0.3, 0))
-		if aboard and truck.kind == "ship":
-			_boat_t = world.time
-		elif not aboard:
-			var solid := true
-			for k in get_slide_collision_count():
-				var col := get_slide_collision(k)
-				if col.get_normal().y > 0.6 and (not (col.get_collider() is StaticBody3D and not col.get_collider() is AnimatableBody3D) or col.get_collider().has_meta("afloat")):
-					solid = false
-			if solid:
-				_last_ground = global_position
-	if global_position.y > SEA_Y - 1.4:
-		return
-	world.report_splash(global_position + Vector3(0, 1.2, 0))
-	if grab_item >= 0:
-		release(false)
-	var to := _last_ground
-	if truck != null and truck.kind == "ship" and world.time - _boat_t < 20.0:
-		to = truck.door_position(0) + Vector3(0, 0.5, 0)
-	elif _small != null and is_instance_valid(_small) and not _small.burnt and _small.is_upright() and world.time - _small_t < 25.0 \
-			and _small.global_position.distance_to(global_position) < 70.0:
-		to = _small.global_transform * (_small.spec["deck"] as Vector3) + Vector3(0, 0.4, 0)     # (back over the side)
-	elif _small_t > 0.0 and world.time - _small_t < 40.0:
-		to = _shore(to)         # (it's gone: they swim for it)
-	if to == Vector3.INF:
-		to = world.anchors["spawns"][0]
-	global_position = to + Vector3(0, 0.2, 0)
-	reset_physics_interpolation()
-	velocity = Vector3.ZERO
-	_flung = -1.0
-	shake = maxf(shake, 0.35)
+var swim := Swim.new(self)
+var swim_up := false     # (tests: Space and Ctrl held)
+var swim_down := false
 
 
 ## The nearest beach, quay or jetty from here; `else_to`: if there's none.
@@ -660,6 +639,10 @@ func near_truck_prompt() -> String:
 		if v != null and v.flipped and not v.burnt and global_position.distance_to(v.global_position) < 6.0:
 			prompt_vehicle = v
 			return "flip"
+	for v in world.vehicles:
+		if swim.on and v != null and not v.burnt and v.ladder(global_position) < 2.5:
+			prompt_vehicle = v
+			return "aboard"
 	var best_d := 2.6
 	var res := ""
 	for v in world.vehicles:
@@ -1175,7 +1158,11 @@ func _update_model(delta: float) -> void:
 			aside = clampf(atan2(flat.dot(face.x), absf(ahead)), -1.0, 1.0) * (1.0 if ahead > -0.2 * v else -1.0)
 			_gone += v * delta * (1.0 if ahead > -0.2 * v else -1.0)
 		_aside = lerpf(_aside, aside, 1.0 - exp(-delta * 9.0))
-		if chute:
+		var deep: float = Swim.SEA - here.origin.y
+		var swims: bool = swim.on or swim.climbing > 0.0 if is_local else deep > Swim.SHALLOW + 0.05
+		if swims:
+			_swims(vel, deep, delta)
+		elif chute:
 			model.act("whee")
 		elif stunned or _air > 0.35:
 			model.act("flail")
@@ -1187,6 +1174,11 @@ func _update_model(delta: float) -> void:
 		model.nod = clampf(pitch, -0.7, 0.6)
 		model.glance(0.0)
 		at = Transform3D(Basis(Vector3.UP, _face_yaw - _aside) * Basis(Vector3.RIGHT, -_tilt), here.origin + _off)
+		_wet = lerpf(_wet, _lies if swims else 0.0, 1.0 - exp(-delta * 5.0))
+		if absf(_wet) > 0.02:
+			# (they turn about their eyes: those stay where they are)
+			var b := Basis(Vector3.UP, _face_yaw) * Basis(Vector3.RIGHT, -_wet)
+			at = Transform3D(b, here.origin + Vector3(0, EYE - 0.10 * minf(1.0, absf(_wet)), 0) - b * Vector3(0, EYE, 0) + _off)
 	model.scale = Vector3.ONE
 	model.global_transform = at
 	_reach(model, here, seated, false)
@@ -1199,6 +1191,29 @@ func _update_model(delta: float) -> void:
 		own.global_transform = at * Transform3D(Basis(), Vector3(0, 0, 0.05 if seated else 0.17))
 		_reach(own, here, seated, true)
 		own._step(delta, 0.0)
+
+
+var _lies := 0.0
+
+## The body of somebody in the water: treading it, doing the crawl on top of it, or frog kicks further down.
+func _swims(vel: Vector3, deep: float, delta: float) -> void:
+	var v := vel.length()
+	var down := deep > EYE + 0.15
+	_air = 0.0
+	_aside = lerpf(_aside, 0.0, 1.0 - exp(-delta * 9.0))
+	if swim.climbing > 0.0:
+		_lies = 0.25
+		model.act("climb")
+		return
+	if v < 0.55:
+		_lies = 0.12
+		_paddled += delta * 0.75
+		model.walk("tread", _paddled)
+		return
+	_paddled += v * delta
+	model.walk("frog" if down else "crawl", _paddled)
+	var up := asin(clampf(vel.y / v, -1.0, 1.0)) if down else 0.0
+	_lies = clampf(1.42 - up, 0.1, 2.9)
 
 
 func _up_again(where: Vector3, _yaw: float) -> void:

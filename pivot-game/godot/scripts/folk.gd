@@ -72,6 +72,7 @@ const POSES := {
 	"sleep": {"hips": Vector3(0, -0.24, 0.06), "hip": Vector3(84, 0, 0), "chest": Vector3(-4, 0, 0), "head": Vector3(-26, 0, 14), "l": Vector3(-0.05, 0.80, 0.19), "r": Vector3(0.27, 0.70, 0.62), "el": Vector3(-1, -0.4, 0), "er": Vector3(1, 0.3, 0.2),
 		"fl": Vector3(-0.10, 0.64, -0.66), "fr": Vector3(0.12, 0.74, -0.60), "kl": Vector3(-0.1, 1, 0.1), "kr": Vector3(0.3, 1, 0.1), "toes": Vector3(72, 0, 0)},
 	"lie": {"l": Vector3(-0.42, 1.0, 0.0), "r": Vector3(0.46, 1.22, 0.02), "el": Vector3(-0.2, -1, 0), "er": Vector3(0.2, -1, 0), "head": Vector3(0, 24, 6), "fl": Vector3(-0.19, 0.10, 0.02), "fr": Vector3(0.14, 0.12, -0.10), "kr": Vector3(0.6, 0, -1)},
+	"climb": {"l": Vector3(-0.24, 1.52, -0.30), "r": Vector3(0.24, 1.44, -0.32), "el": Vector3(-1, -0.6, 0), "er": Vector3(1, -0.6, 0), "fl": Vector3(-0.12, 0.34, -0.16), "fr": Vector3(0.11, 0.12, 0.08), "head": Vector3(18, 0, 0)},
 	"flail": {"l": Vector3(-0.52, 1.34, -0.12), "r": Vector3(0.50, 1.42, -0.16), "el": Vector3(-0.3, -1, 0.3), "er": Vector3(0.3, -1, 0.3), "chest": Vector3(12, 0, 0), "head": Vector3(-14, 0, 0), "fl": Vector3(-0.22, 0.22, -0.28), "fr": Vector3(0.24, 0.14, 0.16)},
 	"punch": {"l": Vector3(-0.16, 1.22, -0.24), "r": Vector3(0.05, 1.26, -0.50), "el": Vector3(-1, -0.8, 0), "er": Vector3(1, -0.3, 0), "chest": Vector3(-6, 26, 0), "head": Vector3(0, -14, 0)},
 	"guard": {"l": Vector3(-0.12, 1.26, -0.30), "r": Vector3(0.14, 1.22, -0.24), "el": Vector3(-1, -0.9, 0), "er": Vector3(1, -0.9, 0), "chest": Vector3(-8, -14, 0), "hips": Vector3(0, -0.05, 0)},
@@ -407,10 +408,17 @@ static func solve(p: Dictionary) -> Array:
 ## swings through, `arm` degrees of the arms, `elbow` bent, `lean` forwards.
 const GAITS := {
 	"walk": [25.0, 52.0, 22.0, 16.0, 2.0], "stroll": [19.0, 42.0, 13.0, 12.0, 0.0], "old": [12.0, 26.0, 8.0, 18.0, 9.0],
-	"limp": [15.0, 30.0, 9.0, 34.0, 15.0], "run": [38.0, 88.0, 42.0, 92.0, 9.0], "flee": [42.0, 98.0, 20.0, 60.0, 12.0], "march": [27.0, 48.0, 30.0, 8.0, -2.0]}
+	"limp": [15.0, 30.0, 9.0, 34.0, 15.0], "run": [38.0, 88.0, 42.0, 92.0, 9.0], "flee": [42.0, 98.0, 20.0, 60.0, 12.0], "march": [27.0, 48.0, 30.0, 8.0, -2.0],
+	"crawl": [], "tread": [], "frog": []}      # (these three in the water: _stroke)
 
 static func gait_book(n: String) -> Array:
 	if _gaits.has(n):
+		return _gaits[n]
+	if SWIMS.has(n):
+		var strokes: Array = []
+		for f in FRAMES:
+			strokes.append(solve(_stroke(n, TAU * f / FRAMES)))
+		_gaits[n] = [strokes, SWIMS[n]]
 		return _gaits[n]
 	var g: Array = GAITS[n]
 	var reach: float = deg_to_rad(g[0])
@@ -475,6 +483,65 @@ static func gait_book(n: String) -> Array:
 	var way := (z1 - z0) / 0.40 * (1.0 if not run else 1.25)
 	_gaits[n] = [frames, way]
 	return _gaits[n]
+
+
+const SWIMS := {"crawl": 2.3, "tread": 1.0, "frog": 2.1}      # (metres a stroke)
+
+## Somebody swimming, `a` of the way round a stroke (rad), as if they stood upright: what's overhead here is ahead of them
+## once they lie in the water, and what's in front is below. Written like POSES.
+static func _stroke(n: String, a: float) -> Dictionary:
+	var out := {}
+	for s in [["l", "el", "fl", "kl", -1.0, 0.0], ["r", "er", "fr", "kr", 1.0, PI]]:
+		var x: float = s[4]
+		var b: float = a + s[5]
+		var hand: Vector3
+		var elbow: Vector3
+		var foot: Vector3
+		var knee := Vector3(0.12 * x, 0, -1)
+		match n:
+			"crawl":
+				# over the top, in ahead, down and back past the hip
+				var pull := sin(b) > 0.0
+				hand = Vector3(x * (0.17 - 0.10 * maxf(0.0, sin(b))) + x * 0.12 * maxf(0.0, -sin(b)), 1.20 + 0.45 * cos(b), -(0.40 if pull else 0.26) * sin(b) - 0.04)
+				elbow = Vector3(x, 0.2, -0.3) if pull else Vector3(x * 0.8, 0.3, 1)
+				foot = Vector3(x * 0.09, 0.10, 0.15 * sin(a * 3.0 + s[5]))
+			"tread":
+				hand = Vector3(x * (0.40 + 0.11 * sin(a * 2.0)), 1.10 + 0.03 * cos(a * 2.0), -0.27 + 0.07 * cos(a * 2.0))
+				elbow = Vector3(x, -0.8, 0.5)
+				foot = Vector3(x * (0.15 + 0.09 * cos(b)), 0.24 + 0.09 * sin(b), -0.06 + 0.16 * sin(b))
+				knee = Vector3(0.5 * x, 0, -1)
+			_:
+				# glide; pull; gather; kick
+				var u := a / TAU
+				hand = _between(u, [[0.0, Vector3(0.05, 1.62, -0.10)], [0.28, Vector3(0.06, 1.63, -0.10)], [0.50, Vector3(0.47, 1.28, -0.14)], [0.66, Vector3(0.13, 1.06, -0.27)], [0.84, Vector3(0.05, 1.42, -0.24)], [1.0, Vector3(0.05, 1.62, -0.10)]])
+				foot = _between(u, [[0.0, Vector3(0.07, 0.10, 0.02)], [0.48, Vector3(0.07, 0.11, 0.03)], [0.70, Vector3(0.17, 0.46, 0.10)], [0.82, Vector3(0.38, 0.30, 0.04)], [1.0, Vector3(0.07, 0.10, 0.02)]])
+				hand.x *= x
+				foot.x *= x
+				elbow = Vector3(x, 0.1, -0.2)
+				knee = Vector3(0.9 * x, 0, -0.7)
+		out[s[0]] = hand
+		out[s[1]] = elbow
+		out[s[2]] = foot
+		out[s[3]] = knee
+	match n:
+		"crawl":
+			out["chest"] = Vector3(7, 16.0 * sin(a), 0)
+			out["head"] = Vector3(46, 0, 0)
+			out["toes"] = Vector3(-62, 0, 0)
+		"tread":
+			out["chest"] = Vector3(-4, 0, 0)
+			out["toes"] = Vector3(-24, 0, 0)
+		_:
+			out["head"] = Vector3(40, 0, 0)
+			out["toes"] = Vector3(-50, 0, 0)
+	return out
+
+
+static func _between(u: float, keys: Array) -> Vector3:
+	for i in range(1, keys.size()):
+		if u <= float(keys[i][0]):
+			return (keys[i - 1][1] as Vector3).lerp(keys[i][1], smoothstep(float(keys[i - 1][0]), float(keys[i][0]), u))
+	return keys[-1][1]
 
 
 ## Where a point on the foot of leg `l` is.

@@ -1180,6 +1180,11 @@ func _do_interact(id: int) -> void:
 				dispatch("flipped_back")
 				client_says("client_flip")
 			return
+	for v in vehicles:
+		if v != null and not v.burnt and v.ladder(pos) < 3.0:
+			_event_to(id, "teleport", [v.door_position(0) + Vector3(0, 0.4, 0), p.yaw])     # (up the rope ladder)
+			_event_all("sfx", ["land", v.door_position(0), -6.0, 1.1, 0.0])
+			return
 	# the nearest free seat by a door
 	var best = null
 	var best_i := -1
@@ -1828,27 +1833,67 @@ func _do_honk(id: int) -> void:
 		npc_say(karen, "karen_horn")
 
 
-## Host: a vehicle went into the sea. Glug. It's fished out and put back where it started
-## (where it was taken from), with whoever was in it; whatever was strapped down comes too.
-## The rest sinks (and turns up back at the pickup, soggy).
-func on_vehicle_sunk(v = null) -> void:
-	if v == null:
-		v = truck
-	if v == null:
-		return
-	_event_all("splash", [v.global_position + Vector3(0, 1.0, 0), 2.2])
+## Host: a vehicle's full of water and on its way down: whoever's still in it is let out by the door, into the water
+## beside it. (Nobody is moved anywhere else: they swim.)
+func float_out(v) -> void:
+	var vi: int = vehicles.find(v)
+	for k in v.seats.size():
+		var id: int = v.seats[k]
+		if id <= 0 or not players.has(id):
+			continue
+		var out: Vector3 = exit_spot(k, v)
+		v.seats[k] = 0
+		_event_all("seat", [id, -1, vi])
+		_event_to(id, "teleport", [out, players[id].yaw])
+		_event_all("sfx", ["door", out, -8.0, 0.6, 0.0])
 	v.throttle = 0.0
 	v.steer_input = 0.0
-	var hf: Vector3 = -v.home.basis.z
-	v.place(v.home.origin, atan2(-hf.x, -hf.z))
+
+
+## Host: a vehicle's gone down in the sea. That counts, but it lies there for now.
+func on_vehicle_sinking(v) -> void:
 	if free_roam:
-		dispatch("sunk", 40.0)
+		dispatch("sinking", 40.0)
 		return
 	stats["crashes"] += 1
 	stats["sunk"] += 1
 	rage = minf(100.0, rage + 8.0)
-	dispatch("sunk", 0.0, true)
+	dispatch("sinking", 0.0, true)
 	client_says("client_tip")
+
+
+## Host: it's been lying down there for a while and nobody's near it: the tow boat fishes it out, and it's back where it
+## left the road (`to`), or where it came from. Whatever was strapped down comes too. People don't: they'd swum for it.
+func on_vehicle_sunk(v, to := Transform3D.IDENTITY) -> void:
+	float_out(v)
+	_event_all("splash", [Vector3(v.global_position.x, SEA_Y, v.global_position.z), 1.6])
+	if to == Transform3D.IDENTITY:
+		to = v.home
+	var hf: Vector3 = -to.basis.z
+	v.place(to.origin, atan2(-hf.x, -hf.z))
+	dispatch("sunk", 20.0, not free_roam)
+
+
+## The local mover `me`, a long way out at sea, has whistled for the coastguard: they're dropped off at their vehicle if
+## that's on dry land (on a job), or else on the nearest shore.
+func lift_ashore(me) -> void:
+	if hud.dipped():
+		return
+	sfx.play("whistle", -4.0)
+	var to := Vector3.INF
+	if not free_roam and truck != null and is_instance_valid(truck) and truck.global_position.y > -0.6 and truck.kind != "train":
+		to = exit_spot(0, truck)
+	if to == Vector3.INF:
+		to = me._shore(Vector3.INF)
+	if to == Vector3.INF:
+		to = anchors["spawns"][0]
+	hud.dip("THE COASTGUARD GIVES YOU A LIFT", func() -> void:
+		if not is_instance_valid(me) or me.vehicle != null:
+			return
+		me.swim.leave()
+		me.global_position = to + Vector3(0, 0.1, 0)
+		me.velocity = Vector3.ZERO
+		me.reset_physics_interpolation())
 
 
 ## Host: somebody (or something big) fell in the sea.
@@ -2008,16 +2053,16 @@ func _do_bell() -> void:
 
 
 ## A mover fell in the sea (each peer moves its own mover, so it says so).
-func report_splash(pos: Vector3) -> void:
+func report_splash(pos: Vector3, fast := 5.0) -> void:
 	if multiplayer.is_server():
-		_mover_splash(pos)
+		_mover_splash(pos, fast)
 	else:
-		_c_splash.rpc_id(1, pos)
+		_c_splash.rpc_id(1, pos, fast)
 
 
 @rpc("any_peer", "reliable")
-func _c_splash(pos: Vector3) -> void:
-	_mover_splash(pos)
+func _c_splash(pos: Vector3, fast: float) -> void:
+	_mover_splash(pos, fast)
 
 
 ## Everybody on foot and every vehicle on the move: what the buildings open for (shells.gd), as
@@ -2125,8 +2170,8 @@ func _wall_noise(i: int, k: int, poly: PackedVector2Array, vel: Vector3, seed: i
 				Achievements.unlock("window_shopping")
 
 
-func _mover_splash(pos: Vector3) -> void:
-	on_splash(pos, 1.0)
+func _mover_splash(pos: Vector3, fast: float) -> void:
+	on_splash(pos, clampf(fast * 0.12, 0.4, 1.8))
 	stats["swims"] += 1
 	dispatch("splash", 25.0)
 
@@ -2346,6 +2391,29 @@ func on_boom(key: String, at: Vector3) -> void:
 	police.on_boom(key, at)
 	if anchors.get("traffic") != null:
 		anchors["traffic"].rescue.wanted("truck_fire", at, "hose", key, 3.5)
+
+
+var _wrecked := {}        # host: vehicle of the free-roam fleet -> how long it's been a wreck (s)
+var _fleet_t := 0.0
+
+## Host: what stands ready at the hubs in free roam and has been wrecked is there again a minute later, as good as new.
+func _mend_fleet(delta: float) -> void:
+	_fleet_t += delta
+	if not free_roam or _fleet_t < 1.0:
+		return
+	var gone := _fleet_t
+	_fleet_t = 0.0
+	for i in range(1, mini(4, vehicles.size())):
+		var v = vehicles[i]
+		if v == null or not v.burnt or not v.kind in ["plane", "train", "ship"]:
+			_wrecked.erase(i)
+			continue
+		_wrecked[i] = float(_wrecked.get(i, 0.0)) + gone
+		if _wrecked[i] < 45.0 or players.values().any(func(p) -> bool: return is_instance_valid(p) and (p.global_position.distance_to(v.global_position) < 35.0 and _wrecked[i] < 120.0)):
+			continue
+		_wrecked.erase(i)
+		var hf: Vector3 = -v.home.basis.z
+		_event_all("mend", [i, v.home.origin, atan2(-hf.x, -hf.z)])
 
 
 func _send_spare(delta: float) -> void:
@@ -3013,6 +3081,7 @@ func _do_physics_process(delta: float) -> void:
 	_carry_strapped()
 	_apply_grabs(delta)
 	_send_spare(delta)
+	_mend_fleet(delta)
 	if state == State.PLAYING:
 		_rules(delta)
 	_snap_tick += 1

@@ -15,6 +15,12 @@ uniform vec3 lagoon : source_color = vec3(0.10, 0.52, 0.55);
 uniform vec3 sand : source_color = vec3(0.80, 0.71, 0.50);
 uniform float swell = 1.0;
 
+// open boats: there's no sea inside them (sea.gd). Where the hull is (x, z) and which way it points (sin, cos); half as wide, half as
+// long, how blunt the bow is, and the stern
+uniform int hulls = 0;
+uniform vec4 hull_at[8];
+uniform vec4 hull_is[8];
+
 varying vec3 w;
 varying float lift;        // how high the swell is here (-1..1)
 
@@ -62,6 +68,13 @@ vec4 patch_at(vec2 uv, float strong) {
 
 void fragment() {
 	vec2 p = w.xz;
+	for (int i = 0; i < hulls; i++) {
+		vec2 d = p - hull_at[i].xy;
+		vec2 q = vec2(d.x * hull_at[i].w - d.y * hull_at[i].z, d.x * hull_at[i].z + d.y * hull_at[i].w) / hull_is[i].xy;
+		if (abs(q.y) < 1.0 && q.x * q.x < 1.0 - pow(abs(q.y), q.y < 0.0 ? hull_is[i].z : hull_is[i].w)) {
+			discard;
+		}
+	}
 	float t = TIME;
 	float dist = length(w - CAMERA_POSITION_WORLD);
 	vec4 shore = textureLod(coast, (p - coast_box.xy) / coast_box.zw, 0.0);

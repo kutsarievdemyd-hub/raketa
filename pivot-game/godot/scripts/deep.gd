@@ -3,6 +3,7 @@
 ## shafts, bubbles, and everything one hears gone dull.
 extends MeshInstance3D
 
+const Sea = preload("res://scripts/sea.gd")
 const TOP := -1.2          # the sea (islands.gd SEA_Y)
 const LIGHT := {"day": 1.0, "gold": 0.72, "night": 0.16}
 
@@ -41,6 +42,8 @@ func over(p: Vector3) -> float:
 
 func _process(delta: float) -> void:
 	var cam := get_viewport().get_camera_3d()
+	if cam != null:
+		Sea.tend(cam.global_position)
 	var top := over(cam.global_position) if cam != null else -INF
 	var under := top > -INF
 	if under:

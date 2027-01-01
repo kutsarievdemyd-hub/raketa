@@ -170,13 +170,18 @@ const LINES := {
 	"tut_plane": [
 		"Plane job! Hold W down the runway, then pull with the DOWN arrow: nose up. UP arrow: nose down. A and D turn. To land: S till she's slow, let her sink, and Space for the brakes."
 	],
+	"sinking": [
+		"...and it's in the sea. The sea is not a road. Get out and swim, we'll see about the rest.",
+		"Glug, glug. That's the sound of your bonus. Out you get, and mind the door, there's a fish waiting to get in.",
+		"Did you just park in the sea? Swim for it! We'll send the tow boat for the vehicle. You, you can walk."
+	],
 	"sunk": [
-		"...and it's in the sea. The sea is not a road. We've fished it out and put it back where it started. You're paying for the fishing.",
-		"Glug, glug. That's the sound of your bonus. It's back at the start, dripping. Whatever wasn't strapped down is swimming home.",
-		"Did you just park in the sea? We pulled it out. Strap things down next time, the fish don't need a couch."
+		"The tow boat's fished it out. It's back where it left the road, dripping. You're paying for the fishing.",
+		"Your wheels are back on dry land. There's a crab at the steering wheel. It was there first, be polite.",
+		"We pulled it out. Strap things down next time, the fish don't need a couch."
 	],
 	"splash": [
-		"Mover overboard! Climb out and try walking on the dry bits.",
+		"Mover overboard! Swim to something dry and climb out.",
 		"That was the sea. It's wet. You're wet now. Back to work.",
 		"Somebody fell in! Don't worry, the company swimming lessons come out of your pay."
 	],

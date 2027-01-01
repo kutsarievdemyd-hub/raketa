@@ -5,6 +5,7 @@ extends Node3D
 const Art = preload("res://scripts/art.gd")
 const Folk = preload("res://scripts/folk.gd")
 const Self = preload("res://scripts/ragdoll.gd")
+const Fx = preload("res://scripts/fx.gd")
 const LAYER := 64
 const MASK := 1 | 2 | 16
 const MOST := 9              # that many at once; the one that has lain longest gets up for a new one
@@ -184,6 +185,8 @@ func shove(vel: Vector3) -> void:
 func _physics_process(delta: float) -> void:
 	t += delta
 	var h: RigidBody3D = body[Folk.HIPS]
+	if h.global_position.y < SEA + 1.0:
+		_afloat(delta)
 	if h.linear_velocity.length() < 0.55 and (body[Folk.CHEST] as RigidBody3D).linear_velocity.length() < 0.7:
 		calm += delta
 	else:
@@ -192,6 +195,26 @@ func _physics_process(delta: float) -> void:
 		rise()
 	elif t > limp and (calm > 0.7 or t > LONGEST):
 		rise()
+
+
+const SEA := -1.2
+var _wet := false
+
+## In the sea they float on their backs, more or less, and bob.
+func _afloat(delta: float) -> void:
+	for i in body:
+		var b: RigidBody3D = body[i]
+		var d: float = SEA - 0.05 - b.global_position.y
+		if d <= 0.0:
+			continue
+		if not _wet:
+			_wet = true
+			var w = get_tree().get_first_node_in_group("world")
+			if w != null and b.linear_velocity.length() > 3.0:
+				Fx.splash(w.level_root, Vector3(b.global_position.x, SEA, b.global_position.z), 0.8)
+				w.sfx.play_at("splash", b.global_position, -5.0, randf_range(0.9, 1.15))
+		b.linear_velocity = b.linear_velocity * exp(-delta * 2.2) + Vector3(0, (9.8 + clampf(d, 0.0, 1.2) * 14.0) * delta, 0)
+		b.angular_velocity *= exp(-delta * 2.0)
 
 
 func _process(delta: float) -> void:

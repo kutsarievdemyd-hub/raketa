@@ -1026,7 +1026,7 @@ static func _dinghy(c: Dictionary, p: Vector3, rng: RandomNumberGenerator) -> vo
 	var yaw := PI / 2 + rng.randf_range(-0.1, 0.1)
 	if which == "fv_boat_b":
 		p.z -= 0.5
-	Arch.put(c, which, p, yaw)
+	Sea.keep_out((Arch.put(c, which, p, yaw)["stand"] as Arch.Stand).whole, which)
 
 
 ## A striped lighthouse with a glowing lamp room on top, and the keeper's cottage.

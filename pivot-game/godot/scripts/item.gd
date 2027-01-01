@@ -208,6 +208,14 @@ var _last_bonk: float = -10.0
 const SEA_Y := -1.2
 const AIR := 0.1        # the damping that every body has, on top of its own (Godot's default)
 var _wet := false
+var _adrift := 0.0      # s in the sea
+
+## How long it floats (s), 0: like a stone. Somebody's favour may want it gone (favours.gd).
+func afloat() -> float:
+	if has_meta("favour"):
+		return 2.5
+	var dense := mass / (8000.0 * maxf(0.001, half_extents.x * half_extents.y * half_extents.z))
+	return clampf(60.0 * (1.0 - dense * 1.6), 0.0, 50.0)
 
 
 func _physics_process(_delta: float) -> void:
@@ -250,12 +258,17 @@ func _physics_process(_delta: float) -> void:
 		_fell()
 		return
 	if global_position.y < SEA_Y:
-		# in the sea: a splash going in, then it sinks slowly (and turns up back at the pickup)
+		# in the sea: a splash going in; it floats for a while (the lighter for its size, the longer), then it's had enough
+		# and sinks (and turns up back at the pickup)
 		if not _wet:
 			_wet = true
+			_adrift = 0.0
 			world.on_splash(global_position, clampf(mass / 40.0, 0.3, 1.5))
+		_adrift += _delta
 		linear_velocity *= 0.95
 		angular_velocity *= 0.95
+		if _adrift < afloat():
+			apply_central_force(Vector3.UP * mass * clampf(9.8 + (SEA_Y - 0.25 * half_extents.y - global_position.y) * 14.0, 0.0, 30.0))
 		return
 	_wet = false
 	# out of a window (or in through one): the glass goes, it carries on

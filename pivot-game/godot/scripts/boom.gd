@@ -85,6 +85,13 @@ func light(key: String, stage: int, secs := -1.0) -> void:
 		_on[key]["t"] = secs if secs >= 0.0 else randf_range(6.0, 9.0)
 
 
+## Host: whatever burns on `key` is out (it's in the sea).
+func drench(key: String) -> void:
+	if _on.has(key):
+		_on[key].erase("t")
+		world._event_all("douse", [key])
+
+
 func _physics_process(delta: float) -> void:
 	var t0 := Time.get_ticks_usec()
 	_do_physics_process(delta)

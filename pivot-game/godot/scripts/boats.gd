@@ -9,6 +9,7 @@ const Boat = preload("res://scripts/boat.gd")
 const Fx = preload("res://scripts/fx.gd")
 const Smash = preload("res://scripts/smash.gd")
 const Sites = preload("res://scripts/sites.gd")
+const Sea = preload("res://scripts/sea.gd")
 const Meadow = preload("res://scripts/meadow.gd")
 
 const SEA := -1.2
@@ -75,6 +76,7 @@ static func build(c: Dictionary) -> void:
 		var p := Vector3(e[1], SEA, e[2])
 		var it := Arch.put(c, e[0], p, e[3], {"far": 320.0})
 		var st: Arch.Stand = it["stand"]
+		Sea.keep_out(st.whole, e[0])
 		(Smash.items[from]["cols"][0] as Node).set_meta("afloat", true)     # (nobody's put back onto it out of the sea)
 		me._all.append({"kind": e[0], "xf": Transform3D(Basis(Vector3.UP, float(e[3])), p), "stand": st, "idx": from,
 			"body": (Smash.items[from]["cols"] as Array)[0], "state": TIED, "t": 1.7 * i})
