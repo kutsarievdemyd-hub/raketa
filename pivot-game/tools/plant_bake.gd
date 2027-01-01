@@ -1,13 +1,46 @@
 ## Turns what make_leaves.py and make_plants.py left in tools/plant_raw into assets/isles/plants.res.
 ##   godot --headless --script ../tools/plant_bake.gd
+## With SHADES=1 only what they throw their shadows with is made anew (make_shades.py).
 extends SceneTree
 
 const Book = preload("res://scripts/plant_book.gd")
 
 
+func _shades(b: Book, raw: String) -> void:
+	var info: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(raw.path_join("shades.json")))
+	var bin := FileAccess.get_file_as_bytes(raw.path_join("shades.bin"))
+	b.shades = {}
+	for k in info:
+		var at := int(info[k][0])
+		var n := int(info[k][1])
+		var v := bin.slice(at, at + n * 12).to_float32_array()
+		var c := bin.slice(at + n * 12, at + n * 28).to_float32_array()
+		var p := PackedVector3Array()
+		var col := PackedColorArray()
+		for i in n:
+			p.append(Vector3(v[i * 3], v[i * 3 + 1], v[i * 3 + 2]))
+			col.append(Color(c[i * 4], c[i * 4 + 1], c[i * 4 + 2], c[i * 4 + 3]))
+		var arr := []
+		arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = p
+		arr[Mesh.ARRAY_COLOR] = col
+		arr[Mesh.ARRAY_INDEX] = bin.slice(at + n * 28, at + n * 28 + int(info[k][2]) * 4).to_int32_array()
+		var m := ArrayMesh.new()
+		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		m.resource_name = k
+		b.shades[StringName(k)] = m
+
+
 func _init() -> void:
 	var raw := ProjectSettings.globalize_path("res://").path_join("../tools/plant_raw")
+	if OS.get_environment("SHADES") != "":
+		var was: Book = load("res://assets/isles/plants.res")
+		_shades(was, raw)
+		print("BAKED %d shades, %s" % [was.shades.size(), error_string(ResourceSaver.save(was, "res://assets/isles/plants.res", ResourceSaver.FLAG_COMPRESS))])
+		quit()
+		return
 	var b := Book.new()
+	_shades(b, raw)
 	var info: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(raw.path_join("plants.json")))
 	var bin := FileAccess.get_file_as_bytes(raw.path_join("plants.bin"))
 	for k in info:

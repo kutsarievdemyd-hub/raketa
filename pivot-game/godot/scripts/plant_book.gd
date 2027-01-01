@@ -3,6 +3,7 @@
 extends Resource
 
 @export var meshes := {}           # kind -> [the full one, the simple one]
+@export var shades := {}           # kind -> what it throws its shadow with: solid pieces, no pictures of leaves
 @export var info := {}             # kind -> {h, r, stem (its trunk's radius), trunk, far: [row, middle, half its size]}
 @export var sheet: Image
 @export var far: Image             # sixteen pictures to a row, ten to a tree

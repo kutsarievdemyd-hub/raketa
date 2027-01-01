@@ -3469,6 +3469,9 @@ func _look_perf() -> void:
 	for e: Array in [["fields", -592.0, 330.0, -640.0, 250.0], ["corn", -700.0, 250.0, -780.0, 330.0], ["groves", -120.0, -540.0, -190.0, -580.0], ["walls", -66.0, 925.0, -110.0, 935.0]]:
 		var a := Vector3(e[1], Land.height(e[1], e[2]) + 2.3, e[2])
 		spots.append([e[0], a, Vector3(e[3], a.y - 1.0, e[4]), 75.0])
+	for e: Array in [["park_gate", 640.0, 745.0, 745.0, 715.0], ["park_mid", 705.0, 745.0, 760.0, 690.0], ["park_back", 760.0, 690.0, 660.0, 760.0], ["park_south", 705.0, 745.0, 705.0, 850.0], ["park_stop", 575.0, 700.0, 700.0, 740.0]]:
+		var a := Vector3(e[1], maxf(0.0, Land.height(e[1], e[2])) + 1.7, e[2])
+		spots.append([e[0], a, Vector3(e[3], a.y + 2.0, e[4]), 75.0])
 	var only := OS.get_environment("PIVOT_PERF_ONLY")
 	if OS.get_environment("PIVOT_PERF_AS") != "":
 		# (a small picture, but as detailed in its meshes as one this many lines high)

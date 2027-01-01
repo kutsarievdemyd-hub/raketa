@@ -108,6 +108,17 @@ static func near_mat(kind: String) -> ShaderMaterial:
 	return m
 
 
+static var _shade_mat: ShaderMaterial = null
+
+
+static func shade_mat() -> ShaderMaterial:
+	if _shade_mat == null:
+		_shade_mat = ShaderMaterial.new()
+		_shade_mat.shader = load("res://shaders/plant_shade.gdshader")
+		Skins.outfit(_shade_mat)
+	return _shade_mat
+
+
 static var _sheet_tex: ImageTexture = null
 
 
@@ -303,7 +314,8 @@ func _rows(isle: int, q: Array, some: PackedInt32Array) -> PackedFloat32Array:
 
 ## The square's plants, drawn for real. The full ones, which are many times heavier than the simple ones, go into
 ## quarters of a square of their own: the closer what's drawn fits round the player, the less of it is drawn for nothing.
-## Their shadows are the simple ones' (but for "Ultra"): nobody counts the leaves in a shadow, and it's drawn up to four times.
+## Their shadows come from something else altogether: solid pieces as big as the leaves (tools/make_shades.py). Nobody
+## counts the leaves in a shadow, and it's drawn up to four times.
 func _raise(t: Tile) -> void:
 	var g := t.grove
 	var b := plants()
@@ -316,7 +328,6 @@ func _raise(t: Tile) -> void:
 		var heavy := _weight(full) >= 150 and n <= 600
 		var near: float = float(r[0]) * _k
 		var far: float = float(r[1]) * _k
-		var rich: bool = _gfx >= 3 or not heavy
 		if heavy:
 			var part: Array[PackedInt32Array] = [PackedInt32Array(), PackedInt32Array(), PackedInt32Array(), PackedInt32Array()]
 			var data: PackedFloat32Array = _isles[g.isle][1]
@@ -326,12 +337,12 @@ func _raise(t: Tile) -> void:
 				part[(1 if x > TILE * 0.5 else 0) + (2 if z > TILE * 0.5 else 0)].append(row)
 			for p in part:
 				if not p.is_empty():
-					_stand(t, q, one, full, p, -10.0, near, 4.0, r, bool(r[3]) and rich)
+					_stand(t, q, one, full, p, -10.0, near, 4.0, r)
 		else:
-			_stand(t, q, one, full, PackedInt32Array(), -10.0, near, 4.0, r, r[3])
-		var mm := _stand(t, q, one, plain, PackedInt32Array(), near, far, 3.0, r, bool(r[3]) and rich)
-		if r[3] and not rich:
-			_stand(t, q, one, plain, PackedInt32Array(), -10.0, far, 3.0, r, true, mm)
+			_stand(t, q, one, full, PackedInt32Array(), -10.0, near, 4.0, r)
+		_stand(t, q, one, plain, PackedInt32Array(), near, far, 3.0, r)
+		if r[3]:
+			_stand(t, q, one, b.shades[q[0]], PackedInt32Array(), -10.0, far, 3.0, r, true)
 		t.live.append(one)
 
 
@@ -347,27 +358,23 @@ static func _weight(mesh: Mesh) -> int:
 	return _weights[mesh]
 
 
-## One heap of plants on the screen, seen from `from` to `to` metres away. With `mm` given it's the same heap once more,
-## but only its shadow.
-func _stand(t: Tile, q: Array, one: Array, mesh: Mesh, some: PackedInt32Array, from: float, to: float, soft: float, r: Array, shadow: bool, mm := RID()) -> RID:
+## One heap of plants on the screen, seen from `from` to `to` metres away. `shade`: it's only their shadow.
+func _stand(t: Tile, q: Array, one: Array, mesh: Mesh, some: PackedInt32Array, from: float, to: float, soft: float, r: Array, shade := false) -> void:
 	var g := t.grove
-	var only := mm.is_valid()
-	if not only:
-		mm = RenderingServer.multimesh_create()
-		RenderingServer.multimesh_allocate_data(mm, some.size() if not some.is_empty() else int(q[2]), RenderingServer.MULTIMESH_TRANSFORM_3D, false, true)
-		RenderingServer.multimesh_set_mesh(mm, mesh.get_rid())
-		RenderingServer.multimesh_set_buffer(mm, _rows(g.isle, q, some))
-		one[0].append([mm, some])
+	var mm := RenderingServer.multimesh_create()
+	RenderingServer.multimesh_allocate_data(mm, some.size() if not some.is_empty() else int(q[2]), RenderingServer.MULTIMESH_TRANSFORM_3D, false, true)
+	RenderingServer.multimesh_set_mesh(mm, mesh.get_rid())
+	RenderingServer.multimesh_set_buffer(mm, _rows(g.isle, q, some))
+	one[0].append([mm, some])
 	var inst := RenderingServer.instance_create2(mm, get_world_3d().scenario)
 	RenderingServer.instance_set_transform(inst, Transform3D(Basis(), g.mid))
-	RenderingServer.instance_geometry_set_material_override(inst, (_isles[g.isle][2] as ShaderMaterial).get_rid())
+	RenderingServer.instance_geometry_set_material_override(inst, (shade_mat() if shade else _isles[g.isle][2] as ShaderMaterial).get_rid())
 	RenderingServer.instance_geometry_set_shader_parameter(inst, "reach", Vector4(from, to, soft, r[2]))
 	# (what's measured is how far the middle of it all is, so it has to be seen while any corner of it could be)
 	var slack := _slack(g.isle, q, some, mesh.get_aabb())
 	RenderingServer.instance_geometry_set_visibility_range(inst, maxf(from - soft - slack, 0.0), to + soft + slack, 0.0, 0.0, RenderingServer.VISIBILITY_RANGE_FADE_DISABLED)
-	RenderingServer.instance_geometry_set_cast_shadows_setting(inst, RenderingServer.SHADOW_CASTING_SETTING_SHADOWS_ONLY if only else (RenderingServer.SHADOW_CASTING_SETTING_ON if shadow else RenderingServer.SHADOW_CASTING_SETTING_OFF))
+	RenderingServer.instance_geometry_set_cast_shadows_setting(inst, RenderingServer.SHADOW_CASTING_SETTING_SHADOWS_ONLY if shade else RenderingServer.SHADOW_CASTING_SETTING_OFF)
 	one[1].append(inst)
-	return mm
 
 
 ## How far a plant of these can be from the middle of the box round all of them.
