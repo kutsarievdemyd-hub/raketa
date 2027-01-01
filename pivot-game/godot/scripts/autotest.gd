@@ -2056,8 +2056,33 @@ func _boat_host() -> void:
 		await _rsecs(0.1)
 		t += 0.1
 	r = _reports.get(a, {})
-	_check("boat: both swim ashore", me.vehicle == null and me.global_position.y > -1.0 and float(r.get("y", -9.0)) > -1.0 and r.get("out", false), "%.1f, %s" % [me.global_position.y, str(r)])
+	_check("boat: both swim", me.vehicle == null and (me.swim.on or me.global_position.y > -0.5) and r.get("swims", false) and r.get("out", false), "%.1f, %s" % [me.global_position.y, str(r)])
 	_check("boat: the guest sees it in pieces", r.get("gone", false) and r.get("boats", 9) == world.vehicles.filter(func(x): return x != null and x.kind == "boat").size(), str(r))
+	# the truck goes into the harbour with the guest in it, and the host looks on
+	_put(me, Vector3(-50.0, 0.1, 384.0), null)
+	world._event_all("seat", [a, 0, 0])
+	world.truck.place(Vector3(-60.0, 0.3, 398.0), PI)
+	_reports.erase(a)
+	_t_phase.rpc_id(a, "sink")
+	t = 0.0
+	while t < 40.0 and not _reports.has(a):
+		await _rsecs(0.1)
+		t += 0.1
+	r = _reports.get(a, {})
+	var g = world.players[a]
+	_check("sink: the guest's been let out, in the water beside it", r.get("out", false) and r.get("swims", false) and float(r.get("leap", 99.0)) < 5.0 and g.vehicle == null and g.global_position.distance_to(world.truck.global_position) < 14.0, "%s; the host: %.1f m from the truck" % [str(r), g.global_position.distance_to(world.truck.global_position)])
+	_reports.erase(a)
+	_t_phase.rpc_id(a, "crawl")
+	var flat := 0.0
+	var does := {}
+	t = 0.0
+	while t < 20.0 and not _reports.has(a):
+		await _rsecs(0.1)
+		t += 0.1
+		flat = maxf(flat, g._wet)
+		does[g.model.doing] = int(does.get(g.model.doing, 0)) + 1
+	r = _reports.get(a, {})
+	_check("crawl: the host sees them swim", flat > 1.0 and does.has("crawl") and (r.get("at", Vector3.INF) as Vector3).distance_to(g.global_position) < 3.0, "lies %.2f, %s, %.1f m apart" % [flat, str(does), (r.get("at", Vector3.INF) as Vector3).distance_to(g.global_position)])
 	_t_phase.rpc_id(a, "done")
 	await _rsecs(1.5)
 	_done()
@@ -2071,7 +2096,7 @@ func _boat_guest() -> void:
 		if not is_instance_valid(world):
 			break
 		var p = world.local_player()
-		if not _phase in ["take", "go", "wreck"] or p == null:
+		if not _phase in ["take", "go", "wreck", "sink", "crawl"] or p == null:
 			continue
 		var B = world.anchors["boats"]
 		var now := _phase
@@ -2101,8 +2126,29 @@ func _boat_guest() -> void:
 				said["out"] = p.vehicle == null
 				await _rsecs(4.0)
 				said["y"] = p.global_position.y
+				said["swims"] = p.swim.on or p.global_position.y > -0.5
 				said["gone"] = Smash.items[B._all[0]["idx"]]["broken"] and int(B._all[0]["state"]) == B.GONE
 				said["boats"] = world.vehicles.filter(func(x): return x != null and x.kind == "boat").size()
+			"sink":
+				var w := 0.0
+				while w < 5.0 and p.vehicle == null:
+					await _rsecs(0.1)
+					w += 0.1
+				await _rsecs(0.6)
+				_leap = 0.0
+				await _flow(p, 30.0, func() -> bool: return p.vehicle == null)
+				await _flow(p, 3.0)
+				said["out"] = p.vehicle == null
+				said["swims"] = p.swim.on
+				said["leap"] = _leap
+			"crawl":
+				await _flow(p, 10.0, func() -> bool: return not p.swim.under)
+				p.yaw = PI
+				p.pitch = 0.0
+				p.test_move = Vector2(0, -1)
+				await _rsecs(4.0)
+				said["at"] = p.global_position
+				p.test_move = Vector2.ZERO
 		_t_report.rpc_id(1, said)
 	_check("guest: stayed till the end", _phase == "done", "%.0f s" % t)
 	_done()
@@ -5928,7 +5974,11 @@ func _boats_at_sea(B, p) -> void:
 		# over the side, and back
 		p.global_position = v.global_transform * Vector3(4.0, 0.5, 0)
 		await _secs(2.5)
-		_check("%s: fished out of the water" % kind, v.carries(p.global_position + Vector3(0, 0.3, 0)), "%.0f m off" % p.global_position.distance_to(v.global_position))
+		_check("%s: in the water beside it" % kind, p.swim.on and p.global_position.distance_to(v.global_position) < 9.0, "%.0f m off" % p.global_position.distance_to(v.global_position))
+		p.yaw = _yaw_to(p.global_position, v.global_position)
+		p.test_move = Vector2(0, -1)
+		await _secs(3.0)
+		p.test_move = Vector2.ZERO
 		world.request_interact()
 		await _secs(0.5)
 		_check("%s: back in the seat" % kind, p.vehicle == v, str(p.vehicle))
@@ -5956,12 +6006,12 @@ func _boats_at_sea(B, p) -> void:
 			print("WALL %s: after %.1f s: %s" % [kind, t, "gone" if not is_instance_valid(v) or v.is_queued_for_deletion() else "still there, hurt %.0f at %v" % [v.hurt, v.global_position.snapped(Vector3.ONE * 0.1)]])
 		p.test_drive = Vector3.ZERO
 		await _secs(4.0)
-		var out: bool = p.vehicle == null and p.global_position.y > -1.0
+		var out: bool = p.vehicle == null and (p.swim.on or p.global_position.y > -1.0)
 		if is_instance_valid(v) and world.vehicles.has(v):
 			world.anchors["boats"].break_up(v, Vector3.ZERO, Vector3.INF, 20.0)
 			await _secs(5.0)
-			out = p.vehicle == null and p.global_position.y > -1.0
-		_check("%s: comes apart, and the crew's ashore" % kind, out and int(B._all[no]["state"]) == 2 and Smash.items[B._all[no]["idx"]]["broken"], "%v" % p.global_position.snapped(Vector3.ONE * 0.1))
+			out = p.vehicle == null and not p.swim.under
+		_check("%s: comes apart, and the crew swims" % kind, out and int(B._all[no]["state"]) == 2 and Smash.items[B._all[no]["idx"]]["broken"], "%v" % p.global_position.snapped(Vector3.ONE * 0.1))
 
 
 func _look_treasure() -> void:
@@ -11489,6 +11539,60 @@ func _look_rides() -> void:
 
 
 ## The trains to the islands: nothing stands in their way, one can walk in in town and out on the island, and drive one.
+## What one sees from every train's cab, and where one is after getting up (pictures).
+func _look_trains() -> void:
+	var p = world.local_player()
+	var r = world.anchors["trains"]
+	_blind(true)
+	_fp(true)
+	var todo: Array = r.trains.duplicate()
+	todo.append_array(world.vehicles.filter(func(v) -> bool: return v != null and v.kind == "train"))
+	for t in todo:
+		var own: bool = t is Node3D
+		var called: String = "express" if own else t.line
+		if OS.get_environment("PIVOT_LINE") != "" and not OS.get_environment("PIVOT_LINE").contains(called):
+			continue
+		for cab in 1 if own else t.pilots.size():
+			var v = t if own else t.pilots[cab]
+			if own:
+				_put(p, v.door_position(0) + Vector3(0, 0.1, 0), null)
+			else:
+				world.time = 4000.0 + fposmod(-(4000.0 + t.shift), t.round) + 6.0
+				await _ticks(3)
+				_put(p, v.body.transform * (v.aisle + Vector3(0, 0.1, 0)), null)
+			await _ticks(12)
+			p.test_interact = true
+			await _ticks(8)
+			p.test_look_at = null
+			p.yaw = 0.0
+			p.pitch = 0.0
+			var tag: String = "%s%d" % [called, cab]
+			await _ticks(10)
+			await _snap(tag + "_0.png")
+			p.test_drive = Vector3(1, 0, 0)
+			await _ticks(60 * (9 if cab == 0 else 2))
+			await _snap(tag + "_1.png")
+			p.flip_view()
+			await _ticks(90)
+			await _snap(tag + "_4.png")
+			p.flip_view()
+			await _ticks(3)
+			p.yaw = 0.7
+			p.pitch = -0.25
+			await _ticks(4)
+			await _snap(tag + "_2.png")
+			p.yaw = 0.0
+			p.pitch = 0.0
+			p.test_drive = Vector3(0, 0, 1)
+			await _ticks(60 * 6)
+			p.test_drive = Vector3.ZERO
+			p.test_interact = true
+			await _ticks(40)
+			await _snap(tag + "_3.png")
+			print("TRAINS %s: out at %s, seat %d" % [tag, p.global_position, p.seat])
+	print("TRAINS done")
+
+
 func _look_rails() -> void:
 	var p = world.local_player()
 	var r = world.anchors["trains"]
@@ -11595,9 +11699,20 @@ func _look_rails() -> void:
 		await _secs(3.0)
 		p.test_drive = Vector3.ZERO
 		_check("and goes back", t.v < -1.0, "%.1f m/s" % t.v)
+		await _secs(4.0)
 		p.test_interact = true
 		await _ticks(4)
-		_check("up again, and still aboard", p.vehicle == null and r.carry(p.global_position + Vector3(0, 0.3, 0)) != null, "%s" % (car.transform.affine_inverse() * p.global_position))
+		_check("up again while it's going, and still aboard", p.vehicle == null and r.carry(p.global_position + Vector3(0, 0.3, 0)) != null, "%.1f m/s, %s" % [t.v, car.transform.affine_inverse() * p.global_position])
+		# along the train to its doors: the handle
+		await _walk_in(p, car, [Vector3(0.0, 1.2, -5.6), Vector3(0.0, 1.2, -3.55), Vector3(0.8, 1.2, -3.55)])
+		await _ticks(12)
+		_check("the handle's in front of them", p.near_truck_prompt() == "handle", "%s at %s" % [p.near_truck_prompt(), car.transform.affine_inverse() * p.global_position])
+		p.test_interact = true
+		await _secs(7.0)
+		_check("that stops it, and opens the doors", absf(t.v) < 0.05 and t.open > 0.8, "%.1f m/s, open %.2f, station %d" % [t.v, t.open, t.at])
+		await _walk_in(p, car, [Vector3(2.6, 1.2, -3.55)])
+		await _secs(1.5)
+		_check("and one's out of it", r.carry(p.global_position + Vector3(0, 0.3, 0)) == null, "at %s" % p.global_position)
 		var n := 0
 		while n < 60 * 90 and t.mode != 0:
 			await get_tree().physics_frame
@@ -11605,6 +11720,61 @@ func _look_rails() -> void:
 		_check("it finds its way back into the timetable", t.mode == 0, "after %.0f s, at %.0f m, station %d" % [n / 60.0, t.s, t.at])
 		await _secs(4.0)
 		_check("and opens its doors", t.open > 0.9 and t.at != 0, "%.2f" % t.open)
+
+
+## On foot in something that moves, from one spot in it to the next.
+func _walk_in(p, car: Node3D, spots: Array) -> void:
+	for to: Vector3 in spots:
+		for k in 200:
+			var d: Vector3 = car.transform * to - p.global_position
+			d.y = 0.0
+			if d.length() < 0.2:
+				break
+			p.yaw = atan2(-d.x, -d.z)
+			p.test_move = Vector2(0, -1)
+			await get_tree().physics_frame
+		p.test_move = Vector2.ZERO
+
+
+## Out of every cab there is, standing in a station and out on the line: one's beside it, on something, and can walk away.
+func _look_cabout() -> void:
+	var p = world.local_player()
+	var r = world.anchors["trains"]
+	var Rails = load("res://scripts/rails.gd")
+	for t in r.trains:
+		for cab in t.pilots.size():
+			for where: float in [0.0, 0.25, 0.5, 0.75, 1.0]:
+				t.mode = 2
+				t.halt = 99.0
+				t.v = 0.0
+				t.s = lerpf(t.lo, t.hi, where)
+				await _ticks(4)
+				var s = t.pilots[cab]
+				var car: Node3D = s.body
+				if where == 0.0:
+					_put(p, car.transform * (s.aisle + Vector3(0, 0.1, 0)), null)
+				else:
+					_put(p, car.transform * ((s.gates[0] as Vector3) + Vector3(0, 0.2, 0)), null)
+				await _ticks(3)
+				world.request_interact()
+				await _ticks(5)
+				var sat: bool = p.vehicle == s
+				t.s = lerpf(t.lo, t.hi, where)
+				t.v = 0.0
+				world.request_interact()
+				await _ticks(40)
+				var q: Vector3 = car.transform.affine_inverse() * p.global_position
+				var out: bool = r.carry(p.global_position + Vector3(0, 0.3, 0)) == null
+				var from: Vector3 = p.global_position
+				var stands: bool = p.is_on_floor()
+				p.yaw = car.global_rotation.y + (0.0 if q.x > 0.0 else PI)
+				p.yaw -= PI / 2
+				p.test_move = Vector2(0, -1)
+				await _ticks(50)
+				p.test_move = Vector2.ZERO
+				_check("%s cab %d at %d%%" % [t.line, cab, roundi(where * 100.0)], sat and p.vehicle == null and stands and (out or where > 0.0 and where < 1.0), "sat %s, out %s, at %s in the car (%s), then %.1f m away" % [sat, out, q.snapped(Vector3.ONE * 0.1), from.snapped(Vector3.ONE * 0.1), p.global_position.distance_to(from)])
+		t.halt = 0.0
+	print("CABOUT done")
 
 
 ## The movers' own train on the lines to the islands: is there room at the boxcar's door at both ends, does it get

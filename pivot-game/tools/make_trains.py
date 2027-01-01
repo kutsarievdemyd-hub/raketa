@@ -73,6 +73,9 @@ def inside(s, y0, y1, doors, rows, seat, seat2, floor, poles=YELLOW, strap=True)
         lin(box((2.68, half * 2, 0.03), (0, mid, F + 0.005), floor, bevel=0.0), box((0.60, half * 2 - 0.4, 0.006), (0, mid, F + 0.023), DECKM, bevel=0.0))
         for y in doors:
             lin(box((2.60, 1.30, 0.006), (0, y, F + 0.024), YELLOW, bevel=0.0), box((2.40, 1.10, 0.008), (0, y, F + 0.025), DECKM, bevel=0.0))
+            for sx in (1, -1):
+                # (the handle that stops it all)
+                lin(box((0.02, 0.15, 0.24), (sx * 1.338, y + 0.76, F + 1.30), YELLOW, bevel=0.0), box((0.05, 0.10, 0.035), (sx * 1.30, y + 0.76, F + 1.34), REDM, bevel=0.01, segments=1), box((0.05, 0.03, 0.10), (sx * 1.315, y + 0.76, F + 1.28), REDM, bevel=0.0))
             if poles is not None:
                 for x in (-0.42, 0.42):
                     for d in (-0.85, 0.85):
@@ -166,7 +169,7 @@ def cab(s, sg, skin, stripes, board, desk=True):
     inr = hull([[Vector((v.x * 0.955, v.y - sg * (0.12 if i else 0.2), 0.97 + (v.z - 0.92) * 0.965)) for v in r] for i, r in enumerate(rows)], CREAM_, "In", 50)
     cut(e, inr)
     repaint(e, CUT, CREAM_)
-    wn = [([(-1.02, 2.06), (-0.04, 2.06), (-0.04, 2.98), (-0.86, 2.98)], 0), ([(0.04, 2.06), (1.02, 2.06), (0.86, 2.98), (0.04, 2.98)], 1)]
+    wn = [([(-1.22, 1.90), (-0.03, 1.90), (-0.03, 3.04), (-1.04, 3.04)], 0), ([(0.03, 1.90), (1.22, 1.90), (1.04, 3.04), (0.03, 3.04)], 1)]
     lo, hi = sorted((sg * 7.3, sg * 8.6))
     panes = []
     for p, k in wn:
@@ -211,8 +214,8 @@ def cab(s, sg, skin, stripes, board, desk=True):
         for i in range(4):
             lin(spin([(0.07, 0.0), (0.07, 0.014), (0.0, 0.010)], PAPER, axis="z", at=(-0.72 + i * 0.18, sg * 7.36, F + 0.79), steps=14), box((0.007, 0.05, 0.004), (-0.72 + i * 0.18, sg * 7.36 + 0.02, F + 0.806), REDM, bevel=0.0, rot=(0, 0, i * 0.7)))
         lin(cyl(0.02, 0.16, (0.10, sg * 7.30, F + 0.86), GALV, verts=8), sphere(0.035, (0.10, sg * 7.30, F + 0.95), REDM, segs=10, rings=6))
-        lin(box((0.44, 0.44, 0.09), (-0.48, sg * 6.92, F + 0.52), SEATR, bevel=0.035, segments=2), box((0.44, 0.09, 0.50), (-0.48, sg * 6.70, F + 0.80), SEATR, bevel=0.035, segments=2), cyl(0.05, 0.46, (-0.48, sg * 6.92, F + 0.24), IRON, verts=10))
-        s.notes.setdefault("drivers", []).append([-0.48, F + 0.57, -sg * 6.90])
+        lin(box((0.44, 0.40, 0.09), (-0.48, sg * 6.98, F + 0.52), SEATR, bevel=0.035, segments=2), box((0.44, 0.09, 0.50), (-0.48, sg * 6.78, F + 0.80), SEATR, bevel=0.035, segments=2), cyl(0.05, 0.46, (-0.48, sg * 6.98, F + 0.24), IRON, verts=10))
+        s.notes.setdefault("drivers", []).append([-0.48, F + 0.57, -sg * 7.04])
 
 
 def alpine(s):
@@ -305,16 +308,63 @@ def bullet(s):
         return [Vector((x, y, z)) for x, z in rounded([(-W + d, low), (W - d, low), (W - d, max(eave, low + 0.3)), (max(0.12, W - d - 0.42), top), (-max(0.12, W - d - 0.42), top), (-W + d, max(eave, low + 0.3))], 0.16, 1 if s.plain else 4)]
     rows = [ringat(y, d, t, low) for y, d, t, low in ((3.38, 0.0, 0.0, 0.42), (4.4, 0.0, 0.06, 0.42), (5.4, 0.03, 0.30, 0.42), (6.4, 0.08, 0.76, 0.42), (7.4, 0.17, 1.26, 0.42), (8.4, 0.31, 1.66, 0.44), (9.3, 0.50, 1.98, 0.48), (10.0, 0.75, 2.24, 0.56), (10.4, 1.02, 2.50, 0.68))]
     e = hull(rows, PAINT, "Nose", 60)
-    planes = marks + [((0, 5.0, 0), (0, 1, 0)), ((0, 6.75, 0), (0, 1, 0)), ((0.92, 0, 0), (1, 0, 0)), ((-0.92, 0, 0), (1, 0, 0)), ((0, 4.6, 0), (0, 1, 0)), ((0, 0, 2.30), (0, 0, 1)), ((0, 0, 2.72), (0, 0, 1))]
+    # a windscreen like an aeroplane's, from over the driver's head nearly down to the nose, and a window each side
+    front = [(-1.16, 5.45), (1.16, 5.45), (1.00, 7.55), (-1.00, 7.55)]
+    flanks = [(4.15, 2.12), (6.25, 2.12), (6.10, 2.46), (4.35, 2.90)]
+    panes = []
+    if not s.plain:
+        inr = []
+        for y, d, t, low in ((3.20, 0.0, 0.0, F), (4.4, 0.0, 0.06, F), (5.4, 0.03, 0.30, F), (6.4, 0.08, 0.76, F), (7.4, 0.17, 1.26, F), (8.0, 0.25, 1.50, F)):
+            r = ringat(y, d + 0.06, t + 0.08, low)
+            inr.append([Vector((v.x, y, v.z)) for v in r])
+        cut(e, hull(inr, CREAM_, "In", 50))
+        repaint(e, CUT, CREAM_)
+        c = prism(rounded(front, 0.16, 4), "z", 2.0, 4.2)
+        g = copy(e)
+        boolean(g, c, "INTERSECT")
+        kill(c)
+        for i in range(len(g.data.materials)):
+            g.data.materials[i] = GLASS
+        bm = bmesh.new()
+        bm.from_mesh(g.data)
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.normal.z < 0.05], context="FACES")
+        bm.to_mesh(g.data)
+        bm.free()
+        moved(g, (0, 0, -0.03))
+        panes.append((g, "PaneN20"))
+        cut(e, prism(rounded(front, 0.16, 4), "z", 2.0, 4.2))
+        repaint(e, CUT, TRIM)
+        for sx in (1, -1):
+            cut(e, prism(rounded(flanks, 0.08, 3), "x", *((0.9, 2.2) if sx > 0 else (-2.2, -0.9))))
+            repaint(e, CUT, TRIM)
+            s.add("PaneO2%d" % (sx + 1), prism(rounded(flanks, 0.08, 3), "x", *sorted((sx * (W - 0.085), sx * (W - 0.078))), GLASS))
+    planes = marks + [((0, v, 0), (0, 1, 0)) for v in (5.30, 7.72, 4.02, 6.40)] + [((v, 0, 0), (1, 0, 0)) for v in (1.12, -1.12)] + [((0, 0, v), (0, 0, 1)) for v in (2.04, 2.28, 2.96)]
 
     def skin(c, n):
-        if n.z > 0.18 and 5.0 < c.y < 6.75 and abs(c.x) < 0.92 and c.z > 2.4:
+        if c.y < 3.5 or c.z < 1.1 and abs(c.x) < 1.2:
+            return None
+        if n.z > 0.18 and 5.30 < c.y < 7.72 and c.z > 2.28:
             return VISOR
-        if abs(n.x) > 0.5 and 2.30 < c.z < 2.72 and 4.6 < c.y < 6.75:
+        if n.x * c.x > 0 and abs(n.x) > 0.5 and 2.04 < c.z < 2.96 and 4.02 < c.y < 6.40:
             return VISOR
-        return where(c) if abs(n.x) > 0.25 or c.y > 9.2 and n.z < 0.6 else None
+        return where(c) if n.x * c.x > 0 and abs(n.x) > 0.25 or c.y > 9.2 and n.z < 0.6 else None
     stripe(e, planes, skin)
     add(e)
+    for g, nm in panes:
+        s.add(nm, g)
+    if not s.plain:
+        lin = lambda *o: s.add("Lining", *o)
+        lin(box((2.5, 4.6, 0.02), (0, 5.6, F + 0.01), CARPET2, bevel=0.0))
+        # the desk: a big one, for a train that has two speeds
+        lin(box((2.1, 0.62, 0.08), (0, 6.98, F + 0.76), TRIM, bevel=0.02, segments=1), box((2.0, 0.50, 0.72), (0, 7.02, F + 0.37), SILVER, bevel=0.0), box((1.1, 0.06, 0.30), (0, 7.22, F + 0.90), HAZARD, bevel=0.01, segments=1, rot=(-0.5, 0, 0)))
+        for i, r in enumerate((0.07, 0.12, 0.07)):
+            lin(spin([(r, 0.0), (r, 0.012), (0.0, 0.012)], PAPER, axis="z", at=(-0.24 + i * 0.24, 6.86, F + 0.80), steps=18), box((0.010, r * 0.8, 0.004), (-0.24 + i * 0.24, 6.86 + r * 0.3, F + 0.816), REDM, bevel=0.0))
+        # a red button the size of a plate, and a teapot in a holder of its own
+        lin(spin([(0.15, 0.0), (0.15, 0.03), (0.11, 0.03), (0.11, 0.07), (0.0, 0.085)], REDM, axis="z", at=(0.55, 6.86, F + 0.80), steps=20, smooth=40))
+        flat_words(s, "FASTER (A BIT)", (0.55, 6.765, F + 0.60), 0.08, HAZARD, "-y", "Lining")
+        lin(sphere(0.10, (-0.62, 6.88, F + 0.90), WHITEM, segs=14, rings=9), cyl(0.03, 0.03, (-0.62, 6.88, F + 1.01), REDM, verts=10), tube([(-0.54, 6.88, F + 0.89), (-0.46, 6.88, F + 0.95), (-0.43, 6.88, F + 0.99)], 0.018, WHITEM, n=6), tube(curve([(-0.71, 6.88, F + 0.95), (-0.79, 6.88, F + 0.93), (-0.78, 6.88, F + 0.84), (-0.71, 6.88, F + 0.84)], 3), 0.012, WHITEM, n=5))
+        # up on a step, to see over the nose
+        lin(box((1.0, 0.9, 0.34), (0, 5.55, F + 0.17), SILVER, bevel=0.02, segments=1), cyl(0.06, 0.55, (0, 5.60, F + 0.60), IRON, verts=10), box((0.52, 0.46, 0.10), (0, 5.62, F + 0.91), SEATG, bevel=0.04, segments=2), box((0.52, 0.10, 0.60), (0, 5.36, F + 1.22), SEATG, bevel=0.04, segments=2), box((0.30, 0.09, 0.18), (0, 5.35, F + 1.60), SEATG2, bevel=0.035, segments=2))
     # its eyes and what it says on it
     for sx in (1, -1):
         s.add("Headlamp", *([box((0.34, 0.5, 0.12), (sx * 0.62, 8.55, 1.98), HEAD, bevel=0.0)] if s.plain else [spin([(0.17, 0.0), (0.12, 0.05), (0.0, 0.07)], HEAD, axis="z", at=(sx * 0.60, 8.45, 2.02), steps=18, smooth=60), spin([(0.21, -0.03), (0.21, 0.02), (0.17, 0.03), (0.17, -0.03)], CHROME, axis="z", at=(sx * 0.60, 8.45, 2.01), steps=18, smooth=30)]))
@@ -331,12 +381,23 @@ def bullet(s):
     gangway(s, y0, -1, PAINT)
     inside(s, -7.6, 3.36, doors, [(-5.2 + i * 1.0, 1) for i in range(9)], SEATG, SEATG2, CARPET2, poles=None, strap=False)
     if not s.plain:
-        s.add("Lining", prism([(-1.36, F), (1.36, F), (1.36, 3.4), (0.8, 3.66), (-0.8, 3.66), (-1.36, 3.4)], "y", 3.36, 3.40, CREAM_), box((1.5, 0.03, 0.44), (0, 3.345, 3.05), HAZARD, bevel=0.0))
+        s.add("Lining", prism([(-1.36, F), (-0.45, F), (-0.45, 2.80), (0.45, 2.80), (0.45, F), (1.36, F), (1.36, 3.4), (0.8, 3.66), (-0.8, 3.66), (-1.36, 3.4)], "y", 3.36, 3.40, CREAM_), box((1.5, 0.03, 0.44), (0, 3.345, 3.05), HAZARD, bevel=0.0))
         flat_words(s, "NOW: 41 KM/H", (0, 3.32, 3.12), 0.15, WARM, "-y", "Lining")
         flat_words(s, "HOLD ON TO YOUR TEA", (0, 3.32, 2.94), 0.085, WARM, "-y", "Lining")
-    s.notes.setdefault("drivers", []).append([0.0, F + 0.57, -4.6])
+    s.notes.setdefault("drivers", []).append([0.0, F + 0.97, -5.62])
     solid_car(s, y0, 3.4, doors)
-    for a, b, z in ((3.4, 5.4, 3.3), (5.4, 7.4, 2.6), (7.4, 9.4, 1.9), (9.4, 10.4, 1.4)):
+    for sx in (1, -1):
+        s.box((sx * 0.90, 3.38, 2.25), (0.90, 0.08, 2.1))
+        s.box((sx * 1.36, 4.5, 2.22), (0.10, 2.2, 2.1))
+        s.box((sx * 1.30, 6.6, 1.85), (0.10, 2.0, 1.4))
+    s.box((0, 5.5, 0.82), (2.8, 4.2, 0.72))
+    s.box((0, 4.7, 3.72), (2.7, 1.6, 0.16))
+    s.box((0, 5.95, 3.36), (2.5, 1.0, 0.14))
+    s.box((0, 6.95, 2.88), (2.3, 1.1, 0.14))
+    s.box((0, 6.45, 3.12), (2.3, 0.10, 0.44))
+    s.box((0, 7.15, 1.60), (2.5, 0.9, 0.86))
+    s.box((0, 5.55, F + 0.17), (1.0, 0.9, 0.34))
+    for a, b, z in ((7.4, 9.4, 1.9), (9.4, 10.4, 1.4)):
         s.box((0, (a + b) / 2, (0.45 + z) / 2), (2.6 if a < 8 else 1.6, b - a, z - 0.45))
     s.box((0, y0, 3.2), (2.6, 0.1, 0.5))
     s.notes.update(l=18.2, w=2.9, wr=0.45, front=-4.9, rear=4.9, body=3.76, roof=4.1)

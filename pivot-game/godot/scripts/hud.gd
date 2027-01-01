@@ -1844,7 +1844,7 @@ func _draw_truck(sz: Vector2, c: Vector2, me, _now: float) -> void:
 	var info: Dictionary = truck.hud_info()
 	var bold := UI.bold()
 	var title := UI.title()
-	var labels := {"enter_driver": info["enter"], "enter_passenger": "ride along", "aboard": "climb aboard", "enter_ride": info["enter"], "flip": "flip it back",
+	var labels := {"enter_driver": info["enter"], "enter_passenger": "ride along", "aboard": "climb aboard", "enter_ride": info["enter"], "handle": "pull the emergency handle", "flip": "flip it back",
 		"steal": "take the car", "steal_bike": "ride the bike", "evict": "drag the officer out"}
 	if pr == "steal" and Planes.has(me._steal.get("kind", "")):
 		labels["steal"] = "take the " + String(Planes.KINDS[me._steal["kind"]]["name"])

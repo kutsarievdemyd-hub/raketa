@@ -1211,6 +1211,11 @@ func _do_interact(id: int) -> void:
 		_event_all("seat", [id, 0, vehicles.find(best)])
 		_event_all("sfx", ["door", best.door_position(best_i), -4.0, 1.0, 0.0])
 		return
+	if best == null and anchors.has("trains"):
+		var h: int = anchors["trains"].handle_near(pos)
+		if h >= 0:
+			anchors["trains"].pull(h, id)
+			return
 	if best == null and anchors.has("park"):
 		var s = ride_near(pos)
 		if s != null:

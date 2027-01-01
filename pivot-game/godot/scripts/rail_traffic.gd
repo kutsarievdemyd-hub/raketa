@@ -34,10 +34,12 @@ const TICK := 0.25                # seconds from line to line of a timetable
 const LAST := 2.6                 # its front stops this far before the buffers on the island …
 const FIRST := 2.1                # … and its back this far before the ones in town
 const FLOOR := 1.21               # what one stands on in it
+const HALT := 2.0                 # (what the others are told while it stands there because somebody pulled the handle)
 const FROM := 500                 # (its seats' numbers start here: the park's come first)
 const LEAF := 0.6                 # how far half a door slides
 ## Where whoever gets up from the driver's seat stands: how far along the car.
-const STEPS_OUT := {"rail_railcar": 6.62, "rail_alpine": 6.62, "rail_bullet": 2.3, "rail_steam": -2.2}
+const STEPS_OUT := {"rail_railcar": 6.62, "rail_alpine": 6.62, "rail_bullet": 4.35, "rail_steam": -2.2}
+const HALTED := 9.0               # s it stands there with its doors open, once somebody's pulled the handle
 
 
 class Train:
@@ -66,6 +68,7 @@ class Train:
 	var spun := 0.0
 	var told := 0.0
 	var wait := 0.0
+	var halt := 0.0                      # (the host) the handle's been pulled: it stops, and stands for that long
 	var doors: Array = []                # a car's: [side, its two leaves' names, what's solid in it, how far it's open]
 	var engine: Node3D = null
 	var smoke: GPUParticles3D = null
@@ -78,6 +81,7 @@ var seats: Array = []
 var _of: Array = []                      # a car's seats
 var _ticks := 0
 var _hit := 0.0
+var near_handle := -1             # the train whose emergency handle the mover here has in front of them (-1: none)
 
 
 func setup() -> void:
@@ -307,6 +311,8 @@ func _physics_process(delta: float) -> void:
 	var eye := cam.global_position if cam != null else Vector3.ZERO
 	var me = world.local_player()
 	_hit = maxf(0.0, _hit - delta)
+	if _ticks % 8 == 0:
+		near_handle = handle_near(me.global_position) if me != null and me.seat < 0 else -1
 	for t: Train in trains:
 		if t.line == shut:
 			continue
@@ -361,10 +367,11 @@ func _run(t: Train, delta: float, jump: bool) -> void:
 		elif t.open > 0.9 and t.driver != null and t.cab != t.at - 1 and fposmod(now + t.shift, t.trip + float(t.spec["stand"])) > float(t.spec["stand"]) * 0.5:
 			_man(t, t.at - 1)
 	else:
-		# (it opens where there's something to step out on to)
+		# (wherever it stands: on to the platform in a station, on both sides in the middle of nowhere)
 		t.at = 1 if absf(t.s - t.lo) < 5.0 else 2 if absf(t.s - t.hi) < 5.0 else 0
 		t.wait = t.wait + delta if absf(t.v) < 0.06 else 0.0
-		t.open = move_toward(t.open, 1.0 if t.at != 0 and t.wait > 0.5 and (t.mode == 2 or t.told == 0.0) else 0.0, delta * 0.8)
+		var opens := t.told == HALT or t.told == 0.0 and (t.mode == 1 or t.at != 0)
+		t.open = move_toward(t.open, 1.0 if t.wait > 0.5 and opens else 0.0, delta * 0.8)
 	for i in t.n:
 		shift(t.first + i, _stands(t, i), jump)
 
@@ -395,7 +402,7 @@ func _show(t: Train, delta: float, d: float) -> void:
 					m.turn("RodR" if sx > 0.0 else "RodL", Basis(), Basis(Vector3.RIGHT, -a) * pin - pin)
 		for e: Array in t.doors[i]:
 			var side: float = t.spec["side"][0 if t.s < (t.lo + t.hi) * 0.5 else 1]
-			var open: float = t.open if e[0] * t.ways[i] == side else 0.0
+			var open: float = t.open if t.at == 0 or e[0] * t.ways[i] == side else 0.0
 			if absf(open - float(e[3])) < 0.002:
 				continue
 			e[3] = open
@@ -511,7 +518,42 @@ func manned(s) -> void:
 		s.throttle = 0.0
 		s.handbrake = false
 		t.mode = 2
+		if absf(t.v) < 3.0 and t.at == 0:
+			t.halt = HALTED               # (it gives them a moment)
+
+
+## Is there an emergency handle in front of whoever stands at `p`? They're by the doors, inside. Which train's, or -1.
+func handle_near(p: Vector3) -> int:
+	if not reach.has_point(p):
+		return -1
+	for t: Train in trains:
+		if t.open > 0.2 or t.told == HALT or t.line == shut:
+			continue
+		for i in t.n:
+			if t.doors[i].is_empty():
+				continue
+			var b: Node3D = cars[t.first + i][0]
+			if b.position.distance_squared_to(p) > 120.0:
+				continue
+			var q := b.transform.affine_inverse() * p
+			if absf(q.x) < 0.35 or absf(q.x) > 1.4 or q.y < 0.9 or q.y > 2.4:
+				continue
+			for e: Array in t.doors[i]:
+				if absf(q.z - (e[2] as CollisionShape3D).position.z) < 0.85:
+					return t.no
+	return -1
+
+
+## The host: somebody's pulled it.
+func pull(no: int, by: int) -> void:
+	var t: Train = trains[no]
+	if t.halt > 0.0:
+		return
+	t.halt = HALTED
+	if t.mode == 0:
+		t.mode = 2
 		t.wait = 0.0
+	world._event_all("rail", [no, "pulled", t.v, float(by)])
 
 
 ## The host: where it's driven to. The others: on the way it was going, until the host says better.
@@ -527,7 +569,17 @@ func _driven(t: Train, delta: float) -> void:
 		t.mode = 2                       # (they're gone, seat and all)
 	var v := t.v
 	var ends := [t.long + 0.2, Rails.length(t.line) - 0.5]
-	if t.mode == 1:
+	if t.halt > 0.0:
+		v = move_toward(v, 0.0, stop * 4.0 * delta)
+		t.told = HALT
+		if v == 0.0:
+			t.halt -= delta
+			if t.halt <= 0.0:
+				t.told = 1.0
+	elif t.mode == 2 and t.at == 0 and t.open > 0.02:
+		t.told = 1.0                     # (doors first)
+		v = 0.0
+	elif t.mode == 1:
 		var th: float = by.throttle * by.way
 		t.told = 0.0 if absf(by.throttle) < 0.05 else 1.0     # (nobody opens the doors with a foot down)
 		if t.open > 0.3 and th != 0.0:
@@ -572,6 +624,16 @@ func told(no: int, what: String, a: float, _b: float) -> void:
 		return
 	var t: Train = trains[no]
 	match what:
+		"pulled":
+			_man(t, -1)
+			var here: Vector3 = (cars[t.first][0] as Node3D).position
+			world.sfx.play_at("hiss", here, 2.0, 0.8)
+			world.sfx.play_at("screech", here, 1.0 if absf(a) > 3.0 else -14.0, 0.7)
+			var who = world.local_player()
+			if who != null and (_rides(t, who) or _in(t, who)):
+				world._shake = maxf(world._shake, clampf(absf(a) * 0.06, 0.1, 1.0))
+				if who.seat < 0 and absf(a) > 9.0 and int(_b) != who.peer_id:
+					who.bonk((cars[t.first][0] as Node3D).transform.basis.z * -t.ways[0] * signf(a) * 3.0, 0.7)
 		"clock":
 			t.shift = a
 			t.mode = 0
@@ -584,6 +646,14 @@ func told(no: int, what: String, a: float, _b: float) -> void:
 				world._shake = maxf(world._shake, clampf(a * 0.12, 0.3, 1.6))
 				if me.seat < 0 and a > 3.0:
 					me.bonk((cars[t.first][0] as Node3D).transform.basis.z * -t.ways[0] * signf(t.s - (t.lo + t.hi) * 0.5) * minf(a, 9.0) * 0.8, 1.2)
+
+
+func _in(t: Train, me) -> bool:
+	for i in t.n:
+		var c: Array = cars[t.first + i]
+		if (c[1] as AABB).has_point((c[0] as Node3D).transform.affine_inverse() * (me.global_position + Vector3(0, 0.3, 0))):
+			return true
+	return false
 
 
 func _rides(t: Train, me) -> bool:
@@ -651,7 +721,7 @@ func dial(s: Node3D) -> Dictionary:
 	var d := {"enter": "sit down", "keys": [], "horn": "", "value": kmh, "max": 140.0, "unit": "km/h", "danger": false, "extra": String(t.spec["name"])}
 	if s.place == 0:
 		d["enter"] = "drive the train"
-		d["keys"] = [["W/S", "faster / slower"], ["SPACE", "brake"], ["E", "get up"]]
+		d["keys"] = [["W/S", "faster / slower"], ["SPACE", "brake"], ["E", "get out" if absf(t.v) < 3.0 else "get up"], ["V", "camera"]]
 		d["horn"] = "whistle" if t.line == "cove" else "horn"
 		var left := (t.hi - t.s) if t.v > 0.0 else (t.s - t.lo)
 		d["danger"] = absf(t.v) > 3.0 and left < t.v * t.v / (2.0 * float(t.spec["stop"]) * 2.0)

@@ -187,7 +187,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_look_t = Time.get_ticks_msec() * 0.001
 		yaw -= event.relative.x * Net.mouse_sensitivity
 		pitch = clampf(pitch - event.relative.y * Net.mouse_sensitivity, deg_to_rad(-85), deg_to_rad(85))
-	elif event.is_action_pressed("view") and seat >= 0 and vehicle != null and vehicle.kind != "ride":
+	elif event.is_action_pressed("view") and seat >= 0 and vehicle != null and (vehicle.kind != "ride" or _in_a_cab()):
 		flip_view()
 	elif event.is_action_pressed("pull"):
 		hold_dist = clampf(hold_dist + 0.2, 1.1, REACH)
@@ -305,8 +305,13 @@ func _good(what: String) -> float:
 func chasing() -> bool:
 	if is_local and seat >= 0 and vehicle != null and world.hud.tuner != null and world.hud.tuner.get("garage") != null:
 		return true          # (standing on BODGE & DODGE's turntable, looked at from outside)
-	return is_local and seat >= 0 and vehicle != null and vehicle.kind != "ride" \
+	return is_local and seat >= 0 and vehicle != null and (vehicle.kind != "ride" or _in_a_cab()) \
 		and bool(vehicle.chase_cam) != bool(_other_view.get(vehicle.chase_cam, false))
+
+
+## Driving one of the trains to the islands?
+func _in_a_cab() -> bool:
+	return seat == 0 and vehicle.ride == "train"
 
 
 ## V: from the seat, or from behind. It stays that way for the next one like it.
@@ -314,7 +319,7 @@ func flip_view() -> void:
 	if vehicle == null:
 		return
 	_other_view[vehicle.chase_cam] = not bool(_other_view.get(vehicle.chase_cam, false))
-	yaw = _yaw_of(vehicle.global_basis)
+	yaw = 0.0 if vehicle.kind == "ride" else _yaw_of(vehicle.global_basis)
 	_ref = yaw
 	pitch = -0.08
 	_chase_pos = Vector3.INF
@@ -657,6 +662,8 @@ func near_truck_prompt() -> String:
 				best_d = d
 				prompt_vehicle = v
 				res = "evict" if law else "enter_driver" if i == 0 else "enter_passenger"
+	if res == "" and world.anchors.has("trains") and world.anchors["trains"].near_handle >= 0:
+		return "handle"
 	if res == "" and world.anchors.has("park"):
 		var t := Time.get_ticks_msec() * 0.001
 		if t - _ride_t > 0.1:
@@ -979,7 +986,7 @@ static func _wobbly(t: float) -> Vector3:
 ## From behind and a bit above, swinging round after the car; the mouse looks around it. It
 ## doesn't go through walls.
 func _chase_camera(v, delta: float, jitter: Vector3) -> void:
-	var vx: Transform3D = Art.shown(v)
+	var vx: Transform3D = v.rider_frame() if v.kind == "ride" else Art.shown(v)
 	var vb: Basis = vx.basis.orthonormalized()
 	# (yaw turns with the steps of the physics, the car on the screen in between them)
 	var vyaw := _yaw_of(vb)
@@ -1006,7 +1013,7 @@ func _chase_camera(v, delta: float, jitter: Vector3) -> void:
 	var want := target + dir * dist + Vector3(0, high - 1.0, 0)
 	# walls and lamp posts: pull in in front of them
 	var q := PhysicsRayQueryParameters3D.create(target, want, 1)
-	q.exclude = v._ray_exclude + [v._proxy.get_rid(), get_rid()]
+	q.exclude = v._ray_exclude + [(v._proxy if v.kind != "ride" else v.body).get_rid(), get_rid()]
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	if not hit.is_empty():
 		want = target + (hit["position"] - target) * 0.9

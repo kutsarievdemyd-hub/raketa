@@ -285,7 +285,7 @@ def railcar(s):
         inr = hull([[Vector((v.x * 0.955, v.y - sg * (0.12 if i else 0.2), 0.92 + 0.05 + (v.z - 0.92) * 0.965)) for v in r] for i, r in enumerate(rows)], CREAM_, "In", 50)
         cut(e, inr)
         repaint(e, CUT, CREAM_)
-        wn = [([(-1.02, 2.06), (-0.04, 2.06), (-0.04, 2.98), (-0.86, 2.98)], 0), ([(0.04, 2.06), (1.02, 2.06), (0.86, 2.98), (0.04, 2.98)], 1)]
+        wn = [([(-1.22, 1.90), (-0.03, 1.90), (-0.03, 3.04), (-1.04, 3.04)], 0), ([(0.03, 1.90), (1.22, 1.90), (1.04, 3.04), (0.03, 3.04)], 1)]
         lo, hi = sorted((sg * 7.3, sg * 8.6))
         panes = []
         for p, k in wn:
@@ -385,8 +385,8 @@ def railcar(s):
             for i in range(4):
                 lin(spin([(0.07, 0.0), (0.07, 0.014), (0.0, 0.010)], PAPER, axis="z", at=(-0.72 + i * 0.18, sg * 7.36, F + 0.79), steps=14), box((0.007, 0.05, 0.004), (-0.72 + i * 0.18, sg * 7.36 + 0.02, F + 0.806), REDM, bevel=0.0, rot=(0, 0, i * 0.7)))
             lin(cyl(0.02, 0.16, (0.10, sg * 7.30, F + 0.86), GALV, verts=8), sphere(0.035, (0.10, sg * 7.30, F + 0.95), REDM, segs=10, rings=6))
-            lin(box((0.44, 0.44, 0.09), (-0.48, sg * 6.92, F + 0.52), SEATB, bevel=0.035, segments=2), box((0.44, 0.09, 0.50), (-0.48, sg * 6.70, F + 0.80), SEATB, bevel=0.035, segments=2), cyl(0.05, 0.46, (-0.48, sg * 6.92, F + 0.24), IRON, verts=10))
-            s.notes.setdefault("drivers", []).append([-0.48, F + 0.57, -sg * 6.90])
+            lin(box((0.44, 0.40, 0.09), (-0.48, sg * 6.98, F + 0.52), SEATB, bevel=0.035, segments=2), box((0.44, 0.09, 0.50), (-0.48, sg * 6.78, F + 0.80), SEATB, bevel=0.035, segments=2), cyl(0.05, 0.46, (-0.48, sg * 6.98, F + 0.24), IRON, verts=10))
+            s.notes.setdefault("drivers", []).append([-0.48, F + 0.57, -sg * 7.04])
         lin(box((0.62, 0.02, 0.40), (0.86, 6.51, F + 1.35), PAPER, bevel=0.0), box((0.62, 0.02, 0.40), (-0.86, -6.51, F + 1.35), PAPER, bevel=0.0))
         flat_words(s, "NEXT STOP", (0.86, 6.498, F + 1.45), 0.07, REDM, "-y", L_)
         flat_words(s, "THE LAST STOP", (0.86, 6.498, F + 1.30), 0.06, HAZARD, "-y", L_)
@@ -485,7 +485,7 @@ def steam(s):
             bar(s, "Body", [(sx * 1.10, y, 1.24), (sx * 1.10, y, T + 0.05)], 0.025, BRASS, 8, True)
         s.small("Body", box((0.30, 0.44, 0.03), (sx * 1.12, c0 + 0.24, 0.52), DECKM, bevel=0.0), box((0.30, 0.44, 0.03), (sx * 1.12, c0 + 0.24, 0.86), DECKM, bevel=0.0), box((0.02, 0.46, 0.72), (sx * 0.96, c0 + 0.24, 0.84), PAINT2, bevel=0.0))
     ar = arch_line(1.17, T, 3.42, 4 if s.plain else 8)
-    wall(s, "y", c1 - 0.05, c1, [(-1.17, 1.24), (1.17, 1.24)] + ar[::-1], PAINT, [([(q * 0.66 + 0.19 * math.cos(2 * pi * i / 16), 2.94 + 0.19 * math.sin(2 * pi * i / 16)) for i in range(16)], "PaneF%d" % (q + 1)) for q in (1, -1)], BRASS, SOOT, -1.0, r=0.0, seal=0.03, proud=0.015)
+    wall(s, "y", c1 - 0.05, c1, [(-1.17, 1.24), (1.17, 1.24)] + ar[::-1], PAINT, [([(q * x, z) for x, z in ((0.34, 2.93), (0.70, 2.80), (0.98, 2.36), (1.00, 1.98), (1.09, 1.98), (1.09, 3.03), (0.70, 3.22), (0.34, 3.29))][::q], "PaneF%d" % (q + 1)) for q in (1, -1)], BRASS, CREAM_, -1.0, r=0.0, seal=0.03, proud=0.015)
     roofing_(s, "Body", [(c0 - 0.14, arch_line(1.32, T + 0.01, 3.50, 4 if s.plain else 10)), (c1 + 0.16, arch_line(1.32, T + 0.01, 3.50, 4 if s.plain else 10))], SOOT, CREAM_, 0.045)
     add(box((2.30, 0.05, 0.86), (0, c0 + 0.02, 1.66), PAINT, bevel=0.0), box((2.2, 0.50, 0.70), (0, c0 + 0.28, 1.60), SOOT, bevel=0.0))
     if not s.plain:
@@ -514,8 +514,8 @@ def steam(s):
             add(spin([(0.13, 0.0), (0.11, 0.20), (0.055, 0.21), (0.055, 0.34), (0.20, 0.36), (0.19, 0.40), (0.0, 0.42)], SOOT if sg > 0 else SOOT, axis="y", at=(sx * 0.86, y + sg * 0.05, 1.0), steps=8 if s.plain else 20, sx=sg, smooth=40))
         s.small("Body", box((0.14, 0.20, 0.12), (0, y + sg * 0.10, 0.98), IRON, bevel=0.02, segments=1), tube(curve([(0.0, y + sg * 0.20, 1.04), (0.0, y + sg * 0.30, 0.98), (0.0, y + sg * 0.28, 0.62), (0.0, y + sg * 0.20, 0.60)], 3), 0.022, IRON, n=6))
         rivets(s, "Body", row((-1.18, y + sg * 0.05, 1.17), (1.18, y + sg * 0.05, 1.17), 18) + row((-1.18, y + sg * 0.05, 0.83), (1.18, y + sg * 0.05, 0.83), 18), (0, sg, 0), PAINT2)
-    s.seat(-0.62, -2.35, 1.95)
-    s.notes["seats"] = [[-0.62, 1.95, 2.35], [0.62, 1.95, 2.35]]
+    s.seat(-0.78, -2.25, 2.10)
+    s.notes["seats"] = [[-0.78, 2.10, 2.25], [0.78, 2.10, 2.25]]
     s.box((0, -0.1, 0.92), (2.4, 6.6, 0.62))
     s.box((0, 0.8, 2.05), (1.9, 4.4, 1.62))
     s.box((0, 2.55, 3.0), (0.4, 0.4, 0.9))
