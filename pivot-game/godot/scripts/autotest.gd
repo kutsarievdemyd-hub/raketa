@@ -1497,7 +1497,7 @@ func _rail_host() -> void:
 	await _rsecs(1.0)
 	var car: Node3D = r.cars[t.first][0]
 	var here: Vector3 = car.transform.affine_inverse() * body.global_position
-	_check("rail: up again, the guest is taken along inside", bool(o.get("aboard", false)) and here.distance_to(o.get("rel", Vector3.INF)) < 0.8, "%s, here %s" % [o, here])
+	_check("rail: out of the cab, the guest stands beside the train, here too", not bool(o.get("aboard", true)) and here.distance_to(o.get("rel", Vector3.INF)) < 0.8, "%s, here %s" % [o, here])
 	var secs := 0.0
 	while t.mode != 0 and secs < 40.0:
 		await _rsecs(0.2)
