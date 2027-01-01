@@ -234,7 +234,7 @@ func verdict() -> String:
 	if frame <= budget * 1.12:
 		return "Smooth. Nothing is holding it back."
 	if gpu > maxf(game + cpu, budget * 0.9) and small_card():
-		return "The game is on this computer's small graphics card. Has it got a big one? Windows Settings, System, Display, Graphics: add Fragile Movers, High performance."
+		return "The game is on this computer's small graphics card. Has it got a big one? Windows Settings, System, Display, Graphics: add Send Anyone!, High performance."
 	if gpu > maxf(game + cpu, budget * 0.9):
 		return "The graphics card is the limit right now: a lower Quality helps most."
 	if game + cpu > budget * 0.9:

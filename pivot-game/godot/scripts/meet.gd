@@ -173,9 +173,9 @@ func _ask_router(port: int) -> void:
 	if door != null and door.is_valid_gateway():
 		way["ip"] = u.query_external_address()
 		for i in 8:          # (somebody else in the house may be hosting too)
-			var got := u.add_port_mapping(port + i, port, "Fragile Movers", "UDP", 21600)
+			var got := u.add_port_mapping(port + i, port, "Send Anyone", "UDP", 21600)
 			if got == UPNP.UPNP_RESULT_ONLY_PERMANENT_LEASE_SUPPORTED or got == UPNP.UPNP_RESULT_INVALID_DURATION or got == UPNP.UPNP_RESULT_INVALID_ARGS:
-				got = u.add_port_mapping(port + i, port, "Fragile Movers", "UDP", 0)
+				got = u.add_port_mapping(port + i, port, "Send Anyone", "UDP", 0)
 			if got == UPNP.UPNP_RESULT_SUCCESS:
 				way["port"] = port + i
 				way["state"] = "open" if public(way["ip"]) else "shared"

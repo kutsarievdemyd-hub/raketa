@@ -3390,6 +3390,8 @@ func _look_mayor() -> void:
 			while u < float(e[1]):
 				o.seek(from + u)
 				u += 0.1
+				for b in world.voice.bubbles:
+					b["until"] = Net.now() + 30.0      # (a frame takes a second here)
 				await _frames(1)
 			o.seek(at)
 			await _frames(2)

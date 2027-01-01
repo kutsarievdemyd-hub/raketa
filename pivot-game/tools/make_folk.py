@@ -908,11 +908,11 @@ def sherpa(F):
 
 # ------------------------------------------------------------------ the crew
 
-def crew(F, bd, L, hat_="cap", extra=None):
+def crew(F, bd, L, hat_="cap", extra=None, under=None):
     """Whoever carries the sofas: the overalls take the player's colour."""
     stance(bd)
     h = head(F, L)
-    hair(F, L, h, under=hat_ is not None)
+    hair(F, L, h, under=hat_ is not None if under is None else under)
     if hat_:
         hat(F, L, hat_, "#24324A", "#1A2436")
         p = HEAD_C + (0, 0.108, -0.2)
@@ -982,6 +982,46 @@ def mover3(F):
 def mover4(F):
     L = Look(skin=DARK, hair="curly", hair_c="#17110E", nose="wide", smile=0.9, eyes="#2F1D12", mood=0.2)
     crew(F, Build(fat=-0.2), L, extra=lambda h: glasses(F, h, "square", "#22242A"))
+
+
+# ------------------------------------------------------------------ the crew, standing in for everybody else (the logo, the operations)
+
+CREW = {1: (Build(fat=0.35, broad=0.7), dict(skin=FAIR, hair="short", hair_c="#4A2F1D", nose="wide", beard="moustache", smile=0.7, blush=0.6, eyes="#4A6B8A", brow_t=1.3, jaw=0.14, cheek=0.7)),
+        2: (Build(broad=0.3, fem=0.8, chest=0.6), dict(skin=TAN, hair="pony", hair_c="#2A1912", nose="button", smile=0.8, lashes=True, lips="#A8524A", eyes="#3B2415")),
+        3: (Build(fat=0.8, broad=1.0), dict(skin=PALE, hair="short", hair_c="#C2622A", nose="wide", beard="full", smile=0.7, blush=0.9, eyes="#4C8A5A", brow_t=1.5, jaw=0.08)),
+        4: (Build(fat=-0.2), dict(skin=DARK, hair="curly", hair_c="#17110E", nose="wide", smile=0.9, eyes="#2F1D12", mood=0.2))}
+
+
+def stand_in(F, who, hat_, colour, second=None):
+    """One of the crew with somebody else's hat on."""
+    bd, look = CREW[who]
+    L = Look(**look)
+    crew(F, bd, L, hat_=None, extra=(lambda h: glasses(F, h, "square", "#22242A")) if who == 4 else None, under=hat_ != "headband")
+    hat(F, L, hat_, colour, second)
+    return L
+
+
+@folk("mover_fire", hold="none", stride=1.0)
+def mover_fire(F):
+    stand_in(F, 1, "firehat", "#C9302C")
+
+
+@folk("mover2_police", hold="none", stride=1.0)
+def mover2_police(F):
+    stand_in(F, 2, "peaked", "#26334F", "#15161A")
+
+
+@folk("mover3_army", hold="none", stride=1.0)
+def mover3_army(F):
+    stand_in(F, 3, "helmet", "#5E7A3A")
+
+
+@folk("mover4_doctor", hold="none", stride=1.0)
+def mover4_doctor(F):
+    L = stand_in(F, 4, "headband", "#F4F6F8")
+    p = HEAD_C + (0, 0.098, -0.205)
+    F.add(disc(p, unit((0, 0.12, -1)), 0.048, 0.010, 24), "#DDE6EE", METAL, "Head", 0.12)
+    F.add(ring(p, unit((0, 0.12, -1)), 0.048, 0.006, 26, 7), "#B9C4CE", METAL, "Head", 0.25)
 
 
 # ------------------------------------------------------------------ the story (STORY_CONCEPT.md)

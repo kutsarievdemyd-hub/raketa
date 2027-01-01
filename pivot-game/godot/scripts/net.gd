@@ -94,7 +94,8 @@ func _ready() -> void:
 ## The town's surfaces are most of the game's size and hardly ever change, so they may come in a
 ## file of their own (tools/surfaces_pack.gd; the number goes up when they do change): beside the
 ## game, or wherever else a browser may have left it.
-const SURFACES := "FragileMovers_Textures_2"
+const SURFACES := "SendAnyone_Textures_2"
+const SURFACES_TOO := "FragileMovers_Textures_2"        # (the same, from before the game had its name)
 
 func _find_surfaces() -> bool:
 	var there := "res://assets/textures/town_skins.res"
@@ -107,9 +108,9 @@ func _find_surfaces() -> bool:
 			continue
 		for f in DirAccess.get_files_at(dir):
 			# (a second download is called "… (1).pck")
-			if f.begins_with(SURFACES) and f.ends_with(".pck") and ProjectSettings.load_resource_pack(dir.path_join(f), false) and ResourceLoader.exists(there):
+			if (f.begins_with(SURFACES) or f.begins_with(SURFACES_TOO)) and f.ends_with(".pck") and ProjectSettings.load_resource_pack(dir.path_join(f), false) and ResourceLoader.exists(there):
 				return true
-	OS.alert("The file %s.pck is missing (or didn't download completely).\n\nPut it in the same folder as FragileMovers.exe and start the game again:\n%s" % [SURFACES, here], "Fragile Movers")
+	OS.alert("The file %s.pck is missing (or didn't download completely).\n\nPut it in the same folder as SendAnyone.exe and start the game again:\n%s" % [SURFACES, here], "Send Anyone!")
 	OS.shell_open(here)
 	OS.kill(OS.get_process_id())
 	return false
@@ -452,7 +453,7 @@ func lift_curtain() -> void:
 			if n != _card_no:
 				return
 			if Pace.small_card():
-				_toast("!", "ON THE SMALL GRAPHICS CARD", RenderingServer.get_video_adapter_name(), "Has this computer got a big one? Windows Settings, System, Display,\nGraphics: add Fragile Movers and pick High performance.", 14.0)
+				_toast("!", "ON THE SMALL GRAPHICS CARD", RenderingServer.get_video_adapter_name(), "Has this computer got a big one? Windows Settings, System, Display,\nGraphics: add Send Anyone! and pick High performance.", 14.0)
 		if is_instance_valid(world) and world.opening != null:
 			await world.opening.rehearse()
 			if n != _card_no:
@@ -528,7 +529,7 @@ func take_photo() -> void:
 	var img := get_viewport().get_texture().get_image()
 	DirAccess.make_dir_recursive_absolute("user://screenshots")
 	var t := Time.get_datetime_dict_from_system()
-	var path := "user://screenshots/fragile_movers_%04d-%02d-%02d_%02d-%02d-%02d.png" % [t.year, t.month, t.day, t.hour, t.minute, t.second]
+	var path := "user://screenshots/send_anyone_%04d-%02d-%02d_%02d-%02d-%02d.png" % [t.year, t.month, t.day, t.hour, t.minute, t.second]
 	img.save_png(path)
 	_shutter()
 	var layer := CanvasLayer.new()

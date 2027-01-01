@@ -12,6 +12,7 @@ const Arch = preload("res://scripts/arch.gd")
 const Folk = preload("res://scripts/folk.gd")
 const CarModel = preload("res://scripts/car_model.gd")
 const Career = preload("res://scripts/career.gd")
+const Cars = preload("res://scripts/cars.gd")
 const Heaven = preload("res://scripts/heaven.gd")
 const Police = preload("res://scripts/police.gd")
 const UI = preload("res://scripts/ui.gd")
@@ -33,7 +34,7 @@ const SHOTS := [["crowd", 5.0], ["old", 3.6], ["skimp", 4.6], ["score", 4.4], ["
 const FORMS := {"fire": ["FIRE BRIGADE", "$ 412,000", 2.5], "police": ["POLICE", "$ 388,000", 2.5], "hospital": ["HOSPITAL", "$ 950,000", 2.5], "army": ["ARMY", "$ 2,300,000", 2.5],
 	"it": ["I.T. DEPARTMENT", "$ 19.99", 4.5], "statue": ["GOLDEN STATUE OF ME", "$ 4,069,999", 2.5]}
 
-const PARK := Vector3(-6.0, 0.0, 121.5)      # the stage
+const PARK := Vector3(-6.0, 0.0, 119.9)      # the stage
 const STATION := Vector3(-184.6, 0.0, 147.4) # the crate for the caps, on the way to the police's door
 const WARD := Vector3(1.6, 0.0, 92.4)        # all that's left of the hospital
 const QUAY := Vector3(113.0, 0.0, 372.0)     # where the army's going
@@ -63,6 +64,7 @@ var _room_env: Environment
 var _fade := 0.0
 var _hour := ""
 var _length := 0.0
+var _logo: Texture2D
 var _mute := false             # only trying it out, behind the loading card
 
 
@@ -187,20 +189,22 @@ func _stage() -> void:
 			["stand", "cross", "akimbo", "phone2", "lean", "behind", "clasp", "stand"][rng.randi() % 8], rng.randi() % 1000)
 		f.set_meta("pose", f.doing)
 	var old := _spot("op_stage", "old")
-	_prop("armchair", s, Vector3(old[0], old[1], old[2] + 0.1), PI)
+	_prop("armchair", s, Vector3(old[0], old[1], old[2] + 0.1), 0.0)
 	var m := _who("old", "ped_mayor", s, Vector3(old[0], old[1], old[2] - 0.02), 0.0, "slouch")
 	m.hold = ""
 	m.asleep = true
 	m.idle = false
 	m.set_meta("bubble_h", 1.55)
 	var sk := _spot("op_stage", "skimp")
-	_who("skimp", "ped_skimp", s, Vector3(sk[0], sk[1], sk[2]), 0.0, "stand")
+	# (on a crate: the lectern was built for the other one)
+	_who("skimp", "ped_skimp", s, Vector3(sk[0], sk[1] + 0.24, sk[2]), 0.0, "stand")
+	Art.mesh_box(s, Vector3(sk[0], sk[1] + 0.12, sk[2] + 0.05), Vector3(0.6, 0.24, 0.5), Art.surface("wood", 1.0, Color(0.9, 0.7, 0.5)))
 	for i in 3:
 		var b := _spot("op_stage", "band", i)
 		var who: String = ["ped_grandpa", "ped_teacher", "ped_student"][i]
 		var f := _who("band%d" % i, who, s, Vector3(b[0], b[1], b[2]), -0.35, "work" if i == 1 else "till", 40 + i)
 		f.hold = ""
-		var ins := _put("op_drum" if i == 1 else "op_tuba", f, Vector3(0, 0.98, -0.40) if i == 1 else Vector3(0.02, 1.27, -0.27))
+		var ins := _put("op_drum" if i == 1 else "op_tuba", f, Vector3(0, 0.84, -0.46) if i == 1 else Vector3(0.02, 1.27, -0.27))
 		ins.scale = Vector3.ONE * (1.0 if i == 1 else 0.9 if i == 0 else 0.6)
 		_bits["ins%d" % i] = ins
 	for i in 2:
@@ -222,7 +226,7 @@ func _cuts() -> void:
 		if lm["kind"] == "fire":
 			f = lm["frame"]
 			break
-	var s := _scene("fire", f * Vector3(0, 0, -1.25), f.basis.orthonormalized())
+	var s := _scene("fire", f * Vector3(-1.9, 0, -1.25), f.basis.orthonormalized())
 	var crew := Node3D.new()
 	s.add_child(crew)
 	_bits["crew"] = crew
@@ -247,7 +251,7 @@ func _cuts() -> void:
 
 	# the hospital
 	s = _scene("hospital", WARD)
-	_prop("bench", s, Vector3.ZERO, PI)
+	_prop("bench", s, Vector3.ZERO, 0.0)
 	_who("doctor", "ped_doctor", s, Vector3(0.42, 0.0, 0.0), 0.0, "sit").hold = "clipboard"
 	_cast["doctor"].sits_with = true
 	_bits["bones"] = _put("op_bones", s, Vector3(-0.42, 0.47, 0.0))
@@ -268,6 +272,10 @@ func _cuts() -> void:
 	s.add_child(tow)
 	tow.position = Vector3(0, 0, -2.6)
 	_bits["tow"] = tow
+	# (its new owner: she wanted something for the garden)
+	var buyer: Node3D = Folk.make("ped_granny", 3)
+	tow.add_child(buyer)
+	buyer.seat_at(Cars.seat("car_pickup", 0), "drive", 1.0)
 	_put("op_tank", s, Vector3(0, 0, 3.4))
 	var rope := MeshInstance3D.new()
 	var cy := CylinderMesh.new()
@@ -329,8 +337,8 @@ func _rooms() -> void:
 	for k in ["nerd", "puller"]:
 		var e := Node3D.new()
 		s.add_child(e)
-		for x in [-0.055, 0.055]:
-			for r in [[0.036, 0.0, white], [0.017, -0.026, black]]:
+		for x in [-0.075, 0.075]:
+			for r in [[0.062, 0.0, white], [0.028, -0.046, black]]:
 				var b := MeshInstance3D.new()
 				var sp := SphereMesh.new()
 				sp.radius = r[0]
@@ -340,6 +348,7 @@ func _rooms() -> void:
 				b.mesh = sp
 				b.material_override = r[2]
 				b.position = Vector3(x, 0, r[1])
+				b.scale = Vector3(1.0, 1.25, 1.0)
 				b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				e.add_child(b)
 		_bits["eyes_" + k] = e
@@ -353,6 +362,8 @@ func _rooms() -> void:
 		var p: Array = phones[i]
 		_bits["phone%d" % i] = _put(["op_phone_r", "op_phone_c", "op_phone_t", "op_phone_k"][(i * 7) % 4], s, Vector3(p[0], p[1], p[2]), float(p[3]))
 	_lamp("dotlamp", s, Vector3(0, 2.25, -0.1), Color("#FFE2B4"), 3.2, 8.0)
+	_lamp("dotfill", s, Vector3(0.6, 1.7, -2.6), Color("#FFEBD0"), 0.9, 6.0)
+	(_bits["dotfill"] as OmniLight3D).shadow_enabled = false
 	var bd := _spot("op_room", "board")
 	for i in LIST.size():
 		var y := float(bd[1]) + 0.90 - i * 0.132
@@ -360,8 +371,8 @@ func _rooms() -> void:
 		var l := _write(s, Vector3(float(bd[0]) + 1.32, y, float(bd[2]) - 0.006), LIST[i][0], 0.125, Color("#F3F1E6"))
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		if small:
-			var r := _write(s, Vector3(float(bd[0]) - 1.34, y, float(bd[2]) - 0.006), LIST[i][1], 0.075, Color("#F3D77A"))
-			r.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			var r := _write(s, Vector3(float(bd[0]) + 0.50, y - 0.008, float(bd[2]) - 0.006), LIST[i][1], 0.085, Color("#F3D77A"))
+			r.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		var line := Art.mesh_box(s, Vector3.ZERO, Vector3(1.0, 0.016, 0.004), Art.flat(Color("#F3F1E6"), 0.9))
 		line.position = Vector3(float(bd[0]) + 1.36, y - 0.004, float(bd[2]) - 0.012)
 		line.rotation.z = [0.02, -0.014, 0.01, -0.02, 0.016, -0.01, 0.0][i]
@@ -369,7 +380,7 @@ func _rooms() -> void:
 		_bits["line%d" % i] = line
 
 
-const LIST := [["FIRE BRIGADE", ""], ["POLICE", ""], ["HOSPITAL", ""], ["ARMY", ""], ["I.T.", ""], ["LIFEGUARD", "can't swim"], ["MOVERS", "1 star"]]
+const LIST := [["FIRE BRIGADE", ""], ["POLICE", ""], ["HOSPITAL", ""], ["ARMY", ""], ["I.T.", ""], ["LIFEGUARD", "(can't swim)"], ["MOVERS", "(1 star)"]]
 
 
 func _lamp(key: String, on: Node3D, pos: Vector3, col: Color, energy: float, reach: float) -> void:
@@ -392,13 +403,7 @@ func _truck() -> void:
 	v.set_range(220.0)
 	s.add_child(v)
 	_bits["truck"] = v
-	var ramp := Node3D.new()
-	s.add_child(ramp)
-	ramp.position = Vector3(0, 0.81, 2.2)
-	ramp.rotation.x = deg_to_rad(19.7)
-	Art.mesh_box(ramp, Vector3(0, -0.04, 1.2), Vector3(2.26, 0.08, 2.4), Art.surface("metal", 1.2, Color(0.78, 0.80, 0.84)))
-	for i in 6:
-		Art.mesh_box(ramp, Vector3(0, 0.005, 0.3 + i * 0.37), Vector3(2.0, 0.02, 0.05), Art.flat(Color("#8E949C"), 0.5, 0.6))
+	v.turn("Ramp", Basis(Vector3.RIGHT, deg_to_rad(19.7)))
 	var couch := Node3D.new()
 	s.add_child(couch)
 	_bits["couch"] = couch
@@ -560,9 +565,12 @@ func _act(u: float) -> void:
 	match now():
 		"crowd":
 			_band()
+			for i in 2:
+				(_bits["score%d" % i] as Label3D).text = "0"
 			_look(x * Vector3(1.5, 7.6, -19.5), x * Vector3(0.0, 2.2, 0.0), x * Vector3(-0.6, 2.3, -11.6), x * Vector3(0.0, 2.35, 0.0), u / 4.6, 52.0)
 		"old":
 			_band()
+			_cast["skimp"].act("stand")
 			_cast["old"].act("slouch")
 			_sound(0.3, "snore", -4.0)
 			_say(0.5, "old", "Zzzzz...", "The mayor")
@@ -607,7 +615,7 @@ func _act(u: float) -> void:
 			crew.position = Vector3(go, 0, 0)
 			for i in 5:
 				_cast["fire%d" % i].walk("walk", u * 1.25 + i * 0.37)
-			_say(0.5, "fire4", "So now we take the stairs?", "Firefighter")
+			_say(0.5, "fire1", "So now we take the stairs?", "Firefighter")
 			_look(x * Vector3(0.6, 1.5, -6.6), x * Vector3(1.2, 1.55, 0.4), x * Vector3(0.0, 1.55, -6.4), x * Vector3(-0.3, 1.55, 0.4), u / 4.0, 52.0)
 		"police":
 			var k := clampf((u - 0.5) / 0.75, 0.0, 1.0)
@@ -618,14 +626,14 @@ func _act(u: float) -> void:
 			_sound(1.2, "thud", -12.0, 1.4)
 			_cast["officer"].watching = cap if u < 1.4 else _cast["sarge"]
 			_say(1.3, "sarge", "The doughnut stays with ME.", "Sarge")
-			_look(x * Vector3(0.4, 1.5, -4.3), x * Vector3(0.1, 1.15, 0.2), x * Vector3(0.9, 1.5, -3.5), x * Vector3(0.45, 1.20, 0.2), u / 4.0, 48.0)
+			_look(x * Vector3(0.4, 1.5, -4.4), x * Vector3(0.1, 1.02, 0.2), x * Vector3(0.9, 1.5, -3.6), x * Vector3(0.45, 1.06, 0.2), u / 4.0, 48.0)
 		"hospital":
 			_cast["doctor"].glance(0.9 if u > 1.6 and u < 3.0 else -0.5)
 			_say(0.4, "doctor", "Number two, please!", "Doctor")
 			var b: Node3D = _bits["bones"]
 			b.rotation.z = -0.16 * smoothstep(1.5, 1.8, u) + 0.02 * sin(u * 30.0) * exp(-maxf(0.0, u - 1.8) * 4.0) * float(u > 1.8)
 			_sound(1.6, "rattle", -12.0, 1.5)
-			_look(x * Vector3(0.9, 1.35, -4.1), x * Vector3(0.55, 0.95, 0.0), x * Vector3(0.5, 1.30, -3.5), x * Vector3(0.45, 0.95, 0.0), u / 4.0, 46.0)
+			_look(x * Vector3(0.9, 1.45, -4.2), x * Vector3(0.60, 0.78, 0.0), x * Vector3(0.5, 1.40, -3.6), x * Vector3(0.50, 0.78, 0.0), u / 4.0, 46.0)
 		"army":
 			s.position = QUAY + Vector3(2.6 - u * 1.5, 0, 0)
 			x = s.global_transform
@@ -661,7 +669,7 @@ func _act(u: float) -> void:
 			_cast["proud"].act("akimbo" if u < 3.0 else "cheer")
 			_cast["fan"].act("stand" if u < 1.2 else "fist")
 			_say(0.7, "proud", "Worth every penny.", "Mayor Skimpton")
-			_look(x * Vector3(1.9, 1.0, -5.6), x * Vector3(0.9, 1.3, 0.0), x * Vector3(0.6, 1.1, -7.6), x * Vector3(0.1, 2.35, 0.0), u / 2.6, 52.0)
+			_look(x * Vector3(1.9, 1.3, -5.2), x * Vector3(1.1, 1.15, 0.0), x * Vector3(0.6, 1.3, -8.0), x * Vector3(0.1, 1.75, 0.0), u / 2.6, 54.0)
 		"phones":
 			_ringing()
 			_cast["dot"].act("desk" if fmod(u, 1.5) < 0.9 else "scared")
@@ -682,7 +690,7 @@ func _act(u: float) -> void:
 				_sound(when, "rustle", -8.0, 1.5)
 			var b: Array = _spot("op_room", "board")
 			var c := Vector3(b[0], float(b[1]) + 0.52, b[2])
-			var last := Vector3(b[0] + 0.35, float(b[1]) + 0.90 - 6 * 0.132, b[2])
+			var last := Vector3(b[0] + 0.72, float(b[1]) + 0.90 - 6 * 0.132, b[2])
 			var k := smoothstep(3.6, 4.7, u)
 			_look(x * (c + Vector3(0.0, 0.05, -2.35)).lerp(last + Vector3(0.0, 0.02, -1.05), k), x * c.lerp(last, k), x * (c + Vector3(0.0, 0.05, -2.2)).lerp(last + Vector3(0.0, 0.02, -0.95), k), x * c.lerp(last, k), u / 6.0, 46.0)
 			_sound(4.9, "ding", -6.0, 0.7)
@@ -929,7 +937,6 @@ func _paint_form(on: Control, sz: Vector2, k: float) -> void:
 
 func _paint_title(on: Control, sz: Vector2, k: float) -> void:
 	var title := UI.title()
-	var bold := UI.bold()
 	on.draw_rect(Rect2(Vector2.ZERO, sz), Color("#12151E"))
 	var words := [["SEND", 0.8, 150, CREAM, -74.0], ["ANYONE!", 1.45, 190, GOLD, 92.0]]
 	for i in 2:
@@ -944,5 +951,16 @@ func _paint_title(on: Control, sz: Vector2, k: float) -> void:
 		on.draw_string_outline(title, Vector2(-w * 0.5, fs * 0.36), e[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, int(22 * k), Color(INK, a))
 		on.draw_string(title, Vector2(-w * 0.5, fs * 0.36), e[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(e[3], a))
 	on.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	var b := clampf((_u - 2.4) / 0.4, 0.0, 1.0)
-	on.draw_string(bold, Vector2(0, sz.y * 0.5 + 196.0 * k), "(there was nobody else)", HORIZONTAL_ALIGNMENT_CENTER, sz.x, int(30 * k), Color(CREAM, b * 0.85))
+	# and with the last chord the whole lot of them
+	var b := clampf((_u - 2.35) / 0.22, 0.0, 1.0)
+	if b > 0.0:
+		if _logo == null:
+			_logo = load("res://assets/ui/logo.png")
+		on.draw_rect(Rect2(Vector2.ZERO, sz), Color("#2E7F8C"))
+		for i in 18:
+			var a := i * TAU / 18.0 + _u * 0.10
+			var c := sz * 0.5
+			on.draw_colored_polygon(PackedVector2Array([c, c + Vector2(cos(a), sin(a)) * sz.x, c + Vector2(cos(a + 0.17), sin(a + 0.17)) * sz.x]), Color("#3B97A4"))
+		var w := minf(sz.x * 0.72, 1100.0 * k) * (_ease_back(b) * 0.6 + 0.4)
+		var h := w * _logo.get_height() / _logo.get_width()
+		on.draw_texture_rect(_logo, Rect2(sz * 0.5 - Vector2(w, h) * 0.5 + Vector2(0, 3.0 * k * sin(_u * 2.0)), Vector2(w, h)), false)

@@ -836,7 +836,7 @@ func _face(delta: float, going: bool) -> void:
 	var shut := 1.0 if _blink > 0.0 else 0.0
 	if doing == "sleep" or still or asleep:
 		shut = 1.0
-	sk.set_bone_pose_rotation(LIDS, Quaternion(Vector3.RIGHT, -1.25 * shut))
+	sk.set_bone_pose_rotation(LIDS, Quaternion(Vector3.RIGHT, -1.95 * shut))
 	talk = maxf(0.0, talk - delta)
 	var open := 0.0
 	if talk > 0.0:

@@ -124,14 +124,14 @@ func _build() -> void:
 	logo.texture = load("res://assets/ui/logo.png")
 	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	logo.custom_minimum_size = Vector2(210, 150)
+	logo.custom_minimum_size = Vector2(318, 150)
 	head.add_child(logo)
 	var hv := VBoxContainer.new()
 	hv.alignment = BoxContainer.ALIGNMENT_CENTER
 	hv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(hv)
-	hv.add_child(_label("Fragile Movers Inc.", 30, TEXT, UI.title()))
-	hv.add_child(_label("Rated 1.2 on Yelp  ·  co-op for 1-4 movers", 17, MUTED))
+	hv.add_child(_label("Everybody else has been cut.", 27, TEXT, UI.title()))
+	hv.add_child(_label("Fragile Movers Inc., rated 1.2  ·  co-op for 1-4", 17, MUTED))
 	var chips := HBoxContainer.new()
 	chips.alignment = BoxContainer.ALIGNMENT_END
 	chips.size_flags_vertical = Control.SIZE_SHRINK_CENTER

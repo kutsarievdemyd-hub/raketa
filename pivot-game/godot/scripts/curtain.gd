@@ -258,8 +258,8 @@ func _paint() -> void:
 	# what it is
 	var font := UI.title()
 	var y := sz.y - ROAD - WORDS
-	c.draw_string(font, Vector2(60, y + 3), _title if _title != "" else "Fragile Movers", HORIZONTAL_ALIGNMENT_LEFT, sz.x * 0.6, 58, Color(0, 0, 0, 0.35))
-	c.draw_string(font, Vector2(60, y), _title if _title != "" else "Fragile Movers", HORIZONTAL_ALIGNMENT_LEFT, sz.x * 0.6, 58, TAPE)
+	c.draw_string(font, Vector2(60, y + 3), _title if _title != "" else "Send Anyone!", HORIZONTAL_ALIGNMENT_LEFT, sz.x * 0.6, 58, Color(0, 0, 0, 0.35))
+	c.draw_string(font, Vector2(60, y), _title if _title != "" else "Send Anyone!", HORIZONTAL_ALIGNMENT_LEFT, sz.x * 0.6, 58, TAPE)
 	# the advice, wrapped to a comfortable width
 	var tw := minf(sz.x * 0.42, 620.0)
 	var tx := 60.0

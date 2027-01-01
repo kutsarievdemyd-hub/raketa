@@ -502,7 +502,7 @@ def op_reaper():
     o.append(prism([(-0.014, 0.815), (0.014, 0.815), (0.0, 0.842)], "y", 0.128, 0.146, INK, "Nose"))
     for i in range(6):
         o.append(bx(-0.040 + i * 0.0145, -0.030 + i * 0.0145, 0.130, 0.140, 0.755, 0.782, WHITE))
-    for i in range(9):
+    for i in range(11):
         o.append(cyl(0.021, 0.030, (0, -0.045 + 0.010 * math.sin(i * 0.6), 0.10 + i * 0.068), BONE, verts=10, bevel=0.005))
     for i in range(5):
         z = 0.56 - i * 0.062
