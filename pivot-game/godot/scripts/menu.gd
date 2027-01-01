@@ -310,6 +310,19 @@ func _page_jobs() -> Control:
 	_detail = VBoxContainer.new()
 	_detail.add_theme_constant_override("separation", 10)
 	card.add_child(_detail)
+	if bool(Career.all().get("opening", false)):
+		# (it's been shown: it can be shown again)
+		var again := CheckBox.new()
+		again.text = "Play the opening scene again"
+		again.button_pressed = Net.opening_again
+		again.focus_mode = Control.FOCUS_NONE
+		again.add_theme_font_size_override("font_size", 15)
+		for k in ["font_color", "font_pressed_color", "font_hover_color", "font_hover_pressed_color"]:
+			again.add_theme_color_override(k, MUTED)
+		again.toggled.connect(func(on: bool) -> void:
+			Net.opening_again = on
+			sfx.play("ding", -14.0, 1.2))
+		left.add_child(again)
 	if not Career.unlocked(Net.job_id):
 		Net.job_id = 0
 	_fill_detail(Net.job_id)

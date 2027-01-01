@@ -56,6 +56,7 @@ const SHOP_ROOMS := ["bakery", "cafe", "restaurant", "salon", "laundry", "boutiq
 	"supermarket", "convenience", "gym", "dance", "garage"]
 const City = preload("res://scripts/city.gd")
 const Heaven = preload("res://scripts/heaven.gd")
+const Opening = preload("res://scripts/opening.gd")
 const Shells = preload("res://scripts/shells.gd")
 const Smash = preload("res://scripts/smash.gd")
 const Tiles = preload("res://scripts/tiles.gd")
@@ -107,6 +108,7 @@ var street: Node    # online: keeps everybody's street the same
 var boom: Node3D    # fire and explosions
 var police: Node    # ...and who comes to ask about them
 var garage: Node    # whose cars are whose, and what's been done to them
+var opening: Node3D = null       # how the story begins, while it's being shown (opening.gd)
 var good := {}      # host: mover -> {what: 0..1}, how good they've got at it (skills.gd)
 var learning := true      # (the tests have to come out the same every time)
 var _lesson := 0.0
@@ -602,6 +604,13 @@ func _build_level() -> void:
 		hud.unmark()
 	if not Net.automated():
 		boom.warm()
+	if is_instance_valid(opening):
+		opening.free()
+	opening = null
+	if Opening.due(self):
+		opening = Opening.new()
+		opening.world = self
+		add_child(opening)
 
 
 const STREETS := ["Maple Ln", "Birch Ave", "Willow Way", "Oak Ct", "Cedar Cres",
@@ -3080,7 +3089,7 @@ func _physics_process(delta: float) -> void:
 
 
 func _do_physics_process(delta: float) -> void:
-	if state == State.PLAYING and not Net.covered():
+	if state == State.PLAYING and not Net.covered() and opening == null:
 		time += delta
 	_learnt(delta)
 	if not multiplayer.is_server():
@@ -3089,7 +3098,7 @@ func _do_physics_process(delta: float) -> void:
 	_apply_grabs(delta)
 	_send_spare(delta)
 	_mend_fleet(delta)
-	if state == State.PLAYING:
+	if state == State.PLAYING and opening == null:
 		_rules(delta)
 	_snap_tick += 1
 	if _snap_tick % 2 == 0 and not _ready_peers.is_empty():
@@ -3416,12 +3425,12 @@ func is_playing() -> bool:
 
 func can_move() -> bool:
 	# (the key that closed the counter is still down: it isn't meant for the car as well)
-	return not hud.paused and hud.tuner == null and Engine.get_physics_frames() > hud.tuner_gone
+	return not hud.paused and hud.tuner == null and opening == null and Engine.get_physics_frames() > hud.tuner_gone
 
 
 func mouse_captured() -> bool:
-	if Net.covered():
-		return false      # (the loading card's still up)
+	if Net.covered() or opening != null:
+		return false      # (the loading card's still up, or the curtain of another kind)
 	return test_mode or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 
 

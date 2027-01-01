@@ -3363,6 +3363,70 @@ func _trailer_setup() -> void:
 	_bot(99, "Sam", 3, Vector3(-64, 0.1, -50), 0.0)
 
 
+## How the story begins (opening.gd): PIVOT_AT="crowd,2;skimp,1.5": pictures of those moments; or nothing, and it runs from
+## the first to the last, and once more with somebody holding the key to skip it.
+func _look_mayor() -> void:
+	var O = load("res://scripts/opening.gd")
+	if world.opening == null:
+		world.opening = O.new()
+		world.opening.world = world
+		world.add_child(world.opening)
+	var o = world.opening
+	await o.rehearse()
+	_check("it's on", world.opening == o and not world.can_move() and not world.mouse_captured())
+	if OS.get_environment("PIVOT_AT") != "":
+		o.set_process(false)
+		for a in OS.get_environment("PIVOT_AT").split(";", false):
+			var e := a.split(",")
+			var from := 0.0
+			for s in O.SHOTS:
+				if s[0] == e[0]:
+					break
+				from += float(s[1])
+			var at := from + float(e[1])
+			o.seek(from + 0.001)
+			# (the bubbles and the people need some time to get where they are)
+			var u := maxf(0.0, float(e[1]) - 1.2)
+			while u < float(e[1]):
+				o.seek(from + u)
+				u += 0.1
+				await _frames(1)
+			o.seek(at)
+			await _frames(2)
+			await _snap("op_%s_%s.png" % [e[0], e[1].replace(".", "")])
+		return
+	var t0: float = world.time
+	var seen := {}
+	var was: String = world.hour
+	var life := 0.0
+	while is_instance_valid(o) and world.opening == o and life < 120.0:
+		life += await _tick_secs()
+		if is_instance_valid(o) and world.opening == o and o._shot >= 0:
+			seen[o.now()] = int(seen.get(o.now(), 0)) + 1
+	_check("every shot's been on", seen.size() == O.SHOTS.size(), str(seen.size()))
+	_check("it's as long as it says", absf(life - o._length if is_instance_valid(o) else life - 78.0) < 12.0, "%.1f s" % life)
+	_check("nobody's job has begun meanwhile", world.time - t0 < 1.0, "%.1f" % (world.time - t0))
+	await _secs(1.5)
+	_check("it's gone, and the game's on", world.opening == null and world.can_move() and not is_instance_valid(o))
+	_check("the sky's as it was", world.hour == was, world.hour)
+	_check("one looks out of one's own eyes", get_viewport().get_camera_3d() == world.local_player().camera)
+	_check("everybody's back", world._sun.visible and (world.anchors["traffic"] as Node3D).visible)
+	o = O.new()
+	o.world = world
+	world.opening = o
+	world.add_child(o)
+	await o.rehearse()
+	await _secs(1.0)
+	o.held = 1.0
+	await _secs(2.0)
+	_check("skipped", world.opening == null and world.can_move())
+
+
+func _tick_secs() -> float:
+	await get_tree().process_frame
+	return minf(0.1, get_process_delta_time())
+
+
 ## Quick visual checks while building things: PIVOT_LOOK=truck|cars|city|stairs|flat|people
 ## Writes look_*.png into PIVOT_SHOTS_DIR.
 func _look() -> void:

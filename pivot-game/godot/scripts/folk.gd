@@ -129,6 +129,7 @@ var talk := 0.0              # seconds of talking left
 var quick := 9.0             # how fast it gets from one pose to the next
 var idle := true             # shifts its weight, looks about
 var still := false           # not even that (asleep; ragdolls)
+var asleep := false          # eyes shut, head down, whatever it's doing
 var mine := false            # whoever owns it moves it (a player, a driver), not tick()
 var reach: Array = [null, null]   # left, right: where in the world its hands are to be (arms are elastic round here)
 var twist := 0.0             # the trunk turned on the hips (radians)
@@ -833,7 +834,7 @@ func _face(delta: float, going: bool) -> void:
 	sk.set_bone_pose_position(LOOK, sk.get_bone_rest(LOOK).origin + Vector3(-clampf(_eyes.x, -0.5, 0.5) * 0.026, clampf(_eyes.y, -0.4, 0.4) * 0.022, 0.0) * size)
 	_blink -= delta
 	var shut := 1.0 if _blink > 0.0 else 0.0
-	if doing == "sleep" or still:
+	if doing == "sleep" or still or asleep:
 		shut = 1.0
 	sk.set_bone_pose_rotation(LIDS, Quaternion(Vector3.RIGHT, -1.25 * shut))
 	talk = maxf(0.0, talk - delta)

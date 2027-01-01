@@ -429,12 +429,9 @@ def office(F):
     shoes(F, "heel", "#22242A")
 
 
-@folk("ped_police", 1.03, hold="none", stride=0.9)
-def police(F):
-    bd = Build(fat=0.35, broad=0.9)
+def officer(F, bd, L, hat="peaked"):
     stance(bd)
-    L = Look(skin=BROWN, hair="buzz", hair_c="#17110E", nose="wide", beard="moustache", mood=-0.2, smile=0.2, chin=0.7, eyes="#2F1D12", jaw=0.14)
-    face(F, L, "peaked", "#26334F", "#15161A")
+    face(F, L, hat, "#26334F", "#15161A")
     shirt(F, bd, "#A9C3DE", 0, sleeves="short", skin=L.skin, pock=True, buttons="#F2D9A0")
     pocket(F, bd, 0.075, 1.15, 0.07, 0.078, "#A9C3DE", 0.004)
     tie(F, bd, "#26334F", NONE)
@@ -452,6 +449,23 @@ def police(F):
     hands(F, L.skin)
     watch(F, -1)
     shoes(F, "dress", "#15161A", sole="#15161A")
+
+
+@folk("ped_police", 1.03, hold="none", stride=0.9)
+def police(F):
+    officer(F, Build(fat=0.35, broad=0.9), Look(skin=BROWN, hair="buzz", hair_c="#17110E", nose="wide", beard="moustache", mood=-0.2, smile=0.2, chin=0.7, eyes="#2F1D12", jaw=0.14))
+
+
+@folk("ped_officer", 1.0, hold="none", stride=0.9)
+def bare_officer(F):
+    """One who has handed in her cap."""
+    officer(F, Build(fat=-0.1, fem=0.8, chest=0.5), Look(skin=FAIR, hair="pony", hair_c="#A8502E", nose="button", smile=-0.5, mood=0.9, lashes=True, lips="#B8624E", freckles=True, eyes="#4C8A5A"), None)
+
+
+@folk("ped_sarge", 1.02, hold="none", stride=0.8)
+def sarge(F):
+    """Sergeant Sprinkles. Nobody has seen him without one."""
+    officer(F, Build(fat=1.35, broad=1.3), Look(skin=PALE, hair="sides", hair_c="#8A6A4A", nose="wide", beard="moustache", smile=-0.3, mood=0.8, cheek=1.0, blush=1.0, chin=0.7, eyes="#4A6B8A", jaw=0.03, wide=1.05, brow_t=1.4), None)
 
 
 @folk("ped_fire", 1.04, hold="none", stride=0.95)

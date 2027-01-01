@@ -30,6 +30,7 @@ var player_name: String = "Mover"
 ## which career job is being played (the host picks; clients get it when they join)
 var job_id: int = 0
 var free_roam := false  # no job: drive (or take) anything, go anywhere
+var opening_again := false   # (somebody would like to see how the story began once more: opening.gd)
 var mouse_sensitivity: float = 0.0022
 var sfx_volume: float = 0.8
 var music_volume: float = 0.6
@@ -452,6 +453,10 @@ func lift_curtain() -> void:
 				return
 			if Pace.small_card():
 				_toast("!", "ON THE SMALL GRAPHICS CARD", RenderingServer.get_video_adapter_name(), "Has this computer got a big one? Windows Settings, System, Display,\nGraphics: add Fragile Movers and pick High performance.", 14.0)
+		if is_instance_valid(world) and world.opening != null:
+			await world.opening.rehearse()
+			if n != _card_no:
+				return
 	else:
 		for i in 5:
 			await get_tree().process_frame

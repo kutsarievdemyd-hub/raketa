@@ -11,7 +11,7 @@ const TAKES := {"crash": 3, "crunch": 4, "shatter": 3, "clang": 3, "clink": 3, "
 	"ambience": 1, "boom": 3, "fire": 1, "punch": 3, "woof": 3, "siren": 1, "chimes": 1, "burner": 1, "rustle": 3,
 	"hydraulic": 1, "beeper": 1, "screech": 3, "spray": 1, "whistle": 3,
 	"ahooga": 1, "cucaracha": 1, "haircut": 1, "moo": 1, "goat": 1, "ghost": 1, "quack": 1, "doorbell": 1, "trombone": 1,
-	"baa": 3, "oink": 3, "neigh": 2, "cluck": 4, "goose": 3, "gull": 3, "penguin": 3, "boing": 3, "bell": 1, "glug": 1, "paddle": 4}
+	"baa": 3, "oink": 3, "neigh": 2, "cluck": 4, "goose": 3, "gull": 3, "penguin": 3, "ring": 1, "snore": 1, "plug": 1, "boing": 3, "bell": 1, "glug": 1, "paddle": 4}
 
 var _sounds: Dictionary = {}
 var _players2d: Array = []

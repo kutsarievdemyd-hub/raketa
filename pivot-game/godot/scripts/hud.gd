@@ -313,7 +313,7 @@ func unmark() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("map") and not paused and tuner == null and not Net.covered():
+	if event.is_action_pressed("map") and not paused and tuner == null and not Net.covered() and world.opening == null:
 		get_viewport().set_input_as_handled()
 		_open_chart()
 	elif event.is_action_pressed("pause") and tuner != null:
@@ -874,6 +874,9 @@ func _draw() -> void:
 	if world == null or world.items.is_empty():
 		return
 	var sz := get_viewport_rect().size
+	if world.opening != null:
+		_draw_bubbles(sz, world.voice)      # (at the pictures: only what they say)
+		return
 	var c := sz * 0.5
 	var me = world.local_player()
 	var now := Net.now()
