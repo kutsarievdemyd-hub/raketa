@@ -1,4 +1,4 @@
-# Як викласти Fragile Movers у Steam
+# Як викласти Send Anyone! у Steam
 
 Коротко: реєструєшся в Steamworks, платиш $100, заповнюєш податкові й банківські дані, робиш сторінку гри (тексти, скріншоти, трейлери, капсули з цієї папки), завантажуєш збірку гри й відправляєш на перевірку. Від оплати до релізу мінімум ~30 днів.
 
@@ -53,10 +53,10 @@
 
 1. У Godot: **Editor → Manage Export Templates → Download and Install** (версія 4.8).
 2. **Project → Export → Add… → Windows Desktop**:
-   - Export Path: `build/windows/FragileMovers.exe`;
+   - Export Path: `build/windows/SendAnyone.exe`;
    - вимкни «Export With Debug»;
    - в «Application» задай іконку, назву компанії та версію.
-3. **Export Project**. Вийде `FragileMovers.exe` і `FragileMovers.pck`, обидва файли потрібні.
+3. **Export Project**. Вийде `SendAnyone.exe` і `SendAnyone.pck`, обидва файли потрібні.
 4. Так само можна додати **Linux** (Steam Deck теж працює під Linux) і **macOS**. Для macOS потрібен підпис Apple, тому спочатку краще тільки Windows + Linux.
 
 ### Онлайн через Steam (дуже бажано)
@@ -75,7 +75,7 @@
 4. Відредагуй `scripts/app_build_<AppID>.vdf` (App ID, depot, шлях до content). У depot-скрипті достатньо `"FileMapping" { "LocalPath" "*" "DepotPath" "." "recursive" "1" }`.
 5. Запусти `builder/steamcmd.exe +login <логін> +run_app_build ..\scripts\app_build_<AppID>.vdf +quit`.
 6. У Steamworks: **Builds →** вибери нову збірку **→ Set build live on branch: default**.
-7. **Installation → General**: Launch Option `FragileMovers.exe`, OS Windows.
+7. **Installation → General**: Launch Option `SendAnyone.exe`, OS Windows.
 
 ## 6. Перевірка збірки й реліз
 
@@ -88,7 +88,7 @@
 
 ## 7. Перед відправкою перевір
 
-- [ ] Назва «Fragile Movers» досі вільна в Steam (пошук у магазині перед публікацією).
+- [ ] Назва «Send Anyone!» досі вільна в Steam (пошук у магазині перед публікацією).
 - [ ] Шрифти Lilita One, Fredoka (SIL OFL) і DejaVu дозволяють комерційне використання (вже в `godot/assets/fonts/OFL.txt`).
 - [ ] Godot (MIT): у грі або в README згадати «Made with Godot Engine» і ліцензію.
 - [ ] Збірка запускається на чистому Windows-комп'ютері (без Godot).

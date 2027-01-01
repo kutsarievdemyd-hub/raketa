@@ -1,4 +1,4 @@
-# Fragile Movers
+# Send Anyone!
 
 > Earlier working title: *PIVOT!* (dropped: another moving game on Steam already uses it; "PIVOT!" stays as the thing movers shout).
 > Other alternatives: *Lift With Your Legs!*, *Mostly Intact*, *Couch to the 9th Floor*, *No Refunds*, *The Elevator Is Broken*.
@@ -122,7 +122,7 @@ Replays export as GIFs for sharing, which gives the game a built-in viral loop.
 
 ## 14. Branding
 
-**Name:** **Fragile Movers**
+**Name:** **Send Anyone!** (the movers' firm in the game is still Fragile Movers Inc.)
 It is the company you work for, it says what you do and how it goes, and it is easy to search for. The first title, *PIVOT!*, was dropped because a different moving game on Steam already uses it. It lives on in the city: PIVOT PARK, PIVOT PHYSIO ("backs fixed") and a "PIVOT!!" graffiti in the stairwell.
 
 ### Logo
@@ -149,7 +149,7 @@ It is the company you work for, it says what you do and how it goes, and it is e
 ## 15. Steam Page
 
 ### Short description (≤300 chars)
-The elevator is broken. The couch is huge. The truck tips over. **Fragile Movers** is a first-person physics co-op game for 1–4 players: load the truck, the boat, the train or the plane, cross a city of islands you can wreck, and carry everything up the stairs. Mostly in one piece.
+The elevator is broken. The couch is huge. The truck tips over. **Send Anyone!** is a first-person physics co-op game for 1–4 players: load the truck, the boat, the train or the plane, cross a city of islands you can wreck, and carry everything up the stairs. Mostly in one piece.
 
 ### About This Game
 
@@ -190,7 +190,7 @@ Karen from 4B blocks the hallway. Drill Guy shakes everything you carry. There i
 - **36 achievements**, including *Insurance Fraud*, *Frequent Flyer*, *Holy Cow* and *Glug Glug*
 - **Photo mode** for your worst moments
 
-**Fragile Movers**: because "lift with your legs" is just a suggestion.
+**Send Anyone!**: because "lift with your legs" is just a suggestion.
 
 ### Tags
 Co-op · Physics · Funny · Party Game · Local Co-Op · Online Co-Op · Casual · Simulation · Cartoony · Family Friendly
@@ -223,7 +223,7 @@ Co-op · Physics · Funny · Party Game · Local Co-Op · Online Co-Op · Casual
 - [x] Logo, Steam capsules and screenshots
 - [x] Three gameplay trailers (the newest: islands, boat, train, plane and wrecking the town) and three vertical TikTok clips
 - [x] Breakable cars, crumpling truck, walls you can drive through
-- [x] Renamed from PIVOT! to Fragile Movers
+- [x] Renamed from PIVOT! to Fragile Movers, and from that to Send Anyone!
 - [x] HD (2K) textures, a long draw distance, many building styles
 - [x] Everything on the streets breaks into real pieces of itself (trees, lamp posts, bus stops, fences, fountains, awnings, goals); buses, the forklift and the excavator get shoved and dented; the junk outside the storage units smashes
 - [x] An archipelago: the port, the beach, the station and bridge, the airport, three island towns

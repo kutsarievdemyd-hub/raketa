@@ -857,6 +857,10 @@ const LINES := {
 		"THIS IS A RESIDENTIAL ZONE!",
 		"Fine! It pulls to the left anyway!"
 	],
+	"op_begin": [        # (the first thing Dot says after the opening scene)
+		"Welcome to the emergency services, movers. Nothing's on fire yet. Until it is: Mrs. Higgins, from 1 Maple Ln to 9 Higgins St. The elevator is broken.",
+		"Welcome to the emergency services, movers. Nothing's on fire yet, so do your usual. Try to keep it that way.",
+	],
 	"fr_intro": [
 		"Day off, crew. No clients, no clock. The truck's yours, the city's yours. Please return both in one piece.",
 		"Free roam. Nobody is paying you today, so please don't break anything expensive. Or anything."

@@ -109,6 +109,7 @@ var boom: Node3D    # fire and explosions
 var police: Node    # ...and who comes to ask about them
 var garage: Node    # whose cars are whose, and what's been done to them
 var opening: Node3D = null       # how the story begins, while it's being shown (opening.gd)
+var sworn_in := false            # ...it's just been: Dot has a word to say about that first
 var good := {}      # host: mover -> {what: 0..1}, how good they've got at it (skills.gd)
 var learning := true      # (the tests have to come out the same every time)
 var _lesson := 0.0
@@ -3176,7 +3177,11 @@ func _rules(delta: float) -> void:
 	if _intro_pending and time > 0.8:
 		_intro_pending = false
 		_hello_pending = true
-		dispatch("intro", 0.0, false, clampi(job_id, 0, VoiceScript.count("intro") - 1))
+		if sworn_in:
+			sworn_in = false
+			dispatch("op_begin", 0.0, false, 0 if job_id == 0 else 1)
+		else:
+			dispatch("intro", 0.0, false, clampi(job_id, 0, VoiceScript.count("intro") - 1))
 		for t in job.get("twists", []).slice(0, 2):
 			if VoiceScript.count("twist_" + String(t)) > 0:
 				dispatch("twist_" + String(t))

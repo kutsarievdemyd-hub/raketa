@@ -3375,6 +3375,7 @@ func _look_mayor() -> void:
 	await o.rehearse()
 	_check("it's on", world.opening == o and not world.can_move() and not world.mouse_captured())
 	if OS.get_environment("PIVOT_AT") != "":
+		world.hud.visible = true             # (it draws what they say)
 		o.set_process(false)
 		for a in OS.get_environment("PIVOT_AT").split(";", false):
 			var e := a.split(",")
@@ -3422,6 +3423,8 @@ func _look_mayor() -> void:
 	o.held = 1.0
 	await _secs(2.0)
 	_check("skipped", world.opening == null and world.can_move())
+	await _secs(2.0)
+	_check("and Dot has a word to say about it", not world.sworn_in and world.time > 0.8)
 
 
 func _tick_secs() -> float:

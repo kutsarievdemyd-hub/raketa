@@ -1,16 +1,16 @@
-# Fragile Movers у TikTok — план просування
+# Send Anyone! у TikTok — план просування
 
 Готові ролики лежать у `marketing/tiktok/`. Вони вертикальні (1080×1920) і тривають 15–30 секунд, тож підходять для TikTok, YouTube Shorts та Instagram Reels. Їх збирає `tools/make_tiktok.py` із записаного геймплею, а сценарій кожного ролика описано у `marketing/tiktok_spec.json`.
 
 ## Профіль
 
-**Ім'я акаунта:** `Fragile Movers` · **нік:** `@fragilemovers` (або `@fragile.movers`, `@fragilemoversgame`, якщо зайнято)
+**Ім'я акаунта:** `Send Anyone!` · **нік:** `@sendanyone` (або `@sendanyonegame`, `@send.anyone`, якщо зайнято)
 
 **Аватарка:** логотип (`steam/store/community_icon_184x184.png`) або обрізаний `steam/logo.png`.
 
 **Біо** (TikTok дає до 80 символів; є три варіанти на вибір):
 
-1. `Co-op moving sim. 4 movers. 1 couch. 0 training. 🛋️📦 Wishlist on Steam 👇`
+1. `The police got cut. So did the army. They sent us. 🛋️🚨 Co-op chaos · Steam 👇`
 2. `We move your stuff. Mostly in one piece. 🛋️💥 Co-op chaos game · Steam soon`
 3. `Professional movers (not really) 📦 1–4 player physics chaos · Steam 👇`
 
@@ -20,7 +20,7 @@
 
 | # | Файл | Хук (перші 2 секунди) | Опис до відео | Хештеги |
 |---|------|-----------------------|---------------|---------|
-| 1 | `tt1_cheapest_movers.mp4` | **POV: you hired the cheapest movers** | `5 stars. would not hire again 💀 #fragilemovers` | `#indiegame #gaming #coop #funnygames #gamingontiktok #physicsgame #movers` |
+| 1 | `tt1_cheapest_movers.mp4` | **POV: you hired the cheapest movers** | `5 stars. would not hire again 💀 #sendanyone` | `#indiegame #gaming #coop #funnygames #gamingontiktok #physicsgame #movers` |
 | 2 | `tt2_grandmas_vase.mp4` | **Grandma: "be careful with the vase"** | `the vase had 80 years of history. had.` | `#indiedev #gamedev #funny #coopgames #grandma #fail` |
 | 3 | `tt3_night_shift.mp4` | **Moving company night shift be like** | `the fish are fine. the fish are FINE.` | `#indiegame #friends #gamingclips #steam #chaos #fyp` |
 

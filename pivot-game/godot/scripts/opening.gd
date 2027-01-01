@@ -796,6 +796,7 @@ func _end() -> void:
 	var w := world
 	world = null
 	w.opening = null
+	w.sworn_in = w.time < 0.5
 	w._sun.visible = true
 	if w.anchors.get("traffic") is Node3D:
 		w.anchors["traffic"].visible = true
