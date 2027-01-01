@@ -6952,7 +6952,7 @@ func _look_garage() -> void:
 				if shots:
 					await _gar_shot("ga_done.png")
 				ui.close()
-				await _ticks(3)
+				await _ticks(6)       # (the key that closed it isn't for the game for three more)
 				tell.call(world.hud.tuner == null and world.can_move() and T.at(v.tune, "nitro") == 2 and v.t_tank > 4.0, "closed: what's paid for is on")
 				await _ticks(90)
 				tell.call(v.is_upright() and absf(v.global_position.y) < 0.6 and v.linear_velocity.length() < 0.3, "it stands on its new springs: %s" % v.global_position)

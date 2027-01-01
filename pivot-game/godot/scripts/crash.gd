@@ -297,11 +297,13 @@ static func sweep(world, me: RigidBody3D, dt: float, told := false) -> void:
 	# the ones that are parked, and what's left of others; and whoever else is driving about
 	if vel.length() < SOFT and car:
 		return
-	var near: Array = _swept.get(me.get_instance_id(), [-99, []])
-	if frame - int(near[0]) >= 10:
-		near = [frame, []]
+	# (standing still, it can only be run into by what's been set going: that's few. Looked up again as soon as it moves)
+	var rests := vel.length() < SOFT
+	var near: Array = _swept.get(me.get_instance_id(), [-99, [], false])
+	if frame - int(near[0]) >= 10 or near[2] and not rests:
+		near = [frame, [], rests]
 		var r := reach + 6.0 + vel.length() * 0.35
-		for b in world.street._bodies.values():
+		for b in (world.get_tree().get_nodes_in_group("cars_moved") if rests else world.street._bodies.values()):
 			if is_instance_valid(b) and (b as Node3D).global_position.distance_squared_to(mid) < r * r and b != me and _Cars.KINDS.has(b.kind):
 				near[1].append(b)
 		if _swept.size() > 60:

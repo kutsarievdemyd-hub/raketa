@@ -1381,6 +1381,10 @@ func _free_roam_fleet(host: bool) -> void:
 		vehicles.append(v)
 
 
+var _parked_near: Array = []
+var _parked_at := Vector3.INF
+var _parked_t := -99.0
+
 ## Free roam: the car (or bicycle) a mover standing at `pos` could take; {} if there's none.
 func steal_candidate(pos: Vector3) -> Dictionary:
 	var best := {}
@@ -1397,7 +1401,14 @@ func steal_candidate(pos: Vector3) -> Dictionary:
 		if r[0] != null:
 			best_d = r[1]
 			best = {"type": "air", "key": r[0].id, "kind": r[0].kind, "color": r[0].col if r[0].col != null else Color.WHITE, "xform": r[0].body.global_transform}
-	for b in get_tree().get_nodes_in_group("parked_cars"):
+	# (there are a thousand of them: those round about are picked out every two seconds, or some steps further on)
+	if absf(time - _parked_t) > 2.0 or pos.distance_squared_to(_parked_at) > 144.0:
+		_parked_t = time
+		_parked_at = pos
+		_parked_near = get_tree().get_nodes_in_group("parked_cars").filter(func(q: Node3D) -> bool: return q.global_position.distance_squared_to(pos) < 2025.0)
+	for b in _parked_near:
+		if not is_instance_valid(b) or not b.is_in_group("parked_cars"):
+			continue
 		var bp: Vector3 = (b as Node3D).global_position
 		var air: bool = b.kind.begins_with("air_")
 		if bp.distance_squared_to(pos) > (400.0 if air else 49.0) or not b.has_meta("base") or b.global_basis.y.y < 0.6 or b.burnt:
