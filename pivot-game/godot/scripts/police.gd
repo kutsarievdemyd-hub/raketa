@@ -25,6 +25,7 @@ const TANK := 80.0           # ...and how long it's away after that
 ## What there is to be had up for: [stars on a day off, stars at work, how it's put on the charge sheet, what it costs]
 const CRIMES := {
 	"punch": [0.5, 0.15, "Aggressive high-fiving", 40],
+	"gun": [0.5, 0.0, "Discharging furniture in a built-up area", 120],
 	"glass": [0.15, 0.0, "Opening a window that was closed", 60],
 	"cop_punch": [1.3, 1.0, "High-fiving an officer. In the face.", 150],
 	"jack": [1.0, 1.0, "Borrowing a car with somebody still in it", 180],

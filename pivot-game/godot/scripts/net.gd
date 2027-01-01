@@ -44,6 +44,7 @@ var gfx_for := ""                # ... and this is the card it was picked for
 ## by itself (pace.gd) unless the player picks a size
 var auto_res: bool = true
 var auto_step: int = -1         # where pace.gd left off
+var parts := true                # arms, legs and heads come off when one's hit hard (parts.gd; the host's word goes)
 var steady := true              # every picture's put together with the ones before it (FSR 2): nothing flickers far off
 var render_scale: float = 1.0
 var pace: Node = null
@@ -182,6 +183,7 @@ func _setup_input() -> void:
 	_key("restart", [KEY_F5])
 	_key("interact", [KEY_E])
 	_key("hand_over", [KEY_G])
+	_key("gun", [KEY_R])
 	_key("honk", [KEY_H])
 	_key("strap", [KEY_F])
 	_key("view", [KEY_V])
@@ -723,6 +725,7 @@ func _load_settings() -> void:
 		auto_res = bool(c.get_value("video", "auto_res", auto_res))
 		auto_step = int(c.get_value("video", "auto_step", auto_step))
 		steady = bool(c.get_value("video", "steady", steady))
+		parts = bool(c.get_value("game", "parts", parts))
 		vsync = bool(c.get_value("video", "vsync", vsync))
 		show_fps = bool(c.get_value("video", "show_fps", show_fps))
 		fullscreen = bool(c.get_value("video", "fullscreen", fullscreen))
@@ -856,6 +859,7 @@ func save_settings() -> void:
 	c.set_value("video", "auto_res", auto_res)
 	c.set_value("video", "auto_step", auto_step)
 	c.set_value("video", "steady", steady)
+	c.set_value("game", "parts", parts)
 	c.set_value("video", "vsync", vsync)
 	c.set_value("video", "show_fps", show_fps)
 	c.save(SETTINGS)

@@ -88,6 +88,11 @@ func _ready() -> void:
 				await _spade_host()
 			else:
 				await _spade_guest()
+		elif OS.get_environment("PIVOT_NET") == "guns":
+			if multiplayer.is_server():
+				await _guns_host()
+			else:
+				await _guns_guest()
 		elif OS.get_environment("PIVOT_NET") == "horn":
 			if multiplayer.is_server():
 				await _horn_host()
@@ -1818,6 +1823,127 @@ func _spade_guest() -> void:
 		said["chests"] = world.items.filter(func(x): return x.kind == "treasure_chest" and not x.sold).size()
 		said["crosses"] = T._x.filter(func(x): return x.visible).size()
 		said["holes"] = T._holes.filter(func(x): return x != null and x.visible).size()
+		_t_report.rpc_id(1, said)
+	_check("guest: stayed till the end", _phase == "done", "%.0f s" % t)
+	_done()
+
+
+## Online: the host's had a gun in their hands since before the guest came. The guest shoots the host (and leaves the
+## other way), the host fills the guest up, and the guest gets into the cannon.
+func _guns_host() -> void:
+	var G = world.anchors["guns"]
+	var me = world.local_player()
+	G.take("sofa")
+	_check("guns: the guest joins", await _wait_players(2, 90.0), "%d players" % world.players.size())
+	await _rsecs(2.0)
+	var a: int = _guests()[0]
+	var t := 0.0
+	var stand := func(at: Vector3, look: Vector3) -> void:
+		_put(me, at, look)
+		me.soars = -1.0
+		me.stun_left = 0.0
+	var ask := func(what: String, most: float, watch: Callable) -> Dictionary:
+		_reports.erase(a)
+		_t_phase.rpc_id(a, what)
+		var w := 0.0
+		while w < most and not _reports.has(a):
+			await _rsecs(0.03)
+			w += 0.03
+			watch.call()
+		return _reports.get(a, {})
+	var none := func() -> void: pass
+	stand.call(YARD, YARD + Vector3(0, 1.5, -20))
+	var r: Dictionary = await ask.call("look", 15.0, none)
+	_check("guns: the guest sees what the host's holding", r.get("host", "") == "sofa" and r.get("shown", false), str(r))
+	var seen := {"down": false, "held": false, "high": 0.0, "in": false, "far": 0.0}
+	stand.call(YARD + Vector3(0, 0, -7.0), YARD)
+	r = await ask.call("shoot", 20.0, func() -> void:
+		seen["down"] = seen["down"] or me.stunned
+		seen["held"] = seen["held"] or G.holds(a) == "kickback" and G._held.has(a))
+	_check("guns: the guest's shot knocks the host down", seen["down"], str(r))
+	_check("guns: ...who sees the gun in the guest's hands", seen["held"])
+	_check("guns: ...and the guest flies off backwards", r.get("far", 0.0) > 7.0, "%.1f m" % r.get("far", 0.0))
+	G.take("balloon")
+	await _rsecs(1.0)
+	stand.call(YARD + Vector3(0, 0, -7.0), YARD + Vector3(0, 0.9, 0))
+	var shot := [false]
+	var since := [0.0]
+	r = await ask.call("float", 25.0, func() -> void:
+		since[0] += 0.03
+		var g = world.players.get(a)
+		if g == null:
+			return
+		if not shot[0] and since[0] > 2.5:
+			shot[0] = true
+			me.test_look_at = g.global_position + Vector3(0, 0.9, 0)
+			await _ticks(3)
+			G._ready_at = 0.0
+			G.fire(me)
+		seen["high"] = maxf(seen["high"], g.global_position.y - YARD.y))
+	_check("guns: the host fills the guest up, and up they go", r.get("high", 0.0) > 4.0 and seen["high"] > 3.0, "%.1f m, seen from here %.1f m" % [r.get("high", 0.0), seen["high"]])
+	r = await ask.call("cannon", 40.0, func() -> void:
+		seen["in"] = seen["in"] or int(G.cannons[0]["who"]) == a and G.lying(a) == 0
+		if world.players.has(a) and seen["in"]:
+			seen["far"] = maxf(seen["far"], world.players[a].global_position.distance_to(G.cannons[0]["frame"].origin)))
+	_check("guns: the guest's in the cannon", seen["in"], str(r))
+	_check("guns: ...and out of it", r.get("far", 0.0) > 50.0 and seen["far"] > 50.0 and int(G.cannons[0]["who"]) == 0, "%.0f m, seen from here %.0f m" % [r.get("far", 0.0), seen["far"]])
+	_t_phase.rpc_id(a, "done")
+	await _rsecs(1.5)
+	_done()
+
+
+func _guns_guest() -> void:
+	var t := 0.0
+	while is_instance_valid(world) and _phase != "done" and t < 160.0:
+		await _rsecs(0.05)
+		t += 0.05
+		if not is_instance_valid(world):
+			break
+		var p = world.local_player()
+		if not _phase in ["look", "shoot", "float", "cannon"] or p == null:
+			continue
+		var what := _phase
+		_phase = ""
+		var G = world.anchors["guns"]
+		var said := {}
+		p.soars = -1.0
+		match what:
+			"look":
+				_put(p, YARD + Vector3(0, 0, -4.0), YARD)
+				await _rsecs(1.0)
+				said["host"] = G.holds(1)
+				said["shown"] = G._held.has(1) and G._held[1][1].global_position.distance_to(YARD) < 3.0
+			"shoot":
+				G.take("kickback")
+				_put(p, YARD, YARD + Vector3(0, 0.9, -7.0))
+				await _rsecs(1.5)
+				G.fire(p)
+				await _rsecs(3.5)
+				said["far"] = p.global_position.distance_to(YARD)
+			"float":
+				G.hold("")
+				_put(p, YARD, YARD + Vector3(0, 1.5, -7.0))
+				p.stun_left = 0.0
+				said["high"] = 0.0
+				for i in 300:
+					await _rsecs(0.03)
+					said["high"] = maxf(said["high"], p.global_position.y - YARD.y)
+			"cannon":
+				var at: Vector3 = (G.cannons[0]["frame"] as Transform3D).origin
+				_put(p, (G.cannons[0]["frame"] as Transform3D) * Vector3(1.3, -1.1, 0), null)
+				await _rsecs(1.0)
+				world.request_gun(["in", 0])
+				await _rsecs(1.5)
+				p.yaw = 0.0
+				p.pitch = 0.8
+				await _rsecs(1.0)
+				p.test_grab = true
+				await _rsecs(0.1)
+				p.test_grab = false
+				said["far"] = 0.0
+				for i in 200:
+					await _rsecs(0.03)
+					said["far"] = maxf(said["far"], p.global_position.distance_to(at))
 		_t_report.rpc_id(1, said)
 	_check("guest: stayed till the end", _phase == "done", "%.0f s" % t)
 	_done()
@@ -17314,3 +17440,338 @@ func _look_zebra() -> void:
 		_check("...and wait for the lights first", waited.size() >= 3, str(waited.size()))
 	_check("nobody drives into them", touched == 0, "%d, nearest %.2f m" % [touched, near])
 	_check("the traffic still flows", worst < 45.0, "%.0f s" % worst)
+
+
+## The army's leftovers: what each of them does to whoever fires it, and to whatever it's fired at.
+func _look_guns() -> void:
+	var p = world.local_player()
+	var G = world.anchors.get("guns")
+	_check("the army's had its sale", G != null and G.pegs.size() >= 8 and G.cannons.size() >= 1, "%d pegs" % (G.pegs.size() if G != null else 0))
+	if G == null:
+		return
+	_blind(true)
+	_fp(true)
+	var part := OS.get_environment("PIVOT_PART")
+	var ppl = world.anchors["people"]
+	var pull := func() -> void:
+		G._ready_at = 0.0
+		p.test_grab = true
+		await _ticks(1)
+		p.test_grab = false
+		await _ticks(1)
+	# up in the air and down again: [how far, how high, how long]
+	var flight := func(most: float) -> Array:
+		var from: Vector3 = p.global_position
+		var high := 0.0
+		var t := 0.0
+		while t < most:
+			await _ticks(1)
+			t += 1.0 / 60.0
+			high = maxf(high, p.global_position.y - from.y)
+			if OS.has_environment("PIVOT_TELL") and int(t * 60.0) % 30 == 1:
+				print("FLIGHT %.1f s at %v going %v, soars %.1f, ropes %s, full %s, stunned %s" % [t, p.global_position - from, p.velocity, p.soars, G.ropes, G.full, p.stunned])
+			if t > 0.3 and p.is_on_floor() and p.soars < 0.0 and not p.stunned:
+				break
+		return [Vector2(p.global_position.x - from.x, p.global_position.z - from.z).length(), high, t]
+	var stands := func(at: Vector3, look) -> void:
+		_put(p, at, look)
+		p.soars = -1.0
+		p.stun_left = 0.0
+		G.ropes.clear()
+		G.full.clear()
+		p.reset_physics_interpolation()
+		await _ticks(25)
+	if part in ["", "kick"]:
+		var peg: Dictionary = G.pegs[0]
+		await stands.call((peg["at"] as Vector3) + (peg["face"] as Vector3) * 1.9 - Vector3(0, (peg["at"] as Vector3).y - 0.1, 0), peg["at"])
+		_check("there's one within reach at the stall", G.near == 0, "near %d, at %v, peg %v" % [G.near, p.global_position, peg["at"]])
+		G.take(G.pegs[maxi(G.near, 0)]["kind"])
+		await _ticks(5)
+		_check("...and it's in our hands", G.holds(p.peer_id) == "kickback" and G._held.has(p.peer_id), "%s" % [G._held.keys()])
+		for kind: String in (G.ORDER if not OS.has_environment("PIVOT_KEYS") else Array(OS.get_environment("PIVOT_KEYS").split(","))):
+			G.take(kind)
+			await stands.call(YARD, YARD + Vector3(0, 1.5, -40.0))
+			if kind == "hiccup":
+				G._hic = 99.0
+				G.fire(p)
+			else:
+				await pull.call()
+			var f: Array = await flight.call(7.0)
+			var far: Array = {"kickback": [9.0, 1.0], "sofa": [18.0, 2.0], "sender": [0.5, 0.05], "hiccup": [0.2, 1.5], "plunger": [0.0, 0.0], "balloon": [0.0, 0.0], "toaster": [0.0, 0.0], "dip": [2.0, 0.3], "trombone": [0.8, 0.05]}[kind]
+			_check("%s, straight ahead" % G.GUNS[kind]["name"], f[0] >= far[0] and f[1] >= far[1] and f[0] < 90.0, "%.1f m away, %.1f m up, %.1f s" % f)
+			await _ticks(40)
+			G.full.clear()
+		G.take("kickback")
+		await stands.call(YARD, YARD + Vector3(0.01, -5.0, 0))
+		p.test_look_at = null
+		p.pitch = -1.45
+		await _ticks(2)
+		await pull.call()
+		var up: Array = await flight.call(7.0)
+		_check("fired at one's feet: up on the roof", up[1] > 9.0, "%.1f m up, %.1f s" % [up[1], up[2]])
+		await stands.call(YARD, null)
+		p.pitch = -1.0
+		await _ticks(2)
+		await pull.call()
+		await _ticks(45)
+		await pull.call()
+		var two: Array = await flight.call(9.0)
+		_check("once more in mid-air", two[1] > 3.0 and two[2] < 9.0, "%.1f m further, %.1f m up, %.1f s" % [two[0], two[1], two[2]])
+		G.take("hiccup")
+		G._hic = 0.5
+		await stands.call(YARD, YARD + Vector3(0, 1.5, -40.0))
+		var hics := 0
+		var was: float = G.since.get(p.peer_id, 0.0)
+		for i in 60 * 14:
+			await _ticks(1)
+			if G.since.get(p.peer_id, 0.0) != was:
+				was = G.since[p.peer_id]
+				hics += 1
+		_check("THE HICCUP goes off by itself", hics >= 2 and hics <= 11, "%d times in 14 s" % hics)
+		G.hold("")
+		await _ticks(5)
+		_check("put away again", G.holds(p.peer_id) == "" and not G._held.has(p.peer_id))
+	if part in ["", "aim"]:
+		# things
+		var far := YARD + Vector3(0, 0, -9.0)
+		for e: Array in [["kickback", 1.0, 1.0], ["sofa", 4.0, 1.0], ["sender", 2.0, 1.0], ["dip", 1.0, 1.0], ["trombone", 3.0, 1.0]]:
+			var i: int = world.picks.fished("couch", 45.0, Transform3D(Basis(), far + Vector3(0, 0.6, 0)), Vector3.ZERO, Vector3.ZERO)
+			var it = world.items[i]
+			G.take(e[0])
+			await stands.call(YARD, far + Vector3(0, 0.5, 0))
+			await _ticks(40)
+			var from: Vector3 = it.global_position
+			await pull.call()
+			var most := 0.0
+			for k in 150:
+				await _ticks(1)
+				most = maxf(most, it.global_position.distance_to(from))
+			_check("a couch, hit by %s" % G.GUNS[e[0]]["name"], most > e[1], "%.1f m" % most)
+			it.global_position = YARD + Vector3(30.0 + 3.0 * i, 1.0, 0)
+		var i: int = world.picks.fished("couch", 45.0, Transform3D(Basis(), far + Vector3(0, 0.6, 0)), Vector3.ZERO, Vector3.ZERO)
+		var it = world.items[i]
+		G.take("balloon")
+		await stands.call(YARD, far + Vector3(0, 0.5, 0))
+		await _ticks(30)
+		await pull.call()
+		var high := 0.0
+		for k in 60 * 9:
+			await _ticks(1)
+			high = maxf(high, it.global_position.y - YARD.y)
+		_check("a couch on a balloon", high > 3.0 and it.gravity_scale > 0.1 and G.hauls.is_empty(), "%.1f m up, gravity %.2f again" % [high, it.gravity_scale])
+		G.take("balloon")
+		await stands.call(YARD, YARD + Vector3(0, 30.0, -30.0))
+		await pull.call()
+		high = 0.0
+		for k in 60 * 9:
+			await _ticks(1)
+			high = maxf(high, p.global_position.y - YARD.y)
+		_check("missed: it's us who go up", high > 5.0 and high < 40.0 and p.global_position.y < YARD.y + 1.0, "%.1f m up" % high)
+		G.take("toaster")
+		await stands.call(YARD, far)
+		await pull.call()
+		var t := 0.0
+		_check("eight slices", G.shots.size() == 8, str(G.shots.size()))
+		var near := 0
+		while G.shots.size() > 0 and t < 14.0:
+			var b: Array = G.shots.duplicate()
+			await _ticks(1)
+			t += 1.0 / 60.0
+			for s in b:
+				if s["over"] and (s["at"] as Vector3).distance_to(far) < 5.0:
+					near += 1
+		_check("...come down ten seconds later, round where we looked", near >= 6 and t > 7.5, "%d of 8 near it, the last after %.1f s" % [near, t])
+		G.take("sender")
+		await stands.call(YARD, YARD + Vector3(0, 1.4, -60.0))
+		G._ready_at = 0.0
+		var at: Vector3 = p.global_position
+		await pull.call()
+		_put(p, at, YARD + Vector3(0, 1.4, -60.0))
+		p.soars = -1.0
+		var back := false
+		for k in 60 * 5:
+			await _ticks(1)
+			if k < 60:
+				p.global_position = at
+				p.velocity = Vector3.ZERO
+			back = back or p.stunned
+		_check("RETURN TO SENDER returns to the sender", back)
+		# a car that stands about
+		G.take("plunger")
+		await stands.call(YARD, YARD + Vector3(0, -0.5, -25.0))
+		await pull.call()
+		await _ticks(200)
+		_check("THE PLUNGER pulls us along", p.global_position.distance_to(YARD) > 9.0 and G.ropes.is_empty(), "%.1f m" % p.global_position.distance_to(YARD))
+		G.hold("")
+	if part in ["", "town"]:
+		# a house, a window, somebody in the street
+		var st := Vector3(150.0, 0.1, 267.0)
+		G.hold("")
+		_put(p, st, st + Vector3(0, 0, -10.0))
+		await _secs(3.0)
+		var space: PhysicsDirectSpaceState3D = p.get_world_3d().direct_space_state
+		var eye: Vector3 = st + Vector3(0, 1.5, 0)
+		var wall := Vector3.INF
+		var pane := Vector3.INF
+		for a in 200:
+			var d := Vector3.FORWARD.rotated(Vector3.UP, TAU * a / 200.0)
+			var h := space.intersect_ray(PhysicsRayQueryParameters3D.create(eye, eye + d * 22.0, 1))
+			if h.is_empty() or eye.distance_to(h["position"]) < 4.0:
+				continue
+			if h["collider"].has_meta("glass"):
+				pane = h["position"] if pane == Vector3.INF else pane
+			elif wall == Vector3.INF and not world.shells.floors(Vector2(h["position"].x, h["position"].z), 0.4, 0.8, 1.8).is_empty() and absf((h["normal"] as Vector3).dot(d)) > 0.8:
+				wall = h["position"]
+		_check("a wall and a window to shoot at", wall != Vector3.INF and pane != Vector3.INF, "%v, %v" % [wall, pane])
+		for e: Array in [["sofa", wall, "a hole in the wall"], ["kickback", pane, "a window broken"]]:
+			if e[1] == Vector3.INF:
+				continue
+			G.take(e[0])
+			var d: Vector3 = ((e[1] as Vector3) - eye).normalized()
+			if e[0] == "kickback":
+				st = (e[1] as Vector3) - d * 6.0 - Vector3(0, 1.4, 0)
+				eye = st + Vector3(0, 1.5, 0)
+			await stands.call(st, e[1])
+			await pull.call()
+			await _ticks(150)
+			var h := space.intersect_ray(PhysicsRayQueryParameters3D.create(eye, (e[1] as Vector3) + d * 1.5, 1))
+			var deep: float = 99.0 if h.is_empty() else (h["position"] as Vector3).distance_to(eye) - eye.distance_to(e[1])
+			_check("%s: %s" % [G.GUNS[e[0]]["name"], e[2]], deep > 0.25, "%.2f m further in" % deep)
+		var crowd = ppl.walkers[0]
+		for w in ppl.walkers:
+			if w.at.distance_squared_to(st) < crowd.at.distance_squared_to(st):
+				crowd = w
+		var n := 0
+		for e: Array in [["ped_business", "kickback", true], ["ped_kid", "sofa", false], ["ped_lady", "trombone", true], ["ped_chef", "balloon", true], ["ped_kid", "trombone", false], ["ped_tourist", "plunger", true]]:
+			var spot := st + Vector3(0, 0, 7.0)
+			G.take(e[1])
+			var who = ppl.add_at(crowd.crowd, e[0], 3 + n, spot, 0.0, "stand", 0.0, "", 61000 + n)
+			n += 1
+			await stands.call(st, spot + Vector3(0, 0.9 if e[0] != "ped_kid" else 0.6, 0))
+			_put(p, st, who.at + Vector3(0, 0.9 if e[0] != "ped_kid" else 0.6, 0))
+			await _ticks(2)
+			await pull.call()
+			var down := false
+			var most := 0.0
+			for k in 110:
+				await _ticks(1)
+				down = down or who.state == ppl.DOWN
+				if who.node.has_meta("ragdoll") and is_instance_valid(who.node.get_meta("ragdoll")):
+					for b in who.node.get_meta("ragdoll").body.values():
+						most = maxf(most, (b as Node3D).global_position.y)
+			_check("%s at %s" % [G.GUNS[e[1]]["name"], e[0]], down == e[2], "down %s, at most %.1f m up" % [down, most])
+			who.at = Vector3(0, -50, 0)
+			await _ticks(5)
+			for o in ppl.walkers:
+				if o.state == ppl.DOWN and o.node.has_meta("ragdoll") and is_instance_valid(o.node.get_meta("ragdoll")):
+					o.node.get_meta("ragdoll").rise()
+			await _ticks(20)
+		# out of the window of the truck
+		world.truck.place(YARD + Vector3(0, 0.3, 0), 0.0)
+		world._event_all("seat", [p.peer_id, 0, world.vehicles.find(world.truck)])
+		G.take("sofa")
+		p.test_look_at = YARD + Vector3(0, 4.0, 60.0)
+		await _ticks(60)
+		var v0: float = world.truck.linear_velocity.length()
+		await pull.call()
+		await _ticks(8)
+		_check("fired from the truck: the truck goes", world.truck.linear_velocity.length() > v0 + 1.0, "%.1f m/s" % world.truck.linear_velocity.length())
+		world._event_all("seat", [p.peer_id, -1, world.vehicles.find(world.truck)])
+		G.hold("")
+	if part in ["", "cannon"]:
+		var e: Dictionary = G.cannons[0]
+		await stands.call((e["frame"] as Transform3D) * Vector3(1.3, -1.1, 0), (e["frame"] as Transform3D).origin)
+		_check("one can get into the cannon", G.near_cannon == 0, "near %d, %v" % [G.near_cannon, (e["frame"] as Transform3D).affine_inverse() * p.global_position])
+		world.request_gun(["in", 0])
+		await _ticks(5)
+		_check("...and is in it", G.inside == 0 and e["who"] == p.peer_id)
+		p.test_look_at = null
+		p.yaw = 0.0
+		p.pitch = 0.8
+		await _ticks(60)
+		_check("the barrel goes where one looks", absf(float(e["pitch"]) - 0.8) < 0.05 and absf(wrapf(float(e["yaw"]), -PI, PI)) < 0.05, "%.2f %.2f" % [e["yaw"], e["pitch"]])
+		p.test_grab = true
+		await _ticks(1)
+		p.test_grab = false
+		var f: Array = await flight.call(12.0)
+		_check("FIRE!", f[0] > 60.0 and f[1] > 18.0 and G.inside < 0 and e["who"] == 0, "%.0f m away, %.0f m up, %.1f s, landed at %v" % [f[0], f[1], f[2], p.global_position])
+	print("GUNS done")
+
+
+## Coming apart: every part comes off, what that means for the one it's off, and back on it goes.
+func _look_parts() -> void:
+	var p = world.local_player()
+	var P = world.parts
+	_blind(true)
+	_fp(true)
+	var me: int = p.peer_id
+	var stands := func(at: Vector3, look) -> void:
+		_put(p, at, look)
+		p.soars = -1.0
+		p.stun_left = 0.0
+		p.reset_physics_interpolation()
+		await _ticks(25)
+	var pace := func() -> float:
+		var from: Vector3 = p.global_position
+		p.test_move = Vector2(0, -1)
+		await _ticks(90)
+		p.test_move = Vector2.ZERO
+		return Vector2(p.global_position.x - from.x, p.global_position.z - from.z).length() / 1.5
+	await stands.call(YARD, YARD + Vector3(0, 1.5, -40))
+	var whole: float = await pace.call()
+	for part: String in P.PARTS:
+		await stands.call(YARD, YARD + Vector3(0, 1.5, -40))
+		var n: int = world.items.size()
+		_check("off comes the %s" % P.CALLED[part], P.hit(me, Vector3(0, 0, 4), 1.0, part) and P.lacks(me, part))
+		await _ticks(5)
+		var it = P._thing(int(P.off[me][part]))
+		_check("...as something that can be picked up", it != null and it.is_in_group("items") and P._vis.has("%d/%s" % [me, part]), "%d things, now %d; %s" % [n, world.items.size(), it.item_name if it != null else "-"])
+		if it == null:
+			continue
+		await _ticks(100)
+		var fast: float = await pace.call()
+		if part.begins_with("leg"):
+			_check("...slower without it", fast < whole * 0.85 and fast > whole * 0.5, "%.1f m/s, was %.1f" % [fast, whole])
+		if part == "head":
+			_check("...and looks out of where it's lying", p.camera.global_position.distance_to(it.global_position) < 0.6 and p.model.mi.is_visible_in_tree(), "%.2f m" % p.camera.global_position.distance_to(it.global_position))
+			_check("...while the hands go where the rest looks", p.looks().origin.distance_to(p.global_position) < 2.0)
+		if part == "arm_l":
+			_check("...one arm left", P.arms(me) == 1)
+		# it comes back by itself
+		P._hop[int(P.off[me][part])] = P.PATIENCE
+		await stands.call(it.global_position + Vector3(6.0, 0.2, 0), null)
+		var t := 0.0
+		while t < 20.0 and it.global_position.distance_to(p.global_position) > 2.0:
+			await _ticks(6)
+			t += 0.1
+		_check("...looks for us by itself", t < 20.0, "there after %.1f s" % t)
+		await _ticks(40)
+		_check("...within reach", not P.near.is_empty() and int(P.near["id"]) == me and P.prompt() != "", "%s: %s" % [P.near, P.prompt()])
+		P.test_hold = true
+		await _ticks(110)
+		P.test_hold = false
+		await _ticks(5)
+		_check("...and back on", P.whole(me) and it.sold and P.on.has(me) and (P.on[me] as Dictionary).has(part), "%s" % [P.on.get(me)])
+	# everything at once, in the wrong places
+	await stands.call(YARD, YARD + Vector3(0, 1.5, -40))
+	for part in P.PARTS:
+		P.hit(me, Vector3.ZERO, 1.0, part)
+	await _ticks(10)
+	_check("nothing left to lose", not P.hit(me, Vector3.ZERO, 1.0, "head") and P.arms(me) == 0 and P.legs(me) == 0)
+	await _ticks(60)
+	await stands.call(YARD + Vector3(0, 0, -25), YARD + Vector3(0, 1.5, -80))      # (away from what's lying about)
+	var crawl: float = await pace.call()
+	_check("...and still on the way", crawl > 0.5 and crawl < whole * 0.5, "%.1f m/s, %.2f m shorter" % [crawl, p._sunk])
+	var lies: Dictionary = (P.off[me] as Dictionary).duplicate()
+	P.told(["on", me, "head", int(lies["arm_l"]), false, me])
+	P.told(["on", me, "arm_l", int(lies["leg_r"]), false, me])
+	P.told(["on", me, "leg_r", int(lies["head"]), false, me])
+	await _ticks(20)
+	_check("an arm for a head, a leg for an arm, a head for a leg", P.on[me]["head"][0] == "arm_l" and P.on[me]["leg_r"][0] == "head" and P._vis["%d/head" % me].has("limb"), str(P.on[me]))
+	for part in P.PARTS:
+		P.on[me].erase(part)
+		P.off[me].erase(part)
+		P._dress(me, part)
+	for part in P.PARTS:
+		_check("%s as it was" % P.CALLED[part], p.model.sk.get_bone_pose_scale(P.BONE[part]).x > 0.99)
+	print("PARTS done")

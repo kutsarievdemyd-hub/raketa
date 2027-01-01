@@ -381,6 +381,9 @@ static func build(sfx: Node, in_game: bool, music: AudioStreamPlayer = null) -> 
 	_speed(v)
 
 	v.add_child(label("Game", 24, TEXT, UI.title()))
+	check(v, "Arms, legs and heads come off (friends bandage them back on; in co-op the host decides)", Net.parts, func(on):
+		Net.parts = on
+		Net.save_settings())
 	check(v, "Street chatter (what passers-by say, in bubbles)", Net.subtitles, func(on):
 		Net.subtitles = on
 		Net.save_settings())

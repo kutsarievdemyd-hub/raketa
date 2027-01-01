@@ -181,6 +181,8 @@ func set_off(key: String, at: Vector3, size: float) -> void:
 			world._event_to(id, "bonk", [d.normalized() * (3.0 + 9.0 * k) + Vector3(0, 1.0 + 3.5 * k, 0), 0.8 + 1.8 * k])
 			if k > 0.45:
 				world._event_all("soot", [id])
+				for more in 2:
+					world.parts.hit(id, d.normalized() * 12.0 * k, k)
 	for it in world.items:
 		if not is_instance_valid(it) or it.freeze:
 			continue

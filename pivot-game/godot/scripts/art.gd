@@ -43,6 +43,9 @@ static func prop(name: String) -> Node3D:
 ## vertices, see skins.gd), and only what's glass, or glows, or has a colour of its own per copy
 ## besides. For things whose parts never move on their own.
 static func folded(name: String) -> Node3D:
+	if name.begins_with("limb_"):
+		var r: Array = load("res://scripts/parts.gd").read(name)
+		return load("res://scripts/parts.gd").limb(r[0], r[1], r[2])
 	var e: Array = _merged.get(name, [])
 	if e.is_empty():
 		e = _from_book(name)
@@ -260,6 +263,8 @@ static var _boxes := {}
 static func model_box(name: String) -> AABB:
 	if not _boxes.has(name) and props().is_empty():
 		pass
+	if name.begins_with("limb_"):
+		return load("res://scripts/parts.gd").box(name)
 	if _boxes.has(name):
 		return _boxes[name]
 	var m := model(name)

@@ -72,6 +72,8 @@ var _clock := 0.0
 
 
 static func title(kind: String) -> String:
+	if kind.begins_with("limb_"):
+		return load("res://scripts/parts.gd").title(kind)
 	return THINGS[kind][0] if THINGS.has(kind) else kind.capitalize()
 
 
@@ -194,7 +196,7 @@ func _slot() -> int:
 	var oldest := 1e9
 	for i in range(first, items.size()):
 		var it = items[i]
-		if it.strapped or not world.holders_of(it).is_empty() or _in_something(it):
+		if it.strapped or String(it.kind).begins_with("limb_") or not world.holders_of(it).is_empty() or _in_something(it):
 			continue
 		var when: float = _held.get(i, 0.0)
 		for id in world.players:
@@ -299,7 +301,7 @@ func _find(which: Array, kind: String, at: Vector3) -> RigidBody3D:
 func _make(slot: int, kind: String, xf: Transform3D, kg: float):
 	var it = ItemScript.new()
 	var box: AABB = Interiors.model_aabb(kind)
-	it.setup(world, slot, title(kind), kind, kg, price(kind, kg), THINGS[kind][2] if THINGS.has(kind) else 0.7, (box.size * 0.5).max(Vector3.ONE * 0.05))
+	it.setup(world, slot, title(kind), kind, kg, price(kind, kg), THINGS[kind][2] if THINGS.has(kind) else 0.0 if kind.begins_with("limb_") else 0.7, (box.size * 0.5).max(Vector3.ONE * 0.05))
 	it.junk = true
 	it.picked = true
 	it.heavy = kg >= 40.0        # (a bench goes under one arm, a wardrobe doesn't)

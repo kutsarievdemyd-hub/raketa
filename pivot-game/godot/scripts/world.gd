@@ -9,6 +9,7 @@ const Arch = preload("res://scripts/arch.gd")
 const Level = preload("res://scripts/level.gd")
 const PlayerScript = preload("res://scripts/player.gd")
 const ItemScript = preload("res://scripts/item.gd")
+const Parts = preload("res://scripts/parts.gd")
 const Picks = preload("res://scripts/picks.gd")
 const NpcScript = preload("res://scripts/npc.gd")
 const SfxScript = preload("res://scripts/sfx.gd")
@@ -144,6 +145,7 @@ var _client_wobble: float = 0.0
 var _was_flipped := false
 var _crash_cd := 0.0
 var shells                       # the town's buildings and which are open (shells.gd)
+var parts                        # who's missing an arm (parts.gd)
 var picks                        # whatever loose things have been picked up (picks.gd)
 
 
@@ -389,6 +391,10 @@ func _build_level() -> void:
 	picks.name = "Picks"
 	picks.world = self
 	level_root.add_child(picks)
+	parts = Parts.new()
+	parts.name = "Parts"
+	parts.world = self
+	level_root.add_child(parts)
 	carriers.clear()
 	riding.clear()
 	Digger.forget()
@@ -399,7 +405,7 @@ func _build_level() -> void:
 				carriers.append(anchors[k])
 	if anchors.has("people"):
 		anchors["people"].world = self
-	for k in ["laps", "film", "lido", "market", "crates", "resort", "fishing", "headland", "treasure", "boats", "races", "favours", "dodgems", "strikers", "fireworks"]:
+	for k in ["laps", "film", "lido", "market", "crates", "resort", "fishing", "headland", "treasure", "boats", "races", "favours", "guns", "dodgems", "strikers", "fireworks"]:
 		if anchors.get(k) != null:
 			anchors[k].world = self
 	if get_node_or_null("Deep") == null:
@@ -409,6 +415,8 @@ func _build_level() -> void:
 	police.cell = anchors.get("cell", [])
 	var host: bool = multiplayer.is_server()
 	free_roam = Net.free_roam
+	if anchors.get("guns") != null:
+		anchors["guns"].begin()
 	job_id = 0 if free_roam else Net.job_id
 	job = Jobs.get_job(job_id)
 	par_time = float(job["par"]) * (0.6 if Jobs.has_twist(job, "rush") else 1.0)
@@ -1054,6 +1062,9 @@ func _server_add_player(id: int) -> void:
 		street.catch_up(id)
 		police.catch_up(id)
 		garage.catch_up(id)
+		if anchors.get("guns") != null:
+			anchors["guns"].catch_up(id)
+		parts.catch_up(id)
 		_fleet_all_until = Time.get_ticks_msec() * 0.001 + 3.0
 		if not results.is_empty():
 			_s_results.rpc_id(id, results)
@@ -1296,6 +1307,7 @@ func leave_ride(id: int, thrown := false) -> void:
 	_event_to(id, "teleport", [out, face])
 	if v.length() > 1.5:
 		_event_to(id, "bonk", [v, clampf(v.length() * 0.12, 0.6, 3.0)])
+		parts.hit(id, v, clampf(v.length() * 0.05, 0.0, 0.9))
 
 
 ## Where a mover lands getting out: on the ground by their own door; if that's blocked (a wall,
@@ -2050,6 +2062,38 @@ func _do_favour(k: int, id: int) -> void:
 		anchors["favours"].asked(id, k)
 
 
+## The army's leftovers (guns.gd): taken, fired, put away.
+func request_gun(what: Array) -> void:
+	if multiplayer.is_server():
+		_do_gun(what, multiplayer.get_unique_id())
+	else:
+		_c_gun.rpc_id(1, what)
+
+
+@rpc("any_peer", "reliable")
+func _c_gun(what: Array) -> void:
+	_do_gun(what, multiplayer.get_remote_sender_id())
+
+
+## Arms, legs and heads (parts.gd): put back on, or lost in a fall.
+func request_part(what: Array) -> void:
+	if multiplayer.is_server():
+		parts.asked(multiplayer.get_unique_id(), what)
+	else:
+		_c_part.rpc_id(1, what)
+
+
+@rpc("any_peer", "reliable")
+func _c_part(what: Array) -> void:
+	if parts != null:
+		parts.asked(multiplayer.get_remote_sender_id(), what)
+
+
+func _do_gun(what: Array, id: int) -> void:
+	if anchors.get("guns") != null:
+		anchors["guns"].asked(id, what)
+
+
 ## The bell at the resort's reception (resort.gd).
 func request_bell() -> void:
 	if multiplayer.is_server():
@@ -2698,6 +2742,14 @@ func _s_event(ev: String, args: Array) -> void:
 		"bonk":
 			if me != null:
 				me.bonk(args[0], args[1])
+		"gun":
+			if anchors.get("guns") != null:
+				anchors["guns"].told(args)
+		"part":
+			parts.told(args)
+		"gunned":
+			if me != null:
+				me.gunned(args[0], args[1])
 		"punch":
 			var pn = players.get(int(args[0]))
 			if pn != null:
@@ -3122,7 +3174,7 @@ func _apply_grabs(delta: float) -> void:
 		if it.strapped:
 			_unstrap(it, false)  # grabbing it undoes the strap
 		it.sleeping = false
-		var err: float = it.apply_hold(p.local_velocity(), p.grab_local, p.grab_target, n, 1.0 + 0.6 * skill(id, "back"))
+		var err: float = it.apply_hold(p.local_velocity(), p.grab_local, p.grab_target, n, (1.0 + 0.6 * skill(id, "back")) * (1.0 if parts.arms(id) == 2 else 0.6))
 		it.last_holder = id
 		if not holders_by_item.has(it):
 			holders_by_item[it] = []

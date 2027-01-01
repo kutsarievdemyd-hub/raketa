@@ -960,6 +960,14 @@ func _draw() -> void:
 	if world.anchors.get("races") != null:
 		_draw_race(world.anchors["races"], sz)
 	_draw_truck(sz, c, me, now)
+	if me != null and world.parts != null and world.results.is_empty():
+		var line: String = world.parts.prompt()
+		if line != "":
+			_key_row(Vector2(c.x, c.y + 52), [["E", line]])
+			if world.parts.how_far > 0.0:
+				_bar(Rect2(c.x - 90, c.y + 70, 180, 14), world.parts.how_far, Color("#F4F1E8"), 5)
+	if world.anchors.get("guns") != null and me != null and world.results.is_empty():
+		_draw_arms(sz, c, me, world.anchors["guns"])
 	if not free:
 		_draw_client(sz, now)
 
@@ -1415,6 +1423,60 @@ func _draw_rod(c: Vector2, sea) -> void:
 			_t(UI.bold(), Vector2(c.x - 100, c.y + 108), "%.0f m" % sea.far, 16, CREAM, HORIZONTAL_ALIGNMENT_CENTER, 200, 5)
 
 
+const ARMS := preload("res://assets/ui/guns.webp")      # (tools/gun_icons.gd: nine of them, side by side)
+var _belt_t := -99.0                                    # when the belt last changed
+var _belt_was := ""
+
+## What's in your hands out of the army's cellar (guns.gd), and the rest of the belt beside it; the prompt at the
+## stall and at the cannon; what the keys do in the barrel.
+func _draw_arms(sz: Vector2, c: Vector2, me, guns) -> void:
+	var at := Vector2(c.x, c.y + 52)
+	if guns.inside >= 0:
+		_key_row(at, [["LMB", "FIRE!"], ["E", "climb out"]])
+		return
+	if guns.near >= 0 and me.hover_item() == null:
+		var g: Dictionary = guns.GUNS[guns.pegs[guns.near]["kind"]]
+		_t(UI.title(), Vector2(c.x - 260, c.y + 92), g["name"], 26, UI.YELLOW, HORIZONTAL_ALIGNMENT_CENTER, 520, 7)
+		_t(UI.bold(), Vector2(c.x - 260, c.y + 114), g["note"], 15, CREAM, HORIZONTAL_ALIGNMENT_CENTER, 520, 5)
+		_key_row(at, [["E", "take it, it's free" if guns.mine != guns.pegs[guns.near]["kind"] else "you've got one"]])
+	elif guns.near_cannon >= 0 and me.hover_item() == null:
+		_key_row(at, [["E", "climb into the cannon"]])
+	if guns.mine != _belt_was:
+		_belt_was = guns.mine
+		_belt_t = Net.now()
+	if guns.mine == "" or me.seat >= 0 and me.vehicle != null and me.vehicle.kind == "ride":
+		return
+	# the belt: small ones in a row at the bottom right, the one in your hands bigger and first
+	var bold := UI.bold()
+	var low := sz.y - (26.0 if me.seat < 0 else 190.0)
+	var spec: Dictionary = guns.GUNS[guns.mine]
+	var big := Rect2(sz.x - 236, low - 108, 212, 106)
+	draw_style_box(UI.flat(Color(INK, 0.55), 16), big)
+	draw_texture_rect_region(ARMS, Rect2(big.position + Vector2(14, 2), Vector2(184, 92)), Rect2(224 * guns.ORDER.find(guns.mine), 0, 224, 112))
+	_t(UI.title(), big.position + Vector2(8, 98), spec["name"], 18, UI.YELLOW, HORIZONTAL_ALIGNMENT_CENTER, 196, 6)
+	var wait: float = guns.wait_left()
+	if wait > 0.0:
+		_bar(Rect2(big.position.x + 20, big.end.y + 4, 172, 7), 1.0 - wait, UI.YELLOW, 3)
+	if Net.now() - _belt_t < 4.0 and guns.belt.size() > 1:
+		var x := big.position.x - 8.0
+		for i in range(guns.belt.size() - 1, -1, -1):
+			var k: String = guns.belt[i]
+			var r := Rect2(x - 78, low - 42, 74, 40)
+			x -= 80.0
+			draw_style_box(UI.flat(Color(UI.YELLOW if k == guns.mine else INK, 0.9 if k == guns.mine else 0.5), 9), r)
+			draw_texture_rect_region(ARMS, Rect2(r.position + Vector2(4, 4), Vector2(66, 33)), Rect2(224 * guns.ORDER.find(k), 0, 224, 112))
+			if i < 9:
+				_t(bold, r.position + Vector2(5, 13), str(i + 1), 12, CREAM if k != guns.mine else INK, HORIZONTAL_ALIGNMENT_LEFT, -1, 3 if k != guns.mine else 0)
+	if guns.ropes.has(me.peer_id):
+		_key_row(at, [["RMB", "let go"]])
+	elif _show_keys() or Net.now() - _belt_t < 6.0:
+		var keys: Array = [["LMB", "fire" if guns.mine != "hiccup" else "ask it nicely"], ["R", "put it away"]]
+		if guns.belt.size() > 1:
+			keys.append(["1-%d" % mini(guns.belt.size(), 9), "another one"])
+		if me.seat < 0:
+			_key_row(Vector2(c.x, sz.y - 30), keys, _cards_right + 18.0)
+
+
 ## Key hints only for new movers: the first job, or the first few minutes of a session.
 func _show_keys() -> bool:
 	return world.job_id == 0 or Net.now() - _session_start < 240.0
@@ -1511,7 +1573,7 @@ func _draw_bubbles(sz: Vector2, v) -> void:
 	var taken: Array = []
 	for b in list:
 		var e: Dictionary = b["e"]
-		var s := clampf(1.0 - (float(b["d"]) - 4.0) / 45.0, 0.8, 1.0)
+		var s := clampf(1.0 - (float(b["d"]) - 4.0) / 45.0, 0.8, 1.0) * (1.4 if world.opening != null else 1.0)
 		var fsize := int(round(20.0 * s))
 		var lh := fsize * 1.22
 		var lines := _wrap(font, e["text"], fsize, 300.0 * s)

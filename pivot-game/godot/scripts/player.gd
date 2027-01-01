@@ -189,6 +189,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		pitch = clampf(pitch - event.relative.y * Net.mouse_sensitivity, deg_to_rad(-85), deg_to_rad(85))
 	elif event.is_action_pressed("view") and seat >= 0 and vehicle != null and (vehicle.kind != "ride" or _in_a_cab()):
 		flip_view()
+	elif grab_item < 0 and _armed() and (event.is_action_pressed("pull") or event.is_action_pressed("push")):
+		world.anchors["guns"].next(1 if event.is_action_pressed("push") else -1)
 	elif event.is_action_pressed("pull"):
 		hold_dist = clampf(hold_dist + 0.2, 1.1, REACH)
 	elif event.is_action_pressed("push"):
@@ -439,8 +441,22 @@ func _local_physics(delta: float) -> void:
 			world.request_hand_over()
 		_hover_item = null
 		_hover_loose = null
+		if _armed() and truck.kind != "ride" and truck.get("aims") != true and truck.get("works") != true:
+			# (out of the window)
+			var now: bool = test_grab if world.test_mode else Input.is_action_pressed("grab")
+			if can_act:
+				world.anchors["guns"].trigger(self, now and not _prev_grab, not world.test_mode and Input.is_action_just_pressed("throw"))
+			_prev_grab = now
 		world.send_player_state(self)
 		return
+
+	var arms = world.anchors.get("guns")
+	if arms != null and arms.inside >= 0:
+		var fires: bool = test_grab if world.test_mode else Input.is_action_just_pressed("grab")
+		_prev_grab = true
+		if arms.aboard(self, delta, can_act, fires, interact_pressed):
+			world.send_player_state(self)
+			return
 
 	# standing in the back of a moving truck (on a boat's deck, in a plane's hold): ride along
 	_carried = 0.0
@@ -506,7 +522,17 @@ func _local_physics(delta: float) -> void:
 	test_throw = false
 	_hover_item = null
 	_hover_loose = null
-	if can_act and not stunned:
+	var pairs: int = world.parts.arms(peer_id)
+	if can_act and not stunned and pairs == 0:
+		if throw_down and _swing < 0.0:
+			beating = false
+			_punch()
+	elif can_act and not stunned and grab_item < 0 and _armed():
+		world.anchors["guns"].trigger(self, grab_down, throw_down)
+		if throw_down and not world.anchors["guns"].ropes.has(peer_id) and _swing < 0.0:
+			beating = false
+			_punch()
+	elif can_act and not stunned:
 		if throw_down and grab_item < 0 and _swing < 0.0:
 			var fair = world.anchors.get("strikers")
 			var sea = world.anchors.get("fishing")
@@ -551,7 +577,7 @@ func _local_physics(delta: float) -> void:
 		release()
 
 	if grab_item >= 0:
-		grab_target = camera.global_position - camera.global_basis.z * hold_dist
+		grab_target = looks().origin - looks().basis.z * hold_dist
 	world.send_player_state(self)
 
 
@@ -564,6 +590,7 @@ func _walk(delta: float, input: Vector2, can_act: bool, runs: bool, load_, jump_
 		speed *= lerpf(0.6, 0.95, _good("back"))
 	if input != Vector2.ZERO:
 		speed *= _through_the_bushes(delta)
+	speed *= [0.34, 0.72, 1.0][world.parts.legs(peer_id)]
 	if wade > 0.0:
 		speed *= lerpf(0.85, 0.42, wade)
 	elif global_position.y < SEA_Y - 0.2:
@@ -577,6 +604,12 @@ func _walk(delta: float, input: Vector2, can_act: bool, runs: bool, load_, jump_
 		else:
 			a = 0.0
 			stun_left = maxf(stun_left, 0.5)
+	if soars >= 0.0:
+		soars += delta
+		if is_on_floor() and soars > 0.2 or soars > 12.0:
+			soars = -1.0
+		else:
+			a = 0.35 if input != Vector2.ZERO else 0.0        # (you can lean. It doesn't help much)
 	velocity.x = move_toward(velocity.x, target_vel.x, a * speed * delta)
 	velocity.z = move_toward(velocity.z, target_vel.z, a * speed * delta)
 	if is_on_floor():
@@ -584,6 +617,8 @@ func _walk(delta: float, input: Vector2, can_act: bool, runs: bool, load_, jump_
 	else:
 		_coyote -= delta
 		velocity.y -= GRAVITY * delta
+	if world.anchors.get("guns") != null and world.anchors["guns"].steer(self, delta):
+		soars = maxf(soars, 0.0)
 	if can_act and not stunned and jump_pressed and _coyote > 0.0 and input.y < -0.3 and wade <= 0.2 and (load_ == null or load_.mass < 12.0) and swim.vault():
 		_coyote = 0.0
 		return
@@ -593,7 +628,10 @@ func _walk(delta: float, input: Vector2, can_act: bool, runs: bool, load_, jump_
 		world.sfx.play("jump", -10.0, randf_range(0.9, 1.1))
 	elif can_act and not stunned and jump_pressed and wade > 0.2:
 		velocity.y = 6.5
+	var was := velocity
 	move_and_slide()
+	if soars >= 0.0:
+		_arrives(was)
 	_on_the_belt(delta)
 	_kick_props()
 
@@ -738,8 +776,8 @@ func _on_ice() -> bool:
 
 
 func _raycast(what := 1 | 2 | 4) -> Dictionary:
-	var from := camera.global_position
-	var to := from - camera.global_basis.z * REACH
+	var from := looks().origin
+	var to := from - looks().basis.z * REACH
 	var q := PhysicsRayQueryParameters3D.create(from, to, what)
 	q.exclude = [get_rid()]
 	return get_world_3d().direct_space_state.intersect_ray(q)
@@ -783,6 +821,15 @@ func _punch() -> void:
 	shake = maxf(shake, 0.08 if what == "" else 0.22)
 	world.sfx.play("whoosh", -10.0, randf_range(1.2, 1.4))
 	world.request_punch(what, key, dir)
+
+
+## Where they look from, and which way: with their own eyes on their own shoulders, mostly.
+func looks() -> Transform3D:
+	return camera.global_transform if _lost_head() == null else head.global_transform
+
+
+func _lost_head():
+	return world.parts.head_of(peer_id) if world.parts != null else null
 
 
 func hover_item():
@@ -890,6 +937,69 @@ func fling(push: Vector3) -> void:
 	_flung = 0.0
 
 
+## Sent off by what they've just fired (guns.gd): wide awake, all the way, and free to fire again up there.
+var soars := -1.0        # s since they left (below 0: they're not flying)
+var _bowl_t := 0.0
+
+func soar(push: Vector3, far: bool) -> void:
+	if grab_item >= 0:
+		release(false)
+	velocity = Vector3(velocity.x * 0.5, maxf(velocity.y, 0.0) * 0.5, velocity.z * 0.5) + push
+	shake = maxf(shake, 0.25)
+	if far:
+		soars = 0.0
+		_was_on_floor = false
+
+
+## Hit by something out of one of those guns.
+func gunned(push: Vector3, hard: bool) -> void:
+	if seat >= 0:
+		shake = maxf(shake, 0.5)
+	elif hard:
+		fling(push)
+	else:
+		soar(push, false)
+
+
+## Flying, and something's in the way: windows open, walls don't, people come along.
+func _arrives(was: Vector3) -> void:
+	_bowl_t -= get_physics_process_delta_time()
+	if was.length() > 7.0 and _bowl_t <= 0.0:
+		_bowl_t = 0.06
+		if world.anchors["guns"].bowls(self):
+			_bowl_t = 0.7
+	var lost := was - velocity
+	if lost.length() < 7.5:
+		return
+	for i in get_slide_collision_count():
+		var hit := get_slide_collision(i)
+		var c = hit.get_collider()
+		if c != null and is_instance_valid(c) and c.has_meta("glass") and absf(was.dot(hit.get_normal())) > 5.0:
+			var g: Array = c.get_meta("glass")
+			if g.size() == 2:
+				world.request_punch("glass", g, was.normalized())
+				velocity = was * 0.85
+				return
+	soars = -1.0
+	if lost.length() > 15.0:
+		world.request_part(["fell", peer_id, lost.length()])
+	var n := lost.normalized() * -1.0
+	world.sfx.play("thud", 0.0, 0.8)
+	if lost.y < -11.0 and absf(lost.x) + absf(lost.z) < 6.0:
+		# on the feet, more or less: on one's behind and along the ground for a bit
+		bonk(Vector3(was.x, 0, was.z) * 0.55 - Vector3(0, 1.0, 0), clampf(-lost.y * 0.06, 0.7, 1.6))
+		world.sfx.play("boing", -6.0, 0.7)
+	elif lost.length() > 9.0:
+		bonk(Vector3(velocity.x, 0, velocity.z) * 0.4 - n * 2.5, clampf(lost.length() * 0.06, 0.7, 1.7))
+		world.sfx.play("bonk", -2.0, 0.7)
+
+
+## A gun in their hands?
+func _armed() -> bool:
+	var arms = world.anchors.get("guns")
+	return arms != null and arms.mine != "" and arms.inside < 0
+
+
 ## Stood there with nothing to do about it, for so many seconds.
 func stun(seconds: float) -> void:
 	release(false)
@@ -972,8 +1082,33 @@ func _update_camera(delta: float) -> void:
 		head.global_basis = on * Basis(Vector3.UP, yaw - _ref) * Basis(Vector3.RIGHT, pitch)
 		want_fov = 78.0 + clampf(absf(v.speed) - 8.0, 0.0, 12.0) * 0.8 + (9.0 if v.kind != "ride" and v.boosting else 0.0)
 		jitter += _wobbly(_shake_t * 11.0) * clampf(absf(v.speed) / 18.0, 0.0, 1.0) * 0.003
+	var lost = _lost_head() if seat < 0 else null
+	if lost != null:
+		# (out of a head that's lying about somewhere: where that is, looking where the mouse says)
+		var here := Art.shown(lost).origin + Vector3(0, 0.14, 0)
+		if _head_t <= 0.0:
+			_head_at = here
+		_head_t += delta
+		_head_at = _head_at.lerp(here, 1.0 - exp(-delta * 14.0))
+		if _head_t < 1.4:
+			# back at what it used to be on
+			var d := Art.shown(self).origin + Vector3(0, 0.8, 0) - _head_at
+			if d.length() > 0.5:
+				yaw = lerp_angle(yaw, atan2(-d.x, -d.z), 1.0 - exp(-delta * 7.0))
+				pitch = lerpf(pitch, atan2(d.y, Vector2(d.x, d.z).length()), 1.0 - exp(-delta * 7.0))
+		var roll := 0.5 * exp(-_head_t * 1.2) * sin(_head_t * 9.0)
+		camera.global_transform = Transform3D(Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch) * Basis(Vector3.FORWARD, roll), _head_at + jitter)
+		camera.fov = lerpf(camera.fov, 84.0, minf(1.0, delta * 6.0))
+		return
+	_head_t = 0.0
+	head.position.y -= _sunk
 	camera.transform = Transform3D(Basis(), jitter)
 	camera.fov = lerpf(camera.fov, want_fov, minf(1.0, delta * 6.0))
+
+
+var _head_t := 0.0            # s since they've been looking out of a head that isn't on
+var _head_at := Vector3.ZERO
+var _sunk := 0.0              # m: how much shorter they are without their legs
 
 
 ## A shake that has a direction for a moment (noise that's new every frame just buzzes, the more
@@ -1117,7 +1252,7 @@ func _chase_plane(v, delta: float, jitter: Vector3) -> void:
 
 func _update_model(delta: float) -> void:
 	var here := Art.shown(self)
-	var eyes_only := is_local and not chasing()      # you see your own body, others (and the sun) see the mover
+	var eyes_only := _from_inside()      # you see your own body, others (and the sun) see the mover
 	var seated: bool = seat >= 0 and vehicle != null
 	if not is_local:
 		_face_yaw = yaw
@@ -1169,7 +1304,7 @@ func _update_model(delta: float) -> void:
 		var swims: bool = swim.on or swim.climbing > 0.0 if is_local else deep > Swim.SHALLOW + 0.05
 		if swims:
 			_swims(vel, deep, delta)
-		elif chute:
+		elif chute or world.anchors.get("guns") != null and world.anchors["guns"].lying(peer_id) >= 0:
 			model.act("whee")
 		elif stunned or _air > 0.35:
 			model.act("flail")
@@ -1181,11 +1316,22 @@ func _update_model(delta: float) -> void:
 		model.nod = clampf(pitch, -0.7, 0.6)
 		model.glance(0.0)
 		at = Transform3D(Basis(Vector3.UP, _face_yaw - _aside) * Basis(Vector3.RIGHT, -_tilt), here.origin + _off)
-		_wet = lerpf(_wet, _lies if swims else 0.0, 1.0 - exp(-delta * 5.0))
+		var flies: bool = not swims and v > 13.0 and _air > 0.15 and not stunned and -flat.dot(face.z) > 0.8 * v
+		if flies:
+			_lies = clampf(1.42 - asin(clampf(vel.y / vel.length(), -1.0, 1.0)), 0.1, 2.3)       # (head first)
+		_wet = lerpf(_wet, _lies if swims or flies else 0.0, 1.0 - exp(-delta * 5.0))
 		if absf(_wet) > 0.02:
 			# (they turn about their eyes: those stay where they are)
 			var b := Basis(Vector3.UP, _face_yaw) * Basis(Vector3.RIGHT, -_wet)
 			at = Transform3D(b, here.origin + Vector3(0, EYE - 0.10 * minf(1.0, absf(_wet)), 0) - b * Vector3(0, EYE, 0) + _off)
+		# a leg short: in hops; without either: on what one sits on
+		var have: int = world.parts.legs(peer_id)
+		_sunk = lerpf(_sunk, 0.74 if have == 0 else 0.0, 1.0 - exp(-delta * 9.0))
+		if have < 2 and not swims:
+			at.origin.y += -_sunk + (absf(sin(_gone * (4.2 if have == 1 else 7.0))) * (0.17 if have == 1 else 0.07) if v > 0.35 and is_on_floor_now() else 0.0)
+		var cannon: int = world.anchors["guns"].lying(peer_id) if world.anchors.get("guns") != null else -1
+		if cannon >= 0:
+			at = world.anchors["guns"].bed(cannon)
 	model.scale = Vector3.ONE
 	model.global_transform = at
 	_reach(model, here, seated, false)
@@ -1243,7 +1389,7 @@ func _reach(f: Node3D, here: Transform3D, seated: bool, mine: bool) -> void:
 		gp += back.normalized() * minf(0.10, back.length() * 0.3)
 		l = gp - side
 		r = gp + side
-	elif seated:
+	elif seated and (world.anchors.get("guns") == null or world.anchors["guns"].holds(peer_id) == "" or seat == 0):
 		var g: Array = vehicle.grips() if seat == 0 else []
 		if g.size() == 2:
 			l = g[0]
@@ -1252,6 +1398,10 @@ func _reach(f: Node3D, here: Transform3D, seated: bool, mine: bool) -> void:
 		var rod: Transform3D = world.anchors["fishing"].rod_xf(self, world.anchors["fishing"].holds(peer_id))
 		l = rod * Vector3(0.01, -0.02, -0.30)
 		r = rod * Vector3(0.0, -0.03, 0.02)
+	elif world.anchors.get("guns") != null and world.anchors["guns"].holds(peer_id) != "" and world.anchors["guns"].lying(peer_id) < 0 and not (_swing >= 0.0):
+		var g: Array = world.anchors["guns"].grips(self)
+		l = g[0]
+		r = g[1]
 	elif beating and _swing >= 0.0 or is_local and world.anchors.get("strikers") != null and world.anchors["strikers"].lift >= 0.0:
 		var m := mallet()
 		l = m * Vector3(-0.02, 0.03, 0)
@@ -1268,6 +1418,10 @@ func _reach(f: Node3D, here: Transform3D, seated: bool, mine: bool) -> void:
 	f.reach[1] = r
 
 
+func is_on_floor_now() -> bool:
+	return is_on_floor() if is_local else _air <= 0.1
+
+
 ## Your own eyes (not the chase camera, not somebody else)?
 func _from_inside() -> bool:
-	return is_local and not chasing()
+	return is_local and not chasing() and _lost_head() == null

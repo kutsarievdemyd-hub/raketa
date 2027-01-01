@@ -24,6 +24,7 @@ const Boom = preload("res://scripts/boom.gd")
 const Engine_ = preload("res://scripts/engine_sound.gd")
 const Digger = preload("res://scripts/digger.gd")
 const Deep = preload("res://scripts/deep.gd")
+const Guns = preload("res://scripts/guns.gd")
 const Police = preload("res://scripts/police.gd")
 const Tuning = preload("res://scripts/tuning.gd")
 
@@ -213,6 +214,10 @@ func _parade(root: Node3D, at: Vector3) -> void:
 	Fx.vent(root, at)
 	Fx.splinters(root, at, Color("#B08050"), 4)
 	Fx.balls(root, at, [Color.WHITE], 3)
+	for k in Guns.SHOTS:
+		var shot: Node3D = Guns.look(Guns.SHOTS[k]["look"])
+		root.add_child(shot)
+		shot.global_position += at
 	Fx.scuff(root, at + Vector3(0, -1.2, 0), Vector3.UP, 0.3)
 	Burst.glass(root, Transform3D(Basis(), at), Vector2(1, 1), Vector3(0, 0, 1))
 	var burnt := Decal.new()      # (a picture that's new to the decals has all of theirs put together anew)
